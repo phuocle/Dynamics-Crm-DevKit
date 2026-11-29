@@ -294,7 +294,7 @@ public sealed class GetPluginsDownloadTests
         var data = result.StructuredContent!.Value;
         Assert.AreEqual("download", data.GetProperty("mode").GetString());
         var savedPath = data.GetProperty("savedPath").GetString()!;
-        Assert.AreEqual(Path.Combine(_workspace, ".devkit", "get_plugins", "packages", packageId.ToString("N")), Path.GetDirectoryName(savedPath));
+        Assert.AreEqual(Path.Combine(_workspace, ".devkit", "default", "plugin", "packages", packageId.ToString("N")), Path.GetDirectoryName(savedPath));
         Assert.AreEqual(".nupkg", Path.GetExtension(savedPath));
         Assert.AreEqual(Path.GetFileName(savedPath), data.GetProperty("fileName").GetString());
         CollectionAssert.AreEqual(_orgService.PackageBytes, File.ReadAllBytes(savedPath));
@@ -309,7 +309,7 @@ public sealed class GetPluginsDownloadTests
         var data = result.StructuredContent!.Value;
         Assert.AreEqual("download", data.GetProperty("mode").GetString());
         var path = data.GetProperty("savedPath").GetString()!;
-        Assert.AreEqual(Path.Combine(_workspace, ".devkit", "get_plugins", assemblyId.ToString("N")), Path.GetDirectoryName(path));
+        Assert.AreEqual(Path.Combine(_workspace, ".devkit", "default", "plugin", assemblyId.ToString("N")), Path.GetDirectoryName(path));
         Assert.AreEqual(Path.GetFileName(path), data.GetProperty("fileName").GetString());
         Assert.AreEqual(".dll", Path.GetExtension(path));
         Assert.AreEqual(DllBytes.LongLength, data.GetProperty("sizeBytes").GetInt64());
