@@ -12,6 +12,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
@@ -322,6 +324,208 @@ public sealed class Phase1RouterTests
     }
 
     // ── InspectDiagnosticsTool tests ─────────────────────────────────────────
+
+    [TestMethod]
+    public async Task InspectDiagnostics_PoaReportRoutesReadOnlyAndRejectsUnknownOptions()
+    {
+        using var fake = new FakeSdkClient();
+        var metadataCalls = 0;
+        fake.OnExecute = request =>
+        {
+            Assert.IsInstanceOfType<RetrieveAllEntitiesRequest>(request);
+            metadataCalls++;
+            return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = Array.Empty<EntityMetadata>() } };
+        };
+        var tool = new InspectDiagnosticsTool(new FakeResolver(fake.Client));
+
+        var badOption = await tool.InvokeAsync(resource: "poa_report", options: new JsonObject { ["sample_size"] = 1 });
+        Assert.IsTrue(badOption.IsError == true);
+        StringAssert.Contains(Text(badOption), "Unknown option/payload key");
+        Assert.AreEqual(0, metadataCalls);
+
+        var report = await tool.InvokeAsync(resource: " POA_REPORT ");
+        Assert.IsFalse(report.IsError == true, Text(report));
+        Assert.AreEqual(1, metadataCalls);
+        Assert.AreEqual(0L, report.StructuredContent!.Value.GetProperty("totalPoaRows").GetInt64());
+        Assert.AreEqual(0, report.StructuredContent!.Value.GetProperty("rows").GetArrayLength());
+    }
+
+    [TestMethod]
+    [DataRow("user_id", "systemuser", true)]
+    [DataRow("team_id", "team", true)]
+    [DataRow("user_id", "systemuser", false)]
+    public async Task InspectDiagnostics_RecordAccessSeparatesEffectiveAndDirectRights(string key, string principalType, bool hasEffectiveAccess)
+    {
+        var recordId = Guid.NewGuid();
+        var principalId = Guid.NewGuid();
+        var target = new EntityReference("account", recordId);
+        var principal = new EntityReference(principalType, principalId);
+        var effectiveRights = hasEffectiveAccess ? AccessRights.ReadAccess | AccessRights.WriteAccess : AccessRights.None;
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (logicalName, id, columns) =>
+        {
+            Assert.AreEqual(target.LogicalName, logicalName);
+            Assert.AreEqual(target.Id, id);
+            Assert.AreEqual(0, columns.Columns.Count);
+            return new Entity(logicalName, id);
+        };
+        var requests = new List<OrganizationRequest>();
+        fake.OnExecute = request =>
+        {
+            requests.Add(request);
+            if (request is RetrieveAllEntitiesRequest)
+                return RecordAccessTableCatalog();
+            if (request is RetrievePrincipalAccessRequest effective)
+            {
+                Assert.AreEqual(target, effective.Target);
+                Assert.AreEqual(principal, effective.Principal);
+                return new RetrievePrincipalAccessResponse { Results = { ["AccessRights"] = effectiveRights } };
+            }
+            if (request is RetrieveSharedPrincipalsAndAccessRequest direct)
+            {
+                Assert.AreEqual(target, direct.Target);
+                return DirectShareResponse(new PrincipalAccess { Principal = principal, AccessMask = AccessRights.ReadAccess });
+            }
+            throw new InvalidOperationException($"Unexpected SDK request '{request.RequestName}'.");
+        };
+
+        var result = await new InspectDiagnosticsTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: " RECORD_ACCESS ", entity_name: "Accounts", record_id: recordId.ToString(),
+            options: new JsonObject { [key] = principalId.ToString() });
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        CollectionAssert.AreEqual(new[] { "RetrieveAllEntities", "RetrievePrincipalAccess", "RetrieveSharedPrincipalsAndAccess" },
+            requests.Select(request => request.RequestName).ToArray());
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("account", output.GetProperty("entity").GetString());
+        Assert.AreEqual(recordId, output.GetProperty("recordId").GetGuid());
+        var effectiveAccess = output.GetProperty("effectiveAccess");
+        Assert.AreEqual(principalId, effectiveAccess.GetProperty("principalId").GetGuid());
+        Assert.AreEqual(principalType, effectiveAccess.GetProperty("principalType").GetString());
+        Assert.AreEqual((int)effectiveRights, effectiveAccess.GetProperty("accessMask").GetInt32());
+        CollectionAssert.AreEqual(hasEffectiveAccess ? new[] { "ReadAccess", "WriteAccess" } : Array.Empty<string>(),
+            effectiveAccess.GetProperty("rights")
+            .EnumerateArray().Select(right => right.GetString()).ToArray());
+        var directAccess = output.GetProperty("directShares")[0];
+        Assert.AreEqual(principalId, directAccess.GetProperty("principalId").GetGuid());
+        Assert.AreEqual((int)AccessRights.ReadAccess, directAccess.GetProperty("accessMask").GetInt32());
+        Assert.AreEqual(1, output.GetProperty("directShareCount").GetInt32());
+        Assert.IsFalse(output.GetProperty("sharesTruncated").GetBoolean());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task InspectDiagnostics_RecordAccessListsDirectSharesWithoutAnEffectivePrincipal(bool hasShares)
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (table, id, _) => new Entity(table, id);
+        var user = new EntityReference("systemuser", Guid.NewGuid()) { Name = "Recipient" };
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => RecordAccessTableCatalog(),
+            RetrieveSharedPrincipalsAndAccessRequest => hasShares
+                ? DirectShareResponse(
+                    new PrincipalAccess { Principal = new EntityReference("team", Guid.NewGuid()), AccessMask = AccessRights.ReadAccess },
+                    new PrincipalAccess { Principal = user, AccessMask = AccessRights.ReadAccess })
+                : DirectShareResponse(),
+            _ => throw new InvalidOperationException($"Unexpected SDK request '{request.RequestName}'.")
+        };
+
+        var result = await new InspectDiagnosticsTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "record_access", entity_name: "account", record_id: Guid.NewGuid().ToString(), max_records: 1);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual(JsonValueKind.Null, output.GetProperty("effectiveAccess").ValueKind);
+        Assert.AreEqual(hasShares ? 2 : 0, output.GetProperty("directShareCount").GetInt32());
+        Assert.AreEqual(hasShares, output.GetProperty("sharesTruncated").GetBoolean());
+        var shares = output.GetProperty("directShares");
+        Assert.AreEqual(hasShares ? 1 : 0, shares.GetArrayLength());
+        if (hasShares)
+        {
+            Assert.AreEqual(user.Id, shares[0].GetProperty("principalId").GetGuid());
+            Assert.AreEqual("Recipient", shares[0].GetProperty("principalName").GetString());
+        }
+    }
+
+    [TestMethod]
+    [DataRow("", "11111111-1111-1111-1111-111111111111", "{}", 50, "entity_name is required")]
+    [DataRow("account", "00000000-0000-0000-0000-000000000000", "{}", 50, "record_id must be a non-empty GUID")]
+    [DataRow("account", "11111111-1111-1111-1111-111111111111", "{\"user_id\":123}", 50, "options.user_id must be a non-empty GUID")]
+    [DataRow("account", "11111111-1111-1111-1111-111111111111", "{\"team_id\":\"\"}", 50, "options.team_id must be a non-empty GUID")]
+    [DataRow("account", "11111111-1111-1111-1111-111111111111", "{\"user_id\":\"one\",\"team_id\":\"two\"}", 50, "Pass at most one")]
+    [DataRow("account", "11111111-1111-1111-1111-111111111111", "{}", 501, "max_records must be between 1 and 500")]
+    [DataRow("account", "11111111-1111-1111-1111-111111111111", "{\"action\":\"share\"}", 50, "Unknown option/payload key")]
+    public async Task InspectDiagnostics_RecordAccessRejectsInvalidInputBeforeSdkCalls(string entityName, string recordId,
+        string options, int maxRecords, string expected)
+    {
+        using var fake = new FakeSdkClient();
+        var requests = 0;
+        fake.OnExecute = _ => { requests++; return RecordAccessTableCatalog(); };
+        var result = await new InspectDiagnosticsTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "record_access", entity_name: entityName, record_id: recordId, max_records: maxRecords,
+            options: JsonNode.Parse(options)!.AsObject());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), expected);
+        Assert.AreEqual(0, requests);
+    }
+
+    [TestMethod]
+    public async Task InspectDiagnostics_RecordAccessReportsReadFailureAsError()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (table, id, _) => new Entity(table, id);
+        fake.OnExecute = request => request is RetrieveAllEntitiesRequest
+            ? RecordAccessTableCatalog()
+            : throw new InvalidOperationException("Sharing access is unavailable.");
+        var result = await new InspectDiagnosticsTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "record_access", entity_name: "account", record_id: Guid.NewGuid().ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "Sharing access is unavailable");
+        Assert.IsFalse(result.StructuredContent!.Value.TryGetProperty("directShareCount", out _));
+    }
+
+    [TestMethod]
+    public async Task InspectDiagnostics_RecordAccessStopsWhenTargetCannotBeRead()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (_, _, _) => null!;
+        var requests = new List<string>();
+        fake.OnExecute = request =>
+        {
+            requests.Add(request.RequestName);
+            return RecordAccessTableCatalog();
+        };
+        var result = await new InspectDiagnosticsTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "record_access", entity_name: "account", record_id: Guid.NewGuid().ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "was not found in 'account'");
+        CollectionAssert.AreEqual(new[] { "RetrieveAllEntities" }, requests);
+    }
+
+    private static RetrieveAllEntitiesResponse RecordAccessTableCatalog() =>
+        new()
+        {
+            Results =
+            {
+                ["EntityMetadata"] = new EntityMetadata[]
+                {
+                    new()
+                    {
+                        LogicalName = "account",
+                        SchemaName = "Account",
+                        DisplayName = new Label("Accounts", 1033) { UserLocalizedLabel = new LocalizedLabel("Accounts", 1033) }
+                    }
+                }
+            }
+        };
+
+    private static RetrieveSharedPrincipalsAndAccessResponse DirectShareResponse(params PrincipalAccess[] shares) =>
+        new() { Results = { ["PrincipalAccesses"] = shares } };
 
     [TestMethod]
     public async Task InspectDiagnostics_ValidatesResourceAndOptions_AndRoutesAllThreeResources()

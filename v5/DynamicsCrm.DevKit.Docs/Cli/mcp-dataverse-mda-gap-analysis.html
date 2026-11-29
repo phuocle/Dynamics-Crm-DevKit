@@ -442,7 +442,7 @@
               <tr>
                 <td><code>inspect_diagnostics</code> <span class="small muted">(RO)</span></td>
                 <td class="small"><code>audit</code>, <code>plugin_traces</code>, <code>system_jobs</code></td>
-                <td class="small"><code>record_access</code> (#10 — Why can't User X see Record Y?)</td>
+                <td class="small"><code>record_access</code>, <code>poa_report</code> (#10 — đã có quyền hiệu lực, danh sách share trực tiếp và số dòng POA theo loại Activity)</td>
                 <td><span class="pill t2">Tầng 2 · Resource</span></td>
               </tr>
               <tr>
@@ -471,8 +471,8 @@
               </tr>
               <tr>
                 <td><code>manage_data</code> <span class="small muted">(RW)</span></td>
-                <td class="small"><code>record</code>, <code>bulk</code>, <code>file</code>, <code>deleted</code>, <code>demo</code></td>
-                <td class="small"><code>record</code> (+<code>share</code>/<code>unshare</code> #10, <code>merge</code>, <code>recalculate_rollup</code> #15); <code>bulk</code> (+<code>delete</code> BulkDeleteRequest #15)</td>
+                <td class="small"><code>record</code> (<code>share</code>/<code>unshare</code> cho User/Team #10), <code>bulk</code>, <code>file</code>, <code>deleted</code>, <code>demo</code></td>
+                <td class="small"><code>record</code> (+<code>merge</code>, <code>recalculate_rollup</code> #15); <code>bulk</code> (+<code>delete</code> BulkDeleteRequest #15)</td>
                 <td><span class="pill t1">Tầng 1 · Action</span></td>
               </tr>
               <tr>
@@ -595,9 +595,9 @@ const GAPS = [
   {
     id: 10, prio: "P0", pillar: "SEC", pillarName: "Security & Access",
     title: "Record Effective Access Debugger & Record Sharing (POA / Grant / Revoke)",
-    checked: true, tier: "T2", targetTool: "inspect_diagnostics + manage_data", route: 'inspect_diagnostics(resource="record_access") & manage_data(resource="record", action="share|unshare|list_shares")',
-    why: "manage_role chỉ xem privilege ở mức Entity. Khi user hỏi 'Tại sao User A không thấy/không sửa được Account X?', cần check quyền thực tế trên record cụ thể (Owner, BU, Team, Share/POA).",
-    apis: "RetrievePrincipalAccessRequest, RetrieveSharedPrincipalsAndAccessRequest, GrantAccessRequest, ModifyAccessRequest, RevokeAccessRequest."
+    checked: true, completed: true, tier: "T2", targetTool: "inspect_diagnostics + manage_data", route: 'inspect_diagnostics(resource="record_access|poa_report"); manage_data(resource="record", action="share|unshare")',
+    why: "Xem quyền hiệu lực và danh sách chia sẻ trực tiếp của từng record. Báo cáo POA tách các dòng chỉ có quyền trực tiếp, chỉ có quyền kế thừa, có cả hai hoặc không có quyền theo loại Activity. Có thể bổ sung quyền chia sẻ trực tiếp hoặc gỡ lượt chia sẻ cho đúng User hoặc Team. Đã kiểm chứng cả hai thao tác và dry-run trên mcp-dev.",
+    apis: "RetrievePrincipalAccessRequest, RetrieveSharedPrincipalsAndAccessRequest. Báo cáo POA khớp objectid với activitypointer.activityid cho mã 4200 và phân trang khi vượt giới hạn aggregate. Cấp và gỡ share dùng GrantAccessRequest, ModifyAccessRequest và RevokeAccessRequest."
   },
   {
     id: 11, prio: "P1", pillar: "SEC", pillarName: "Security & Access",

@@ -1028,9 +1028,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var principalType = hasUser ? "systemuser" : "team";
             var principalNameColumn = hasUser ? "fullname" : "name";
-            var principalQuery = new QueryExpression(principalType) { ColumnSet = new ColumnSet(principalNameColumn), TopCount = 1 };
-            principalQuery.Criteria.AddCondition(hasUser ? "systemuserid" : "teamid", ConditionOperator.Equal, principalId);
-            var principal = _orgService.RetrieveMultiple(principalQuery).Entities.FirstOrDefault();
+            var principalRef = new EntityReference(principalType, principalId);
+            var principal = DataverseSharingReader.FindRecipient(_orgService, principalRef);
             var recipientType = hasUser ? "User" : "Team";
             if (principal == null)
                 return Error($"{recipientType} '{principalId:D}' was not found.");
@@ -1053,11 +1052,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"{recipient} owns {viewLabel}. Sharing applies to recipients other than the owner.", details: result);
 
             var target = view.ToEntityReference();
-            var principalRef = principal.ToEntityReference();
-            var shared = (RetrieveSharedPrincipalsAndAccessResponse)_orgService.Execute(new RetrieveSharedPrincipalsAndAccessRequest { Target = target });
-            var shares = shared.PrincipalAccesses ?? throw new InvalidOperationException("Dataverse did not return sharing permissions.");
-            var previous = shares.SingleOrDefault(access => access.Principal?.Id == principalId &&
-                string.Equals(access.Principal.LogicalName, principalType, StringComparison.OrdinalIgnoreCase))?.AccessMask ?? AccessRights.None;
+            var previous = DataverseSharingReader.ReadDirectAccess(_orgService, target, principalRef);
             var isShare = action == "share";
             var requested = isShare ? previous | AccessRights.ReadAccess : AccessRights.None;
             result.PreviousAccessRights = previous.ToString();
@@ -1078,18 +1073,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     : $"Would revoke direct shared access to {viewLabel} for {recipient}.", result);
             }
 
-            OrganizationRequest request;
-            if (isShare)
-            {
-                var access = new PrincipalAccess { Principal = principalRef, AccessMask = requested };
-                request = previous == AccessRights.None
-                    ? new GrantAccessRequest { Target = target, PrincipalAccess = access }
-                    : new ModifyAccessRequest { Target = target, PrincipalAccess = access };
-            }
-            else
-                request = new RevokeAccessRequest { Target = target, Revokee = principalRef };
-
-            DataverseMutationExecutor.Execute(_context, _orgService, request);
+            DataverseSharingWriter.SetDirectAccess(_context, _orgService, target, principalRef, previous, requested);
             result.Status = isShare ? "shared" : "unshared";
             return Success(isShare ? $"Shared {viewLabel} with {recipient} for Read access."
                 : $"Revoked direct shared access to {viewLabel} for {recipient}.", result);

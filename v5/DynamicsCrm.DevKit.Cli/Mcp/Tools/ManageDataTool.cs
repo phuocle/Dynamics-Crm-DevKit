@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Data;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -17,6 +18,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "fields_json", "columns", "related_entity_name", "related_record_id", "relationship_name", "component_type"
         ];
+
+        private static readonly string[] RecordShareKeys = ["user_id", "team_id", "access_rights"];
+        private static readonly string[] RecordUnshareKeys = ["user_id", "team_id"];
 
         private static readonly string[] BulkKeys =
         [
@@ -47,9 +51,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Dataverse runtime data: single-record CRUD/associations/solutions, parallel bulk upsert, file/image columns, soft-deleted records (Recycle Bin), and realistic demo data.\n\n" +
+            "Manage Dataverse runtime data: single-record CRUD/associations/solutions/sharing, parallel bulk upsert, file/image columns, soft-deleted records (Recycle Bin), and realistic demo data.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'record': create | read | update | delete | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component\n" +
+            "- 'record': create | read | update | delete | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare\n" +
             "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 1000 rows)\n" +
             "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
             "- 'deleted': list (default) | detail | restore | status | turn — Recycle Bin / soft-deleted records\n" +
@@ -60,9 +64,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
             [Description("Action for the selected resource (e.g. 'create', 'update', 'delete', 'upsert', 'upload', 'list', 'restore', 'generate').")] string? action = null,
             [Description("Entity Display Name or logical name (e.g. 'Account' or 'account').")] string? entity_name = null,
-            [Description("Record GUID (required for record read/update/delete/associate/disassociate, file actions, deleted detail/restore).")] string? record_id = null,
+            [Description("Record GUID (required for record read/update/delete/associate/disassociate/share/unshare, file actions, deleted detail/restore).")] string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type}. bulk: {records_json, max_parallelism, bypass_custom_logic, key_fields}. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type}. For record share/unshare, use exactly one of {user_id, team_id}; share also accepts access_rights (array, defaults to Read). bulk: {records_json, max_parallelism, bypass_custom_logic, key_fields}. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -73,9 +77,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource is not ("record" or "bulk" or "file" or "deleted" or "demo"))
                 return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'record', 'bulk', 'file', 'deleted', 'demo'."));
 
+            var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
             var p = McpPayload.From(payload);
             var allowedKeys = normalizedResource switch
             {
+                "record" when normalizedAction == "share" => RecordShareKeys,
+                "record" when normalizedAction == "unshare" => RecordUnshareKeys,
                 "record" => RecordKeys,
                 "bulk" => BulkKeys,
                 "file" => FileKeys,
@@ -86,7 +93,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
+            if (normalizedResource == "record" && normalizedAction is ("share" or "unshare") && !string.IsNullOrWhiteSpace(solution_name))
+                return Task.FromResult(Error("solution_name is not supported for record share or unshare."));
             if (normalizedResource == "bulk" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "upsert")
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid action: 'upsert' (or omit action)."));
             if (normalizedResource == "demo" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "generate")
@@ -98,6 +106,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     return normalizedResource switch
                     {
+                        "record" when normalizedAction is "share" or "unshare" => RecordSharing.Apply(
+                            conn.OrgService, conn.Options, conn.Context, normalizedAction, entity_name, record_id,
+                            p.GetNullableString("user_id"), p.GetNullableString("team_id"), p.GetStringArray("access_rights")),
+
                         "record" => new ManageRecordTool(conn.OrgService, conn.Options, conn.Context).manage_record(
                             action ?? "",
                             entity_name ?? "",
