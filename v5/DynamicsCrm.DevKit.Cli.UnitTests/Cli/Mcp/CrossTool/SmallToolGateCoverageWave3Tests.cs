@@ -43,7 +43,10 @@ public sealed class SmallToolGateCoverageWave3Tests
             "docs://data_operations_guide",
             "docs://instructions_for_sql",
             "docs://instructions_for_manage_ribbon",
+            "docs://instructions_for_manage_command",
             "docs://instructions_for_manage_report",
+            "docs://instructions_for_manage_webresource",
+            "docs://instructions_for_manage_admin",
             "docs://instructions_for_manage_app",
             "docs://instructions_for_formxml",
             "docs://instructions_for_views",
@@ -57,6 +60,7 @@ public sealed class SmallToolGateCoverageWave3Tests
         foreach (var uri in uris)
         {
             var result = await tool.read_instruction(uri);
+            Assert.IsFalse(result.IsError ?? false, uri + " could not be read.");
             Assert.IsFalse(string.IsNullOrWhiteSpace(Text(result)), uri + " returned no content.");
         }
 

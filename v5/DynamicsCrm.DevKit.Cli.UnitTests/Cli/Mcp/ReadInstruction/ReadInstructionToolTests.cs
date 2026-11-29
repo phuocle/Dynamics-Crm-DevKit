@@ -30,19 +30,19 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
-    public async Task Catalog_EmptyName_ReturnsTenInstructionsAndFourSchemas()
+    public async Task Catalog_EmptyName_ReturnsTwelveInstructionsAndFourSchemas()
     {
         var result = await CallAsync();
 
         Assert.IsFalse(result.IsError ?? false);
         var text = ((TextContentBlock)result.Content[0]).Text;
         StringAssert.StartsWith(text, "[Success]");
-        StringAssert.Contains(text, "10 instruction(s)");
+        StringAssert.Contains(text, "12 instruction(s)");
         StringAssert.Contains(text, "4 schema(s)");
 
         var payload = Structured(result);
         Assert.AreEqual("catalog", payload["kind"]?.GetValue<string>());
-        Assert.AreEqual(10, EntryArray(payload, "instructions").Count);
+        Assert.AreEqual(12, EntryArray(payload, "instructions").Count);
         Assert.AreEqual(4, EntryArray(payload, "schemas").Count);
     }
 
@@ -81,6 +81,11 @@ public sealed class ReadInstructionToolTests
         var viewsRefs = views["referencedBy"] as JsonArray;
         Assert.IsNotNull(viewsRefs);
         Assert.IsTrue(viewsRefs.Any(n => n?.GetValue<string>() == "manage_ui"));
+
+        var adminRefs = EntryArray(Entry(instructions, "docs://instructions_for_manage_admin"), "referencedBy");
+        Assert.IsTrue(adminRefs.Any(n => n?.GetValue<string>() == "manage_admin"));
+        var webResourceRefs = EntryArray(Entry(instructions, "docs://instructions_for_manage_webresource"), "referencedBy");
+        Assert.IsTrue(webResourceRefs.Any(n => n?.GetValue<string>() == "manage_assets"));
 
         var schemas = EntryArray(payload, "schemas");
         var fetchxml = Entry(schemas, "schema://fetchxml");

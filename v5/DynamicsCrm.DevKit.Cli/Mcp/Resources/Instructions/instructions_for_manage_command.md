@@ -1,12 +1,35 @@
 > **Consolidated MCP Routing:** Modern Power Fx command bar operations use manage_commanding(resource='command', action=..., entity_name=..., id=..., solution_name=..., payload={location, app_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, items, flyout_command_id, scope, uniquename}).
 
-# Delete modern command bar commands with `manage_commanding(resource='command')`
+# Modern command bar commands with `manage_commanding(resource='command')`
+
+## Create
+
+```json
+{"resource":"command","action":"create","entity_name":"account","solution_name":"MySolution",
+ "payload":{"app_name":"Sales Hub","location":"form","label":"Review","onclick_type":"javascript",
+ "javascript_webresource":"prefix_/review.js","javascript_function":"Example.review","sequence":100}}
+```
+
+For create, `scope` defaults to `app` and requires `app_id` or `app_name`. For `table` scope supply `entity_name` and omit the app fields. For `global` scope omit both the entity and app fields.
+
+Locations are `form`, `main_grid`, `sub_grid`, `associated_grid`, `quick_form`, `global_header`, and `dashboard`. Click types are `none`, `javascript`, and `formula`.
+
+## Update
+
+```json
+{"resource":"command","action":"update","id":"11111111-1111-1111-1111-111111111111",
+ "payload":{"label":"Review account","tooltip_title":"Review","sequence":110}}
+```
+
+## Delete
 
 Use `manage_commanding(resource='command', action='delete')` to remove an unmanaged Dataverse `appaction`, including migrated and Enhanced Migrated commands. A real `appaction` GUID is sufficient. Use `action='list'` with the appropriate scope and `include_children=true`, or `action='detail'`, to inspect commands before deleting them.
 
-## Select the command
+```json
+{"resource":"command","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
+```
 
-`command_id` takes precedence. Without it, supply an exact `label` or `uniquename` and a `location`. If more than one record matches, use a GUID. Name lookup includes hidden and inactive records.
+Top-level `id` takes precedence. Without it, supply an exact `payload.label` or `payload.uniquename` and `payload.location`. If more than one record matches, use a GUID. Name lookup includes hidden and inactive records. Supply the scope and app selectors in `payload` and `entity_name` at the top level.
 
 | Scope | Selectors besides `label` or `uniquename` and `location` |
 | --- | --- |
@@ -16,24 +39,29 @@ Use `manage_commanding(resource='command', action='delete')` to remove an unmana
 
 When `scope` is omitted, the lookup selects `app` if an app is supplied, `table` if only a table is supplied, or `global` if neither is supplied. `origin` and `name_filter` are list filters and do not restrict deletion.
 
-```json
-{"action":"delete","command_id":"11111111-1111-1111-1111-111111111111"}
-```
-
-```json
-{"action":"delete","label":"My Command","entity_name":"account","location":"form","app_name":"Sales Hub"}
-```
-
-```json
-{"action":"delete","uniquename":"contoso_legacy_command","entity_name":"account","location":"main_grid","scope":"table"}
-```
-
-```json
-{"action":"delete","label":"Global Command","location":"global_header","scope":"global"}
-```
-
 ## Dependencies and publishing
 
 The tool checks the entire child tree, including flyout and split button groups. A managed target or child blocks deletion. Rules used only by the commands being deleted are removed first. Shared rules remain available to the other commands that use them. A managed rule that would need to be deleted also blocks the operation. The rule and command deletes run in one transaction, with children deleted before parents.
 
 After deletion, the tool publishes the table linked through `contextentity`, if present. If the publish fails, the response reports that the deletion succeeded and points to `manage_admin(resource='publish')` to retry publishing. The MCP server's dry-run mode previews the requested operation without reading, deleting, or publishing records.
+
+## Browse and change visibility
+
+- `list` accepts `entity_name` and payload filters `scope`, `location`, `app_name`, `origin`, `action_type`, and `name_filter`. Set `include_rules` or `include_children` to `true` to inspect related records. `max_records` is an integer.
+- `detail` accepts an appaction GUID in `id`, or `payload.label` with context (`entity_name`, `payload.location`, and optional `payload.scope`).
+- `hide` and `show` accept `id` or `payload.label` with `payload.location`. For app or table context, supply `entity_name`. For an app override, identify the app in `payload.app_id` or `payload.app_name`.
+
+## Flyout and split buttons
+
+```json
+{"resource":"command","action":"add_flyout","entity_name":"account",
+ "payload":{"app_name":"Sales Hub","location":"form","label":"Actions",
+ "items":[{"label":"Review","onclick_type":"javascript","javascript_webresource":"prefix_/review.js",
+ "javascript_function":"Example.review","sequence":"10000"}]}}
+```
+
+- `add_flyout` and `add_split_button` require app, table, location, label, and a non-empty `payload.items` array. For `add_split_button`, set the main click handler with the payload-level click fields.
+- Each item requires a string `label`. Optional item fields are strings too: `onclick_type`, `javascript_webresource`, `javascript_function`, and `sequence`. Payload-level `sequence` is an integer.
+- `update_flyout` and `update_split_button` use the container's `id` and payload metadata such as `label`, icons, tooltips, or `sequence`. A split button also accepts click fields.
+- `add_flyout_item` uses `payload.flyout_command_id`, `payload.label`, and optional click fields and integer `payload.sequence`. `remove_flyout_item` uses the child command's top-level `id`.
+- After flyout or split button changes, publish the affected table with `manage_admin(resource='publish', target=...)` if needed.

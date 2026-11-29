@@ -5,10 +5,12 @@
 
 Use `manage_ui(resource='app')` for model-driven app metadata, app navigation, and table, system view, form, chart, and dashboard membership.
 
+For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
+
 ## Golden Rules
 
-- Always read the app first with `manage_ui(resource='app', action='detail', app='...')` before changing metadata, navigation, or components.
-- Create requires `solution_name` and `display_name`.
+- Read the app with `manage_ui(resource='app', action='detail', name='...')` before changing metadata, navigation, or components.
+- Create requires `solution_name` and `payload.display_name`.
 - Create automatically creates a starter sitemap with an Account item so Dataverse app validation can pass.
 - After saving changes, `create`, `update`, `update_navigation`, `add_components`, `remove_components`, and `undo` attempt to publish the app automatically. `published: true` confirms success. If publishing fails after saving, the result includes `published: false`, a status ending in `_publish_failed`, and a `nextStep` for retrying publish. `no_changes` results skip publish.
 - `list`, `detail`, and `validate` omit `published` because they do not check the app's publication state.
@@ -29,32 +31,23 @@ Use `add_components` or `remove_components` with the app's display name, unique 
 `add_components` adds the table to the app if `entity_name` is supplied and the table is missing, including for tables outside the sitemap. Pass `entity_name` alone to add or remove the table component. With view, form, chart, or dashboard selectors, `remove_components` targets only the selected components.
 
 ```json
-{
-  "action": "add_components",
-  "app": "Sales Hub",
-  "entity_name": "account",
-  "view_ids": ["Active Accounts"],
-  "form_ids": ["Account"],
-  "chart_ids": ["Accounts by Industry"],
-  "dashboard_ids": ["Sales Activity Dashboard"]
-}
+{"resource":"app","action":"add_components","name":"Sales Hub","entity_name":"account",
+ "payload":{"view_ids":["Active Accounts"],"form_ids":["Account"],
+ "chart_ids":["Accounts by Industry"],"dashboard_ids":["Sales Activity Dashboard"]}}
 ```
 
 Use a GUID when a name is ambiguous. The actions use Dataverse's AddAppComponents and RemoveAppComponents messages to change explicit app membership. When a table has no explicit view or form selections, Dataverse can expose all of them by default.
 
 When a table in the app displays all its system charts by default, `remove_components` with `chart_ids` explicitly selects the remaining charts. The result lists the charts kept as explicit selections in `addedAppComponents` and the charts removed from display in `removedAppComponents`. New system charts for that table then need to be added to the app explicitly. Keep at least one chart selected, since an empty selection displays all the charts again.
 
-The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` as `operations` to `manage_ui(resource='app', action='undo', app='...')` to restore the memberships changed by that call. Earlier navigation backups still restore the sitemap.
+The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` in `payload.operations` with `action='undo'` to restore memberships changed by that call. Earlier navigation backups still restore the sitemap.
 
 ## Read Before Write Workflow
 
 1. Inspect the app:
 
 ```json
-{
-  "action": "detail",
-  "app": "Sales App"
-}
+{"resource":"app","action":"detail","name":"Sales App"}
 ```
 
 2. Apply metadata updates, component changes, or navigation operations.
@@ -64,23 +57,15 @@ The mutation reports `addedAppComponents`, `removedAppComponents`, and `publishe
 ## Create App
 
 ```json
-{
-  "action": "create",
-  "solution_name": "TESTMCP",
-  "display_name": "TEST MCP App",
-  "description": "Model-driven app for MCP testing"
-}
+{"resource":"app","action":"create","solution_name":"MySolution",
+ "payload":{"display_name":"Sales App","unique_name":"SalesApp","description":"Sales workspace"}}
 ```
 
 ## Update App Metadata
 
 ```json
-{
-  "action": "update",
-  "app": "TEST MCP App",
-  "description": "Updated description",
-  "icon_webresource": "v5_/icons/app.svg"
-}
+{"resource":"app","action":"update","name":"Sales App",
+ "payload":{"description":"Updated description","icon_webresource":"prefix_/icons/app.svg"}}
 ```
 
 ## Navigation Position Values
@@ -89,34 +74,15 @@ The mutation reports `addedAppComponents`, `removedAppComponents`, and `publishe
 
 ## Navigation Examples
 
-For `action='update_navigation'`, the `operations` argument is a string containing a non-empty JSON array. Serialize the example array once and pass the resulting text as `operations`; do not pass an array directly or double-serialize it. The MCP argument serializer escapes quotes when encoding the whole request.
+For `action='update_navigation'`, pass a non-empty array in `payload.operations`.
 
 ```json
-[
-  {
-    "action": "add_area",
-    "label": "Invoicing",
-    "id": "area_invoicing",
-    "show_groups": true,
-    "position": "last"
-  },
-  {
-    "action": "add_group",
-    "area": "Invoicing",
-    "label": "Transactions",
-    "id": "group_transactions",
-    "position": "last"
-  },
-  {
-    "action": "add_item",
-    "area": "Invoicing",
-    "group": "Transactions",
-    "entity": "v5_invoice",
-    "label": "Invoices",
-    "id": "sa_v5_invoice",
-    "position": "last"
-  }
-]
+{"resource":"app","action":"update_navigation","name":"Sales App",
+ "payload":{"operations":[
+   {"action":"add_area","label":"Invoicing","id":"area_invoicing","show_groups":true},
+   {"action":"add_group","area":"area_invoicing","label":"Transactions","id":"group_transactions"},
+   {"action":"add_item","area":"area_invoicing","group":"group_transactions","entity":"v5_invoice","label":"Invoices","id":"sa_v5_invoice"}
+ ]}}
 ```
 
 Add a URL, a system dashboard, and a web resource to an existing group:
@@ -191,9 +157,6 @@ Move item:
 Undo:
 
 ```json
-{
-  "action": "undo",
-  "app": "TEST MCP App",
-  "operations": ".devkit/manage_app/test_mcp_app/...app.json"
-}
+{"resource":"app","action":"undo","name":"Sales App",
+ "payload":{"operations":".devkit/manage_app/sales_app/...app.json"}}
 ```

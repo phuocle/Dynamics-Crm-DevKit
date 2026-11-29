@@ -3,7 +3,9 @@
 
 # Schema Tools Guide
 
-Reference for `manage_schema(resource='table')`, `manage_schema(resource='column')`, and `manage_schema(resource='relationship')`.
+Reference for `manage_schema(resource='table')`, `manage_schema(resource='column')`, `manage_schema(resource='relationship')`, and `manage_schema(resource='choice')`. Delete is available for relationships only.
+
+For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
 
 ## manage_schema(resource='table')
 
@@ -12,9 +14,14 @@ Reference for `manage_schema(resource='table')`, `manage_schema(resource='column
 - **logical_name** -- lowercase logical name with publisher prefix; identifies an existing table for UPDATE; optional CREATE override (must be the lowercase form of schema_name)
 - **schema_name** -- PascalCase schema name with publisher prefix; optional CREATE-only override of SchemaName (ignored on UPDATE)
 - If schema_name/logical_name are omitted on CREATE, SchemaName is auto-derived from display_name via DataverseNamer and the logical name derives from it.
-- Publisher prefix comes from solution_name (required for CREATE). There is NO entity_name parameter.
+- Publisher prefix comes from top-level `solution_name` (required for create). Use top-level `name` as the table selector.
 
 ### Create Mode
+```json
+{"resource":"table","action":"create","solution_name":"MySolution",
+ "payload":{"display_name":"Ticket","display_collection_name":"Tickets","schema_name":"prefix_Ticket","table_type":"Standard"}}
+```
+
 - display_name, display_collection_name, solution_name are REQUIRED
 - Optional schema_name and/or logical_name override the auto-derived names (must start with the publisher prefix)
 - With all required create inputs, only an exact logical name (case-insensitive) matches an existing table. An explicit match selects Update. A matching derived name is reported as a collision. Similar names do not prevent creation.
@@ -29,11 +36,18 @@ Reference for `manage_schema(resource='table')`, `manage_schema(resource='column
 | table_type | 'Standard' | 'Standard', 'Elastic' (Cosmos DB, limited charting), or 'Activity' (custom activity table) |
 | primary_attribute_name | auto-derived | From display_name |
 | primary_attribute_display_name | 'Name' | Display name of primary field |
+| primary_attribute_schema_name | auto-derived | String with the solution publisher prefix. |
+| primary_attribute_max_length | 100 | Integer, 1–850. |
 
 Use `table_type="Activity"` to create a custom activity table. It uses `User` ownership and the `Subject` primary column. Dataverse requires offline availability and a Notes relationship for a new activity table. Creation leaves the separate Activities relationship disabled and keeps mail merge disabled.
 
 ### Update Mode
-- Pass logical_name to identify the existing table
+```json
+{"resource":"table","action":"update","name":"prefix_ticket",
+ "payload":{"description":"Support tickets","is_audit_enabled":true}}
+```
+
+- Pass the table logical name as top-level `name` or `payload.logical_name`.
 - An exact logical name takes precedence. If a required create input is absent, lookup can fall back to a display name or partial match. Ambiguous matches require an exact logical name.
 - Only provided params are updated; omitted ones keep current values
 - Set `is_duplicate_detection_enabled` to `true` or `false` to toggle Duplicate Detection. Omit it or pass `null` to keep the current value.
@@ -48,6 +62,7 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 
 | Parameter | Dataverse setting |
 |---|---|
+| `is_quick_create_enabled` | Enable Quick Create. |
 | `is_access_teams_enabled` | Access Teams (`AutoCreateAccessTeams`) |
 | `is_document_management_enabled` | SharePoint document management (`IsDocumentManagementEnabled`) |
 | `is_onenote_integration_enabled` | OneNote (`IsOneNoteIntegrationEnabled`). Requires document management. |
@@ -68,12 +83,28 @@ The MCP server blocks enabling Change Tracking, Activities, Business Process Flo
 ### Post-Create Workflow
 1. `manage_schema(resource='table')` -- create entity
 2. `manage_schema(resource='column')` -- add columns
-3. `manage_ui(resource='form', action='update', operations=<JSON array serialized as a string>)` -- customize the form; see `docs://instructions_for_formxml`
-4. Check each tool's published status; use `manage_admin(resource='publish')` when publishing is still needed.
+3. Customize the form with `manage_ui(resource='form', action='update')` and a JSON array in `payload.operations`. See `docs://instructions_for_formxml`.
+4. Check each tool's published status. If publishing is needed, pass the table in `manage_admin(resource='publish', target=...)`.
 
 ---
 
 ## manage_schema(resource='column')
+
+### Create
+
+```json
+{"resource":"column","action":"create","entity_name":"prefix_ticket","solution_name":"MySolution",
+ "payload":{"display_name":"Priority","schema_name":"prefix_Priority","attribute_type":"picklist",
+ "options":[{"label":"Low","value":100000000},{"label":"Medium","value":100000001},{"label":"High","value":100000002}]}}
+```
+
+### Update
+
+```json
+{"resource":"column","action":"update","entity_name":"prefix_ticket","name":"prefix_priority",
+ "payload":{"add_options":[{"label":"Urgent","value":100000003}],
+ "update_options":[{"value":100000000,"label":"Very Low"}],"delete_options":[100000001]}}
+```
 
 ### Three-Field Name Model (same convention as manage_schema(resource='table'))
 - **display_name** -- human label (required for CREATE; mutable on UPDATE)
@@ -82,6 +113,8 @@ The MCP server blocks enabling Change Tracking, Activities, Business Process Flo
 - If schema_name/logical_name are omitted on CREATE, SchemaName is auto-derived from display_name via DataverseNamer and the logical name derives from it.
 - Publisher prefix comes from solution_name (required for CREATE); the column is added to that solution.
 - There is NO attribute_name parameter. The column's technical names come ONLY from logical_name / schema_name (or are auto-derived from display_name).
+
+Optional column payload fields include string `description` and booleans `is_audit_enabled`, `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). Use boolean `can_store_full_image` on image columns. For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. On supported column types, boolean `is_alternate_key` creates a single-column key when true and removes it on update when false.
 
 ### Attribute Type Matrix
 
@@ -159,17 +192,9 @@ bad pattern when the first record is saved):
 - In model-driven forms, set controls bound to autonumber columns read-only.
 
 Examples:
-- Create: manage_schema(resource='column', entity_name='devkit_ticket', attribute_type='string', display_name='Ticket Number', solution_name='all_in_one', auto_number_format='TKT-{SEQNUM:5}-{RANDSTRING:3}', auto_number_seed=10000)
-- Convert an existing Text column: manage_schema(resource='column', entity_name='devkit_ticket', logical_name='devkit_code', auto_number_format='CODE-{SEQNUM:6}')
+- Create: use `payload.attribute_type="string"`, `payload.auto_number_format="TKT-{SEQNUM:5}-{RANDSTRING:3}"`, and optionally an integer `payload.auto_number_seed`.
+- Convert an existing Text column: use its logical name as top-level `name` and pass the pattern in `payload.auto_number_format`.
 - inspect_metadata(resource='tables') shows the current pattern in `autoNumberFormat`.
-
-### Picklist Options Format (Create)
-JSON array: [{"label": "Low", "value": 100000000}, {"label": "Medium", "value": 100000001}, {"label": "High", "value": 100000002}]
-
-### Picklist Options (Update)
-- add_options: JSON array of options to add (same format as create)
-- update_options: JSON array of options to rename: [{"value": 100000000, "label": "Very Low"}]
-- delete_options: JSON array of integer values to remove: [100000002]
 
 ### Create-Only Properties (Cannot Change After Creation)
 - attribute_type -- type is permanently set
@@ -178,7 +203,7 @@ JSON array: [{"label": "Low", "value": 100000000}, {"label": "Medium", "value": 
 
 ### StatusType (statuscode) Options
 `statuscode` is a system attribute of type StatusType. Use `manage_schema(resource='column')` with
-`logical_name='statuscode'` and `add_options`/`update_options`/`delete_options`.
+top-level `name='statuscode'` and `payload.add_options`, `payload.update_options`, or `payload.delete_options`.
 
 Each option in `add_options` can include a `"state"` field (integer) that links the
 status to a `statecode` value (0=Active, 1=Inactive by default). Defaults to 0 if omitted.
@@ -196,6 +221,21 @@ delete_options: [100000001]
 
 Manage Dataverse System Charts (`savedqueryvisualization`).
 
+### Create
+
+```json
+{"resource":"chart","action":"create","entity_name":"account","name":"Accounts by Status",
+ "payload":{"chart_type":"Pie","group_by_column":"statecode","aggregate_column":"accountid",
+ "aggregate_type":"count","confirmed":false}}
+```
+
+### Update
+
+```json
+{"resource":"chart","action":"update","id":"11111111-1111-1111-1111-111111111111",
+ "payload":{"description":"Counts accounts by status"}}
+```
+
 ### Overview
 Charts are **not** bound to a View. FetchXML (`datadescription`) is built from the resolved entity logical name. No `view_name` parameter.
 
@@ -210,7 +250,7 @@ Column, Bar, Line, Pie, Doughnut (Donut), Funnel, Area, Bubble, Radar.
 ### User Interaction Pattern (Pie Chart Creation)
 Required from user (error if missing):
 1. `entity_name` (Display Name or logical name; resolved like other tools)
-2. `chart_name`
+2. Top-level `name` (chart name)
 
 Optional:
 - `chart_type` (default Pie; defaults to **Column** when `measures` has 2+ entries and `chart_type` is omitted)
@@ -220,22 +260,23 @@ Optional:
 - `measures` (multi-series: `column:aggregate_type[:label]; ...`, e.g. `estimatedvalue:sum:Revenue; importsequencenumber:count`. Mutually exclusive with `aggregate_column`/`aggregate_type`. Optional label becomes the series legend name. Pie/Doughnut/Funnel reject 2+ measures.)
 - `filter` (structured datadescription filter: `field op value; ...`; ops `=`, `!=`, `>`, `>=`, `<`, `<=`, `like`, `in` (comma list), `null`, `not-null`; e.g. `statecode=0; estimatedvalue>1000000`)
 - `solution_name` (optional; null-check before add)
+- `payload.presentationdescription` (custom presentation XML string for create/update).
+- Boolean `payload.validate` (create/update XML validation) and `payload.publish` (publish after writes) default to true. For deferred publishing, set `publish=false` and publish the affected table separately.
 
 Workflow:
-1. Call `manage_ui(resource='chart', action='create', entity_name=..., chart_name=..., ...)` with `confirmed=false` (default).
+1. Call `manage_ui(resource='chart', action='create', entity_name=..., name=...)` with `payload.confirmed=false` (default).
 2. Tool returns `status=needs_confirmation` + full proposed plan (including defaults) — for Pie, and for **any** create with `measures` or `filter`. **Do not create yet.**
 3. Show the plan to the user. If they want different category/legend, re-call with updated fields and `confirmed=false` again.
-4. After user approves, re-call the same create with `confirmed=true`.
+4. After user approves, re-call the same create with `payload.confirmed=true`.
 5. Tool builds entity-based aggregate FetchXML, presentation XML, creates chart, adds to solution when `solution_name` is non-empty, and publishes.
 
 ### Actions
 - `list`: List system charts for an entity (`entity_name`).
-- `detail`: Get the full chart definition by `chart_id` or `chart_name`. For `detail`, `update`, and `set_default`, supply `entity_name` to scope a name lookup. If multiple charts match, use `chart_id`.
-- `create`: Create a system chart (`entity_name`, `chart_name`, optional `chart_type`/`group_by_column`/`aggregate_column`/`aggregate_type`/`measures`/`filter`/`solution_name`, `confirmed` for pie or any create with `measures`/`filter`).
-- `update`: Update the chart type, data fields, or description by `chart_id` or `chart_name`. For a description-only edit, omit `aggregate_type` and the other chart configuration fields to preserve both XML definitions.
-- `rename`: Change chart display name.
-- `set_default`: Set a system chart as the default chart for an entity.
-- `undo`: Pass the `.chart.json` backup path as `presentationdescription`. If you supply `chart_id`, it must match the ID in the backup. Undo restores both XML definitions and the saved description. Older backups without a description field leave the current description intact.
+- `detail`: Get the full chart definition by `id` or `name`. For `detail`, `update`, and `set_default`, supply `entity_name` to scope a name lookup. If multiple charts match, use `id`.
+- `update`: Update the chart type, data fields, or description. For a description-only edit, omit `aggregate_type` and the other chart configuration fields to preserve both XML definitions.
+- `rename`: Pass the chart GUID in `id` and its new display name in `name`.
+- `set_default`: Pass the chart GUID in `id` or use `entity_name` and the chart's `name`.
+- `undo`: Pass the `.chart.json` backup path as `payload.presentationdescription`. If you supply `id`, it must match the ID in the backup. Undo restores both XML definitions and the saved description. Older backups without a description field leave the current description intact.
 
 ---
 
@@ -245,14 +286,45 @@ Workflow:
 
 | Action | Required Params | Description |
 |--------|----------------|-------------|
-| create_1n | referenced_entity, referencing_entity | Create 1:N + lookup column |
-| create_nn | entity1, entity2 | Create N:N + intersect entity |
-| update | relationship_name | Update cascade/menu config |
-| delete | relationship_name | Delete relationship |
-| add_target | entity_name, attribute_name, referenced_entity | Add target to polymorphic lookup |
+| create_1n | solution_name, referenced_entity, referencing_entity | Create 1:N + lookup column |
+| create_nn | solution_name, entity1, entity2 | Create N:N + intersect entity |
+| update | name | Update cascade/menu config |
+| delete | name | Delete relationship |
+| add_target | solution_name, entity_name, attribute_name, referenced_entity | Add target to polymorphic lookup |
 | remove_target | entity_name, attribute_name, referenced_entity | Remove target (DATA LOSS!) |
 
+Top-level `name` takes precedence over `payload.relationship_name`. On `create_nn`, `payload.intersect_entity_name` is an optional string.
+
+### Create 1:N
+
+```json
+{"resource":"relationship","action":"create_1n","name":"prefix_account_ticket","solution_name":"MySolution",
+ "payload":{"referenced_entity":"account","referencing_entity":"prefix_ticket","attribute_name":"prefix_accountid","lookup_display_name":"Account"}}
+```
+
+### Create N:N
+
+```json
+{"resource":"relationship","action":"create_nn","name":"prefix_contact_ticket","solution_name":"MySolution",
+ "payload":{"entity1":"contact","entity2":"prefix_ticket"}}
+```
+
+### Update
+
+```json
+{"resource":"relationship","action":"update","name":"prefix_account_ticket",
+ "payload":{"cascade_delete":"Restrict","menu_order":10000}}
+```
+
+### Delete
+
+```json
+{"resource":"relationship","action":"delete","name":"prefix_account_ticket"}
+```
+
 ### Cascade Presets
+
+Set `payload.cascade_preset` on `create_1n`, 1:N `update`, or `add_target`. You can also set individual overrides.
 
 | Preset | Assign | Delete | Merge | Reparent | Share | Unshare |
 |--------|--------|--------|-------|----------|-------|---------|
@@ -261,7 +333,7 @@ Workflow:
 | ReferentialRestrictDelete | NoCascade | Restrict | NoCascade | NoCascade | NoCascade | NoCascade |
 
 ### Cascade Types (Individual Overrides)
-Cascade, Active, UserOwned, NoCascade, RemoveLink, Restrict
+Use `cascade_assign`, `cascade_delete`, `cascade_merge`, `cascade_reparent`, `cascade_share`, and `cascade_unshare` in `payload`. Supported values depend on the operation and include `Cascade`, `Active`, `UserOwned`, `NoCascade`, `RemoveLink`, and `Restrict`.
 
 ### Menu Configuration
 - menu_behavior: 'UseCollectionName' (default), 'UseLabel', 'DoNotDisplay'
@@ -279,3 +351,29 @@ Cascade, Active, UserOwned, NoCascade, RemoveLink, Restrict
 - add_target: Creates a new 1:N relationship pointing existing lookup to a new target entity
 - remove_target: Deletes the relationship AND ALL DATA stored in that lookup target
 - Only polymorphic lookups support add_target/remove_target -- regular lookups will error
+- Both use top-level `entity_name` and string fields `payload.attribute_name` and `payload.referenced_entity`.
+
+## manage_schema(resource='choice')
+
+Global choice options are strings. Local column picklist options use the arrays shown above.
+
+For `list`, pass an optional contains filter in `payload.filter`. For `detail`, use top-level `name` or `payload.optionset_name` to select the choice.
+
+### Create
+
+```json
+{"resource":"choice","action":"create","name":"prefix_reviewstate","solution_name":"MySolution",
+ "payload":{"display_name":"Review State","options":"Draft;Ready;Closed","option_colors":"Draft:#808080"}}
+```
+
+### Update
+
+```json
+{"resource":"choice","action":"update","name":"prefix_reviewstate","solution_name":"MySolution",
+ "payload":{"add_options":"On Hold","update_options":"Ready:Approved","remove_options":"Closed",
+ "option_colors":"Approved:#008000"}}
+```
+
+Use `Label;Label` or `value:label` entries for `options` and `add_options`. Label-only additions require `solution_name`. Use `Old:New;Old:New` for `update_options`, comma-separated labels or numeric values for `remove_options`, and semicolon-separated `label:#RRGGBB` or `value:#RRGGBB` entries for `option_colors`.
+
+`payload.description` is an optional string on create or update.

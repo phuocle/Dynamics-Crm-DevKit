@@ -4,7 +4,7 @@
 # FormXML Manipulation Rules
 
 ## CRITICAL: Backup Before Modifying an Existing Form
-- ALWAYS retrieve the current FormXML using manage_ui(resource='form') with action='detail' and the specific form_id FIRST
+- Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
 - `manage_ui(resource='form')` automatically saves the current FormXML before update or rename and returns `backupPath`. Keep that path for rollback.
 - Backup file naming (manage_ui(resource='form') update/rename auto-backup): {form_id}_{yyyyMMddHHmmss}.formxml.json
   Example: 8448b78f8f42e61180ff001dd8a1c3f9_20260329180000.formxml.json
@@ -12,9 +12,9 @@
 - A corrupted FormXML can break the entire entity form -- without backup, you must restore the environment
 
 ## Rollback Procedure (If Form Breaks)
-1. Call `manage_ui(resource='form', action='undo', entity_name='...', form_id='...', formxml='<backupPath>')` using the backup path returned by the update or rename.
+1. Call `manage_ui(resource='form', action='undo', entity_name='...', id='...', payload={formxml:'<backupPath>'})` using the backup path returned by the update or rename.
 2. Check the result's publish status and verify the form loads correctly.
-- Undo restores FormXML; to restore a changed form name, use `manage_ui(resource='form', action='rename', ...)` separately.
+- Undo restores FormXML. Use `rename` with the form `id`, `entity_name`, and the desired top-level `name` to restore a previous name.
 
 ## CRITICAL: Verify Field Names Before Modifying Forms
 - Before adding ANY field to a form, you MUST call `inspect_metadata(resource='tables')` first to verify the field's logical name exists on the entity.
@@ -23,42 +23,37 @@
 - If the field does not exist, inform the user and list similar fields as suggestions.
 
 ## Before Making Changes
-- When editing an existing form, read its FormXML using manage_ui(resource='form') with action='detail' and the specific form_id
+- When editing an existing form, read its FormXML using `manage_ui(resource='form', action='detail', id=...)`.
 - Understand the existing structure before modifying
 - Validate changes against schema://formxml XSD before writing
 
 ## Create a Quick Create Form
 
-1. Read the source Quick Create form with `manage_ui(resource='form', action='detail', entity_name=..., form_id=...)` in the source environment.
-2. In the target environment, call `manage_ui(resource='form', action='create', entity_name=..., form_type=7, form_name=..., formxml=...)`. Pass the source `formXml` or a path to a FormXML file.
+1. Read the source Quick Create form with `manage_ui(resource='form', action='detail', entity_name=..., id=...)` in the source environment.
+2. In the target environment, supply the target table and form name. Pass the source `formXml` or a FormXML file path in `payload.formxml`.
 3. Use the returned `formId` to inspect the new form. If `status` is `created_publish_failed`, publish the target table with `manage_admin(resource='publish')`.
+
+```json
+{"resource":"form","action":"create","entity_name":"account","name":"Account Quick Create",
+ "solution_name":"MySolution","payload":{"form_type":7,"formxml":"C:/customizations/account-quick-create.xml"}}
+```
 
 The target table and the fields and web resources referenced by the form must already exist. Enable Quick Create on the target table to use the form in the app.
 
 ## System Dashboards
 
-Call `manage_ui(resource='form', action='list', form_type=0)` with `entity_name` omitted to discover system dashboard IDs. Use `form_name` to filter by a substring and `include_formxml=true` to include the XML in each matching entry.
+Call `manage_ui(resource='form', action='list', payload={form_type:0})` with `entity_name` omitted to discover system dashboard IDs. Filter by top-level `name` and set `payload.include_formxml=true` to include the XML in each entry.
 
-Call `manage_ui(resource='form', action='detail', form_type=0, form_id=...)` to inspect one dashboard. You can pass `form_name` instead when the substring identifies a single dashboard. If several match, use a candidate `formId` from the response.
+Call `manage_ui(resource='form', action='detail', id=..., payload={form_type:0})` to inspect one dashboard. Use top-level `name` when the substring identifies a single dashboard. If several match, use a candidate `formId` from the response.
 
-Create an organization-owned dashboard with `form_type=0` and omit `entity_name`. Supply a dashboard FormXML file or inline XML with a `<form>` root. For dashboard layout examples, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
+For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
 
-```json
-{
-  "action": "create",
-  "form_type": 0,
-  "form_name": "Sales Overview",
-  "formxml": "C:/customizations/sales-overview.xml",
-  "solution_name": "sales_customizations"
-}
-```
+To replace dashboard FormXML, call `update` with the dashboard `id`, `payload.form_type=0`, and the complete XML or file path in `payload.formxml`. Update saves a backup under `.devkit/manage_form/dashboard/`. Restore it with `action='undo'`, the same `id`, and the returned `backupPath` in `payload.formxml`.
 
-To replace the FormXML, call `manage_ui(resource='form', action='update', form_type=0, form_id=..., formxml=...)` with the complete XML or its file path. Update saves a backup under `.devkit/manage_form/dashboard/`. Restore it with `action='undo'`, the same `form_id`, and the returned `backupPath` as `formxml`.
-
-Create and update validate against `schema://formxml` and publish the dashboard by GUID. Optionally supply `solution_name` on either action to add the dashboard to that solution. Check `published` and `isAddToSolution` when a solution is supplied. If publish fails, call `manage_admin(resource='publish', dashboards='<formId>')`.
+Create and update validate against `schema://formxml` and publish the dashboard by GUID. Optionally supply `solution_name` on either action to add the dashboard to that solution. Check `published` and `isAddToSolution` when a solution is supplied. If publish fails, call `manage_admin(resource='publish', payload={dashboards:'<formId>'})`.
 
 ## Operation JSON Contract
-Call `manage_ui(resource='form')` with tool-level `action='update'`. Inside the `operations` JSON array, each operation object uses:
+Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the JSON array in `payload.operations`. Each operation object uses:
 
 | Field | Meaning | Example |
 |-------|---------|---------|
@@ -68,30 +63,10 @@ Call `manage_ui(resource='form')` with tool-level `action='update'`. Inside the 
 Do not put verbs like `"add"` or `"remove"` in operation `action`.
 
 ```json
-[
-  { "action": "manage_subgrid", "manage_action": "add", "label": "Invoice Lines" }
-]
+{"resource":"form","action":"update","entity_name":"account","id":"11111111-1111-1111-1111-111111111111",
+ "payload":{"operations":[{"action":"manage_tab","manage_action":"add","label":"Details",
+ "sections":[{"label":"Summary"}]}]}}
 ```
-
-## `operations` is a string containing a JSON array
-This tool declares `operations` as a string. Serialize the operation array once and pass the resulting text as that argument. When encoding the complete MCP arguments object as JSON, its serializer escapes inner quotes on the wire; do not add literal backslashes to the string value or serialize it twice. MCP can support array parameters, but this particular parameter is a string.
-
-How to build it:
-1. Write the operations as a normal JSON array first.
-2. Serialize it to a string (`JSON.stringify` in JavaScript, `JsonSerializer.Serialize` in C#, `json.dumps` in Python).
-3. Pass that string to the `operations` parameter.
-
-Example — the array you want:
-```json
-[
-  { "action": "manage_tab", "manage_action": "add", "label": "Main" }
-]
-```
-Example complete tool arguments as JSON (the backslashes are JSON syntax, not characters to add to the string value):
-```json
-{"action":"update","entity_name":"account","form_id":"<form GUID>","operations":"[{\"action\":\"manage_tab\",\"manage_action\":\"add\",\"label\":\"Main\"}]"}
-```
-The parsed `operations` value is the array text beginning with `[` and containing ordinary double quotes.
 
 ## Naming Conventions
 - Tab names: `tab_$label` (lowercase, no spaces/special chars)
@@ -161,17 +136,7 @@ Both forms are equivalent. Use whichever is clearer in context.
 
 If the reference name is not found, the operation throws an error listing all available names — it never silently falls back to appending at the end.
 
-### Examples
-```json
-{ "action": "manage_tab", "manage_action": "add", "label": "Lines",
-  "position": "before:tab_administrator" }
-
-{ "action": "manage_tab", "manage_action": "add", "label": "Lines",
-  "position": "before", "reference_tab": "tab_administrator" }
-
-{ "action": "manage_tab", "manage_action": "move",
-  "tab": "tab_lines", "position": "before:tab_administrator" }
-```
+To add a tab before `tab_administrator`, set `position` to `before:tab_administrator` or set `position` to `before` and `reference_tab` to `tab_administrator`. To move an existing tab instead, set `manage_action` to `move` and supply its name in `tab`.
 
 ## Structure Reference
 ```
@@ -339,7 +304,7 @@ When you disable the view picker or change the default view while the picker is 
 
 1. Call `inspect_metadata(resource='custom_controls')` in the form's environment. Filter by `name` with `name_match` set to `contains`, `prefix`, or `exact`. Use `kind=field` with a compatible `data_type` such as `SingleLine.Text`, or `kind=dataset` to find subgrid controls. Read the properties, dataset name, and property sets returned from the manifest.
 2. Call `manage_ui(resource='form', action="detail")` to find the exact target `control_id` in the form. You may use `field` alone if it appears once. For a repeated field, supply the selected instance's `control_id`. A subgrid always requires `control_id`.
-3. Pass the operations as a serialized JSON array to `manage_ui(resource='form', action="update")` with the entity and form GUID. Use the registered `name` from discovery as `custom_control_name`.
+3. Call `manage_ui(resource='form', action='update')` with `entity_name`, the form GUID in `id`, and the array in `payload.operations`. Use the registered `name` from discovery as `custom_control_name`.
 
 FormXML uses `0` for Phone, `1` for Tablet, and `2` for Web. These numbers are specific to FormXML. When a binding is active, clients without a selected PCF use an explicit default control entry.
 
@@ -384,7 +349,7 @@ The usual backup, dry-run, publish, and undo flow applies to all three operation
 
 ## Related Navigation
 
-Call `manage_ui(resource='form', action='navigation_list', entity_name='account', form_id='<form GUID>')` and use the `navigation` array in `structuredContent` to show the current items for confirmation before making changes. Each entry has `id`, `type` (`relationship` or `system`), `relationshipName`, `label`, `area`, `sequence`, and `visible`. `relationshipName` is null for system entries. `area` and `sequence` can be null when neither metadata nor FormXML supplies a value.
+Call `manage_ui(resource='form', action='navigation_list', entity_name='account', id='<form GUID>')` and use the `navigation` array in `structuredContent` to show the current items for confirmation before making changes. Each entry has `id`, `type` (`relationship` or `system`), `relationshipName`, `label`, `area`, `sequence`, and `visible`. `relationshipName` is null for system entries. `area` and `sequence` can be null when neither metadata nor FormXML supplies a value.
 
 The list combines relationship menu settings, available built-in items, and the form's explicit `Navigation/NavBar` items. FormXML overrides take precedence. Inherited relationships use the table-side menu settings, with `Details` mapped to `Info` and the menu order used as the sequence. The `<entity>_connection1` relationship uses `navConnections`. Built-in entries include `navAudit`, `navAsyncOperations`, `navProcessSessions`, and `navSPDocuments` when supported by the entity metadata. Record access and app settings can also affect what users see in the app.
 

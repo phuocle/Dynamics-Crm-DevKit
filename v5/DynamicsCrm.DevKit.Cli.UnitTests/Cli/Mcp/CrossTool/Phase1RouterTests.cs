@@ -488,11 +488,11 @@ public sealed class Phase1RouterTests
         var tool = new ReadInstructionTool();
         var listing = await tool.read_instruction(name: null);
         Assert.IsFalse(listing.IsError == true, Text(listing));
-        StringAssert.Contains(Text(listing), "10 instruction(s) (docs://) and 4 schema(s) (schema://)");
+        StringAssert.Contains(Text(listing), "12 instruction(s) (docs://) and 4 schema(s) (schema://)");
 
         var unknown = await tool.read_instruction(name: "docs://does_not_exist");
         Assert.IsTrue(unknown.IsError == true);
-        StringAssert.Contains(Text(unknown), "14 available resources (10 docs:// instructions, 4 schema:// schemas)");
+        StringAssert.Contains(Text(unknown), "16 available resources (12 docs:// instructions, 4 schema:// schemas)");
 
         var guide = await tool.read_instruction(name: "docs://data_operations_guide");
         Assert.IsFalse(guide.IsError == true, Text(guide));

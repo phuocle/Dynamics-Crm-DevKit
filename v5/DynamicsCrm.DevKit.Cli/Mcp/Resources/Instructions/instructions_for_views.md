@@ -8,20 +8,27 @@
 - A broken FetchXML hides ALL data from users. A broken LayoutXML crashes the grid — without backup you may need to restore the entire environment.
 
 ## Rollback (If View Breaks)
-1. Call manage_ui(resource='view') action='undo' with view_id + fetchxml=<.fetchxml.xml path> AND layoutxml=<.layoutxml.xml path> — BOTH files of one backup pair from the update/rename response (fetchXmlBackupPath + layoutXmlBackupPath)
+1. Call `manage_ui(resource='view', action='undo', id=...)` with `payload.fetchxml` and `payload.layoutxml` set to both paths from one backup pair (fetchXmlBackupPath and layoutXmlBackupPath).
 2. The tool reads both backups, validates them, restores both fields, and publishes. It saves a new backup pair before restoring. The FetchXML validator accepts Dataverse's `savedqueryid` on `<fetch>` and validates `distinct` as a boolean.
 3. To revert a description change, call `update` with the previous description. The XML backups cover FetchXML and LayoutXML.
 
 ## System View Names
 
-- `create` and `rename` accept a name already used by another system view on the same table. A create returns a new `viewId`, and a rename changes the view identified by `view_id`.
-- Use `list` to find views that share a name, then pass the intended `view_id` in your next call. Each system view has its own `savedqueryid`.
+```json
+{"resource":"view","action":"create","entity_name":"account","name":"Account Directory",
+ "payload":{"fetchxml":"<fetch><entity name='account'><attribute name='name'/></entity></fetch>"}}
+```
+
+- `create` and `rename` accept a name already used by another system view on the same table. A create returns a new `viewId`, and a rename changes the view identified by `id`.
+- Use `list` to find views that share a name, then pass the intended `id` in your next call. Each system view has its own `savedqueryid`.
 - List summaries include `modifiedOn` when Dataverse returns a modification timestamp for the view.
+- Use top-level `entity_name` for all view actions. For `list` and `detail`, set `payload.is_personal_view=true` to inspect personal views or `payload.include_layoutjson=true` to include grid JSON in the text result when available.
+- For `rename`, pass the view GUID as `id` and the new display name as `name`. For `set_default`, pass a public system view's `id` or unique `name`.
 
 ## System View Description and Solution Membership
 
-- Pass `description` on `create` or `update` to write the system view's description. Omitting it or passing `null` on `update` keeps the current description. Pass an empty string to remove the description.
-- For a description-only edit, call `update` with `entity_name`, `view_id` (or a unique `view_name`), and `description`. You can also include `description` with a FetchXML rebuild or a cell patch.
+- Pass `payload.description` on `create` or `update` to write the system view's description. Omitting it or passing `null` on `update` keeps the current description. Pass an empty string to remove the description.
+- For a description-only edit, call `update` with `entity_name`, `id` (or a unique `name`), and `payload.description`. You can also include it with a FetchXML rebuild or a cell patch.
 - Pass `solution_name` on `create`, `update`, `rename`, or `set_default` to add the system view to an unmanaged solution. Use the solution display name or unique name. The tool adds the view as component type 26 using `AddSolutionComponentRequest`.
 - To add an existing view to a solution, call `update` with the view identifier and `solution_name`. Add it to a model-driven app separately with `manage_ui(resource='app', action='add_components')`.
 - Check `isAddToSolution` for the result and `addToSolutionMethod` for the method used. If the add request fails, `addToSolutionWarning` describes the failure and any changes to the view have already been saved. A dry run previews the request and reports `isAddToSolution: false`.
@@ -124,16 +131,12 @@ function displayIconTooltip(rowData, userLCID) {
 ### Cell Attribute Patching (cell_updates_json)
 Use `cell_updates_json` with `action='update'` to patch cell attributes on the current layout, or combine it with `fetchxml` to patch the regenerated layout. `layoutxml` is reserved for the backup path used by `undo`.
 
-To add a column and set its width in one call, pass the complete FetchXML and a serialized JSON array:
+To add a column and set its width in one call, pass the complete FetchXML string and the cell patch array in `payload`.
 
 ```json
-{
-  "action": "update",
-  "entity_name": "account",
-  "view_name": "Active Accounts",
-  "fetchxml": "<fetch><entity name='account'><attribute name='name'/><attribute name='telephone1'/><filter><condition attribute='statecode' operator='eq' value='0'/></filter></entity></fetch>",
-  "cell_updates_json": "[{\"cell_name\":\"telephone1\",\"set_attributes\":{\"width\":\"125\"}}]"
-}
+{"resource":"view","action":"update","entity_name":"account","name":"Account Directory",
+ "payload":{"fetchxml":"<fetch><entity name='account'><attribute name='name'/><attribute name='telephone1'/></entity></fetch>",
+ "cell_updates_json":[{"cell_name":"telephone1","set_attributes":{"width":"125"}}]}}
 ```
 
 The following cell patch sets a custom icon:

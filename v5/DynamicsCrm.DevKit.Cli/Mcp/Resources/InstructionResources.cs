@@ -28,9 +28,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
         [McpServerResource(
             MimeType = "text/markdown",
             Name = "instructions_for_manage_command",
-            Title = "Instructions for deleting modern command bar appactions",
+            Title = "Instructions for modern command bar appactions",
             UriTemplate = "docs://instructions_for_manage_command"),
-        Description("Delete inputs, examples, and dependency handling for manage_commanding(resource='command').")]
+        Description("Create, update, and delete examples and dependency handling for manage_commanding(resource='command').")]
         public static string ManageCommandInstructions() => ReadInstruction("instructions_for_manage_command.md");
 
         [McpServerResource(
@@ -40,6 +40,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
             UriTemplate = "docs://instructions_for_manage_report"),
         Description("Local RDL and dataset workflows, FetchXML support, and Dataverse report deployment for manage_assets(resource='report').")]
         public static string ManageReportInstructions() => ReadInstruction("instructions_for_manage_report.md");
+
+        [McpServerResource(
+            MimeType = "text/markdown",
+            Name = "instructions_for_manage_webresource",
+            Title = "Instructions for Dataverse web resources",
+            UriTemplate = "docs://instructions_for_manage_webresource"),
+        Description("Create, update, and delete payload examples for manage_assets(resource='webresource').")]
+        public static string ManageWebResourceInstructions() => ReadInstruction("instructions_for_manage_webresource.md");
+
+        [McpServerResource(
+            MimeType = "text/markdown",
+            Name = "instructions_for_manage_admin",
+            Title = "Instructions for roles, environment variables, and publishing",
+            UriTemplate = "docs://instructions_for_manage_admin"),
+        Description("Payload examples for manage_admin roles and environment variables, plus publish inputs.")]
+        public static string ManageAdminInstructions() => ReadInstruction("instructions_for_manage_admin.md");
 
         [McpServerResource(
             MimeType = "text/markdown",
@@ -97,8 +113,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
             Title = "Guide for server-side logic tools (plugins, workflows, flows, BPFs, business rules, custom APIs)",
             UriTemplate = "docs://server_logic_guide"),
         Description(
-            "Filtering patterns, list/detail modes, and entity scoping for server-logic tools. " +
-            "Read when selecting list/detail modes or filters for these tools.")]
+            "Custom API mutation payload examples, filtering patterns, list/detail modes, and entity scoping for server-logic tools.")]
         public static string ServerLogicGuide() => ReadInstruction("server_logic_guide.md");
 
         [McpServerResource(

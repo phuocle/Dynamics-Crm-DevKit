@@ -48,7 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES & ACTIONS:\n" +
             "- 'form': list | detail | navigation_list | create | update | rename | undo (read docs://instructions_for_formxml & schema://formxml)\n" +
             "- 'view': list | detail | create | update | rename | set_default | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
-            "- 'chart': list | detail | create | update | rename | set_default | undo\n" +
+            "- 'chart': list | detail | create | update | rename | set_default | undo (read docs://schema_tools_guide for chart examples)\n" +
             "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
             "Also see docs://schema_tools_guide. For buttons/command bars use manage_commanding.")]
         public Task<CallToolResult> InvokeAsync(

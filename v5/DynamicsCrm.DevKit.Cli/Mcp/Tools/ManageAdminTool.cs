@@ -44,12 +44,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'role': list | detail | user | assign | unassign | create | update | delete | copy | restore\n" +
             "- 'env_var': list | detail | create | update | delete | clear\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
-            "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
+            "Read docs://instructions_for_manage_admin for payload examples. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'env_var', or 'publish'.")] string? resource = null,
             [Description("Action: role='list'|'detail'|'user'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; publish='publish' (default).")] string? action = null,
-            [Description("Primary target: role_id (GUID/name) for role, variable_name for env_var, or comma-separated entities for publish (empty with no payload targets = PublishAll).")] string? target = null,
+            [Description("Primary target: role GUID (or name for role detail), variable_name for env_var, or comma-separated entities for publish (empty with no payload targets = PublishAll).")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
             [Description("Resource-specific JSON object. role: {user_id, team_id, role_id, role_name, business_unit_id, privileges, backup_path, max_records}. env_var: {variable_name, display_name, type, default_value, value, description, max_records}. publish: {entities, optionset_names, include_ribbons, dashboards, webresources, include_global_optionset, include_sitemap, appmodules}.")] JsonObject? payload = null,

@@ -5,7 +5,15 @@
 
 Use `manage_commanding(resource='ribbon')` for classic ribbon customizations; `manage_commanding(resource='command')` manages modern appaction commands. First use `buttons` or `detail` for the entity to inspect existing controls and obtain IDs. Verify JS and image web resources with `manage_assets(resource='webresource')`. Do not invent IDs, names, functions, or operation fields.
 
-For mutations call `manage_commanding(resource='ribbon', action='update', entity_name='...', operations=...)`. `operations` is a **string containing a non-empty JSON array**, not an array passed directly as the parameter. Serialize the array once when constructing the tool arguments. Each array element has its own `action`; do not confuse it with the tool-level `action`. JSON property names below are case-sensitive. Operations execute in array order.
+Use tool-level `action='update'` and a non-empty JSON array in `payload.operations`. Each operation has its own `action`. JSON property names below are case-sensitive. Operations execute in array order.
+
+```json
+{"resource":"ribbon","action":"update","entity_name":"account",
+ "payload":{"operations":[{"action":"add_flyout_static","surface":"main_grid","label":"Actions",
+ "items":[{"label":"Review","library":"prefix_/review.js","function":"Example.review",
+ "enable_library":"prefix_/review.js","enable_function":"Example.canReview",
+ "dependency_libraries":["prefix_/shared.js"]}]}]}}
+```
 
 ## Operation contract
 
@@ -25,19 +33,4 @@ Set `dependency_libraries` to an ordered array of existing JavaScript web resour
 
 On updates, supplying `dependency_libraries` replaces the current preload list. Omit the field to keep that list, or supply `[]` to clear it.
 
-Example array to serialize into `operations`:
-
-```json
-[
-  {"action":"add_button","surface":"sub_grid","label":"Review","library":"example_/review.js","function":"Example.review","enable_library":"example_/review.js","enable_function":"Example.canReview","dependency_libraries":["example_/lib/shared.js","$webresource:example_/lib/devkit.js"],"selection_min":1,"selection_max":1},
-  {"action":"hide_button","button_id":"<existing button ID from buttons>"}
-]
-```
-
-Example flyout array (serialize before passing as `operations`):
-
-```json
-[{"action":"add_flyout_static","surface":"main_grid","label":"Actions","items":[{"label":"Review","library":"example_/review.js","function":"Example.review","enable_library":"example_/review.js","enable_function":"Example.canReview","dependency_libraries":["example_/lib/shared.js"]}]}]
-```
-
-The tool validates, backs up, imports, then starts PublishAll asynchronously. Follow the returned wait/poll instructions using `inspect_diagnostics(resource='system_jobs')`; do not read back with `buttons` or `detail` while publish is pending. The result's `backupPath` can be passed as `ribbonxml` to `action='undo'`. The advanced `ribbonxml` update input accepts inline RibbonDiffXml or a file path and preserves existing elements absent from the supplied patch; `operations` takes precedence when both are supplied.
+The tool validates, backs up, imports, then starts PublishAll asynchronously. Follow the returned wait/poll instructions using `inspect_diagnostics(resource='system_jobs')` before reading back with `buttons` or `detail`. Pass the returned `backupPath` in `payload.ribbonxml` for `action='undo'`. On update, `payload.ribbonxml` accepts inline RibbonDiffXml or a file path and preserves existing elements absent from the patch. `payload.operations` takes precedence when both are supplied.

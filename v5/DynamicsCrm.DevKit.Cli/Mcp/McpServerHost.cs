@@ -40,7 +40,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         {
             [nameof(Tools.QueryDataTool)] = new[] { "instructions_for_sql" },
             [nameof(Tools.ManageCommandingTool)] = new[] { "instructions_for_manage_ribbon", "instructions_for_manage_command" },
-            [nameof(Tools.ManageAssetsTool)] = new[] { "instructions_for_manage_report" },
+            [nameof(Tools.ManageAssetsTool)] = new[] { "instructions_for_manage_report", "instructions_for_manage_webresource" },
+            [nameof(Tools.ManageAdminTool)] = new[] { "instructions_for_manage_admin" },
             [nameof(Tools.ManageUiTool)] = new[] { "formxml_instructions", "layoutxml_instructions", "instructions_for_manage_app" },
             [nameof(Tools.ManageSchemaTool)] = new[] { "schema_tools_guide" },
         };
