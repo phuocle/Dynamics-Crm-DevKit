@@ -268,6 +268,19 @@ public sealed class Phase2RouterTests
         StringAssert.Contains(Text(result), expected);
     }
 
+    [TestMethod]
+    public async Task ManageUi_ChartDelete_RoutesIdAndRejectsManagedChart()
+    {
+        var service = NewFakeService();
+        var chartId = service.Create(new Entity("savedqueryvisualization", Guid.NewGuid()) { ["ismanaged"] = true });
+        var resolver = new FakeResolver(service, new McpDryRunOptions(), new McpExecutionContext(false), new StubWebApiExecutor());
+
+        var result = await new ManageUiTool(resolver).InvokeAsync(resource: "chart", action: "delete", id: chartId.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), $"Managed System Chart '{chartId:D}' cannot be deleted");
+    }
+
     // ── ManageCommandingTool (manage_commanding) Parity & Validation ─────────
 
     [TestMethod]

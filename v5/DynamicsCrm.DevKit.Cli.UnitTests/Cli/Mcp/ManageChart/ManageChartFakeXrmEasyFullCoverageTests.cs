@@ -24,7 +24,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageChart;
 
 /// <summary>
 /// FakeXrmEasy-driven coverage for ManageChartTool (HandleList/Detail/Create/Update/
-/// Rename/SetDefault/Undo plus measures/filter parsing and builders). Metadata and
+/// Rename/SetDefault/Delete/Undo plus measures/filter parsing and builders). Metadata and
 /// publish requests go through the ChartOrgService decorator; mutations hit FakeXrmEasy.
 /// </summary>
 [TestClass]
@@ -94,10 +94,11 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
     private const string PieXml = "<Chart><Series><Series ChartType=\"Pie\" Name=\"aggregate_column\"/></Series></Chart>";
 
     private Guid SeedChart(string name, bool isDefault = false, string entity = "account",
-        string? description = "seeded chart", string dataXml = DataXml, string presentationXml = PieXml)
+        string? description = "seeded chart", string dataXml = DataXml, string presentationXml = PieXml,
+        bool? isManaged = false, bool? canBeDeleted = true)
     {
         var id = Guid.NewGuid();
-        _ctx.GetOrganizationService().Create(new Entity("savedqueryvisualization", id)
+        var chart = new Entity("savedqueryvisualization", id)
         {
             ["savedqueryvisualizationid"] = id,
             ["name"] = name,
@@ -106,7 +107,12 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
             ["description"] = description,
             ["datadescription"] = dataXml,
             ["presentationdescription"] = presentationXml
-        });
+        };
+        if (isManaged.HasValue)
+            chart["ismanaged"] = isManaged.Value;
+        if (canBeDeleted.HasValue)
+            chart["canbedeleted"] = new BooleanManagedProperty(canBeDeleted.Value);
+        _ctx.GetOrganizationService().Create(chart);
         return id;
     }
 
@@ -676,6 +682,212 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         StringAssert.Contains(Text(result), "Not published (publish=false)");
     }
 
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("Chart name")]
+    [DataRow("00000000-0000-0000-0000-000000000000")]
+    public async Task Delete_RequiresNonEmptyGuid(string chartId)
+    {
+        var result = await NewTool().manage_chart(null!, "delete", chart_id: chartId, chart_name: "Chart name");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "System Chart GUID is required");
+        Assert.AreEqual(0, _service.ChartReads);
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Delete_ManagedFailsBeforeOtherChecks(bool dryRun)
+    {
+        var id = SeedChart("Managed default", isDefault: true, isManaged: true, canBeDeleted: false);
+        var result = await NewTool(dryRun).manage_chart(null!, "delete", "wrong_table", id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), $"Managed System Chart '{id:D}' cannot be deleted");
+        Assert.AreEqual(1, _service.ChartReads);
+        Assert.AreEqual(0, _service.EntityMetadataReads);
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    [DataRow(true, false, true, "default System Chart")]
+    [DataRow(false, false, false, "protected")]
+    [DataRow(false, false, null, "could not be verified as deletable")]
+    [DataRow(false, null, true, "Could not verify that System Chart")]
+    public async Task Delete_RejectsDefaultProtectedOrMissingMetadata(bool isDefault, bool? isManaged, bool? canBeDeleted, string reason)
+    {
+        var id = SeedChart("Blocked", isDefault: isDefault, isManaged: isManaged, canBeDeleted: canBeDeleted);
+        var result = await NewTool().manage_chart(null!, "delete", chart_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), reason);
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    public async Task Delete_RejectsMismatchedTable()
+    {
+        var id = SeedChart("Account chart");
+        var result = await NewTool().manage_chart(null!, "delete", "contact", id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "belongs to table 'account'");
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    public async Task Delete_DryRunChecksDependenciesWithoutBackupOrMutation()
+    {
+        var id = SeedChart("Dry delete");
+        var result = await NewTool(dryRun: true).manage_chart(null!, "delete", "Account", id.ToString());
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "Would back up and delete");
+        Assert.AreEqual("not_executed", result.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual(id, _service.DependencyRequests.Single().ObjectId);
+        Assert.AreEqual(59, _service.DependencyRequests.Single().ComponentType);
+        AssertNoDeleteSideEffects(dependencyChecks: 1);
+        Assert.IsTrue(ChartExists(id));
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    public async Task Delete_BlocksDependenciesOrIncompleteResults(bool moreRecords, bool dryRun)
+    {
+        var id = SeedChart("Dependency chart");
+        var dependentId = Guid.NewGuid();
+        _service.DeletionDependencies.MoreRecords = moreRecords;
+        if (!moreRecords)
+            _service.DeletionDependencies.Entities.Add(new Entity("dependency", Guid.NewGuid())
+            {
+                ["dependentcomponentobjectid"] = dependentId,
+                ["dependentcomponenttype"] = new OptionSetValue(60),
+                ["requiredcomponentobjectid"] = id,
+                ["requiredcomponenttype"] = new OptionSetValue(59)
+            });
+
+        var result = await NewTool(dryRun).manage_chart(null!, "delete", chart_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "mode='for_delete'");
+        var details = result.StructuredContent!.Value.GetProperty("details");
+        Assert.AreEqual(moreRecords, details.GetProperty("hasMore").GetBoolean());
+        Assert.AreEqual(moreRecords ? 0 : 1, details.GetProperty("count").GetInt32());
+        if (!moreRecords)
+            Assert.AreEqual(dependentId, details.GetProperty("dependencies")[0].GetProperty("dependent").GetProperty("objectId").GetGuid());
+        AssertNoDeleteSideEffects(dependencyChecks: 1);
+        Assert.IsTrue(ChartExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_DependencyFaultPreventsBackupAndDelete()
+    {
+        var id = SeedChart("Dependency fault");
+        _service.DependencyError = new InvalidOperationException("Dependency service unavailable.");
+        var result = await NewTool().manage_chart(null!, "delete", chart_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        AssertNoDeleteSideEffects(dependencyChecks: 1);
+        Assert.IsTrue(ChartExists(id));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Delete_WritesBackupBeforeDeletingAndHonorsPublish(bool publish)
+    {
+        var id = SeedChart("Backup chart", description: "Original description");
+        var orgService = _ctx.GetOrganizationService();
+        orgService.Update(new Entity("savedqueryvisualization", id) { ["charttype"] = new OptionSetValue(0) });
+        string? backupAtDelete = null;
+        _service.BeforeDelete = () => backupAtDelete = File.ReadAllText(Directory.GetFiles(_tempDir, "*.chart.json", SearchOption.AllDirectories).Single());
+
+        var result = await NewTool().manage_chart(null!, "delete", chart_id: id.ToString(), publish: publish);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var json = result.StructuredContent!.Value;
+        Assert.AreEqual("deleted", json.GetProperty("status").GetString());
+        Assert.AreEqual(publish, json.GetProperty("published").GetBoolean());
+        var path = json.GetProperty("backupPath").GetString()!;
+        StringAssert.EndsWith(path, ".chart.json");
+        Assert.AreEqual(backupAtDelete, File.ReadAllText(path));
+        using var backup = JsonDocument.Parse(backupAtDelete!);
+        Assert.AreEqual(id, backup.RootElement.GetProperty("chartId").GetGuid());
+        Assert.AreEqual("account", backup.RootElement.GetProperty("entity").GetString());
+        Assert.AreEqual("Backup chart", backup.RootElement.GetProperty("chartName").GetString());
+        Assert.AreEqual("Original description", backup.RootElement.GetProperty("description").GetString());
+        Assert.AreEqual(DataXml, backup.RootElement.GetProperty("dataDescription").GetString());
+        Assert.AreEqual(PieXml, backup.RootElement.GetProperty("presentationDescription").GetString());
+        Assert.AreEqual(0, backup.RootElement.GetProperty("chartTypeCode").GetInt32());
+        Assert.AreEqual(("savedqueryvisualization", id), _service.DeleteRequests.Single());
+        Assert.AreEqual(publish ? 1 : 0, _service.Publishes);
+        Assert.IsFalse(ChartExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_BackupFailureLeavesChartIntact()
+    {
+        var id = SeedChart("Cannot back up");
+        File.WriteAllText(Path.Combine(_tempDir, ".devkit"), "Blocks backup directory creation");
+        var result = await NewTool().manage_chart(null!, "delete", chart_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        Assert.AreEqual(1, _service.DependencyRequests.Count);
+        Assert.AreEqual(0, _service.DeleteRequests.Count);
+        Assert.AreEqual(0, _service.Publishes);
+        Assert.IsTrue(ChartExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_DataverseFaultKeepsBackupAndSkipsPublish()
+    {
+        var id = SeedChart("Unconfirmed delete");
+        _service.DeleteError = new InvalidOperationException("Delete fault.");
+        var result = await NewTool().manage_chart(null!, "delete", chart_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        var details = result.StructuredContent!.Value.GetProperty("details");
+        Assert.AreEqual("delete_unconfirmed", details.GetProperty("status").GetString());
+        Assert.IsTrue(File.Exists(details.GetProperty("backupPath").GetString()));
+        Assert.AreEqual(1, _service.DeleteRequests.Count);
+        Assert.AreEqual(0, _service.Publishes);
+        Assert.IsTrue(ChartExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_PublishFailureReportsCompletedDeletion()
+    {
+        var id = SeedChart("Publish fault");
+        _service.PublishError = new InvalidOperationException("Publish fault.");
+        var result = await NewTool().manage_chart(null!, "delete", chart_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        var json = result.StructuredContent!.Value;
+        Assert.AreEqual("deleted_publish_failed", json.GetProperty("status").GetString());
+        Assert.IsTrue(File.Exists(json.GetProperty("backupPath").GetString()));
+        Assert.AreEqual(1, _service.Publishes);
+        Assert.IsFalse(ChartExists(id));
+    }
+
+    private void AssertNoDeleteSideEffects(int dependencyChecks = 0)
+    {
+        Assert.AreEqual(dependencyChecks, _service.DependencyRequests.Count);
+        Assert.AreEqual(0, _service.DeleteRequests.Count);
+        Assert.AreEqual(0, _service.Publishes);
+        Assert.IsFalse(Directory.Exists(Path.Combine(_tempDir, ".devkit")));
+    }
+
+    private bool ChartExists(Guid id)
+    {
+        var query = new QueryExpression("savedqueryvisualization");
+        query.Criteria.AddCondition("savedqueryvisualizationid", ConditionOperator.Equal, id);
+        return _ctx.GetOrganizationService().RetrieveMultiple(query).Entities.Count == 1;
+    }
+
     // ──────────────────────────────────────────────
     // undo
     // ──────────────────────────────────────────────
@@ -841,6 +1053,15 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         public int Creates;
         public int Updates;
         public int Publishes;
+        public int ChartReads;
+        public int EntityMetadataReads;
+        public readonly List<RetrieveDependenciesForDeleteRequest> DependencyRequests = new();
+        public readonly List<(string EntityName, Guid Id)> DeleteRequests = new();
+        public EntityCollection DeletionDependencies { get; } = new();
+        public Exception? DependencyError { get; set; }
+        public Exception? DeleteError { get; set; }
+        public Exception? PublishError { get; set; }
+        public Action? BeforeDelete { get; set; }
 
         public ChartOrgService(IOrganizationService inner) => _inner = inner;
 
@@ -850,7 +1071,11 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
             return _inner.Create(entity);
         }
 
-        public Entity Retrieve(string entityName, Guid id, ColumnSet columnSet) => _inner.Retrieve(entityName, id, columnSet);
+        public Entity Retrieve(string entityName, Guid id, ColumnSet columnSet)
+        {
+            if (entityName == "savedqueryvisualization") ChartReads++;
+            return _inner.Retrieve(entityName, id, columnSet);
+        }
 
         public void Update(Entity entity)
         {
@@ -861,19 +1086,38 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
 
         public Entity? LastUpdate { get; private set; }
 
-        public void Delete(string entityName, Guid id) => _inner.Delete(entityName, id);
+        public void Delete(string entityName, Guid id)
+        {
+            DeleteRequests.Add((entityName, id));
+            BeforeDelete?.Invoke();
+            if (DeleteError != null) throw DeleteError;
+            _inner.Delete(entityName, id);
+        }
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
-            if (request is PublishXmlRequest) { Publishes++; return new OrganizationResponse(); }
+            if (request is PublishXmlRequest)
+            {
+                Publishes++;
+                if (PublishError != null) throw PublishError;
+                return new OrganizationResponse();
+            }
+            if (request is RetrieveDependenciesForDeleteRequest dependencyRequest)
+            {
+                DependencyRequests.Add(dependencyRequest);
+                if (DependencyError != null) throw DependencyError;
+                return new RetrieveDependenciesForDeleteResponse { Results = { ["EntityCollection"] = DeletionDependencies } };
+            }
             if (request is RetrieveAllEntitiesRequest)
             {
+                EntityMetadataReads++;
                 var resp = new RetrieveAllEntitiesResponse();
                 resp.Results["EntityMetadata"] = Entities.ToArray();
                 return resp;
             }
             if (request is RetrieveEntityRequest retrieveEntity)
             {
+                EntityMetadataReads++;
                 var meta = Entities.FirstOrDefault(e => string.Equals(e.LogicalName, retrieveEntity.LogicalName, StringComparison.OrdinalIgnoreCase));
                 var resp = new RetrieveEntityResponse();
                 resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };

@@ -17,6 +17,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
 
@@ -34,6 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private const string DefaultPieCategoryColumn = "statecode";
         private const string DefaultPieLegendColumn = "importsequencenumber";
         private const string DefaultPieAggregateType = "count";
+        private const int ChartComponentType = 59;
 
         private static readonly HashSet<string> ValidAggregateTypes = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -67,22 +69,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(UpsertChartResult)),
         Description(
-            "Manage Dataverse system charts: list/detail/create/update/rename/set_default/undo. Chart FetchXML is built from entity metadata, without a view binding.\n\n" +
+            "Manage Dataverse system charts: list/detail/create/update/rename/set_default/delete/undo. Chart FetchXML is built from entity metadata, without a view binding.\n\n" +
             "Create defaults to Pie with statecode and importsequencenumber/count unless measures alter the default. Pie or any create with measures/filter requires confirmation; inspect the plan and call again with confirmed=true only after user approval. A description-only update preserves the chart XML. Undo takes the update result backupPath in presentationdescription and checks chart_id against the backup when supplied.\n\n" +
             "Read docs://schema_tools_guide for chart defaults, multi-series and confirmation workflow.\n\n" +
             "WHEN TO USE:\n" +
             "- List or inspect system charts of an entity\n" +
             "- Create a chart from group-by/aggregate columns, update chart type or columns, rename, set the entity default chart\n" +
-            "- Restore a chart from a .chart.json backup written by update (undo)\n\n" +
+            "- Delete an unmanaged system chart by GUID after checking protection and dependencies and saving a .chart.json backup\n" +
+            "- Restore an existing chart's definition from a .chart.json backup written by update (undo)\n\n" +
             "RELATED TOOLS:\n" +
             "- inspect_metadata(resource='tables') → column logical names for group_by_column/aggregate_column\n" +
             "- manage_admin(resource='publish') → batch publish after multiple metadata changes\n" +
             "- manage_ui(resource='view') → views; execute_webapi → raw savedqueryvisualization access")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'delete', 'undo'.")] string action = "",
             [Description("Entity Display Name or logical name (e.g. 'Account' or 'account'). Required for list/create.")] string entity_name = "",
-            [Description("Chart GUID. detail/update/set_default also accept a uniquely identifying chart_name. rename requires chart_id. For undo, chart_id must match the backup when supplied.")] string chart_id = "",
+            [Description("Chart GUID. detail/update/set_default also accept a uniquely identifying chart_name. rename/delete require chart_id. For undo, chart_id must match the backup when supplied.")] string chart_id = "",
             [Description("create: new chart name. detail/update/set_default: lookup by name when chart_id is omitted. rename: new name; chart_id identifies the chart.")] string chart_name = "",
             [Description("Chart type: Column, Bar, Line, Pie, Doughnut, Funnel, Area, Bubble, Radar. Create default: Column for multiple measures, otherwise Pie.")] string chart_type = "",
             [Description("Category / group-by attribute logical name or display name. Pie default: statecode.")] string group_by_column = "",
@@ -94,7 +97,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Chart description text.")] string description = "",
             [Description("Optional solution unique/display name. When provided and non-empty, chart is added to the solution after create/update.")] string solution_name = "",
             [Description("Validate XML syntax and chart types before saving.")] bool validate = true,
-            [Description("Publish entity after create/update/rename/set_default/undo so changes become visible. Default: true. Set false to batch-publish later via manage_admin(resource='publish').")] bool publish = true,
+            [Description("Publish entity after create/update/rename/set_default/delete/undo so changes become visible. Default: true. Set false to batch-publish later via manage_admin(resource='publish').")] bool publish = true,
             [Description("create: Pie charts and charts with measures or filter return needs_confirmation when false. Set true after the user approves the returned plan, with the same inputs.")] bool confirmed = false,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default)
@@ -108,9 +111,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public async Task<CallToolResult> manage_chart(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'delete', 'undo'.")] string action = "",
             [Description("Entity Display Name or logical name (e.g. 'Account' or 'account'). Required for list/create.")] string entity_name = "",
-            [Description("Chart GUID. detail/update/set_default also accept a uniquely identifying chart_name. rename requires chart_id. For undo, chart_id must match the backup when supplied.")] string chart_id = "",
+            [Description("Chart GUID. detail/update/set_default also accept a uniquely identifying chart_name. rename/delete require chart_id. For undo, chart_id must match the backup when supplied.")] string chart_id = "",
             [Description("create: new chart name. detail/update/set_default: lookup by name when chart_id is omitted. rename: new name; chart_id identifies the chart.")] string chart_name = "",
             [Description("Chart type: Column, Bar, Line, Pie, Doughnut, Funnel, Area, Bubble, Radar. Create default: Column for multiple measures, otherwise Pie.")] string chart_type = "",
             [Description("Category / group-by attribute logical name or display name. Pie default: statecode.")] string group_by_column = "",
@@ -122,15 +125,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Chart description text.")] string description = "",
             [Description("Optional solution unique/display name. When provided and non-empty, chart is added to the solution after create/update.")] string solution_name = "",
             [Description("Validate XML syntax and chart types before saving.")] bool validate = true,
-            [Description("Publish entity after create/update/rename/set_default/undo so changes become visible. Default: true. Set false to batch-publish later via manage_admin(resource='publish').")] bool publish = true,
+            [Description("Publish entity after create/update/rename/set_default/delete/undo so changes become visible. Default: true. Set false to batch-publish later via manage_admin(resource='publish').")] bool publish = true,
             [Description("create: Pie charts and charts with measures or filter return needs_confirmation when false. Set true after the user approves the returned plan, with the same inputs.")] bool confirmed = false)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'delete', 'undo'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
+                if (normalizedAction == "delete")
+                    return await HandleDeleteAsync(server, entity_name, chart_id, publish).ConfigureAwait(false);
 
                 if (!string.IsNullOrWhiteSpace(chart_id) && !Guid.TryParse(chart_id.Trim(), out _))
                     return Error($"'{chart_id}' is not a valid GUID.", "Pass a chart GUID (e.g. from manage_ui(resource='chart', action='list')), or use chart_name instead.");
@@ -147,7 +152,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "rename" => HandleRename(entity_name, chart_id, chart_name, solution_name, publish),
                     "set_default" => HandleSetDefault(entity_name, chart_id, chart_name, publish),
                     "undo" => HandleUndo(chart_id, presentationdescription, solution_name, publish),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'delete', 'undo'.")
                 };
             }
             catch (Exception ex)
@@ -792,6 +797,92 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
+        private async Task<CallToolResult> HandleDeleteAsync(McpServer server, string entityNameInput, string chartIdInput, bool publish)
+        {
+            if (!Guid.TryParse(chartIdInput, out var chartId) || chartId == Guid.Empty)
+                return Error("A valid System Chart GUID is required for action='delete'.",
+                    "Use manage_ui(resource='chart', action='list') to find the chart, then pass its GUID as id.");
+
+            const string table = "savedqueryvisualization";
+            var chart = _orgService.Retrieve(table, chartId, new ColumnSet("name", "primaryentitytypecode", "ismanaged",
+                "isdefault", "canbedeleted", "description", "datadescription", "presentationdescription",
+                "charttype", "type", "webresourceid", "enablecrosspartition", "introducedversion"));
+            if (chart == null)
+                return Error($"System Chart '{chartId:D}' was not found.");
+
+            var isManaged = chart.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged == true)
+                return Error($"Managed System Chart '{chartId:D}' cannot be deleted.");
+            if (isManaged == null)
+                return Error($"Could not verify that System Chart '{chartId:D}' is unmanaged. Deletion blocked.");
+
+            var isDefault = chart.GetAttributeValue<bool?>("isdefault");
+            if (isDefault == true)
+                return Error($"The default System Chart '{chartId:D}' cannot be deleted.",
+                    "Use manage_ui(resource='chart', action='set_default') to choose another default chart first.");
+            if (isDefault == null || chart.GetAttributeValue<BooleanManagedProperty>("canbedeleted")?.Value != true)
+                return Error($"System Chart '{chartId:D}' is protected or could not be verified as deletable.");
+
+            var entityName = chart.GetAttributeValue<string>("primaryentitytypecode");
+            if (string.IsNullOrWhiteSpace(entityName) || !Regex.IsMatch(entityName, @"\A[a-zA-Z0-9_]+\z"))
+                return Error($"Could not verify the table for System Chart '{chartId:D}'. Deletion blocked.");
+            if (!string.IsNullOrWhiteSpace(entityNameInput) &&
+                !string.Equals(ResolveEntityLogicalName(entityNameInput), entityName, StringComparison.OrdinalIgnoreCase))
+                return Error($"System Chart '{chartId:D}' belongs to table '{entityName}'.",
+                    "Pass the chart's table in entity_name or omit it to select by GUID.");
+
+            var dependencies = DependencyInspector.RetrieveForDelete(_orgService, ChartComponentType, chartId);
+            if (dependencies.Entities.Count != 0 || dependencies.MoreRecords)
+                return Error($"System Chart '{chartId:D}' has deletion dependencies or the dependency result is incomplete.",
+                    "Use inspect_metadata(resource='dependencies') with component_type=59 and mode='for_delete' to review blockers.",
+                    new
+                    {
+                        chartId,
+                        count = dependencies.Entities.Count,
+                        hasMore = dependencies.MoreRecords,
+                        dependencies = dependencies.Entities.Select(DependencyInspector.Describe).ToArray()
+                    });
+
+            var result = new UpsertChartResult
+            {
+                Action = "delete",
+                Entity = entityName,
+                ChartId = chartId.ToString(),
+                ChartName = chart.GetAttributeValue<string>("name"),
+                IsDefault = false
+            };
+            var label = $"System Chart '{result.ChartName ?? result.ChartId}' ({chartId:D})";
+            if (_options.DryRun)
+            {
+                result.Status = "not_executed";
+                var publishPlan = publish ? $" and publish table '{entityName}'" : "";
+                return DryRun($"Would back up and delete {label}{publishPlan}. No deletion blockers found.", result);
+            }
+
+            _context.AssertMutationAllowed($"Delete {table} {chartId:D}");
+            _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
+            result.BackupPath = SaveBackup(entityName, chartId, result.ChartName, chart.GetAttributeValue<string>("datadescription"),
+                chart.GetAttributeValue<string>("presentationdescription"), chart.GetAttributeValue<string>("description"), chart);
+
+            try
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, table, chartId);
+            }
+            catch (Exception)
+            {
+                result.Status = "delete_unconfirmed";
+                return Error($"Dataverse did not confirm deletion of {label}.",
+                    "The backup was saved. Check whether the chart still exists before retrying.", result);
+            }
+
+            result.Published = publish && PublishHelper.PublishEntity(_context, _orgService, entityName);
+            result.Status = publish && !result.Published ? "deleted_publish_failed" : "deleted";
+            var message = $"Deleted {label}. Backup saved to '{result.BackupPath}'.";
+            if (result.Status == "deleted_publish_failed")
+                return Partial($"{message} Publishing failed. Retry with manage_admin(resource='publish', target='{entityName}').", result);
+            return Success(result.Published ? $"{message} Published table '{entityName}'." : message, result);
+        }
+
         private CallToolResult HandleUndo(string chartIdInput, string backupPathInput, string solutionName, bool publish)
         {
             if (string.IsNullOrWhiteSpace(backupPathInput))
@@ -1332,7 +1423,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 _context,
                 _orgService,
                 chartId,
-                59, // SavedQueryVisualization (System Chart)
+                ChartComponentType,
                 solutionUniqueName,
                 addRequiredComponents: false);
             return string.IsNullOrWhiteSpace(result.AddToSolutionWarning) ? null : result.AddToSolutionWarning;
@@ -1408,13 +1499,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return resolved.IsSuccess ? resolved.Value.LogicalName : entityNameInput.Trim().ToLowerInvariant();
         }
 
-        private string SaveBackup(string entityName, Guid chartId, string chartName, string dataXml, string presXml, string description)
+        private string SaveBackup(string entityName, Guid chartId, string chartName, string dataXml, string presXml, string description,
+            Entity chartForDeletion = null)
         {
             var backupDir = Path.Combine(_workspaceFolder, ".devkit", "manage_chart", entityName);
             Directory.CreateDirectory(backupDir);
 
             var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-            var backupFile = $"{chartId:N}_{timestamp}.chart.json";
+            var backupFile = chartForDeletion == null
+                ? $"{chartId:N}_{timestamp}.chart.json"
+                : $"{chartId:N}_{timestamp}_delete_{Guid.NewGuid():N}.chart.json";
             var backupPath = Path.Combine(backupDir, backupFile);
 
             var backupData = new ChartBackup
@@ -1425,7 +1519,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
                 DataDescription = dataXml,
                 PresentationDescription = presXml,
-                Description = JsonSerializer.SerializeToElement(description)
+                Description = JsonSerializer.SerializeToElement(description),
+                ChartTypeCode = chartForDeletion?.GetAttributeValue<OptionSetValue>("charttype")?.Value,
+                VisualizationTypeCode = chartForDeletion?.GetAttributeValue<OptionSetValue>("type")?.Value,
+                WebResourceId = chartForDeletion?.GetAttributeValue<EntityReference>("webresourceid")?.Id,
+                EnableCrossPartition = chartForDeletion?.GetAttributeValue<bool?>("enablecrosspartition"),
+                IntroducedVersion = chartForDeletion?.GetAttributeValue<string>("introducedversion")
             };
 
             var json = JsonSerializer.Serialize(backupData, new JsonSerializerOptions
@@ -1434,7 +1533,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             });
 
-            File.WriteAllText(backupPath, json, Encoding.UTF8);
+            if (chartForDeletion == null)
+                File.WriteAllText(backupPath, json, Encoding.UTF8);
+            else
+            {
+                using var stream = new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                using var writer = new StreamWriter(stream, Encoding.UTF8);
+                writer.Write(json);
+            }
             return backupPath;
         }
 
@@ -1502,6 +1608,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [JsonPropertyName("description")]
             [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
             public JsonElement Description { get; set; }
+
+            [JsonPropertyName("chartTypeCode")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public int? ChartTypeCode { get; set; }
+
+            [JsonPropertyName("visualizationTypeCode")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public int? VisualizationTypeCode { get; set; }
+
+            [JsonPropertyName("webResourceId")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public Guid? WebResourceId { get; set; }
+
+            [JsonPropertyName("enableCrossPartition")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public bool? EnableCrossPartition { get; set; }
+
+            [JsonPropertyName("introducedVersion")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string IntroducedVersion { get; set; }
         }
     }
 }

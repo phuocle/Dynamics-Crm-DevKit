@@ -48,13 +48,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES & ACTIONS:\n" +
             "- 'form': list | detail | navigation_list | create | update | rename | undo (read docs://instructions_for_formxml & schema://formxml)\n" +
             "- 'view': list | detail | create | update | rename | set_default | set_state | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
-            "- 'chart': list | detail | create | update | rename | set_default | undo (read docs://schema_tools_guide for chart examples)\n" +
+            "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide for chart examples)\n" +
             "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
             "Also see docs://schema_tools_guide. For buttons/command bars use manage_commanding.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'form', 'view', 'chart', or 'app'.")] string? resource = null,
-            [Description("Action for the selected resource (e.g. 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo').")] string? action = null,
+            [Description("Action for the selected resource (e.g. 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo').")] string? action = null,
             [Description("Entity Display or logical name (omit for system dashboard form_type=0 or app list/create).")] string? entity_name = null,
             [Description("Target GUID: form_id, view_id, chart_id, or app GUID.")] string? id = null,
             [Description("Target name or filter: form_name, view_name, chart_name, or app name/unique_name.")] string? name = null,

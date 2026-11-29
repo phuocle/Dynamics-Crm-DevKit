@@ -246,6 +246,16 @@ Manage Dataverse System Charts (`savedqueryvisualization`).
  "payload":{"description":"Counts accounts by status"}}
 ```
 
+### Delete
+
+```json
+{"resource":"chart","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
+```
+
+Use the System Chart GUID in `id`. Optional `entity_name` must match the chart's table. Managed charts are rejected first, followed by default or protected charts. The `for_delete` dependency check for component type `59` must succeed and find no blockers. A dry-run performs those checks and returns `not_executed` before any file or Dataverse writes.
+
+The tool writes a `.chart.json` backup before deleting and returns `backupPath`. `undo` can restore the definition of an existing chart only. The tool publishes the table by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry the publish using `manage_admin(resource='publish')`.
+
 ### Overview
 Charts are **not** bound to a View. FetchXML (`datadescription`) is built from the resolved entity logical name. No `view_name` parameter.
 
@@ -286,6 +296,7 @@ Workflow:
 - `update`: Update the chart type, data fields, or description. For a description-only edit, omit `aggregate_type` and the other chart configuration fields to preserve both XML definitions.
 - `rename`: Pass the chart GUID in `id` and its new display name in `name`.
 - `set_default`: Pass the chart GUID in `id` or use `entity_name` and the chart's `name`.
+- `delete`: Pass the System Chart GUID in `id`. See the checks and backup behavior above.
 - `undo`: Pass the `.chart.json` backup path as `payload.presentationdescription`. If you supply `id`, it must match the ID in the backup. Undo restores both XML definitions and the saved description. Older backups without a description field leave the current description intact.
 
 ---

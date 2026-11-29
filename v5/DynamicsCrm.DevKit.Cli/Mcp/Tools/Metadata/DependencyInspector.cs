@@ -17,8 +17,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
             {
                 var response = mode switch
                 {
-                    "for_delete" => ((RetrieveDependenciesForDeleteResponse)orgService.Execute(
-                        new RetrieveDependenciesForDeleteRequest { ComponentType = componentType, ObjectId = objectId })).EntityCollection,
+                    "for_delete" => RetrieveForDelete(orgService, componentType, objectId),
                     "dependent" => ((RetrieveDependentComponentsResponse)orgService.Execute(
                         new RetrieveDependentComponentsRequest { ComponentType = componentType, ObjectId = objectId })).EntityCollection,
                     "required" => ((RetrieveRequiredComponentsResponse)orgService.Execute(
@@ -26,13 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                     _ => throw new ArgumentOutOfRangeException(nameof(mode))
                 };
 
-                var dependencies = response.Entities.Select(row => new
-                {
-                    dependencyId = row.Id == Guid.Empty ? (Guid?)null : row.Id,
-                    dependencyType = row.GetAttributeValue<OptionSetValue>("dependencytype")?.Value,
-                    dependent = ReadComponent(row, "dependent"),
-                    required = ReadComponent(row, "required")
-                }).ToArray();
+                var dependencies = response.Entities.Select(Describe).ToArray();
 
                 return McpToolResults.Success(
                     $"Found {dependencies.Length} dependencies for component {objectId:D} (type {componentType}, mode {mode}).",
@@ -47,6 +40,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                 return McpToolResults.ThrowExceptionFriendly(ex);
             }
         }
+
+        internal static EntityCollection RetrieveForDelete(IOrganizationService orgService, int componentType, Guid objectId) =>
+            ((RetrieveDependenciesForDeleteResponse)orgService.Execute(
+                new RetrieveDependenciesForDeleteRequest { ComponentType = componentType, ObjectId = objectId })).EntityCollection
+                ?? throw new InvalidOperationException("Dataverse did not return a deletion dependency collection.");
+
+        internal static object Describe(Entity row) => new
+        {
+            dependencyId = row.Id == Guid.Empty ? (Guid?)null : row.Id,
+            dependencyType = row.GetAttributeValue<OptionSetValue>("dependencytype")?.Value,
+            dependent = ReadComponent(row, "dependent"),
+            required = ReadComponent(row, "required")
+        };
 
         private static object ReadComponent(Entity row, string side)
         {
