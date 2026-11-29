@@ -67,6 +67,27 @@ public sealed class Phase2RouterTests
         "manage_role", "manage_environment_variable", "publish_customizations"
     ];
 
+    [TestMethod]
+    [DataRow(" SHARE ", "user_id")]
+    [DataRow("unshare", "team_id")]
+    public async Task ManageData_RecordShareAndUnshareRouteRecipientAndValidatePayload(string action, string principalKey)
+    {
+        var resolver = new FakeResolver(NewFakeService(), new McpDryRunOptions(), new McpExecutionContext(false), new StubWebApiExecutor());
+        var tool = new ManageDataTool(resolver);
+        var id = Guid.NewGuid().ToString();
+        var payload = new JsonObject { [principalKey] = "invalid-guid" };
+        var invalid = await tool.InvokeAsync(resource: "record", action: action, entity_name: "account", record_id: id, payload: payload);
+        Assert.IsTrue(invalid.IsError == true);
+        StringAssert.Contains(Text(invalid), $"payload.{principalKey} must be a non-empty GUID");
+
+        payload["access_rights"] = new JsonArray("Unsupported");
+        var rights = await tool.InvokeAsync(resource: "record", action: action, entity_name: "account", record_id: id, payload: payload);
+        Assert.IsTrue(rights.IsError == true);
+        StringAssert.Contains(Text(rights), action == "unshare" ? "access_rights" : $"payload.{principalKey}");
+        if (action == "unshare")
+            StringAssert.Contains(Text(rights), "docs://data_operations_guide");
+    }
+
     // ── Governance, Token Budget, SDK 2.x & Zero-Stale-Hint Guards ───────────
 
     [TestMethod]
