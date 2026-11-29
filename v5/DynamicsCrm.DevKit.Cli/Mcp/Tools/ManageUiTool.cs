@@ -40,6 +40,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
 
         private static readonly string[] AppRoleKeys = ["role_ids"];
+        private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
+        private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
 
         [McpServerTool(
             Name = "manage_ui",
@@ -55,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'form': list | detail | navigation_list | create | update | rename | undo (read docs://instructions_for_formxml & schema://formxml)\n" +
             "- 'view': list | detail | create | update | rename | set_default | set_state | delete (unmanaged Public View GUID, dependency check, backup) | share | unshare (Personal View GUID, User or Team) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
             "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide for chart examples)\n" +
-            "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (payload.role_ids = desired role GUID array, system roles preserved) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
+            "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
             "Also see docs://schema_tools_guide. For buttons/command bars use manage_commanding.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
@@ -65,7 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Target GUID: form_id, view_id, chart_id, or app GUID.")] string? id = null,
             [Description("Target name or filter: form_name, view_name, chart_name, or app name/unique_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. form: {form_type, include_formxml, formxml, operations}. view: {is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state ('active' or 'inactive' for set_state), publish (boolean for delete), user_id or team_id (one GUID for share/unshare)}. chart: {chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, validate, publish, confirmed}. app: {app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}. app set_roles: {role_ids} (desired GUID array, preserves system roles). app get_roles: omit payload.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. form: {form_type, include_formxml, formxml, operations}. view: {is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state ('active' or 'inactive' for set_state), publish (boolean for delete), user_id or team_id (one GUID for share/unshare)}. chart: {chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, validate, publish, confirmed}. app: {app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}. app set_roles: {role_ids} (desired GUID array, preserves system roles). app get_roles: omit payload. app get_settings: {setting_name, max_records} (optional). app set_setting: {setting_name, value} (Boolean, Number, or String matching metadata).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -87,6 +89,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "chart" => (ChartKeys, (string?)null),
                 "app" when normalizedAction == "get_roles" => (Array.Empty<string>(), "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "set_roles" => (AppRoleKeys, "docs://instructions_for_manage_app"),
+                "app" when normalizedAction == "get_settings" => (AppGetSettingKeys, "docs://instructions_for_manage_app"),
+                "app" when normalizedAction == "set_setting" => (AppSetSettingKeys, "docs://instructions_for_manage_app"),
                 _ => (AppKeys, "docs://instructions_for_manage_app")
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_ui({normalizedResource})", docUri);
@@ -178,7 +182,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetStringArray("form_ids"),
                                 p.GetStringArray("dashboard_ids"),
                                 p.GetStringArray("chart_ids"),
-                                p.GetStringArray("role_ids")).ConfigureAwait(false);
+                                p.GetStringArray("role_ids"),
+                                p.GetNullableString("setting_name"),
+                                p.GetJsonElement("value")).ConfigureAwait(false);
                         }
                     }
                 }

@@ -79,7 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- execute_webapi → blocked for appmodule/sitemap/appmodulecomponent; use this tool instead")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', or 'undo'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -88,7 +88,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Optional for create/update.")] string description = "",
             [Description("Optional app icon web resource name or GUID.")] string icon_webresource = "",
             [Description("update_navigation: JSON array serialized as a string. add_item/update_item targets: entity, url, dashboard_id (alias default_dashboard), or webresource. Dashboard and WebResource items accept icon (SVG web resource name, $webresource: reference, or /WebResources/ path). See docs://instructions_for_manage_app for examples. undo: .app.json backup file path from result.backupPath.")] string operations = "",
-            [Description("list only. 1-500.")] int max_records = 100,
+            [Description("list/get_settings. 1-500.")] int max_records = 100,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default,
             [Description("add_components/remove_components. Table display or logical name. Required with view_ids, form_ids, or chart_ids. Add ensures the table is in the app when supplied. To remove the table itself, supply entity_name alone.")] string entity_name = "",
@@ -96,19 +96,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("add_components/remove_components. Array of system form GUIDs or exact names for entity_name.")] string[] form_ids = null,
             [Description("add_components/remove_components. Array of system dashboard GUIDs or exact names.")] string[] dashboard_ids = null,
             [Description("add_components/remove_components. Array of system chart GUIDs or exact names for entity_name. Removing default-visible charts explicitly selects the remaining charts. At least one chart must remain.")] string[] chart_ids = null,
-            [Description("set_roles: desired security role GUID array. [] clears configurable associations. System Administrator and System Customizer are preserved.")] string[] role_ids = null)
+            [Description("set_roles: desired security role GUID array. [] clears configurable associations. System Administrator and System Customizer are preserved.")] string[] role_ids = null,
+            [Description("get_settings/set_setting: exact setting definition unique name. Omit to list settings.")] string setting_name = null,
+            [Description("set_setting: JSON Boolean, Number, or String matching the definition data type.")] JsonElement? value = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageAppTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
                 return worker.manage_app(server, action, app, app_name, solution_name, display_name, unique_name, description, icon_webresource, operations, max_records,
-                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids, role_ids);
+                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids, role_ids, setting_name, value);
             }, cancellationToken);
         }
 
         public async Task<CallToolResult> manage_app(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', or 'undo'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -117,13 +119,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Optional for create/update.")] string description = "",
             [Description("Optional app icon web resource name or GUID.")] string icon_webresource = "",
             [Description("update_navigation: JSON array serialized as a string. Dashboard and WebResource add_item/update_item operations accept icon (SVG web resource name, $webresource: reference, or /WebResources/ path). See docs://instructions_for_manage_app for examples. undo: .app.json backup file path from result.backupPath.")] string operations = "",
-            [Description("list only. 1-500.")] int max_records = 100,
+            [Description("list/get_settings. 1-500.")] int max_records = 100,
             string entity_name = "",
             string[] view_ids = null,
             string[] form_ids = null,
             string[] dashboard_ids = null,
             string[] chart_ids = null,
-            string[] role_ids = null)
+            string[] role_ids = null,
+            string setting_name = null,
+            JsonElement? value = null)
         {
             try
             {
@@ -137,6 +141,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "list" => HandleList(app_name, max_records),
                     "detail" => HandleDetail(app),
                     "get_roles" or "set_roles" => HandleAppRoles(normalizedAction, app, role_ids),
+                    "get_settings" or "set_setting" => HandleAppSettings(normalizedAction, app, setting_name, value, max_records, solution_name),
                     "create" => HandleCreate(solution_name, display_name, unique_name, description, icon_webresource),
                     "update" => HandleUpdate(app, display_name, description, icon_webresource),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
@@ -144,7 +149,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, operations),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'validate', 'undo'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo'.")
                 };
             }
             catch (Exception ex)
@@ -203,6 +208,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
             var (appModule, resolveError) = ResolveApp(app.Trim());
             return resolveError ?? AppSecurityRoles.Apply(_orgService, _options, _context, action, appModule, roleIds);
+        }
+
+        private CallToolResult HandleAppSettings(string action, string app, string settingName, JsonElement? value,
+            int maxRecords, string solutionName)
+        {
+            if (string.IsNullOrWhiteSpace(app))
+                return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
+            var (appModule, resolveError) = ResolveApp(app.Trim());
+            return resolveError ?? AppSettings.Apply(_orgService, _options, _context, action, appModule,
+                settingName, value, maxRecords, solutionName);
         }
 
         private CallToolResult HandleDetail(string app)

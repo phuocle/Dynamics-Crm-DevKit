@@ -1,9 +1,9 @@
-> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'get_roles'|'set_roles'|'validate'|'undo', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}). For set_roles use payload={role_ids}; for get_roles omit payload.
+> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'get_roles'|'set_roles'|'get_settings'|'set_setting'|'validate'|'undo', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}). For set_roles use payload={role_ids}. For get_roles omit payload. For get_settings use optional payload={setting_name,max_records}. For set_setting use payload={setting_name,value}.
 
 
 # Instructions for manage_ui(resource='app')
 
-Use `manage_ui(resource='app')` for model-driven app metadata, app navigation, and table, system view, form, chart, and dashboard membership.
+Use `manage_ui(resource='app')` for model-driven app metadata, navigation, security roles, settings, and table, system view, form, chart, and dashboard membership.
 
 For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
 
@@ -22,6 +22,24 @@ Both actions accept `id` or `name`. `get_roles` returns all explicit app role as
 Results include `roles` (current assignments), `requestedRoles`, `rolesAdded`, `rolesRemoved`, `rolesKept`, and `systemRolesPreserved`. `requestedRoles` includes the preserved system roles. Server dry-run returns the proposed difference and `status="not_executed"` when changes are needed. Repeating an already applied list returns `status="no_changes"`. Writes use a single transaction through `appmoduleroles_association` and then read back the assignments. Failed post-write verification reports that changes were saved and directs the caller to `get_roles`.
 
 User and Team role assignments use `manage_admin(resource='role', action='assign'|'unassign', payload={user_id or team_id, role_id})`. App role associations govern App access alongside Dataverse's other access rules. [Microsoft app role documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/create-manage-model-driven-apps-using-code), [system role templates](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles).
+
+## App Settings
+
+```json
+{"resource":"app","action":"get_settings","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave","max_records":100}}
+```
+
+```json
+{"resource":"app","action":"set_setting","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave","value":true}}
+```
+
+Use the App GUID in `id` or its display/unique name in `name`. Omit `setting_name` from `get_settings` to discover definitions. The response includes `defaultValue`, `environmentValue`, `appValue`, `effectiveValue`, `source` (app, environment, or default), `dataType`, and `canOverrideForApp`. App overrides take precedence over environment overrides when permitted by the definition's override level. Lists default to 100 entries, with a maximum of 500. Check `totalCount` and `truncated`; backend reads use paging.
+
+`set_setting` requires an exact definition unique name and a JSON value matching `dataType`. Use `true` or `false` for Boolean, a JSON 32-bit integer for Number, and a JSON string for String. Decimal numbers, quoted Boolean/Number values, null, arrays, and objects are rejected. Settings that prohibit App overrides are rejected. Optional `solution_name` must resolve to an unmanaged solution.
+
+Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppValue`, and the requested `value` without writing or publishing. An existing equal App override returns `no_changes`. Writes use `SaveSettingValue` with the selected App's unique name, then publish that App and verify the stored override. Check `published` and `nextStep` if publication fails. Failed post-write verification reports that the setting was saved.
+
+[Microsoft setting precedence and API documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/get-update-setting-value-using-code), [SaveSettingValue](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue?view=dataverse-latest).
 
 ## Golden Rules
 
