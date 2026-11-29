@@ -26,7 +26,7 @@ public class ViewBackupHelperTests
     private static (string FetchPath, string LayoutPath) InvokeSaveBackup(
         string entity, Guid viewId, string viewName, string fetchXml, string layoutXml, string workspaceFolder)
     {
-        var result = SaveBackupMethod.Invoke(null, [entity, viewId, viewName, fetchXml, layoutXml, workspaceFolder]);
+        var result = SaveBackupMethod.Invoke(null, [entity, viewId, viewName, fetchXml, layoutXml, workspaceFolder, "default", "update"]);
         var tuple = ((string FetchBackupPath, string LayoutBackupPath))result!;
         return (tuple.FetchBackupPath, tuple.LayoutBackupPath);
     }
@@ -51,7 +51,7 @@ public class ViewBackupHelperTests
             Assert.IsTrue(File.Exists(layoutPath), "LayoutXML backup file should be created");
 
             var fetchFileName = Path.GetFileName(fetchPath);
-            Assert.IsTrue(fetchFileName.StartsWith(viewId.ToString("N") + "_"), "Backup file should start with the view id (folder already carries the entity name)");
+            Assert.IsTrue(fetchFileName.StartsWith(viewId.ToString("N") + "-"), "Backup file should start with the view id (folder already carries the entity name)");
             Assert.IsTrue(fetchFileName.EndsWith(".fetchxml.xml"), "FetchXML backup should have .fetchxml.xml extension");
 
             var layoutFileName = Path.GetFileName(layoutPath);
@@ -59,7 +59,7 @@ public class ViewBackupHelperTests
             Assert.AreEqual(
                 fetchFileName.Replace(".fetchxml.xml", ""),
                 layoutFileName.Replace(".layoutxml.xml", ""),
-                "Pair files must share the same {viewId}_{timestamp} stem");
+                "Pair files must share the same {viewId}-{timestamp}-{action} stem");
         }
         finally
         {
@@ -107,8 +107,8 @@ public class ViewBackupHelperTests
             var viewId = Guid.NewGuid();
             InvokeSaveBackup("account", viewId, "Test", "<fetch/>", "<grid/>", tempDir);
 
-            var backupDir = Path.Combine(tempDir, ".devkit", "manage_view", "account");
-            Assert.IsTrue(Directory.Exists(backupDir), "Backup directory .devkit/manage_view/account should be created");
+            var backupDir = Path.Combine(tempDir, ".devkit", "default", "view", "account");
+            Assert.IsTrue(Directory.Exists(backupDir), "Backup directory .devkit/default/view/account should be created");
         }
         finally
         {

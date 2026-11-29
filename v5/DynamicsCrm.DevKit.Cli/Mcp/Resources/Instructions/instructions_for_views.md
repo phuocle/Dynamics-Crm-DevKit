@@ -4,7 +4,7 @@
 # View (SavedQuery) Manipulation Rules
 
 ## CRITICAL: Auto Backup
-- update/rename/undo auto-back-up the current FetchXML AND LayoutXML (one pair, same timestamp) to {workspace}/.devkit/manage_view/{entity}/ BEFORE overwrite (workspace auto-resolved from MCP roots or server cwd — no parameter needed)
+- update/rename/undo auto-back-up the current FetchXML AND LayoutXML (one pair, same timestamp) to {workspace}/.devkit/{envId}/view/{entity}/ BEFORE overwrite (workspace auto-resolved from MCP roots or server cwd — no parameter needed)
 - A broken FetchXML hides ALL data from users. A broken LayoutXML crashes the grid — without backup you may need to restore the entire environment.
 
 ## Rollback (If View Breaks)

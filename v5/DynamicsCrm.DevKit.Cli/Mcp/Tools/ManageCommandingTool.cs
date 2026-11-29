@@ -75,7 +75,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     if (normalizedResource == "ribbon")
                     {
-                        return await new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context).manage_ribbon(
+                        return await new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_ribbon(
                             server,
                             action ?? "",
                             entity_name ?? "",

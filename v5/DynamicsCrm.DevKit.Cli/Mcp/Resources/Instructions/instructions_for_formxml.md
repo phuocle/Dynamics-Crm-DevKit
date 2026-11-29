@@ -5,10 +5,10 @@
 
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
-- `manage_ui(resource='form')` automatically saves the current FormXML before update or rename and returns `backupPath`. Keep that path for rollback.
-- Backup file naming (manage_ui(resource='form') update/rename auto-backup): {form_id}_{yyyyMMddHHmmss}.formxml.json
-  Example: 8448b78f8f42e61180ff001dd8a1c3f9_20260329180000.formxml.json
-- Backup location: {working_directory}/.devkit/manage_form/{entity}/
+- `manage_ui(resource='form')` automatically saves the current FormXML before update, rename, or undo and returns `backupPath`. Keep that path for rollback.
+- Backup file naming (manage_ui(resource='form') update/rename/pre_undo auto-backup): {form_id:N}-{yyyyMMddHHmmss}-{action}.formxml.json
+  Example: 8448b78f8f42e61180ff001dd8a1c3f9-20260329180000-update.formxml.json
+- Backup location: {working_directory}/.devkit/{envId}/form/{entity}/
 - A corrupted FormXML can break the entire entity form -- without backup, you must restore the environment
 
 ## Rollback Procedure (If Form Breaks)
@@ -48,7 +48,7 @@ Call `manage_ui(resource='form', action='detail', id=..., payload={form_type:0})
 
 For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
 
-To replace dashboard FormXML, call `update` with the dashboard `id`, `payload.form_type=0`, and the complete XML or file path in `payload.formxml`. Update saves a backup under `.devkit/manage_form/dashboard/`. Restore it with `action='undo'`, the same `id`, and the returned `backupPath` in `payload.formxml`.
+To replace dashboard FormXML, call `update` with the dashboard `id`, `payload.form_type=0`, and the complete XML or file path in `payload.formxml`. Update saves a backup under `.devkit/{envId}/form/dashboard/`. Restore it with `action='undo'`, the same `id`, and the returned `backupPath` in `payload.formxml`.
 
 Create and update validate against `schema://formxml` and publish the dashboard by GUID. Optionally supply `solution_name` on either action to add the dashboard to that solution. Check `published` and `isAddToSolution` when a solution is supplied. If publish fails, call `manage_admin(resource='publish', payload={dashboards:'<formId>'})`.
 

@@ -19,6 +19,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
+        internal string _envFolder = "default";
         private const string SOLUTION_NAME = "devkit_ribbon";
         private const string SOLUTION_DISPLAY_NAME = "DEVKIT_RIBBON";
         private static readonly List<int> PublishPollScheduleSeconds = new() { 30, 60, 120 };
@@ -81,7 +82,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context);
+                var worker = new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
                 return worker.manage_ribbon(server, action, entity_name, operations, ribbonxml);
             }, cancellationToken);
         }
@@ -169,7 +170,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         if (string.IsNullOrWhiteSpace(ribbonxml))
                             return Error(
                                 "ribbonxml is required for action='undo'.",
-                                "Provide backup file path from {workspace}/.devkit/manage_ribbon/{entity}/.");
+                                "Provide backup file path from {workspace}/.devkit/{envId}/ribbon/{entity}/.");
+                        _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
                         {
                             var (entityName, entityError) = ResolveEntityLogicalName(entity_name);
                             if (entityError != null) return entityError;

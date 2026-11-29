@@ -483,7 +483,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         StringAssert.Contains(Text(result), "Updated chart 'Upd Chart'");
         StringAssert.Contains(Text(result), "Backup saved");
         Assert.AreEqual(1, _service.Updates);
-        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "manage_chart", "account")));
+        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "chart", "account")));
     }
 
     [TestMethod]

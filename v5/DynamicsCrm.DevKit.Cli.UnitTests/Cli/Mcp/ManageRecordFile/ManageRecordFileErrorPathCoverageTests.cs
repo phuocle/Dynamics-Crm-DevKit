@@ -242,7 +242,7 @@ public sealed class ManageRecordFileErrorPathCoverageTests
             if (columnName == ImageColumn)
                 Assert.AreEqual(fullSize, json.GetProperty("fullSize").GetBoolean());
             var savedPath = json.GetProperty("savedPath").GetString()!;
-            StringAssert.StartsWith(savedPath, Path.Combine(workspace.FullName, ".devkit", "manage_record_file", EntityName));
+            StringAssert.StartsWith(savedPath, Path.Combine(workspace.FullName, ".devkit", "default", "record", EntityName));
             CollectionAssert.AreEqual(_blockData, File.ReadAllBytes(savedPath));
         }
         finally

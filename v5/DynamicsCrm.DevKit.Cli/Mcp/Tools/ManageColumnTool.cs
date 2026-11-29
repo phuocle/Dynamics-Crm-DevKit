@@ -43,6 +43,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private string _effectiveSolutionName;
         private FormulaColumnSpec _requestedFormulaUpdate;
         internal string _workspaceFolder;
+        internal string _envFolder = "default";
 
         public ManageColumnTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context, IWebApiExecutor webApi) : this(orgService, options, context, webApi, null) { }
 
@@ -61,7 +62,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true, OutputSchemaType = typeof(ManageColumnResult)),
         Description(
             "Dataverse columns: create or update is detected automatically. Create requires entity_name, attribute_type, display_name, solution_name; update identifies an existing column by logical_name. Attribute type is immutable.\n\n" +
-            "For lookup/customer/choice types, autonumbers and formulas, see docs://schema_tools_guide. Use formula_definition to clone a formula from inspect_metadata(resource='tables'), formula_expression to edit an existing Power Fx column in place, or raw_formula_definition to set raw XAML on a Calculated or Rollup column. Updating any formula saves a pre-change backup under .devkit/manage_column/{entity_name}/ and returns backupPath. For statuscode use add_options/update_options/delete_options; statecode is read-only.\n\n" +
+            "For lookup/customer/choice types, autonumbers and formulas, see docs://schema_tools_guide. Use formula_definition to clone a formula from inspect_metadata(resource='tables'), formula_expression to edit an existing Power Fx column in place, or raw_formula_definition to set raw XAML on a Calculated or Rollup column. Updating any formula saves a pre-change backup under .devkit/{envId}/column/{entity_name}/ and returns backupPath. For statuscode use add_options/update_options/delete_options; statecode is read-only.\n\n" +
             "Create requests match the exact target logical name first. An exact display name can identify an existing column when both logical_name and schema_name are omitted. Omit attribute_type to look up an update target by display name. Ambiguous matches return candidates.\n\n" +
             "WHEN TO USE:\n" +
             "- Create a new attribute on an existing table (need attribute_type + display_name)\n" +
@@ -125,8 +126,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
             {
-                var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, _connections);
-                worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken);
+                var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, _connections)
+                {
+                    _envFolder = conn.EnvFolderName,
+                    _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken)
+                };
                 return worker.manage_column(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name, lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition, formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key, formula_expression, raw_formula_definition);
             }, cancellationToken);
         }
@@ -3039,7 +3043,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             entityName,
                             attributeName,
                             metadata.SourceType ?? _requestedFormulaUpdate?.SourceType ?? 0,
-                            pendingFormulaChange.OldValue ?? "");
+                            pendingFormulaChange.OldValue ?? "",
+                            metadata.MetadataId);
                     }
 
                     var updateRequest = new UpdateAttributeRequest
@@ -3697,15 +3702,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return McpToolResults.Success(summary, payload);
         }
 
-        private string SaveFormulaBackup(string entityName, string logicalName, int sourceType, string oldFormula)
+        private string SaveFormulaBackup(string entityName, string logicalName, int sourceType, string oldFormula, Guid? metadataId = null)
         {
-            var rootFolder = string.IsNullOrWhiteSpace(_workspaceFolder) ? Environment.CurrentDirectory : _workspaceFolder;
-            var backupDir = Path.Combine(rootFolder, ".devkit", "manage_column", entityName);
-            Directory.CreateDirectory(backupDir);
-
-            var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-            var backupFile = $"{logicalName}_{timestamp}.formula.json";
-            var backupPath = Path.Combine(backupDir, backupFile);
+            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "column", entityName);
+            var effectiveId = metadataId.HasValue && metadataId.Value != Guid.Empty ? metadataId.Value : Guid.NewGuid();
 
             var sourceTypeName = sourceType switch
             {
@@ -3718,11 +3718,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var snapshot = new ColumnFormulaBackup
             {
                 Note = $"Backup of {sourceTypeName} column formula before update. To restore: call manage_schema(resource='column', entity_name='{entityName}', logical_name='{logicalName}', {restoreParam}=<formulaDefinition from this file>).",
+                MetadataId = effectiveId.ToString(),
                 EntityName = entityName,
                 LogicalName = logicalName,
                 SourceType = sourceType,
                 SourceTypeName = sourceTypeName,
                 Timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                TimestampUtc = DateTime.UtcNow.ToString("O"),
                 FormulaDefinition = oldFormula ?? ""
             };
 
@@ -3731,14 +3733,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 WriteIndented = true,
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             });
-            File.WriteAllText(backupPath, json, Encoding.UTF8);
-            return backupPath;
+            var suffix = $"{FileColumnTransferHelper.SanitizeFolderName(logicalName)}-formula.formula.json";
+            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, effectiveId, suffix, json);
         }
 
         internal sealed class ColumnFormulaBackup
         {
             [JsonPropertyName("note")]
             public string Note { get; set; }
+
+            [JsonPropertyName("metadataId")]
+            public string MetadataId { get; set; }
 
             [JsonPropertyName("entityName")]
             public string EntityName { get; set; }
@@ -3754,6 +3759,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             [JsonPropertyName("timestamp")]
             public string Timestamp { get; set; }
+
+            [JsonPropertyName("timestampUtc")]
+            public string TimestampUtc { get; set; }
 
             [JsonPropertyName("formulaDefinition")]
             public string FormulaDefinition { get; set; }

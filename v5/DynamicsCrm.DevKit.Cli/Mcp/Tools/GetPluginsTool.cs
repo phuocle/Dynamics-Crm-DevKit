@@ -22,6 +22,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class GetPluginsTool : McpToolBase
     {
         private readonly IOrganizationService _orgService;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -92,7 +93,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Plugin assemblies, types, steps. No filters = assembly list. assembly_name (1 match) = detail (types+steps+images). entity_name = steps on entity (wins over assembly_name). " +
             "Stages: PreValidation/PreOperation/PostOperation/MainOperation (Custom API/DataProvider). include_config=true only for secure config inspection.\n\n" +
-            "download=true with assembly_name (one match) or assembly_id saves the DLL to {workspace}/.devkit/get_plugins/{assemblyId}/. Use package_name (one match) or package_id instead to save the original .nupkg including dependencies under .devkit/get_plugins/packages/{packageId}/. Workspace resolves from MCP roots or server cwd. Returns savedPath, fileName, sizeBytes and sha256.\n\n" +
+            "download=true with assembly_name (one match) or assembly_id saves the DLL to {workspace}/.devkit/{envId}/plugin/{assemblyId}/. Use package_name (one match) or package_id instead to save the original .nupkg including dependencies under .devkit/{envId}/plugin/packages/{packageId}/. Workspace resolves from MCP roots or server cwd. Returns savedPath, fileName, sizeBytes and sha256.\n\n" +
             "WHEN TO USE:\n" +
             "- Inspect a plugin assembly's types+steps before refactoring/disabling\n" +
             "- Find steps registered on an entity (entity_name wins over assembly_name)\n" +
@@ -115,7 +116,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'sync' / 'async'. Empty = both.")] string mode = "",
             [Description("Only activated steps. Default true.")] bool active_only = true,
             [Description("1-500. Default 100.")] int max_records = 100,
-            [Description("Save an assembly DLL or original plugin .nupkg under .devkit/get_plugins/. Requires one assembly or package selector; no step filters. Default false.")] bool download = false,
+            [Description("Save an assembly DLL or original plugin .nupkg under .devkit/{envId}/plugin/. Requires one assembly or package selector; no step filters. Default false.")] bool download = false,
             [Description("Download only: pluginassembly GUID from the assembly list. Use instead of assembly_name to select duplicate names.")] string assembly_id = "",
             McpServer server = null,
             [Description("Download only: pluginpackage GUID from packages in list mode. Saves the original .nupkg including dependencies.")] string package_id = "",
@@ -125,7 +126,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new GetPluginsTool(conn.OrgService);
+                var worker = new GetPluginsTool(conn.OrgService) { _envFolder = conn.EnvFolderName };
                 return worker.get_plugins(assembly_name, entity_name, message_name, type_name, include_images, include_config, stage, mode, active_only, max_records, download, assembly_id, server, package_id, package_name);
             }, cancellationToken);
         }
@@ -141,7 +142,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'sync' / 'async'. Empty = both.")] string mode = "",
             [Description("Only activated steps. Default true.")] bool active_only = true,
             [Description("1-500. Default 100.")] int max_records = 100,
-            [Description("Save an assembly DLL or original plugin .nupkg under .devkit/get_plugins/. Requires one assembly or package selector; no step filters. Default false.")] bool download = false,
+            [Description("Save an assembly DLL or original plugin .nupkg under .devkit/{envId}/plugin/. Requires one assembly or package selector; no step filters. Default false.")] bool download = false,
             [Description("Download only: pluginassembly GUID from the assembly list. Use instead of assembly_name to select duplicate names.")] string assembly_id = "",
             McpServer server = null,
             [Description("Download only: pluginpackage GUID from packages in list mode. Saves the original .nupkg including dependencies.")] string package_id = "",
@@ -186,7 +187,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         var package = packageMatches[0];
                         var packageData = PluginAssemblyDownloadHelper.ReadPackage(_orgService, Guid.Parse(package.PackageId));
                         var packageWorkspace = await WorkspaceFolderHelper.GetAsync(server);
-                        var packageFolder = Path.Combine(packageWorkspace, ".devkit", "get_plugins", "packages", Guid.Parse(package.PackageId).ToString("N"));
+                        var packageFolder = DevKitWorkspaceHelper.GetResourceDirectory(packageWorkspace, _envFolder, "plugin", "packages", Guid.Parse(package.PackageId).ToString("N"));
                         return SaveDownload(packageData, packageFolder, package.Name, ".nupkg", "plugin package",
                             new GetPluginsResult { TotalCount = 1, Mode = "download", Packages = packageMatches });
                     }
@@ -215,7 +216,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var assembly = matches[0];
                     var data = PluginAssemblyDownloadHelper.ReadAssembly(_orgService, Guid.Parse(assembly.AssemblyId), assembly.Name);
                     var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
-                    var folder = Path.Combine(workspaceFolder, ".devkit", "get_plugins", Guid.Parse(assembly.AssemblyId).ToString("N"));
+                    var folder = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "plugin", Guid.Parse(assembly.AssemblyId).ToString("N"));
                     return SaveDownload(data, folder, assembly.Name, ".dll", "plugin assembly",
                         new GetPluginsResult { TotalCount = 1, Mode = "download", Assemblies = matches });
                 }

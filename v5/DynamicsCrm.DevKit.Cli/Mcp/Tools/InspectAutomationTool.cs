@@ -84,7 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     return normalizedResource switch
                     {
-                        "plugins" => await new GetPluginsTool(conn.OrgService).get_plugins(
+                        "plugins" => await new GetPluginsTool(conn.OrgService) { _envFolder = conn.EnvFolderName }.get_plugins(
                             name ?? "",
                             entity_name ?? "",
                             payload.GetString("message_name", ""),

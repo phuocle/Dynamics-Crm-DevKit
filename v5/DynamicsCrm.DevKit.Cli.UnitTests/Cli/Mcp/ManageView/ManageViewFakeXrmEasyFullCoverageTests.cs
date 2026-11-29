@@ -1656,7 +1656,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         Assert.AreEqual(1, _service.Updates);
         Assert.IsTrue(_service.Publishes >= 1);
         StringAssert.Contains(Text(result), "Backup saved");
-        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "manage_view", "account")));
+        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "view", "account")));
     }
 
     // ──────────────────────────────────────────────

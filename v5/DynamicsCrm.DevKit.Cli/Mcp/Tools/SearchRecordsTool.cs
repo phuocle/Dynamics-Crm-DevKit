@@ -27,6 +27,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IOrganizationService _orgService;
         private readonly IWebApiExecutor _webApi;
         private readonly McpDryRunOptions _options;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -49,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "WHEN TO USE:\n" +
             "- Find records by keywords across one or more searchable tables\n" +
             "- Diagnose whether Dataverse Search and entity indexes are ready\n" +
-            "- detail_level='full' → raw API payload saved to {workspace}/.devkit/search_records/ (workspace auto-resolved from MCP roots or server cwd; path returned in the result's filePath); read it with file tools\n\n" +
+            "- detail_level='full' → raw API payload saved to {workspace}/.devkit/{envId}/search/ (workspace auto-resolved from MCP roots or server cwd; path returned in the result's filePath); read it with file tools\n\n" +
             "Read docs://data_operations_guide for search operators, filtering and prerequisites.\n\n" +
             "RELATED TOOLS:\n" +
             "- query_data(mode='fetchxml') → deterministic field filters and joins\n" +
@@ -61,13 +62,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Comma-separated Display Names or logical names (e.g. 'Account,contact'). Empty = all searchable.")] string entities = "",
             [Description("Max results to return. 1-100 (default 50).")] int top = 50,
             [Description("OData filter applied after search. e.g. 'statecode eq 0'.")] string filter = "",
-            [Description("DETAIL: 'compact' (default) or 'full' — full writes the raw API payload to {workspace}/.devkit/search_records/ (workspace auto-resolved).")] string detail_level = "compact",
+            [Description("DETAIL: 'compact' (default) or 'full' — full writes the raw API payload to {workspace}/.devkit/{envId}/search/ (workspace auto-resolved).")] string detail_level = "compact",
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi);
+                var worker = new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi) { _envFolder = conn.EnvFolderName };
                 return worker.search_records(server, action, search_term, entities, top, filter, detail_level);
             }, cancellationToken);
         }
@@ -79,7 +80,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Comma-separated Display Names or logical names (e.g. 'Account,contact'). Empty = all searchable.")] string entities = "",
             [Description("Max results to return. 1-100 (default 50).")] int top = 50,
             [Description("OData filter applied after search. e.g. 'statecode eq 0'.")] string filter = "",
-            [Description("DETAIL: 'compact' (default) or 'full' — full writes the raw API payload to {workspace}/.devkit/search_records/ (workspace auto-resolved).")] string detail_level = "compact")
+            [Description("DETAIL: 'compact' (default) or 'full' — full writes the raw API payload to {workspace}/.devkit/{envId}/search/ (workspace auto-resolved).")] string detail_level = "compact")
         {
             try
             {
@@ -403,9 +404,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private static string WriteFullPayload(string workspaceFolder, string prefix, SearchRecordsResult payload)
+        private string WriteFullPayload(string workspaceFolder, string prefix, SearchRecordsResult payload)
         {
-            var dir = Path.Combine(workspaceFolder, ".devkit", "search_records");
+            var dir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "search");
             Directory.CreateDirectory(dir);
             var filePath = Path.Combine(dir, $"{prefix}_{DateTime.Now:yyyyMMddHHmmss}.json");
             File.WriteAllText(filePath, JsonSerializer.Serialize(payload, _jsonWriteOptions), Encoding.UTF8);

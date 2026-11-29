@@ -12,8 +12,8 @@ For `list`, use optional `name` or `payload.name_filter` as a contains filter, t
 {"resource":"report","action":"create","name":"Sales Summary","payload":{"output_folder":"reports"}}
 ```
 
-- `create` uses the embedded ReportTemplate.rdl normalized for the connected organization, or the contents of `payload.file_path`. The output name defaults to `name`, then the file name, then `Report Template`. Existing output files cause an error. Default folder: `.devkit/manage_report/`.
-- `download` saves the report body to `.devkit/manage_report/downloads/{languageCode}/{report}.rdl` and returns its path and SHA-256.
+- `create` uses the embedded ReportTemplate.rdl normalized for the connected organization, or the contents of `payload.file_path`. The output name defaults to `name`, then the file name, then `Report Template`. Existing output files cause an error. Default folder: `.devkit/{envId}/report/`.
+- `download` saves the report body to `.devkit/{envId}/report/downloads/{languageCode}/{report}.rdl` and returns its path and SHA-256.
 - `output_folder` overrides the default for create/download. If it contains exactly one `.rptproj`, the RDL is added as a Report item when missing; with zero or multiple project files no project is changed. Relative paths resolve from the MCP workspace.
 
 ## Update and language
@@ -24,10 +24,11 @@ For `list`, use optional `name` or `payload.name_filter` as a contains filter, t
 ```
 
 - `update` replaces RDL `bodytext` and/or description of an existing unmanaged report; it does not need publish. Managed reports cannot be updated.
+- Before applying a server `update`, the tool automatically saves a pre-change backup (`{reportId:N}-{yyyyMMddHHmmss}-update.report.json`, containing previous `bodyText`, `description`, and `defaultFilter`) under `.devkit/{envId}/report/` and returns `backupPath`.
 - When top-level `id` is a name, `payload.language` chooses the language copy. The default is the organization's base language. Language is ignored for a GUID.
 - If the supplied RDL contains a ReportFilter, update synchronizes `report.defaultfilter` with it. New reports require VSIX/CLI deployment.
 
 ## Local datasets
-- `add_dataset` and `update_dataset` require `payload.file_path`, `payload.dataset_name`, and `payload.fetchxml`. When `fetchxml` is a system view name, set `payload.entity_name` too. Both actions save a pre-change backup under `.devkit/manage_report/backups`.
+- `add_dataset` and `update_dataset` require `payload.file_path`, `payload.dataset_name`, and `payload.fetchxml`. When `fetchxml` is a system view name, set `payload.entity_name` too. Both actions save a pre-change backup under `.devkit/{envId}/report/`.
 - FetchXML supports explicit or `<all-attributes/>` fields, aggregate/group-by aliases, nested linked entities with explicit aliases, and FetchXML parameters. MSCRMFETCH does not support MultiSelectPicklist, File, or Image attributes. Generated fields include formatted strings and typed companions.
 - `prefilter` applies to the root entity only, not linked entities.

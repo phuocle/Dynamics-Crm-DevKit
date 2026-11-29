@@ -25,6 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
+        internal string _envFolder = "default";
         private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromMinutes(5) };
 
         private const long MaxBase64UploadBytes = 1L * 1024 * 1024; // 1 MB
@@ -54,7 +55,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "WHEN TO USE:\n" +
             "- Inspect a file/image column value (file id, name, size, column limits)\n" +
             "- Upload a file from a local path, an http(s) URL (auto-downloaded), or base64 (< 1 MB)\n" +
-            "- Download a file or image to local disk (.devkit/manage_record_file/{entity}/{record}/)\n" +
+            "- Download a file or image to local disk (.devkit/{envId}/record/{entity}/{record}/)\n" +
             "- Clear a file/image column value without deleting the record\n\n" +
             "RELATED TOOLS:\n" +
             "- inspect_metadata(resource='tables') → find File/Image columns of a table\n" +
@@ -75,7 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context);
+                var worker = new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
                 return worker.manage_record_file(server, action, entity_name, column_name, record_id, file_path, content_base64, file_name, full_size);
             }, cancellationToken);
         }
@@ -341,7 +342,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 downloadFileName = columnLogical + DetectImageExtension(data);
             }
 
-            var folder = Path.Combine(workspaceFolder, ".devkit", "manage_record_file", entityLogical,
+            var folder = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "record", entityLogical,
                 FileColumnTransferHelper.SanitizeFolderName(primaryName ?? recordId.ToString()));
 
             Directory.CreateDirectory(folder);

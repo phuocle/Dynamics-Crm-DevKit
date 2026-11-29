@@ -408,11 +408,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         internal sealed class RibbonBackup
         {
+            [System.Text.Json.Serialization.JsonPropertyName("backupId")]
+            public string BackupId { get; set; }
+
             [System.Text.Json.Serialization.JsonPropertyName("entity")]
             public string Entity { get; set; }
 
             [System.Text.Json.Serialization.JsonPropertyName("timestamp")]
             public string Timestamp { get; set; }
+
+            [System.Text.Json.Serialization.JsonPropertyName("timestampUtc")]
+            public string TimestampUtc { get; set; }
 
             [System.Text.Json.Serialization.JsonPropertyName("ribbonDiffXml")]
             public string RibbonDiffXml { get; set; }

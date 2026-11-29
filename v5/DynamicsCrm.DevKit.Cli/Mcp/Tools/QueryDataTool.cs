@@ -24,7 +24,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "MODES:\n" +
             "- 'fetchxml': deterministic FetchXML query (single-page or bounded auto-paging)\n" +
             "- 'sql': Dataverse Web API SQL SELECT subset (JOINs, aggregates, WHERE, ORDER BY; no SELECT *)\n" +
-            "- 'search': keyword relevance search across searchable tables (detail_level='full' saves raw payload under .devkit/search_records/)\n" +
+            "- 'search': keyword relevance search across searchable tables (detail_level='full' saves raw payload under .devkit/{envId}/search/)\n" +
             "- 'search_status': diagnose Dataverse Search provisioning and entity index readiness\n\n" +
             "Read docs://data_operations_guide, docs://instructions_for_sql, or schema://fetchxml before complex queries.")]
         public Task<CallToolResult> InvokeAsync(
@@ -35,7 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("fetchxml/sql only: true = auto-page until max_records; false (default) = first page only.")] bool? get_all = null,
             [Description("search only: comma-separated Display Names or logical names (e.g. 'Account,contact'). Empty = all searchable.")] string? entities = null,
             [Description("search only: OData filter applied after search, e.g. 'statecode eq 0'.")] string? filter = null,
-            [Description("search/search_status only: 'compact' (default) or 'full' (saves raw API payload under .devkit/search_records/).")] string? detail_level = null,
+            [Description("search/search_status only: 'compact' (default) or 'full' (saves raw API payload under .devkit/{envId}/search/).")] string? detail_level = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -53,9 +53,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         .execute_fetchxml(query ?? "", max_records ?? 5000, get_all ?? false)),
                 "sql" => new ExecuteSqlTool(conn.WebApi, conn.Metadata)
                     .execute_sql(query ?? "", max_records ?? 5000, get_all ?? false),
-                "search" => new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi)
+                "search" => new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi) { _envFolder = conn.EnvFolderName }
                     .search_records(server, "search", query ?? "", entities ?? "", max_records ?? 50, filter ?? "", detail_level ?? "compact"),
-                _ => new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi)
+                _ => new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi) { _envFolder = conn.EnvFolderName }
                     .search_records(server, "status", "", "", 50, "", detail_level ?? "compact")
             }, cancellationToken);
         }

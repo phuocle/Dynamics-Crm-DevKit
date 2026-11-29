@@ -53,7 +53,7 @@ An unambiguous top-level `name` can select one result for plugins, workflows, or
 
 Call `inspect_automation(resource='plugins')` with `options.download=true` and either top-level `name` (must match exactly one assembly) or `id` (the assembly GUID from list mode). `options.assembly_id` is an alternate GUID selector. Choose one selector and omit entity/step filters. `max_records` does not bypass download disambiguation.
 
-The DLL is saved to `{workspace}/.devkit/get_plugins/{assemblyId:N}/{assemblyName}_{timestamp}.dll`. Workspace resolves from MCP roots, then the server working directory. Names are sanitized and previous downloads are never overwritten. The result has `mode="download"`, assembly metadata, `savedPath`, `fileName`, `sizeBytes`, and `sha256`; binary/Base64 content is not returned in the response.
+The DLL is saved to `{workspace}/.devkit/{envId}/plugin/{assemblyId:N}/{assemblyName}_{timestamp}.dll`. Workspace resolves from MCP roots, then the server working directory. Names are sanitized and previous downloads are never overwritten. The result has `mode="download"`, assembly metadata, `savedPath`, `fileName`, `sizeBytes`, and `sha256`; binary/Base64 content is not returned in the response.
 
 Database assembly content is decoded directly. For package assemblies without direct content, the tool reads the related NuGet package (content or file storage) and copies only the matching DLL. Missing/inaccessible content or ambiguous package DLLs return an error. Disk/external/system assemblies may not expose a downloadable DLL. The tool remains read-only in Dataverse.
 
@@ -61,7 +61,7 @@ Database assembly content is decoded directly. For package assemblies without di
 
 Use `options.download=true` with `options.package_name` (contains, exactly one match) or `options.package_id` (the `packageId` from `packages` in list mode). Choose one selector and omit entity/step filters. `max_records=1` cannot bypass disambiguation.
 
-This downloads the original NuGet package bytes, including all DLLs, dependencies and NuGet metadata. It does not extract or repack the archive. Files are saved to `{workspace}/.devkit/get_plugins/packages/{packageId:N}/{packageName}_{timestamp}.nupkg`. The result has `mode="download"`, `packages`, `savedPath`, `fileName`, `sizeBytes`, and `sha256`. Missing content or an invalid archive returns an error before writing a file. For just one DLL, use an assembly selector instead.
+This downloads the original NuGet package bytes, including all DLLs, dependencies and NuGet metadata. It does not extract or repack the archive. Files are saved to `{workspace}/.devkit/{envId}/plugin/packages/{packageId:N}/{packageName}_{timestamp}.nupkg`. The result has `mode="download"`, `packages`, `savedPath`, `fileName`, `sizeBytes`, and `sha256`. Missing content or an invalid archive returns an error before writing a file. For just one DLL, use an assembly selector instead.
 
 ### Stage Values
 | Stage | Value | When |

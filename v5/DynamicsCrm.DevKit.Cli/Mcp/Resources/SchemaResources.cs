@@ -70,8 +70,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
             sb.AppendLine();
             sb.AppendLine("## CRITICAL: Backup Before ANY Modification");
             sb.AppendLine("- ALWAYS retrieve the current SiteMap XML BEFORE making changes");
-            sb.AppendLine("- manage_ui(resource='app') auto-saves a snapshot: {appModuleId}_{yyyyMMddHHmmss}.app.json");
-            sb.AppendLine("- Backup location: {working_directory}/.devkit/manage_app/{app}/");
+            sb.AppendLine("- manage_ui(resource='app') auto-saves a snapshot: {appModuleId:N}-{yyyyMMddHHmmss}-{action}.app.json");
+            sb.AppendLine("- Backup location: {working_directory}/.devkit/{envId}/app/{uniquename}/");
             sb.AppendLine("- A broken SiteMap makes the entire app UNNAVIGABLE");
             sb.AppendLine();
             sb.AppendLine("## Rules");

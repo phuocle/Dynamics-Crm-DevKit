@@ -87,7 +87,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         case "role":
                         {
                             var roleId = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("role_id");
-                            return await new ManageRoleTool(conn.OrgService, conn.Options, conn.Context).manage_role(
+                            return await new ManageRoleTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_role(
                                 server,
                                 action ?? "",
                                 p.GetString("user_id"),

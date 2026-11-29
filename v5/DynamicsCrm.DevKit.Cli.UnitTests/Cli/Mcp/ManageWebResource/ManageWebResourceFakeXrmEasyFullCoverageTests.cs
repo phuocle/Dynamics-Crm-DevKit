@@ -299,7 +299,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         var detail = result.StructuredContent!.Value;
         var path = detail.GetProperty("contentPath").GetString()!;
         Assert.IsTrue(Path.IsPathFullyQualified(path));
-        Assert.AreEqual(Path.Combine(_tempDir, ".devkit", "manage_webresource", "default"), Path.GetDirectoryName(path));
+        Assert.AreEqual(Path.Combine(_tempDir, ".devkit", "default", "webresource"), Path.GetDirectoryName(path));
         Assert.AreEqual(".js", Path.GetExtension(path));
         CollectionAssert.AreEqual(bytes, File.ReadAllBytes(path));
         Assert.AreEqual(bytes.Length, detail.GetProperty("byteLength").GetInt32());

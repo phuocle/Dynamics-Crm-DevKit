@@ -433,7 +433,7 @@ public sealed class ManageAppFakeXrmEasyTests
         Assert.IsFalse(structured.GetProperty("navigationChanged").GetBoolean());
         Assert.AreEqual(1, structured.GetProperty("noOpOperations").GetInt32());
         Assert.IsFalse(structured.GetProperty("published").GetBoolean());
-        Assert.IsTrue(File.Exists(structured.GetProperty("backupPath").GetString()));
+        Assert.IsFalse(structured.TryGetProperty("backupPath", out _));
     }
 
     [TestMethod]

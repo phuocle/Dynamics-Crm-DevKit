@@ -75,7 +75,7 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
 
     private static JsonElement Structured(CallToolResult r) => r.StructuredContent!.Value;
 
-    private string BackupDir(string entity) => Path.Combine(_tempDir, ".devkit", "manage_form", entity);
+    private string BackupDir(string entity) => Path.Combine(_tempDir, ".devkit", "default", "form", entity);
 
     // ──────────────────────────────────────────────
     // seed / metadata helpers

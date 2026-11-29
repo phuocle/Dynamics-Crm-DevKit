@@ -129,7 +129,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetBool("bypass_custom_logic", false),
                             p.GetJsonString("key_fields")).ConfigureAwait(false),
 
-                        "file" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context).manage_record_file(
+                        "file" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_record_file(
                             server,
                             action ?? "",
                             entity_name ?? "",
@@ -151,7 +151,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetInt("retention_days", 30),
                             p.GetString("name_prefix", "[RESTORE] ")),
 
-                        _ => await new GenerateDemoDataTool(conn.OrgService, conn.Options).generate_demo_data(
+                        _ => await new GenerateDemoDataTool(conn.OrgService, conn.Options) { _envFolder = conn.EnvFolderName }.generate_demo_data(
                             server,
                             entity_name ?? "",
                             p.GetString("from_date"),

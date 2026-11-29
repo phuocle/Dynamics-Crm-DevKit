@@ -73,7 +73,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         var includeContent = p.GetBool("include_content", false);
                         var worker = new ManageWebResourceTool(conn.OrgService, conn.Options, conn.Context)
                         {
-                            _envId = conn.EnvId
+                            _envId = conn.EnvFolderName
                         };
                         if (includeContent && string.Equals(action?.Trim(), "detail", StringComparison.OrdinalIgnoreCase))
                             worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
@@ -93,7 +93,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
 
                     var nameFilter = p.HasKey("name_filter") ? p.GetString("name_filter") : (name ?? "");
-                    return await new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo).manage_report(
+                    return await new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo) { _envFolder = conn.EnvFolderName }.manage_report(
                         server,
                         action ?? "",
                         id ?? "",

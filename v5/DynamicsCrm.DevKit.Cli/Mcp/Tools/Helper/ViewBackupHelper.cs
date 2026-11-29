@@ -8,39 +8,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
     internal static class ViewBackupHelper
     {
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+
         public static (string FetchBackupPath, string LayoutBackupPath) SaveBackup(
-            string entityName, Guid viewId, string viewName, string currentFetchXml, string currentLayoutXml, string workspaceFolder = "")
+            string entityName, Guid viewId, string viewName, string currentFetchXml, string currentLayoutXml,
+            string workspaceFolder = "", string envFolder = "default", string action = "update")
         {
-            var backupDir = GetBackupDirectory(workspaceFolder, entityName);
-            Directory.CreateDirectory(backupDir);
-
-            var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-            var fetchFile = $"{viewId:N}_{timestamp}.fetchxml.xml";
-            var layoutFile = $"{viewId:N}_{timestamp}.layoutxml.xml";
-            var fetchBackupPath = Path.Combine(backupDir, fetchFile);
-            var layoutBackupPath = Path.Combine(backupDir, layoutFile);
-
-            WriteBackupFile(fetchBackupPath, viewName, entityName, viewId, currentFetchXml,
+            var backupDir = GetBackupDirectory(workspaceFolder, envFolder, entityName);
+            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
+            var fetchBytes = BuildBackupBytes(viewName, entityName, viewId, currentFetchXml,
                 "<!-- (empty — no FetchXML on this view) -->");
-            WriteBackupFile(layoutBackupPath, viewName, entityName, viewId, currentLayoutXml,
+            var layoutBytes = BuildBackupBytes(viewName, entityName, viewId, currentLayoutXml,
                 "<!-- (empty — no LayoutXML on this view) -->");
+
+            var (fetchBackupPath, layoutBackupPath) = DevKitWorkspaceHelper.CreateUniqueBackupPair(
+                backupDir,
+                viewId,
+                safeAction,
+                ".fetchxml.xml",
+                ".layoutxml.xml",
+                stream => stream.Write(fetchBytes, 0, fetchBytes.Length),
+                stream => stream.Write(layoutBytes, 0, layoutBytes.Length));
 
             return (fetchBackupPath, layoutBackupPath);
         }
 
-        public static string SaveDeleteBackup(string workspaceFolder, string entityName, Entity view)
+        public static string SaveDeleteBackup(string workspaceFolder, string entityName, Entity view, string envFolder = "default")
         {
-            var backupDir = GetBackupDirectory(workspaceFolder, entityName);
-            Directory.CreateDirectory(backupDir);
-
-            var timestamp = DateTimeOffset.UtcNow;
-            var backupPath = Path.Combine(backupDir, $"{view.Id:N}_{timestamp:yyyyMMddHHmmss}_delete_{Guid.NewGuid():N}.view.json");
+            var backupDir = GetBackupDirectory(workspaceFolder, envFolder, entityName);
+            var timestampUtc = DateTimeOffset.UtcNow;
             var snapshot = new
             {
                 entity = entityName,
                 viewId = view.Id,
                 viewName = view.GetAttributeValue<string>("name"),
-                timestamp,
+                timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                timestampUtc = timestampUtc.ToString("O"),
                 description = view.GetAttributeValue<string>("description"),
                 queryType = view.GetAttributeValue<int?>("querytype"),
                 stateCode = view.GetAttributeValue<OptionSetValue>("statecode")?.Value,
@@ -56,15 +59,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 enableCrossPartition = view.GetAttributeValue<bool?>("enablecrosspartition"),
                 introducedVersion = view.GetAttributeValue<string>("introducedversion")
             };
-            using var stream = new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            JsonSerializer.Serialize(stream, snapshot, new JsonSerializerOptions { WriteIndented = true });
-            return backupPath;
+            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, view.Id, "delete.view.json", json);
         }
 
-        private static string GetBackupDirectory(string workspaceFolder, string entityName) =>
-            Path.Combine(workspaceFolder, ".devkit", "manage_view", entityName);
+        private static string GetBackupDirectory(string workspaceFolder, string envFolder, string entityName) =>
+            DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "view", entityName);
 
-        private static void WriteBackupFile(string path, string viewName, string entityName, Guid viewId,
+        private static byte[] BuildBackupBytes(string viewName, string entityName, Guid viewId,
             string xml, string emptyPlaceholder)
         {
             var sb = new StringBuilder((xml?.Length ?? 0) + 320);
@@ -77,7 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 sb.Append(ViewXmlHelper.PrettyPrintXml(xml));
             else
                 sb.Append(emptyPlaceholder);
-            File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+            return Utf8NoBom.GetBytes(sb.ToString());
         }
     }
 }
