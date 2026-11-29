@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** View operations use manage_ui(resource='view', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description}).
+> **Consolidated MCP Routing:** View operations use manage_ui(resource='view', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'set_state'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state}).
 
 
 # View (SavedQuery) Manipulation Rules
@@ -24,6 +24,19 @@
 - List summaries include `modifiedOn` when Dataverse returns a modification timestamp for the view.
 - Use top-level `entity_name` for all view actions. For `list` and `detail`, set `payload.is_personal_view=true` to inspect personal views or `payload.include_layoutjson=true` to include grid JSON in the text result when available.
 - For `rename`, pass the view GUID as `id` and the new display name as `name`. For `set_default`, pass a public system view's `id` or unique `name`.
+
+## Activate or deactivate a Public View
+
+Use `set_state` with the table in `entity_name`, the view GUID in `id`, and `payload.state` set to `active` or `inactive`. Optionally pass an unmanaged `solution_name` to apply the change in that solution.
+
+```json
+{"resource":"view","action":"set_state","entity_name":"account","id":"11111111-1111-1111-1111-111111111111",
+ "payload":{"state":"inactive"}}
+```
+
+Only Public Views (`querytype=0`) support this action. To deactivate the default view, first use `set_default` to select another active Public View. An already matching state returns `no_changes`.
+
+Server dry-run previews the change without updating or publishing. The result shows `isActive` for the current state and `requestedState` for the target. A state change publishes the table. If the result is `state_changed_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
 
 ## System View Description and Solution Membership
 

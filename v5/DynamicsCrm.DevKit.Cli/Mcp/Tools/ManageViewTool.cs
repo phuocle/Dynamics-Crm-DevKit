@@ -51,7 +51,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(UpsertViewResult)),
         Description(
-            "Manage views (savedquery/userquery). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'rename', 'set_default', 'undo' (mutations).\n\n" +
+            "Manage views (savedquery/userquery). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'rename', 'set_default', 'set_state', 'undo' (mutations).\n\n" +
             "WHEN TO USE:\n" +
             "- List or inspect views of an entity (system savedquery or personal userquery, scoped by is_personal_view; use detail for XML) — always list/detail BEFORE editing\n" +
             "- Create/update a view from FetchXML. Grid columns follow attribute order and start with widths based on data type. On update, use cell_updates_json to patch the current grid or the grid rebuilt from fetchxml in the same call. Use layoutxml for undo. Created views are always Public (querytype=0).\n" +
@@ -65,9 +65,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- manage_ui(resource='form') → entity forms; manage_admin(resource='publish') → batch publish; execute_webapi → raw savedquery access")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.")] string action = "",
             [Description("Entity Display/logical name (Display Name resolved first).")] string entity_name = "",
-            [Description("View GUID. Required for rename/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
+            [Description("View GUID. Required for rename/set_state/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
             [Description("Create/rename: the new name. System views on the same table may share a name. List/detail/update/set_default: name filter. Use view_id to select a specific view when names are ambiguous.")] string view_name = "",
             [Description("false = system views (savedquery), true = personal views (userquery) — scopes list and view_name resolution.")] bool is_personal_view = false,
             [Description("create/update: FetchXML — grid columns are auto-generated from it (follow attribute order, width by data type). undo: .fetchxml.xml backup file path (pass layoutxml too).")] string fetchxml = "",
@@ -77,20 +77,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             System.Threading.CancellationToken cancellationToken = default,
             [Description("Detail: include raw layoutJson in Antigravity's text result when layoutXml is available. Use when you need the JSON grid settings.")] bool include_layoutjson = false,
             [Description("Optional system view description for create/update. Update can change the description by itself. Omitted or null keeps the current description on update.")] string description = null,
-            [Description("Optional unmanaged solution display or unique name for system view create/update/rename/set_default. Update can add an existing view to the solution by itself.")] string solution_name = null)
+            [Description("Optional unmanaged solution display or unique name for system view create/update/rename/set_default/set_state. Update can add an existing view to the solution by itself.")] string solution_name = null,
+            [Description("Public view set_state only: 'active' or 'inactive'.")] string state = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi);
-                return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name);
+                return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name, state);
             }, cancellationToken);
         }
 
         public async Task<CallToolResult> manage_view(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.")] string action = "",
             [Description("Entity Display/logical name (Display Name resolved first).")] string entity_name = "",
-            [Description("View GUID. Required for rename/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
+            [Description("View GUID. Required for rename/set_state/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
             [Description("Create/rename: the new name. System views on the same table may share a name. List/detail/update/set_default: name filter. Use view_id to select a specific view when names are ambiguous.")] string view_name = "",
             [Description("false = system views (savedquery), true = personal views (userquery) — scopes list and view_name resolution.")] bool is_personal_view = false,
             [Description("create/update: FetchXML — grid columns are auto-generated from it (follow attribute order, width by data type). undo: .fetchxml.xml backup file path (pass layoutxml too).")] string fetchxml = "",
@@ -98,24 +99,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("update: JSON array serialized as a string, e.g. [{\"cell_name\":\"name\",\"set_attributes\":{\"width\":\"125\"}}]. Each item must carry set_attributes, remove_attributes (an array of names), or both. Patch the current layout when used alone, or patch the regenerated layout when combined with fetchxml. See docs://instructions_for_views.")] string cell_updates_json = "",
             bool include_layoutjson = false,
             string description = null,
-            string solution_name = null)
+            string solution_name = null,
+            string state = null)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.");
 
                 if (string.IsNullOrWhiteSpace(entity_name))
                     return Error("entity_name is required.", "Use inspect_metadata(resource='tables') to list valid entity names.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
                 var entityName = entity_name.Trim();
+                var requestedState = state?.Trim().ToLowerInvariant();
+                var stateViewId = Guid.Empty;
+
+                if (normalizedAction == "set_state")
+                {
+                    if (requestedState is not ("active" or "inactive"))
+                        return Error("payload.state must be 'active' or 'inactive' for action='set_state'.");
+                    if (is_personal_view)
+                        return Error("set_state is supported only for Public Views.");
+                    if (!Guid.TryParse(view_id, out stateViewId) || stateViewId == Guid.Empty)
+                        return Error("A valid Public View GUID is required for action='set_state'.",
+                            "Use manage_ui(resource='view', action='list') to find the view, then pass its GUID as id.");
+                }
+                else if (state != null)
+                    return Error("payload.state is supported only for action='set_state'.");
 
                 if (normalizedAction == "update" && !string.IsNullOrWhiteSpace(layoutxml))
                     return Error("layoutxml is not supported when action='update'.",
                         "Use cell_updates_json to edit grid cells. You can combine it with fetchxml to patch the regenerated layout. Use layoutxml for undo.");
 
-                if (!string.IsNullOrWhiteSpace(view_id) && !Guid.TryParse(view_id.Trim(), out _))
+                if (normalizedAction != "set_state" && !string.IsNullOrWhiteSpace(view_id) && !Guid.TryParse(view_id.Trim(), out _))
                     return Error($"'{view_id}' is not a valid GUID.",
                         "Use manage_ui(resource='view') action='list' to find views, then pass a valid view_id GUID.");
 
@@ -147,8 +164,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 string solutionUniqueName = null;
                 if (!string.IsNullOrWhiteSpace(solution_name))
                 {
-                    if (normalizedAction is not ("create" or "update" or "rename" or "set_default"))
-                        return Error("solution_name is supported for system view create, update, rename and set_default.");
+                    if (normalizedAction is not ("create" or "update" or "rename" or "set_default" or "set_state"))
+                        return Error("solution_name is supported for system view create, update, rename, set_default and set_state.");
 
                     var solution = DisplayNameFirstResolver.ResolveDataverseRecord(
                         _orgService, solution_name.Trim(), entityName: "solution", idColumn: "solutionid",
@@ -178,8 +195,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "update" => HandleUpdate(entityName, view_id, view_name, is_personal_view, fetchxml, cell_updates_json, description, solutionUniqueName),
                     "rename" => HandleRename(entityName, view_id, view_name, solutionUniqueName),
                     "set_default" => HandleSetDefault(entityName, view_id, view_name, solutionUniqueName),
+                    "set_state" => HandleSetState(entityName, stateViewId, requestedState, solutionUniqueName),
                     "undo" => HandleUndo(entityName, view_id, fetchxml, layoutxml),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'undo'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.")
                 };
             }
             catch (Exception ex)
@@ -787,6 +805,75 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ClearedPreviousDefaults = previousDefaults.Count > 0 ? previousDefaults.Count : null,
                 Published = published
             }, targetId, solutionUniqueName);
+        }
+
+        private CallToolResult HandleSetState(string entityName, Guid viewId, string requestedState, string solutionUniqueName)
+        {
+            var view = TryGetSystemView(viewId);
+            if (view == null || !string.Equals(view.GetAttributeValue<string>("returnedtypecode"), entityName, StringComparison.OrdinalIgnoreCase))
+                return Error($"View '{viewId:D}' was not found for table '{entityName}'.",
+                    "Use manage_ui(resource='view', action='list') to find a Public View on the requested table.");
+
+            if (view.GetAttributeValue<int?>("querytype") != 0)
+                return Error("set_state is supported only for Public Views (querytype=0).");
+
+            var activate = requestedState == "active";
+            var isDefault = view.GetAttributeValue<bool>("isdefault");
+            if (!activate && isDefault)
+                return Error("The default Public View cannot be deactivated.",
+                    "Use manage_ui(resource='view', action='set_default') to choose another active Public View first.");
+
+            var targetState = activate ? 0 : 1;
+            var currentState = view.GetAttributeValue<OptionSetValue>("statecode")?.Value;
+            var result = new UpsertViewResult
+            {
+                Action = "set_state",
+                Entity = entityName,
+                ViewId = viewId.ToString(),
+                ViewName = view.GetAttributeValue<string>("name"),
+                QueryType = 0,
+                Source = "system",
+                IsDefault = isDefault,
+                IsActive = currentState.HasValue ? currentState == 0 : null,
+                RequestedState = requestedState,
+                SolutionName = solutionUniqueName
+            };
+            var label = $"Public View '{result.ViewName ?? result.ViewId}' ({viewId:D})";
+            if (currentState == targetState)
+            {
+                result.Status = "no_changes";
+                var unchanged = $"{label} is already {requestedState}.";
+                return _options.DryRun ? DryRun(unchanged, result) : Success(unchanged, result);
+            }
+
+            if (view.GetAttributeValue<BooleanManagedProperty>("iscustomizable")?.Value == false)
+                return Error($"{label} is protected by a managed property and its state cannot be changed.");
+
+            if (_options.DryRun)
+            {
+                result.Status = "not_executed";
+                return DryRun($"Would set {label} to {requestedState} and publish table '{entityName}'.", result);
+            }
+
+            var request = new UpdateRequest
+            {
+                Target = new Entity("savedquery", viewId)
+                {
+                    ["statecode"] = new OptionSetValue(targetState),
+                    ["statuscode"] = new OptionSetValue(activate ? 1 : 2)
+                }
+            };
+            if (solutionUniqueName != null)
+                request["SolutionUniqueName"] = solutionUniqueName;
+            DataverseMutationExecutor.Execute(_context, _orgService, request);
+
+            result.IsActive = activate;
+            result.Published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            result.Status = result.Published ? "state_changed" : "state_changed_publish_failed";
+            var message = $"Set {label} to {requestedState}.";
+            return result.Published
+                ? Success($"{message} Published table '{entityName}'.", result)
+                : Partial($"{message} Publishing failed. Retry with manage_admin(resource='publish', target='{entityName}').", result);
         }
 
         private CallToolResult PreviewMutation(string text, UpsertViewResult result, string solutionUniqueName)

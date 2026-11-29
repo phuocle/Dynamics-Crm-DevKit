@@ -378,7 +378,7 @@
               <tr><td>2. Tạo Table, Column, Formula, Autonumber, Relationship, Choice</td><td><span class="pill t1">✅ MẠNH</span> — Nhưng thiếu bật <code>ChangeTracking</code>/<code>Notes</code>/<code>Activities</code>, Composite Key &amp; <code>delete</code> khi tạo nhầm</td><td><strong>#14</strong> Schema Completeness</td></tr>
               <tr><td>3. Tạo/chỉnh Main Form, Quick Create, Quick View, Card Form</td><td><span class="pill p1">⚠️ THIẾU 1 PHẦN</span> — Chỉ tạo mới được QuickCreate (7) &amp; Dashboard (0); chưa tạo/clone Main/QuickView/Card</td><td><strong>#2</strong> Form Lifecycle</td></tr>
               <tr><td>4. Phân quyền Form theo Role (Manager thấy Form A, Sales thấy Form B) &amp; đặt Form Order</td><td><span class="pill p0">❌ KHỰNG</span> — <code>manage_form</code> chưa có <code>set_roles</code> &amp; <code>set_order</code></td><td><strong>#2</strong> Form Roles &amp; Order</td></tr>
-              <tr><td>5. Tạo System Views, Quick Find, Charts, Web Resources, Classic Ribbon / Command Bar</td><td><span class="pill t1">✅ RẤT MẠNH</span> — Đã đủ 95% (chỉ thiếu delete/deactivate view &amp; chart)</td><td><strong>#4</strong> View/Chart Lifecycle</td></tr>
+              <tr><td>5. Tạo System Views, Quick Find, Charts, Web Resources, Classic Ribbon / Command Bar</td><td><span class="pill t1">✅ RẤT MẠNH</span> — Đã bật/tắt được Public View. Xóa View/Chart và chia sẻ Personal View làm sau.</td><td><strong>#4</strong> View/Chart Lifecycle</td></tr>
               <tr><td>6. Tạo MDA App, thêm Components, dựng SiteMap Navigation</td><td><span class="pill t1">✅ RẤT MẠNH</span> — <code>manage_app</code> làm rất tốt</td><td>—</td></tr>
               <tr><td>7. Gán Security Roles cho MDA App &amp; bật App Settings (New Look, In-App Notifications, Async Save...)</td><td><span class="pill p0">❌ KHỰNG</span> — App tạo xong user bình thường không mở được, không chỉnh được App Settings</td><td><strong>#1</strong> App Roles &amp; Settings</td></tr>
               <tr><td>8. Gắn Custom Page / Dialog hiện đại vào App &amp; Command Bar</td><td><span class="pill p1">⚠️ CHƯA CÓ</span> — Chưa inspect được Custom Pages / quản lý Dialog</td><td><strong>#3</strong> Custom Pages &amp; Dialogs</td></tr>
@@ -549,9 +549,9 @@ const GAPS = [
   {
     id: 4, prio: "P1", pillar: "MDA", pillarName: "MDA UI & App",
     title: "View & Chart Lifecycle đầy đủ (Activate/Deactivate, Delete, Share Personal View)",
-    checked: false, tier: "T1", targetTool: "manage_ui", route: 'resource="view|chart", action="set_state|delete|share"',
-    why: "manage_view chưa deactivate/delete được view thừa và chưa share được Personal View (userquery) cho User/Team; manage_chart chưa có action delete.",
-    apis: "SetState savedquery/userquery, Delete (kèm backup), GrantAccessRequest / RevokeAccessRequest cho userquery."
+    checked: false, progress: "Bật/tắt Public View", tier: "T1", targetTool: "manage_ui", route: 'resource="view", action="set_state", payload={state:"active|inactive"} (đã có); delete và share (làm sau)',
+    why: "Đã bật/tắt được Public View, có dry-run và chặn tắt view mặc định. Còn xóa View/Chart và chia sẻ Personal View (userquery) cho User/Team.",
+    apis: "UpdateRequest cho savedquery.statecode/statuscode. Các bước sau: Delete (kèm backup), GrantAccessRequest / RevokeAccessRequest cho userquery."
   },
 
   // Pillar 2: Solution & ALM
@@ -692,7 +692,8 @@ function renderGaps() {
             <span>#${g.id}. ${g.title}</span>
           </label>
           <div class="gap-badges">
-            ${g.completed ? '<span class="pill zero" data-gap-status="complete">✅ Hoàn tất</span>' : ""}
+            ${g.completed ? '<span class="pill zero" data-gap-status="complete">✅ Hoàn tất</span>'
+              : g.progress ? `<span class="pill t1" data-gap-status="partial">✅ Đã xong: ${g.progress}</span>` : ""}
             <span class="pill ${prioCls}">${g.prio}</span>
             <span class="pill" style="background:#f1f5f9;color:#334155;">${g.pillarName}</span>
             ${tierBadge}

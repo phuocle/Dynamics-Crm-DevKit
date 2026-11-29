@@ -254,6 +254,20 @@ public sealed class Phase2RouterTests
             await new ManageAppTool(service, opts, ctx).manage_app(null, action: "invalid"));
     }
 
+    [TestMethod]
+    [DataRow(null, "payload.state must be")]
+    [DataRow("bogus", "payload.state must be")]
+    [DataRow("active", "valid Public View GUID is required")]
+    public async Task ManageUi_ViewSetState_RoutesStateAndValidatesInput(string? state, string expected)
+    {
+        var resolver = new FakeResolver(NewFakeService(), new McpDryRunOptions(), new McpExecutionContext(false), new StubWebApiExecutor());
+        var result = await new ManageUiTool(resolver).InvokeAsync(resource: "view", action: "set_state", entity_name: "account",
+            payload: new JsonObject { ["state"] = state });
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), expected);
+    }
+
     // ── ManageCommandingTool (manage_commanding) Parity & Validation ─────────
 
     [TestMethod]

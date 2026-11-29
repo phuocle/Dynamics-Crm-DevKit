@@ -136,7 +136,8 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
     private const string SimpleLayout = "<grid name='resultset' object='1' jump='name' select='1' icon='1' preview='1'><row name='result' id='accountid'><cell name='name' width='300'/><cell name='emailaddress1' width='200'/></row></grid>";
 
     private Guid SeedView(string name, string fetchXml = SimpleFetch, string layoutXml = SimpleLayout,
-        int queryType = 0, bool isDefault = false, string returnedTypeCode = "account")
+        int queryType = 0, bool isDefault = false, string returnedTypeCode = "account", int stateCode = 0,
+        bool isCustomizable = true)
     {
         var id = Guid.NewGuid();
         _ctx.GetOrganizationService().Create(new Entity("savedquery", id)
@@ -147,11 +148,22 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
             ["querytype"] = queryType,
             ["isdefault"] = isDefault,
             ["statecode"] = new OptionSetValue(0),
+            ["statuscode"] = new OptionSetValue(1),
+            ["iscustomizable"] = new BooleanManagedProperty(isCustomizable),
             ["ismanaged"] = false,
             ["description"] = "seeded view",
             ["fetchxml"] = fetchXml,
             ["layoutxml"] = layoutXml
         });
+        if (stateCode != 0)
+        {
+            // FakeXrmEasy applies the active defaults on Create.
+            _ctx.GetOrganizationService().Update(new Entity("savedquery", id)
+            {
+                ["statecode"] = new OptionSetValue(stateCode),
+                ["statuscode"] = new OptionSetValue(stateCode + 1)
+            });
+        }
         return id;
     }
 
@@ -182,6 +194,113 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
             ["friendlyname"] = "View Customizations",
             ["ismanaged"] = isManaged
         });
+    }
+
+    [TestMethod]
+    [DataRow("inactive", 0, 1, 2)]
+    [DataRow(" ACTIVE ", 1, 0, 1)]
+    public async Task SetState_SavesStateAndStatusThenPublishes(string state, int previous, int expectedState, int expectedStatus)
+    {
+        var id = SeedView("Review Accounts", stateCode: previous);
+        SeedSolution();
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(),
+            solution_name: "View Customizations", state: state);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(1, _service.Updates);
+        Assert.AreEqual(1, _service.Publishes);
+        Assert.AreEqual(id, _service.LastUpdateRequest!.Target.Id);
+        Assert.AreEqual("savedquery", _service.LastUpdateRequest.Target.LogicalName);
+        Assert.AreEqual("view_customizations", _service.LastUpdateRequest["SolutionUniqueName"]);
+        Assert.AreEqual(2, _service.LastUpdateRequest.Target.Attributes.Count);
+        StringAssert.Contains(_service.LastPublishXml, "<entity>account</entity>");
+        var stored = _service.Retrieve("savedquery", id, new ColumnSet("statecode", "statuscode", "fetchxml", "layoutxml"));
+        Assert.AreEqual(expectedState, stored.GetAttributeValue<OptionSetValue>("statecode").Value);
+        Assert.AreEqual(expectedStatus, stored.GetAttributeValue<OptionSetValue>("statuscode").Value);
+        Assert.AreEqual(SimpleFetch, stored.GetAttributeValue<string>("fetchxml"));
+        Assert.AreEqual(SimpleLayout, stored.GetAttributeValue<string>("layoutxml"));
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("state_changed", output.GetProperty("status").GetString());
+        Assert.AreEqual(expectedState == 0, output.GetProperty("isActive").GetBoolean());
+        Assert.IsTrue(output.GetProperty("published").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task SetState_DryRunShowsCurrentAndRequestedStateWithoutWriting()
+    {
+        var id = SeedView("Preview");
+        var result = await NewTool(dryRun: true).manage_view(null!, "set_state", "account",
+            view_id: id.ToString(), state: "inactive");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "[DryRun]");
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("not_executed", output.GetProperty("status").GetString());
+        Assert.IsTrue(output.GetProperty("isActive").GetBoolean());
+        Assert.AreEqual("inactive", output.GetProperty("requestedState").GetString());
+        Assert.IsFalse(output.GetProperty("published").GetBoolean());
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SetState_RefusesToDeactivateDefaultView(bool dryRun)
+    {
+        var id = SeedView("Default Accounts", isDefault: true);
+        var result = await NewTool(dryRun: dryRun).manage_view(null!, "set_state", "account",
+            view_id: id.ToString(), state: "inactive");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "default Public View cannot be deactivated");
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    [DataRow(4, "account", false, true, "querytype=0")]
+    [DataRow(0, "contact", false, true, "not found for table")]
+    [DataRow(0, "account", true, true, "only for Public Views")]
+    [DataRow(0, "account", false, false, "protected by a managed property")]
+    public async Task SetState_RejectsUnsupportedTargets(int queryType, string table, bool personal, bool customizable, string expected)
+    {
+        var id = personal ? SeedPersonalView("Personal") : SeedView("Target", queryType: queryType, returnedTypeCode: table, isCustomizable: customizable);
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(),
+            is_personal_view: personal, state: "inactive");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), expected);
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    public async Task SetState_AlreadyMatchesWithoutUpdatingOrPublishing()
+    {
+        var id = SeedView("Inactive Accounts", stateCode: 1);
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(), state: "inactive");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual("no_changes", result.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    public async Task SetState_PublishFailureReportsThatStateWasSaved()
+    {
+        var id = SeedView("Review Accounts");
+        _service.PublishError = "Publish failed in test.";
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(), state: "inactive");
+
+        StringAssert.StartsWith(Text(result), "[Partial]");
+        StringAssert.Contains(Text(result), "manage_admin(resource='publish', target='account')");
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("state_changed_publish_failed", output.GetProperty("status").GetString());
+        Assert.IsFalse(output.GetProperty("published").GetBoolean());
+        Assert.IsFalse(output.GetProperty("isActive").GetBoolean());
+        Assert.AreEqual(1, _service.Retrieve("savedquery", id, new ColumnSet("statecode")).GetAttributeValue<OptionSetValue>("statecode").Value);
     }
 
     [TestMethod]
@@ -1442,6 +1561,9 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         public int Creates;
         public int Updates;
         public int Publishes;
+        public string? LastPublishXml;
+        public string? PublishError;
+        public UpdateRequest? LastUpdateRequest;
         public readonly List<AddSolutionComponentRequest> SolutionAdds = new();
         public string? SolutionAddError;
         public Entity? LastCreatedEntity;
@@ -1469,7 +1591,20 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
-            if (request is PublishXmlRequest) { Publishes++; return new OrganizationResponse(); }
+            if (request is PublishXmlRequest publish)
+            {
+                Publishes++;
+                LastPublishXml = publish.ParameterXml;
+                if (PublishError != null)
+                    throw new InvalidOperationException(PublishError);
+                return new OrganizationResponse();
+            }
+            if (request is UpdateRequest update)
+            {
+                LastUpdateRequest = update;
+                Update(update.Target);
+                return new UpdateResponse();
+            }
             if (request is AddSolutionComponentRequest add)
             {
                 SolutionAdds.Add(add);
