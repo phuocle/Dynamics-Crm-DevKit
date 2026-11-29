@@ -21,7 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "inspect_diagnostics",
-            Title = "Inspect audit history, plugin traces, system jobs, and record access",
+            Title = "Inspect audit history, traces, system jobs, record access, and POA",
             ReadOnly = true,
             Idempotent = true,
             Destructive = false,
@@ -33,11 +33,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'audit': browse recent audit events or inspect field-level changes for one record (record_id + entity_name)\n" +
             "- 'plugin_traces': list recent plugin trace logs or inspect one trace by record_id\n" +
             "- 'system_jobs': list asynchronous system jobs (default status='failed') or inspect one job by record_id\n" +
-            "- 'record_access': inspect direct shares for entity_name + record_id and effective rights for one optional User or Team (docs://data_operations_guide)")]
+            "- 'record_access': inspect direct shares for entity_name + record_id and effective rights for one optional User or Team\n" +
+            "- 'poa_report': count Activity POA rows by type and access source; optionally filter by entity_name or activity record_id (docs://data_operations_guide)")]
         public Task<CallToolResult> InvokeAsync(
-            [Description("Required: 'audit', 'plugin_traces', 'system_jobs', or 'record_access'.")] string? resource = null,
-            [Description("GUID → detail mode. Required for record_access. For audit record detail, also pass entity_name. Empty = list where supported.")] string? record_id = null,
-            [Description("Entity Display/logical name (required for record_access and for audit with record_id).")] string? entity_name = null,
+            [Description("Required: 'audit', 'plugin_traces', 'system_jobs', 'record_access', or 'poa_report'.")] string? resource = null,
+            [Description("Record GUID. Required for record_access. For audit record detail, also pass entity_name. For poa_report, optionally filter by one activity GUID.")] string? record_id = null,
+            [Description("Entity Display/logical name (required for record_access and for audit with record_id). For poa_report, omit to include all Activity types.")] string? entity_name = null,
             [Description("Lookback minutes (max 43200). Defaults: audit=1440, plugin_traces=60, system_jobs=1440.")] int? minutes_ago = null,
             [Description("List cap (default 50; max: audit/system_jobs/record_access=500, plugin_traces=200). For record_access this caps the number of direct shares returned.")] int? max_records = null,
             [Description("GUID to trace one request across plugin_traces or system_jobs.")] string? correlation_id = null,
@@ -48,13 +49,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(resource))
                 return Task.FromResult(Error(
                     "resource is required.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "record_access"))
+            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "record_access" or "poa_report"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource.Trim()}'.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
@@ -62,10 +63,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "audit" => AuditOptionKeys,
                 "plugin_traces" => PluginTraceOptionKeys,
                 "record_access" => RecordAccessOptionKeys,
+                "poa_report" => Array.Empty<string>(),
                 _ => SystemJobOptionKeys
             };
             var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_diagnostics({normalizedResource})",
-                normalizedResource == "record_access" ? "docs://data_operations_guide" : null);
+                normalizedResource is "record_access" or "poa_report" ? "docs://data_operations_guide" : null);
             if (keyError != null)
                 return Task.FromResult(keyError);
 
@@ -98,6 +100,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         "record_access" => RecordAccessInspector.Inspect(conn.OrgService, entity_name, record_id,
                             payload.GetNullableString("user_id"), payload.GetNullableString("team_id"), max_records ?? 50),
+
+                        "poa_report" => ActivityPoaReport.Inspect(conn.OrgService, entity_name, record_id, cancellationToken),
 
                         _ => new GetSystemJobsTool(conn.OrgService).get_system_jobs(
                             record_id ?? "",

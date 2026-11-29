@@ -3,7 +3,7 @@
 
 # Data Operations Guide
 
-Reference for `manage_data`, `query_data`, and `inspect_diagnostics(resource='record_access')`.
+Reference for `manage_data`, `query_data`, and record access diagnostics.
 
 ## inspect_diagnostics(resource='record_access')
 
@@ -14,6 +14,16 @@ Reference for `manage_data`, `query_data`, and `inspect_diagnostics(resource='re
 Pass the table display or logical name and the record GUID. Supply one Dataverse `options.user_id` (systemuserid) or `options.team_id` (teamid) for effective rights, or omit both to list direct shares only.
 
 `effectiveAccess` describes what the selected principal can do on this record. `directShares` lists principals explicitly granted access and their granted rights. Roles, ownership, or team membership can contribute effective access independently of a direct share. Each entry includes a numeric access mask and a list of named rights. `max_records` limits the number of shares returned (default 50, range 1–500). Use `directShareCount` and `sharesTruncated` to check the total and whether the list was capped.
+
+## inspect_diagnostics(resource='poa_report')
+
+```json
+{"resource":"poa_report","entity_name":"email","record_id":"11111111-1111-1111-1111-111111111111"}
+```
+
+Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to count all records of the type. Omit `entity_name` for all Activity types with matching POA rows. The report includes POA rows stored under each concrete Activity type code and resolves code `4200` via `principalobjectaccess.objectid = activitypointer.activityid`. Code 4200 rows need a matching ActivityPointer.
+
+`poaRows` is the sum of four disjoint counts: `directOnlyRows`, `inheritedOnlyRows`, `bothRows`, and `noRightsRows`. A single activity can have several POA rows. The report uses aggregate counts and falls back to paged reads if the aggregate limit is reached. `max_records` applies to other diagnostics resources and does not cap this report.
 
 ## manage_data(resource='bulk') -- Batch create and upsert
 - Input is an inline JSON array, a `.json` file, or a `.csv` file (max 5000 records). A batch can partially succeed; successful records are not rolled back.
