@@ -378,7 +378,7 @@
               <tr><td>2. Tạo Table, Column, Formula, Autonumber, Relationship, Choice</td><td><span class="pill t1">✅ MẠNH</span> — Nhưng thiếu bật <code>ChangeTracking</code>/<code>Notes</code>/<code>Activities</code>, Composite Key &amp; <code>delete</code> khi tạo nhầm</td><td><strong>#14</strong> Schema Completeness</td></tr>
               <tr><td>3. Tạo/chỉnh Main Form, Quick Create, Quick View, Card Form</td><td><span class="pill p1">⚠️ THIẾU 1 PHẦN</span> — Chỉ tạo mới được QuickCreate (7) &amp; Dashboard (0); chưa tạo/clone Main/QuickView/Card</td><td><strong>#2</strong> Form Lifecycle</td></tr>
               <tr><td>4. Phân quyền Form theo Role (Manager thấy Form A, Sales thấy Form B) &amp; đặt Form Order</td><td><span class="pill p0">❌ KHỰNG</span> — <code>manage_form</code> chưa có <code>set_roles</code> &amp; <code>set_order</code></td><td><strong>#2</strong> Form Roles &amp; Order</td></tr>
-              <tr><td>5. Tạo System Views, Quick Find, Charts, Web Resources, Classic Ribbon / Command Bar</td><td><span class="pill t1">✅ RẤT MẠNH</span> — Đã bật/tắt được Public View và xóa được System Chart. Còn xóa Public View và chia sẻ Personal View.</td><td><strong>#4</strong> View/Chart Lifecycle</td></tr>
+              <tr><td>5. Tạo System Views, Quick Find, Charts, Web Resources, Classic Ribbon / Command Bar</td><td><span class="pill t1">✅ RẤT MẠNH</span> — Đã bật/tắt Public View, xóa Public View và System Chart, chia sẻ và gỡ chia sẻ Personal View cho User/Team.</td><td><strong>#4</strong> View/Chart Lifecycle</td></tr>
               <tr><td>6. Tạo MDA App, thêm Components, dựng SiteMap Navigation</td><td><span class="pill t1">✅ RẤT MẠNH</span> — <code>manage_app</code> làm rất tốt</td><td>—</td></tr>
               <tr><td>7. Gán Security Roles cho MDA App &amp; bật App Settings (New Look, In-App Notifications, Async Save...)</td><td><span class="pill p0">❌ KHỰNG</span> — App tạo xong user bình thường không mở được, không chỉnh được App Settings</td><td><strong>#1</strong> App Roles &amp; Settings</td></tr>
               <tr><td>8. Gắn Custom Page / Dialog hiện đại vào App &amp; Command Bar</td><td><span class="pill p1">⚠️ CHƯA CÓ</span> — Chưa inspect được Custom Pages / quản lý Dialog</td><td><strong>#3</strong> Custom Pages &amp; Dialogs</td></tr>
@@ -549,9 +549,9 @@ const GAPS = [
   {
     id: 4, prio: "P1", pillar: "MDA", pillarName: "MDA UI & App",
     title: "View & Chart Lifecycle đầy đủ (Activate/Deactivate, Delete, Share Personal View)",
-    checked: false, progress: "Bật/tắt Public View và xóa System Chart", tier: "T1", targetTool: "manage_ui", route: 'resource="view", action="set_state", payload={state:"active|inactive"}; resource="chart", action="delete", id=GUID',
-    why: "Bật/tắt Public View có dry-run và chặn tắt view mặc định. Xóa System Chart từ chối chart managed ngay khi đọc, chặn chart mặc định/bị bảo vệ hoặc có dependency, và ghi backup .chart.json trước khi xóa. Dry-run chỉ kiểm tra. Còn xóa Public View (từ chối view managed ngay khi đọc) và chia sẻ Personal View cho User/Team.",
-    apis: "UpdateRequest cho savedquery.statecode/statuscode. Xóa savedqueryvisualization dùng RetrieveDependenciesForDeleteRequest (item #6, component type 59). Chia sẻ userquery dùng GrantAccessRequest / RevokeAccessRequest."
+    checked: false, completed: true, tier: "T1", targetTool: "manage_ui", route: 'resource="view", action="set_state"; resource="view|chart", action="delete", id=GUID; resource="view", action="share|unshare", id=GUID, payload={user_id hoặc team_id}',
+    why: "Bật/tắt Public View chặn tắt view mặc định. Xóa Public View hoặc System Chart từ chối mục managed ngay khi đọc, chặn mục mặc định, bị bảo vệ hoặc có dependency, và ghi backup trước khi xóa. Personal View có thể cấp quyền Read hoặc gỡ quyền chia sẻ trực tiếp cho User/Team. Các thao tác hỗ trợ dry-run.",
+    apis: "UpdateRequest cho savedquery.statecode/statuscode. Xóa savedquery (26) hoặc savedqueryvisualization (59) kiểm tra dependency qua item #6. Chia sẻ userquery dùng RetrieveSharedPrincipalsAndAccessRequest, GrantAccessRequest / ModifyAccessRequest và RevokeAccessRequest."
   },
 
   // Pillar 2: Solution & ALM

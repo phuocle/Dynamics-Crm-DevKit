@@ -281,6 +281,50 @@ public sealed class Phase2RouterTests
         StringAssert.Contains(Text(result), $"Managed System Chart '{chartId:D}' cannot be deleted");
     }
 
+    [TestMethod]
+    public async Task ManageUi_ViewDelete_RoutesIdAndAcceptsPublishOnlyForDelete()
+    {
+        var service = NewFakeService();
+        var viewId = service.Create(new Entity("savedquery", Guid.NewGuid()) { ["ismanaged"] = true });
+        var resolver = new FakeResolver(service, new McpDryRunOptions(), new McpExecutionContext(false), new StubWebApiExecutor());
+        var tool = new ManageUiTool(resolver);
+        var payload = new JsonObject { ["publish"] = false };
+
+        var result = await tool.InvokeAsync(resource: "view", action: " DELETE ", id: viewId.ToString(), payload: payload);
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), $"Managed Public View '{viewId:D}' cannot be deleted");
+
+        var otherAction = await tool.InvokeAsync(resource: "view", action: "list", entity_name: "account", payload: payload);
+        Assert.IsTrue(otherAction.IsError == true);
+        StringAssert.Contains(Text(otherAction), "publish");
+        StringAssert.Contains(Text(otherAction), "docs://instructions_for_views");
+    }
+
+    [TestMethod]
+    [DataRow(" SHARE ", "user_id")]
+    [DataRow("unshare", "team_id")]
+    public async Task ManageUi_PersonalViewSharing_RoutesRecipientGuid(string action, string recipientKey)
+    {
+        var resolver = new FakeResolver(NewFakeService(), new McpDryRunOptions(), new McpExecutionContext(false), new StubWebApiExecutor());
+        var tool = new ManageUiTool(resolver);
+        var viewId = Guid.NewGuid().ToString("D");
+
+        var invalidId = await tool.InvokeAsync(resource: "view", action: action, id: viewId, payload: new JsonObject { [recipientKey] = "name" });
+        Assert.IsTrue(invalidId.IsError == true);
+        StringAssert.Contains(Text(invalidId), $"payload.{recipientKey} must be a non-empty GUID");
+
+        var payload = new JsonObject { [recipientKey] = Guid.NewGuid().ToString("D") };
+        var missingView = await tool.InvokeAsync(resource: "view", action: action, id: viewId, payload: payload);
+        Assert.IsTrue(missingView.IsError == true);
+        StringAssert.Contains(Text(missingView), $"Personal View '{viewId}' was not found");
+
+        var otherAction = await tool.InvokeAsync(resource: "view", action: "list", entity_name: "account", payload: payload);
+        Assert.IsTrue(otherAction.IsError == true);
+        StringAssert.Contains(Text(otherAction), recipientKey);
+        StringAssert.Contains(Text(otherAction), "docs://instructions_for_views");
+    }
+
     // ── ManageCommandingTool (manage_commanding) Parity & Validation ─────────
 
     [TestMethod]
