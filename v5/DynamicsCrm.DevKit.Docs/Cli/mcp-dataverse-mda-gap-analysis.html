@@ -442,7 +442,7 @@
               <tr>
                 <td><code>inspect_diagnostics</code> <span class="small muted">(RO)</span></td>
                 <td class="small"><code>audit</code>, <code>plugin_traces</code>, <code>system_jobs</code></td>
-                <td class="small"><code>record_access</code> (#10 — đã có quyền hiệu lực User/Team và danh sách share trực tiếp)</td>
+                <td class="small"><code>record_access</code>, <code>poa_report</code> (#10 — đã có quyền hiệu lực, danh sách share trực tiếp và số dòng POA theo loại Activity)</td>
                 <td><span class="pill t2">Tầng 2 · Resource</span></td>
               </tr>
               <tr>
@@ -595,9 +595,9 @@ const GAPS = [
   {
     id: 10, prio: "P0", pillar: "SEC", pillarName: "Security & Access",
     title: "Record Effective Access Debugger & Record Sharing (POA / Grant / Revoke)",
-    checked: true, progress: "Quyền hiệu lực User/Team và danh sách share trực tiếp", tier: "T2", targetTool: "inspect_diagnostics + manage_data", route: 'inspect_diagnostics(resource="record_access", entity_name=..., record_id=GUID, options={user_id hoặc team_id}); manage_data(resource="record", action="share|unshare") (còn lại)',
-    why: "Đã đọc được quyền hiệu lực của User/Team và danh sách share trực tiếp trên từng record. Khi chỉ cần danh sách share, có thể bỏ options. Phần cấp và gỡ chia sẻ record còn lại.",
-    apis: "Đã có RetrievePrincipalAccessRequest và RetrieveSharedPrincipalsAndAccessRequest. Phần cấp và gỡ chia sẻ dùng GrantAccessRequest, ModifyAccessRequest và RevokeAccessRequest."
+    checked: true, progress: "Quyền hiệu lực, danh sách share trực tiếp và báo cáo POA theo Activity", tier: "T2", targetTool: "inspect_diagnostics + manage_data", route: 'inspect_diagnostics(resource="record_access|poa_report"); manage_data(resource="record", action="share|unshare") (còn lại)',
+    why: "Đã đọc được quyền hiệu lực và danh sách share trên từng record. Báo cáo POA tách các dòng chỉ có quyền trực tiếp, chỉ có quyền kế thừa, có cả hai hoặc không có quyền theo loại Activity. Phần cấp và gỡ chia sẻ record còn lại.",
+    apis: "RetrievePrincipalAccessRequest, RetrieveSharedPrincipalsAndAccessRequest. Báo cáo POA khớp objectid với activitypointer.activityid cho mã 4200 và phân trang khi vượt giới hạn aggregate. Cấp và gỡ share dùng GrantAccessRequest, ModifyAccessRequest và RevokeAccessRequest."
   },
   {
     id: 11, prio: "P1", pillar: "SEC", pillarName: "Security & Access",

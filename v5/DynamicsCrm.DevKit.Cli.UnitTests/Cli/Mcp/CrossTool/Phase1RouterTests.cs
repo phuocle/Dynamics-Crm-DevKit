@@ -326,6 +326,31 @@ public sealed class Phase1RouterTests
     // ── InspectDiagnosticsTool tests ─────────────────────────────────────────
 
     [TestMethod]
+    public async Task InspectDiagnostics_PoaReportRoutesReadOnlyAndRejectsUnknownOptions()
+    {
+        using var fake = new FakeSdkClient();
+        var metadataCalls = 0;
+        fake.OnExecute = request =>
+        {
+            Assert.IsInstanceOfType<RetrieveAllEntitiesRequest>(request);
+            metadataCalls++;
+            return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = Array.Empty<EntityMetadata>() } };
+        };
+        var tool = new InspectDiagnosticsTool(new FakeResolver(fake.Client));
+
+        var badOption = await tool.InvokeAsync(resource: "poa_report", options: new JsonObject { ["sample_size"] = 1 });
+        Assert.IsTrue(badOption.IsError == true);
+        StringAssert.Contains(Text(badOption), "Unknown option/payload key");
+        Assert.AreEqual(0, metadataCalls);
+
+        var report = await tool.InvokeAsync(resource: " POA_REPORT ");
+        Assert.IsFalse(report.IsError == true, Text(report));
+        Assert.AreEqual(1, metadataCalls);
+        Assert.AreEqual(0L, report.StructuredContent!.Value.GetProperty("totalPoaRows").GetInt64());
+        Assert.AreEqual(0, report.StructuredContent!.Value.GetProperty("rows").GetArrayLength());
+    }
+
+    [TestMethod]
     [DataRow("user_id", "systemuser", true)]
     [DataRow("team_id", "team", true)]
     [DataRow("user_id", "systemuser", false)]
