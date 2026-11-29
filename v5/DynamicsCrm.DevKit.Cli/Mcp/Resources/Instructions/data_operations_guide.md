@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Single-record CRUD/associations/solutions → manage_data(resource='record', action=..., entity_name=..., record_id=..., solution_name=..., payload={fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type}). Bulk upsert → manage_data(resource='bulk', entity_name=..., payload={records_json, max_parallelism, bypass_custom_logic, key_fields}). Files/images → manage_data(resource='file', ...). Deleted records → manage_data(resource='deleted', ...). Demo data → manage_data(resource='demo', ...). Read-only queries → query_data(mode='fetchxml'|'sql'|'search'|'search_status', ...).
+> **Consolidated MCP Routing:** Single-record CRUD, associations, solution membership, and sharing → manage_data(resource='record', ...). Bulk upsert → manage_data(resource='bulk', entity_name=..., payload={records_json, max_parallelism, bypass_custom_logic, key_fields}). Files/images → manage_data(resource='file', ...). Deleted records → manage_data(resource='deleted', ...). Demo data → manage_data(resource='demo', ...). Read-only queries → query_data(mode='fetchxml'|'sql'|'search'|'search_status', ...).
 
 
 # Data Operations Guide
@@ -14,6 +14,20 @@ Reference for `manage_data`, `query_data`, and record access diagnostics.
 Pass the table display or logical name and the record GUID. Supply one Dataverse `options.user_id` (systemuserid) or `options.team_id` (teamid) for effective rights, or omit both to list direct shares only.
 
 `effectiveAccess` describes what the selected principal can do on this record. `directShares` lists principals explicitly granted access and their granted rights. Roles, ownership, or team membership can contribute effective access independently of a direct share. Each entry includes a numeric access mask and a list of named rights. `max_records` limits the number of shares returned (default 50, range 1–500). Use `directShareCount` and `sharesTruncated` to check the total and whether the list was capped.
+
+## manage_data(resource='record') -- Share or unshare
+
+```json
+{"resource":"record","action":"share","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222","access_rights":["Read","Write"]}}
+```
+
+```json
+{"resource":"record","action":"unshare","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"33333333-3333-3333-3333-333333333333"}}
+```
+
+For either action, pass a user- or team-owned table and exactly one recipient GUID in `payload.user_id` or `payload.team_id`. `share` adds rights to the recipient's existing direct share. `access_rights` defaults to `["Read"]`; allowed values are `Read`, `Write`, `Append`, `AppendTo`, `Delete`, `Assign`, and `Share`. `unshare` revokes the selected recipient's direct share in full. Dataverse can cascade the change to related records according to relationship settings. Use `inspect_diagnostics(resource='record_access')` to check direct shares and effective rights.
+
+Server dry-run returns the current and proposed direct rights with `status="not_executed"` when a change would be made. Repeating an already applied action returns `status="no_changes"`.
 
 ## inspect_diagnostics(resource='poa_report')
 
