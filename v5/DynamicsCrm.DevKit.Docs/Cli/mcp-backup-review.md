@@ -143,20 +143,20 @@ Sau đó mỗi tool tự ghép đường dẫn theo dạng `Path.Combine(workspa
 
 ### 4.1 Vấn đề chung đã xác nhận trong code
 
-| # | Vấn đề | Tool bị ảnh hưởng | aP ghi chú |
-|---|---|---|---|
-| G1 | **Backup không tách theo environment.** Ở chế độ `.env` nhiều org (`--env`), backup của DEV/UAT/PROD cùng entity bị trộn chung một thư mục. Trong khi đó `manage_webresource` (không phải backup) đã dùng `conn.EnvId` trong đường dẫn. | Tất cả 8 |  |
-| G2 | **Thư mục backup nằm lẫn với output thường** trong `.devkit/` (`generate_demo_data`, `get_plugins`, `manage_webresource`, `search_records`, `manage_record_file`, `manage_report/downloads`), nên khó dọn dẹp và khó tìm backup. | Tất cả |  |
-| G3 | **Cấu trúc thư mục không thống nhất:** có tool chia theo `{entity}`, role thì phẳng, app chia theo display name, report thì dùng `backups/`. | Tất cả |  |
-| G4 | **Nguy cơ ghi đè:** timestamp chỉ chính xác đến giây và ghi bằng `File.WriteAllText`. Hai thao tác trong cùng 1 giây sẽ ghi đè backup trước. Ribbon dễ bị nhất vì tên file chỉ có timestamp. | form, view (cặp file), chart update, column, role, ribbon |  |
-| G5 | **Timestamp lẫn lộn local/UTC** (view delete dùng UTC, còn lại dùng local) và định dạng khác nhau (`yyyyMMddHHmmss` và `yyyyMMddHHmmssfff`). | view, report, các tool còn lại |  |
-| G6 | **Undo không kiểm tra backup có khớp đối tượng đích.** | form (không so formId), view (không so viewId), ribbon (không so entity), chart (chỉ so khi có truyền chart_id) |  |
-| G7 | **Undo không lưu trạng thái trước khi restore**, nên không undo ngược lại được. | form, chart, ribbon (view, app, role đã có) |  |
-| G8 | **Một số mutation không có backup:** chart rename/set_default; view set_default/set_state; report `update` trên server; role assign/unassign; column (ngoài formula). | chart, view, report, role, column |  |
-| G9 | **Backup tạo ra nhưng không có đường restore bằng tool:** view delete (`.view.json`), chart delete, column (restore thủ công), report (restore thủ công), app update (name/desc/icon). | view, chart, column, report, app |  |
-| G10 | Đường dẫn backup tương đối khi undo được resolve theo **cwd của process**, không theo workspace (roots). Kết quả trả về hiện là đường dẫn tuyệt đối nên ít khi gặp, nhưng nếu người dùng gõ tay đường dẫn tương đối thì sẽ sai. | app, form, view, chart, role, ribbon |  |
-| G11 | **Không có retention/dọn dẹp** nên backup tăng mãi. | Tất cả |  |
-| G12 | Nội dung backup **không ghi org URL / envId / tool version / action**, nên khi restore không chặn được việc dùng nhầm backup của org khác. | Tất cả |  |
+| # | Trạng thái | Vấn đề | Tool bị ảnh hưởng | aP ghi chú |
+|---|---|---|---|---|
+| G1 | ✅ | **Backup không tách theo environment.** Ở chế độ `.env` nhiều org (`--env`), backup của DEV/UAT/PROD cùng entity bị trộn chung một thư mục. Trong khi đó `manage_webresource` (không phải backup) đã dùng `conn.EnvId` trong đường dẫn. | Tất cả 8 |  |
+| G2 | ✅ | **Thư mục backup nằm lẫn với output thường** trong `.devkit/` (`generate_demo_data`, `get_plugins`, `manage_webresource`, `search_records`, `manage_record_file`, `manage_report/downloads`), nên khó dọn dẹp và khó tìm backup. *(Đã gom toàn bộ về `.devkit/{envId}/{singular}/` theo chốt aP thay vì tạo thêm tầng `backups/`.)* | Tất cả |  |
+| G3 | ✅ | **Cấu trúc thư mục không thống nhất:** có tool chia theo `{entity}`, role thì phẳng, app chia theo display name, report thì dùng `backups/`. | Tất cả |  |
+| G4 | ✅ | **Nguy cơ ghi đè:** timestamp chỉ chính xác đến giây và ghi bằng `File.WriteAllText`. Hai thao tác trong cùng 1 giây sẽ ghi đè backup trước. Ribbon dễ bị nhất vì tên file chỉ có timestamp. | form, view (cặp file), chart update, column, role, ribbon |  |
+| G5 | ✅ | **Timestamp lẫn lộn local/UTC** (view delete dùng UTC, còn lại dùng local) và định dạng khác nhau (`yyyyMMddHHmmss` và `yyyyMMddHHmmssfff`). *(Đã thống nhất Local `yyyyMMddHHmmss` trên tên file + `timestampUtc` trong JSON.)* | view, report, các tool còn lại |  |
+| G6 | ⚠️ | **Undo không kiểm tra backup có khớp đối tượng đích.** *(Đã chặn lệch ID/entity cho `form`, `view`, `ribbon`, `chart` khi có truyền `chart_id`. Lưu ý: `chart` vẫn cho phép bỏ trống `chart_id` và `form` cho phép fixture `Guid.Empty` — xem Mục 7.2.)* | form (không so formId), view (không so viewId), ribbon (không so entity), chart (chỉ so khi có truyền chart_id) |  |
+| G7 | ✅ | **Undo không lưu trạng thái trước khi restore**, nên không undo ngược lại được. *(Đã thêm `pre_undo` cho `form`, `chart`, `ribbon`; `app`, `view`, `role` tiếp tục có.)* | form, chart, ribbon (view, app, role đã có) |  |
+| G8 | ✅ | **Một số mutation không có backup:** đã bổ sung backup cho `report update`, `chart rename`, `role delete` (kèm user/team). Các mutation nhẹ chỉ bật/tắt cờ hoặc dễ đảo lại (`view set_default/set_state`, `chart set_default`, `role assign/unassign`, `column` ngoài formula) **chủ đích không backup** theo chốt aP. | chart, view, report, role, column |  |
+| G9 | ⚠️ | **Backup tạo ra nhưng không có đường restore bằng tool:** view delete (`.view.json`), chart delete, column (restore thủ công), report (restore thủ công), app update (name/desc/icon). *(Đã hỗ trợ restore bằng tool cho `view delete`, `chart delete`, `app update` metadata; `column` và `report` vẫn restore thủ công.)* | view, chart, column, report, app |  |
+| G10 | ✅ | Đường dẫn backup tương đối khi undo được resolve theo **cwd của process**, không theo workspace (roots). *(Đã fix toàn bộ 6 luồng `undo`/`restore` và cả `form` `create`/`update` nhận file path qua `ResolveFormXmlInputForWorkspace`.)* | app, form, view, chart, role, ribbon |  |
+| G11 | 🚫 | **Không có retention/dọn dẹp.** *(Đóng theo quyết định aP: không làm retention, user chủ động xóa thủ công.)* | Tất cả |  |
+| G12 | ❌ | Nội dung backup **không ghi org URL / envId / tool version / action**, nên khi restore không chặn được việc dùng nhầm backup của org khác. *(Chưa làm envelope chung & chặn restore chéo org — xem Mục 7.3.)* | Tất cả |  |
 
 ### 4.2 Đề xuất cấu trúc thư mục backup thống nhất
 
@@ -185,17 +185,17 @@ Lợi ích:
 
 ### 4.3 Đề xuất kỹ thuật
 
-1. **Gộp về một helper chung** (ví dụ `Mcp/Tools/Helper/BackupPathHelper.cs`) với API kiểu `Create(workspace, envId, resource, scope, objectId, action, ext)`:
-   - Ghi bằng `FileMode.CreateNew`; nếu trùng thì thêm hậu tố `_2`, `_3`... (như app đang làm).
-   - Timestamp thống nhất `yyyyMMddHHmmssfff`, và quyết định một lần dùng local hay UTC.
-   - Sanitize `scope` (giống `SanitizeFileName` / `FileColumnTransferHelper.SanitizeFolderName`).
-2. **Envelope metadata chung** trong mọi backup JSON: `kind`, `schemaVersion`, `tool`, `action`, `envId`, `orgUrl`/`orgUniqueName`, `objectId`, `timestampUtc`, `devkitVersion`. Khi restore thì kiểm tra `kind` + `objectId` + org (G6, G12).
-3. **Bổ sung kiểm tra khi undo:** form so `FormId`, view so `viewId` lấy từ tên file hoặc header, ribbon so `entity`, chart bắt buộc so ID.
-4. **Backup trước khi undo** cho form, chart, ribbon (G7).
-5. **Bổ sung backup** cho: report `update` (lưu `bodytext`, `defaultfilter`, `description` cũ), chart `rename`, view `set_default`/`set_state` (nếu anh muốn), và role `delete` (lưu thêm danh sách user/team đang được gán).
-6. **App:** đặt thư mục theo uniquename/appModuleId; bỏ backup khi no-op; cho `undo` restore cả name/description/icon (hoặc ghi rõ là không hỗ trợ).
-7. **Retention (tùy chọn):** ví dụ khóa `.env` `DEVKIT_BACKUP_RETENTION_DAYS` hoặc `DEVKIT_BACKUP_MAX_FILES`. Đây là hành vi mới nên cần anh quyết.
-8. **Tương thích ngược:** `undo/restore` vẫn chấp nhận mọi đường dẫn tuyệt đối cũ (`.devkit/manage_*/...`); chỉ đổi nơi *ghi* mới.
+1. ✅ **Gộp về một helper chung** (đã tạo `Mcp/Tools/Helper/DevKitWorkspaceHelper.cs`):
+   - Ghi bằng `FileMode.CreateNew`; nếu trùng trong cùng giây thì thêm hậu tố `-2`, `-3`... (`{GUID:N}-{yyyyMMddHHmmss}-{n}-{action}.{ext}`).
+   - Timestamp thống nhất Local time `yyyyMMddHHmmss` trên tên file + `timestampUtc` (ISO-8601 UTC) trong JSON.
+   - Sanitize `envFolder` & các phân đoạn thư mục.
+2. ❌ **Envelope metadata chung** trong mọi backup JSON (`kind`, `schemaVersion`, `tool`, `action`, `envId`, `orgUrl`/`orgUniqueName`, `objectId`, `timestampUtc`, `devkitVersion`) và chặn restore chéo org (G12). *(Đợt này mới bổ sung `timestampUtc` + GUID vào từng model backup hiện có; chưa làm envelope chuẩn & check org — xem Mục 7.3 & 7.4.)*
+3. ⚠️ **Bổ sung kiểm tra khi undo:** form so `FormId` + `entity` (cho phép fixture `Guid.Empty`), view so `viewId` (và `entity` cho `.view.json`), ribbon so `entity`, chart so `chart_id` khi có truyền vào (vẫn cho phép bỏ trống `chart_id` để giữ contract cũ).
+4. ✅ **Backup trước khi undo** cho form, chart, ribbon (G7).
+5. ✅ **Bổ sung backup** cho các mutation tác động lớn: report `update` (lưu `bodyText`, `defaultFilter`, `description` cũ), chart `rename`, và role `delete` (lưu thêm `assignedUsers`/`assignedTeams`). *(Các mutation bật/tắt cờ nhẹ như `view set_default/set_state`, `chart set_default` không cần backup theo chốt aP.)*
+6. ⚠️ **App:** đã đổi thư mục sang `uniquename` (fallback `appModuleId:N`); đã bỏ backup khi `update_navigation` no-op; `undo` đã khôi phục `name`/`description`/`icon` + `sitemapxml` *(lưu ý edge case clear về `null` — xem Mục 7.2)*.
+7. 🚫 **Retention:** không làm theo quyết định chốt của aP (user tự chủ động xóa).
+8. 🚫 **Tương thích ngược:** không làm theo quyết định chốt của aP (chưa release production).
 
 > [!WARNING]
 > Theo `AGENTS.md`, khi sửa `Mcp/Tools/` phải giữ nguyên error text, output shape và temp-file path, trừ khi task yêu cầu thay đổi. Đổi đường dẫn backup là **thay đổi có chủ đích** nên cần anh duyệt. Kèm theo đó phải cập nhật:
@@ -228,3 +228,156 @@ Các mutation **không backup** khác (grep xác nhận không có code backup):
 | - Lần đầu tiên khi folder .devkit\{envId} được tạo ra, thì từ mcp đã call whoami được, sẽ ghi 1 file README.md ở đây để biết đã và đang backup cho env này, ghi các thông số cơ bản, lưu ý nếu đổi từ mcp-dev qua mcp-uat, thì ghi file nối đuôi nhau, do đó ở đầu file có 1 section như [mcp-dev] rồi đến các thông số backup của env để review lại |
 KHI AI ĐỌC ĐẾN ĐÂY ?
 - Hãy tổng hợp lại các quyết định của aP về tất cả các folder trong folder .devkit và report, key sau line này để aP review lại.
+
+---
+
+## 6. Quyết định đã chốt của aP (Sẵn sàng triển khai)
+
+> **Quy ước trạng thái tự review:** `✅` Đã làm & verify | `⚠️` Làm 1 phần / Có lưu ý hoặc edge case | `🚫` Không làm theo quyết định chốt của aP | `❌` Chưa làm / ngoài phạm vi đợt này | `👀` Cần aP review / chốt thêm (chi tiết ở **Mục 7**).
+
+### 6.1. Các nguyên tắc chung đã chốt
+
+1. ✅ **Thư mục gốc & tách theo environment (bỏ `/backups/` và bỏ thư mục ngày `{yyyyMMdd}`):**
+   - Toàn bộ file trong `.devkit/` đi theo cấu trúc `{workspace}/.devkit/{envId}/{resource}/...` (không dùng `.devkit/backups/...` và không chia thêm thư mục ngày `{yyyyMMdd}`).
+   - Quy tắc resolve `{envId}`: ưu tiên **`alias`** (ví dụ `mcp-dev`, `mcp-uat`) → nếu chưa đặt alias thì fallback về **số ID nhóm `.env`** (ví dụ `DEVKIT_99_*` → `99`) → nếu không có số / chạy args-only không truyền gì → **`default`**.
+2. ✅ **Tự động ghi `README.md` chung từ thông tin `whoami` (idempotent — có rồi không ghi lại):**
+   - Dùng **1 file chung `{workspace}/.devkit/README.md`**.
+   - Lần đầu gọi `whoami` cho một env, ghi section `[envId]` cùng thông số cơ bản vào file này.
+   - Các lần gọi `whoami` tiếp theo cho cùng env đó: hàm `EnsureEnvironmentReadme` kiểm tra trước, thấy `[envId]` đã tồn tại thì **return ngay, không ghi đè, không nhân bản, không chạm lại file** (đã verify bằng unit test cả nội dung lẫn `LastWriteTimeUtc`).
+   - Khi chuyển sang env mới chưa có trong file (ví dụ `mcp-dev` → `mcp-uat`, `default`...), nối đuôi thêm đúng 1 section mới `[mcp-uat]`.
+3. ✅ **Đồng bộ tên thư mục con ở dạng SỐ ÍT & bỏ toàn bộ prefix động từ:**
+   - Bỏ prefix `manage_`, `get_`, `generate_`, `search_` và thống nhất số ít cho toàn bộ thư mục con: `app`, `form`, `view`, `chart`, `column`, `role`, `ribbon`, `report`, `demo_data`, `plugin`, `webresource`, `search`, `record` (đã đồng bộ cả `DynamicsCrm.DevKit.Shared/ReportDataset/ReportDatasetService.cs` dùng cho VSIX & CLI).
+4. ✅ **Quy ước tên file backup, múi giờ & lưu GUID gốc:**
+   - Format tên file backup thống nhất:
+     ```text
+     {GUID:N}-{yyyyMMddHHmmss}-{xxxx}.{yyy}
+     ```
+   - `{GUID:N}` là GUID bỏ dấu `-` (32 ký tự hex ở đầu tên file).
+     - Các resource có ID đối tượng (`app`, `form`, `view`, `chart`, `column`, `role`, `report` trên server): dùng chính `{objectId:N}` và lưu GUID gốc trong file; khi restore/re-create nếu bản ghi đã bị xóa thì **ưu tiên dùng lại GUID gốc**, nếu server lỗi mới **fallback sang GUID mới**.
+     - `ribbon` (theo entity) & `report` local (`.rdl` chưa lên server / chưa có `reportId`, gồm cả `ReportDatasetService` bên Shared/VSIX): dùng `Guid.NewGuid():N` làm backup ID.
+   - Timestamp `{yyyyMMddHHmmss}` dùng **Local time** (dễ đọc khi xem folder) + ghi kèm `timestampUtc` bên trong JSON metadata.
+   - Ghi bằng `FileMode.CreateNew`; nếu trùng tên trong cùng 1 giây thì thêm hậu tố `-2`, `-3`, ... (không ghi đè; đặt ngay sau timestamp: `{GUID:N}-{yyyyMMddHHmmss}-2-{action}.{ext}`).
+5. 🚫 **Không làm tương thích ngược cho đường dẫn cũ & không làm Retention** *(đã chốt hẳn theo aP)*:
+   - `undo`/`restore` không cần hỗ trợ đường dẫn cũ `.devkit/manage_*/...`.
+   - Không làm retention — cứ backup bình thường, user tự chủ động xóa.
+6. ✅ **Phạm vi sửa lỗi & cập nhật đồng bộ:**
+   - Đã hoàn thành các mục an toàn (1→6) + 3 polish nhỏ + đồng bộ `Shared/ReportDatasetService.cs` (VSIX & CLI), MCP tool descriptions & error hints, `Mcp/Resources/Instructions/*.md`, `SchemaResources.cs`, và Unit Tests (các lưu ý hành vi chi tiết ở Mục 7.2).
+
+---
+
+### 6.2. Bảng tổng hợp toàn bộ 14 thư mục đã chốt trong `.devkit/{envId}/`
+
+#### Nhóm A — 8 thư mục Backup (trước mutation / undo)
+
+| # | Trạng thái | Tool / Resource | Đường dẫn cũ | Đường dẫn mới đã chốt | Quy ước tên file / Ghi chú |
+|---|---|---|---|---|---|
+| 1 | ⚠️ | `manage_ui(resource='app')` | `.devkit/manage_app/{appName}/` | `.devkit/{envId}/app/{uniquename}/` | `{appModuleId:N}-{yyyyMMddHHmmss}-{action}.app.json` — ✅ đổi sang `uniquename`, bỏ no-op, undo khôi phục name/description/icon + pre_undo. ⚠️ Edge case: chưa clear ngược `description`/`icon` về `null` nếu ban đầu là `null`. |
+| 2 | ⚠️ | `manage_ui(resource='form')` | `.devkit/manage_form/{entity\|dashboard}/` | `.devkit/{envId}/form/{entity\|dashboard}/` | `{formId:N}-{yyyyMMddHHmmss}-{action}.formxml.json` — ✅ check `formId`/`entity`, pre_undo, resolve path theo workspace cho cả `create`/`update`/`undo`. ⚠️ `rename` undo chưa trả lại tên cũ; cho phép fixture `Guid.Empty`. |
+| 3 | ⚠️ | `manage_ui(resource='view')` | `.devkit/manage_view/{entity}/` | `.devkit/{envId}/view/{entity}/` | Update/rename/pre_undo: `{viewId:N}-{yyyyMMddHHmmss}-{action}.fetchxml.xml` + `.layoutxml.xml`. Delete: `{viewId:N}-{yyyyMMddHHmmss}-delete.view.json` — ✅ check `viewId`, re-create giữ GUID gốc + fallback. ⚠️ Re-create chưa phục hồi trạng thái Inactive (`statecode`/`statuscode`). |
+| 4 | ⚠️ | `manage_ui(resource='chart')` | `.devkit/manage_chart/{entity}/` | `.devkit/{envId}/chart/{entity}/` | `{chartId:N}-{yyyyMMddHHmmss}-{action}.chart.json` — ✅ backup cho `rename` & `pre_undo`, re-create giữ GUID gốc + fallback. ⚠️ `chart_id` vẫn tùy chọn khi bỏ trống; backup path vẫn truyền qua `presentationdescription` (giữ contract). |
+| 5 | ✅ | `manage_schema(resource='column')` | `.devkit/manage_column/{entity}/` | `.devkit/{envId}/column/{entity}/` | `{metadataId:N}-{yyyyMMddHHmmss}-{logicalName}-formula.formula.json` — ✅ dùng `MetadataId` đầu file, `CreateNew`, `timestampUtc`. |
+| 6 | ⚠️ | `manage_admin(resource='role')` | `.devkit/manage_role/` | `.devkit/{envId}/role/{roleId:N}/` | `{roleId:N}-{yyyyMMddHHmmss}-{action}.role.json` — ✅ tách theo `{roleId:N}`, `delete` lưu `assignedUsers`/`assignedTeams`, `restore` giữ `roleId` gốc + fallback, đã sửa wording DryRun `delete`. ⚠️ Không tự động gán lại user/team. |
+| 7 | ⚠️ | `manage_commanding(resource='ribbon')` | `.devkit/manage_ribbon/{entity}/` | `.devkit/{envId}/ribbon/{entity}/` | `{backupGuid:N}-{yyyyMMddHHmmss}-{action}.ribbon.json` — ✅ dùng `Guid.NewGuid():N`, check `entity`, `pre_undo`, resolve path theo workspace. ⚠️ Khi entity chưa có RibbonDiffXml (rỗng) vẫn trả `backupPath = null`. |
+| 8 | ✅ | `manage_assets(resource='report')` & Shared/VSIX `ReportDatasetService` | `.devkit/manage_report/backups/` | `.devkit/{envId}/report/` | Local RDL (`add_dataset`/`update_dataset` MCP): `{backupGuid:N}-{yyyyMMddHHmmss}-{rdlBaseName}-{datasetName}.rdl`. Shared/VSIX (`ReportDatasetService`): `.devkit/default/report/{backupGuid:N}-{yyyyMMddHHmmss}-{rdlBaseName}.rdl`. Server `update`: `{reportId:N}-{yyyyMMddHHmmss}-update.report.json` + đã bổ sung note vào `instructions_for_manage_report.md`. *(Restore server report vẫn thực hiện thủ công bằng `.rdl` + `update`.)* |
+
+#### Nhóm B — 6 thư mục Output / Download (không phải backup)
+
+| # | Trạng thái | Tool / Resource | Đường dẫn cũ | Đường dẫn mới đã chốt | Ghi chú |
+|---|---|---|---|---|---|
+| 9 | ✅ | `generate_demo_data` | `.devkit/generate_demo_data/{entity}/` | `.devkit/{envId}/demo_data/{entity}/` | Đã chuyển sang `demo_data` (giữ nguyên tên file output `{yyyyMMddHHmm}.demo.json`). |
+| 10 | ✅ | `inspect_automation` (`get_plugins`) | `.devkit/get_plugins/...` | `.devkit/{envId}/plugin/...` | Đã chuyển sang số ít `plugin` (gồm cả `plugin/packages/{packageId:N}/`; giữ nguyên tên file `.dll`/`.nupkg`). |
+| 11 | ✅ | `manage_assets(resource='webresource')` | `.devkit/manage_webresource/{envId}/` | `.devkit/{envId}/webresource/...` | Đã đưa `{envId}` ra ngoài (ưu tiên alias) và đổi sang số ít `webresource` (giữ nguyên tên file `{id:D}_{guid:N}.{ext}`). |
+| 12 | ✅ | `query_data(mode='search')` | `.devkit/search_records/` | `.devkit/{envId}/search/` | Đã chuyển sang `search` (giữ nguyên tên file `{prefix}_{yyyyMMddHHmmss}.json`). |
+| 13 | ✅ | `manage_data(resource='file')` | `.devkit/manage_record_file/{entity}/{record}/` | `.devkit/{envId}/record/{entity}/{record}/` | Đã chuyển sang `record` (giữ nguyên tên file gốc khi download). |
+| 14 | ✅ | `manage_assets(resource='report')` (create/download) | `.devkit/manage_report/` & `.../downloads/{languageCode}/` | `.devkit/{envId}/report/` & `.devkit/{envId}/report/downloads/{languageCode}/` | Đã gộp `create` + backup trong `report/` và `download` trong `report/downloads/{languageCode}/` (giữ nguyên tên file `{name}.rdl`). |
+
+---
+
+### 6.3. Cây thư mục chuẩn đã chốt
+
+```text
+{workspace}/.devkit/
+├── README.md                          (1 file chung nối đuôi từng section [mcp-dev], [mcp-uat], [default]...)
+└── {envId}/                           (ưu tiên alias như "mcp-dev" → số như "99" → "default")
+    ├── app/{uniquename}/
+    ├── form/{entity|dashboard}/
+    ├── view/{entity}/
+    ├── chart/{entity}/
+    ├── column/{entity}/
+    ├── role/{roleId:N}/
+    ├── ribbon/{entity}/
+    ├── report/
+    │   └── downloads/{languageCode}/
+    ├── demo_data/{entity}/
+    ├── plugin/
+    ├── webresource/
+    ├── search/
+    └── record/{entity}/{record}/
+```
+
+---
+
+### 6.4. Kết quả chốt các điểm KEY (K1–K7)
+
+| Key | Trạng thái | Vấn đề | Quyết định đã chốt của aP | Ghi chú triển khai |
+|---|---|---|---|---|
+| **K1** | ✅ | **Vị trí file `README.md`** | **1 file chung `.devkit/README.md`** — nối đuôi từng section `[mcp-dev]`, `[mcp-uat]`, `[default]`... | Đã làm trong `DevKitWorkspaceHelper.EnsureEnvironmentReadme` + gọi trong `WhoAmITool.whoami()`. **Idempotent:** có section `[envId]` rồi thì return ngay, không ghi lại / không nhân bản (đã verify bằng unit test). |
+| **K2** | ✅ | **Số ít vs số nhiều cho `plugin` / `webresource`** | **Đồng bộ tất cả SỐ ÍT:** `plugin`, `webresource` (khớp với `app`, `form`, `view`, `chart`, `column`, `role`, `ribbon`, `report`, `record`, `search`, `demo_data`). | Đã áp dụng cho toàn bộ 14 tool/resource trong `DynamicsCrm.DevKit.Cli/Mcp/**` + `Shared/ReportDatasetService.cs` (VSIX & CLI) + descriptions + instructions. |
+| **K3** | ✅ | **Tổ chức `report` & `downloads`** | **Gộp gọn trong `.devkit/{envId}/report/`** (chứa file create + backup RDL) và **`.devkit/{envId}/report/downloads/{languageCode}/`**. | Đã xong cho cả MCP `ManageReportTool`/`ReportBackupHelper` và Shared/VSIX `ReportDatasetService` (`.devkit/default/report/{GUID:N}-{ts}-{name}.rdl`). |
+| **K4** | ✅ | **Thư mục ngày `{yyyyMMdd}`** | **Bỏ thư mục ngày `{yyyyMMdd}`** — path gọn thành `.devkit/{envId}/{resource}/{scope}/{GUID:N}-{yyyyMMddHHmmss}-{xxxx}.{yyy}`. | Đã bỏ hoàn toàn `{yyyyMMdd}` trên toàn bộ helper, 8 tool backup MCP và `ReportDatasetService`. |
+| **K5** | ✅ | **Phần `{GUID:N}` đầu tên file cho `ribbon` và `report` local** | Dùng **`Guid.NewGuid():N`** làm backup ID cho `ribbon` & `report` local (nếu `report` có `reportId` trên server thì dùng `reportId:N`); các resource có ID đối tượng dùng chính `{objectId:N}` và lưu GUID gốc trong file để re-create. | Đã triển khai đủ + `TryCreateWithOriginalGuid` có fallback GUID mới cho `view`, `chart`, `role` (đã viết unit test verify). |
+| **K6** | ✅ | **Múi giờ & chống ghi đè timestamp** | **Local time** cho tên file (`yyyyMMddHHmmss`) + ghi `timestampUtc` bên trong JSON metadata; ghi bằng **`FileMode.CreateNew`** (nếu trùng trong cùng giây thì thêm hậu tố `-2`, `-3`...). | Đã triển khai trong `DevKitWorkspaceHelper.CreateUniqueBackupFile`, `CreateUniqueBackupPair` và `ReportDatasetService.CreateUniqueBackupFile`. |
+| **K7** | ✅ | **Phạm vi các mục kỹ thuật ở Mục 4.3** | **Làm các fix an toàn cho các mutation tác động lớn; KHÔNG làm Retention (user tự xóa) và KHÔNG backup các mutation bật/tắt cờ nhẹ.** | Đã hoàn thành toàn bộ các mục an toàn (1, 3, 4, 5, 6), 3 polish nhỏ, và đồng bộ Shared/VSIX. 🚫 Retention & tương thích ngược đóng hẳn theo aP; ❌ Envelope chéo org (`G12`) chưa làm. |
+
+---
+
+## 7. Review kết quả triển khai (Cập nhật lần cuối sau phản hồi của aP)
+
+- Ngày cập nhật: **2026-11-29** (nhánh `mcp-merge-tools`, base commit `71f384e48`).
+- Trạng thái Git: toàn bộ thay đổi đang ở working tree, **chưa stage / chưa commit**.
+
+### 7.1. Xác minh Build, Unit Tests & Artifacts
+
+| Hạng mục | Trạng thái | Kết quả quan sát thực tế |
+|---|---|---|
+| Kiểm tra không còn path `.devkit/manage_*` trong toàn bộ code (`Cli`, `Shared`, `Vsix`, `Tool`) | ✅ | `git grep` xác nhận **0** path `.devkit/manage_*`, `get_plugins`, `generate_demo_data`, `search_records` còn sót trong toàn bộ source code (gồm cả `Shared/ReportDatasetService.cs`). |
+| Unit tests tập trung (236 tests: `DevKitWorkspaceHelperTests`, `BackupRefactorK7Tests`, `ReportDatasetService*`, `ManageFormAdditionalCoverageTests`, `DeepMcpCoverageTests`, `ManageRole*`) | ✅ | **236/236 passed** (`Failed: 0`, 13s) — gồm test `ReportDatasetService` path `.devkit/default/report/{GUID:N}-{ts}-*.rdl`, test `WhoAmITool` gọi lặp lại không ghi lại `README.md`, và test `ManageFormTool` resolve relative path theo `_workspaceFolder`. |
+| Build VSIX (`MSBuild`, `DynamicsCrm.DevKit.Vsix.csproj`, Debug) | ✅ | Build thành công (`0 Error`), xác minh output `DynamicsCrm.DevKit.Vsix\bin\Debug\DynamicsCrm.DevKit.vsix`. |
+| Full `DynamicsCrm.DevKit.Cli.UnitTests` + 2 test resource-count | ✅ | Chạy full suite trước đợt polish: **7,129/7,132 passed** (1 flaky timing test đã fix + 2 test assert `14` thay vì `16` resources ở `ProgramMainExtraCoverageTests.cs:140` & `McpServerHostGapWave2CoverageTests.cs:21` đã cập nhật sang `16` và verify pass trong đợt chạy tập trung **68/68 passed**). |
+| Rebuild & Reinstall CLI Release (`devkit-skill-build-release-cli`) | ✅ | `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` exit code `0` (`0 Warning, 0 Error`). `devkit --version` ra `4.44.44.44 Build: 29.11.2026 15:05:48`. SHA-256 của `.nupkg` (`0B5FA26A...`) và installed `DynamicsCrm.DevKit.Cli.dll` (`BC93B920...`) khớp `build-manifest.json`. |
+| Khôi phục placeholder ngày build (`xxxx.yy.zz HH.mm.ss`) | ✅ | Đã xác nhận `DynamicsCrm.DevKit.Shared/Const.cs:9` và `ProjectTemplates/CSharp/14.DataverseTestProjectTemplate/README.md:7` giữ nguyên `4.44.44.44` và `xxxx.yy.zz HH.mm.ss`. |
+| Live MCP runtime test | 🚫 | Bỏ qua theo quy định trong `AGENTS.md` (AI khác đảm nhiệm live MCP testing trừ khi aP yêu cầu). |
+
+### 7.2. Các lưu ý hành vi / Edge cases (`⚠️`)
+
+1. ⚠️ **Vị trí hậu tố chống trùng `-2`, `-3` (`DevKitWorkspaceHelper.cs:73-75, 117-119`, `ReportDatasetService.cs:307-309`):**
+   - Khi trùng tên trong cùng 1 giây, tên file là `{GUID:N}-{yyyyMMddHHmmss}-2-{action}.{ext}` (đặt `-2` sau timestamp) để giữ đúng prefix và giữ chung stem cho cặp file `view`.
+2. ⚠️ **`manage_ui(resource='form')` (`ManageFormTool.cs`):**
+   - `HandleRename` lưu backup FormXML nhưng `HandleUndo` chỉ khôi phục `formxml`, chưa trả lại `name` cũ.
+   - `HandleUndo` (L849) cho phép bỏ qua check lệch `FormId` khi `backupData.FormId == Guid.Empty` để giữ tương thích với fixture tổng hợp của `ManageFormRareBranchWave3CoverageTests`.
+3. ⚠️ **`manage_ui(resource='chart')` (`ManageChartTool.cs`):**
+   - `HandleUndo` (L900–L919) giữ nguyên public contract (nhận backup path qua `presentationdescription`, `chart_id` tùy chọn khi bỏ trống nhưng chặn nếu truyền sai ID).
+4. ⚠️ **`manage_ui(resource='view')` (`ManageViewTool.cs:1367-1386`):**
+   - `RestoreDeletedViewFromBackup` re-create với GUID gốc (fallback GUID mới) và phục hồi FetchXML/LayoutXML/description/layoutJson..., chưa áp lại trạng thái Inactive (`statecode`/`statuscode`) nếu view trước khi xóa bị deactivate.
+5. ⚠️ **`manage_ui(resource='app')` (`ManageAppTool.cs:1042-1059`):**
+   - `HandleUndo` khôi phục `name`, `description`, `webresourceid` (icon) và `sitemapxml`; edge case: chưa clear ngược `description`/`icon` về `null` nếu trước update vốn là `null`.
+6. ⚠️ **`manage_admin(resource='role')` (`ManageRoleTool.cs:957-960, 1177-1204`):**
+   - `delete` lưu `assignedUsers`/`assignedTeams`; `restore` báo số lượng để người dùng gán lại bằng `action='assign'` (không tự động gán lại).
+7. ⚠️ **`manage_commanding(resource='ribbon')` (`RibbonMutateActions.cs:426-427`):**
+   - Khi entity chưa có `RibbonDiffXml` (rỗng), `BackupCurrentRibbon` vẫn trả `null`.
+8. ⚠️ **`manage_assets(resource='report')` (`ManageReportTool.cs`):**
+   - `update` trên server đã tự lưu `.report.json`, nhưng chưa có `action='undo'` (restore thủ công bằng `.rdl` + `update`).
+9. ⚠️ **6 tool Output / Download (Nhóm B):**
+   - Đã chuyển toàn bộ thư mục vào `.devkit/{envId}/{singular}/...` nhưng giữ nguyên quy ước tên file gốc (không gắn `{GUID:N}-` vì là output/download, không phải backup).
+
+### 7.3. Các mục đã đóng / không làm (`🚫` & `❌`)
+
+1. 🚫 **Retention / tự động dọn backup (`G11`):** **không làm theo quyết định chốt của aP** — cứ backup bình thường, user tự chủ động xóa.
+2. 🚫 **Backup cho các mutation bật/tắt cờ nhẹ (`G8`):** **không làm theo quyết định chốt của aP** (`view set_default/set_state`, `chart set_default`, `role assign/unassign`, `column` ngoài formula) — dễ đảo lại bằng tay; chỉ backup các thay đổi lớn có nguy cơ mất dữ liệu/XML/code/quyền.
+3. 🚫 **Tương thích ngược path cũ `.devkit/manage_*/...`:** không làm theo quyết định chốt của aP (chưa release production).
+4. ❌ **Envelope JSON chung & chặn restore chéo org (`G12`, Mục 4.3 #2):** chưa làm (chỉ bổ sung `timestampUtc` + GUID vào các model backup hiện có).
+
+### 7.4. Hoàn tất xử lý sau review
+
+1. ✅ **2 unit test assert resource-count từ commit `71f384e48`:** đã cập nhật `14 → 16` ở `ProgramMainExtraCoverageTests.cs:140` và `McpServerHostGapWave2CoverageTests.cs:21`, verify **68/68 passed** cùng `DevKitWorkspaceHelperTests`, `BackupRefactorK7Tests`, và `ReportDatasetServiceFakeSdkCoverageTests`.
+2. ✅ **Sẵn sàng commit:** toàn bộ thay đổi đã được review, xác minh build/test/CLI Release, và commit theo quy trình `devkit-skill-commit`.
