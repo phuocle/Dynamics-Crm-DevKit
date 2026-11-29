@@ -52,6 +52,20 @@ Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to co
 - `bypass_custom_logic=true` bypasses custom sync and async plugins/workflows (`CustomSync,CustomAsync`), requires System Administrator, and is false by default.
 - Structured result includes `created`, `updated` (from `UpsertResponse.RecordCreated`), `succeeded`, `failed`, `stateUpdated`, `durationSeconds`, and per-row `items`.
 
+## manage_data(resource='bulk', action='delete') — Confirmed batch deletion
+
+```json
+{"resource":"bulk","action":"delete","entity_name":"account","payload":{"importsequencenumber":999990,"preview":true}}
+```
+
+Use an exact table logical name and at least one selector. `importsequencenumber` is a positive integer, such as the `importSequenceNumber` from a completed pure-create upsert. `record_ids` is an array of distinct record GUIDs. When supplied together, every supplied GUID must match that import sequence. Import sequence values can be reused, so review the matched records. The limit is 100 directly selected records. Larger sets require an explicit subset of GUIDs and a separate confirmation for each batch.
+
+**AI must always obtain the user's explicit confirmation once per actual batch.** Preview defaults to `true`. Show the user the environment, table, matched count, records, and cascade risk. To request execution, pass the selectors with `preview:false`. The server opens one MCP form with the definitive list of GUIDs, environment, and table. Let the user respond to the form. A prior chat message, tool argument, or AI-generated reply cannot satisfy this gate. If form confirmation is unavailable, stop and report that the client can only preview. Do not use repeated single-record deletes, raw Web API actions, or another tool to bypass the gate.
+
+Preview and server dry-run submit zero deletes. Once approved, the tool splits the approved GUIDs into batches of up to `batch_size` records (default 25, range 1–100) and sends up to `max_parallelism` batches concurrently (default 4, range 1–4). Each batch is one Dataverse transaction of row-version-checked deletes. A rejected row rolls back its batch. Other batches commit independently. Use `batch_size:100` when all approved records must share one transaction.
+
+Tables without row-version checks are blocked. Cascade rules and plug-ins can affect related records outside the selected set. The returned `matched` and `deleted` counts cover direct targets. Check each entry in `batches` for status and record IDs. If an outcome is unknown, read the listed records before requesting another deletion.
+
 ## manage_data(resource='record') -- Field Type Formats
 
 With `action='create'`, set `solution_name` to the display or unique name of an unmanaged solution to include a supported component record. Examples include `connectionreference`, `workflow` (cloud flow), and `role`. Supply the record fields in `fields_json` as usual.

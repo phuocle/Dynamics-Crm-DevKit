@@ -27,6 +27,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "records_json", "max_parallelism", "bypass_custom_logic", "key_fields"
         ];
 
+        private static readonly string[] BulkDeleteKeys = ["record_ids", "importsequencenumber", "preview", "batch_size", "max_parallelism"];
+
         private static readonly string[] FileKeys =
         [
             "column_name", "file_path", "content_base64", "file_name", "full_size"
@@ -54,7 +56,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse runtime data: single-record CRUD/associations/solutions/sharing, parallel bulk upsert, file/image columns, soft-deleted records (Recycle Bin), and realistic demo data.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'record': create | read | update | delete | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare\n" +
-            "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 1000 rows)\n" +
+            "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 1000 rows). delete — preview by record_ids or importsequencenumber (up to 100 rows); sends transaction batches in parallel after one explicit MCP user confirmation.\n" +
             "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
             "- 'deleted': list (default) | detail | restore | status | turn — Recycle Bin / soft-deleted records\n" +
             "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
@@ -66,7 +68,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Entity Display Name or logical name (e.g. 'Account' or 'account').")] string? entity_name = null,
             [Description("Record GUID (required for record read/update/delete/associate/disassociate/share/unshare, file actions, deleted detail/restore).")] string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type}. For record share/unshare, use exactly one of {user_id, team_id}; share also accepts access_rights (array, defaults to Read). bulk: {records_json, max_parallelism, bypass_custom_logic, key_fields}. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type}. For record share/unshare, use exactly one of {user_id, team_id}; share also accepts access_rights (array, defaults to Read). bulk upsert: {records_json, max_parallelism, bypass_custom_logic, key_fields}. bulk delete: {record_ids (GUID array), importsequencenumber (positive integer), preview (default true), batch_size (default 25), max_parallelism (default 4)}. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -84,6 +86,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "record" when normalizedAction == "share" => RecordShareKeys,
                 "record" when normalizedAction == "unshare" => RecordUnshareKeys,
                 "record" => RecordKeys,
+                "bulk" when normalizedAction == "delete" => BulkDeleteKeys,
                 "bulk" => BulkKeys,
                 "file" => FileKeys,
                 "deleted" => DeletedKeys,
@@ -95,8 +98,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (normalizedResource == "record" && normalizedAction is ("share" or "unshare") && !string.IsNullOrWhiteSpace(solution_name))
                 return Task.FromResult(Error("solution_name is not supported for record share or unshare."));
-            if (normalizedResource == "bulk" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "upsert")
-                return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid action: 'upsert' (or omit action)."));
+            if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete"))
+                return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default) or 'delete'."));
+            if (normalizedResource == "bulk" && normalizedAction == "delete" &&
+                (!string.IsNullOrWhiteSpace(record_id) || !string.IsNullOrWhiteSpace(solution_name)))
+                return Task.FromResult(Error("Bulk delete accepts selectors only in payload.record_ids or payload.importsequencenumber."));
+            if (normalizedResource == "bulk" && normalizedAction == "delete" &&
+                Array.Exists(BulkDeleteKeys, key => p.HasKey(key) && p.GetJsonElement(key) == null))
+                return Task.FromResult(Error("Bulk delete payload values cannot be null. Omit unused selectors."));
             if (normalizedResource == "demo" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "generate")
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'demo'.", "Valid action: 'generate' (or omit action)."));
 
@@ -121,6 +130,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("relationship_name"),
                             solution_name,
                             p.GetJsonElement("component_type")),
+
+                        "bulk" when normalizedAction == "delete" => await BulkRecordDelete.RunAsync(
+                            conn, server, entity_name, p.GetJsonElement("record_ids"), p.GetJsonElement("importsequencenumber"),
+                            p.GetJsonElement("preview"), cancellationToken,
+                            p.GetInt("batch_size", BulkRecordDelete.DefaultBatchSize),
+                            p.GetInt("max_parallelism", BulkRecordDelete.MaxParallelism)).ConfigureAwait(false),
 
                         "bulk" => await new UpsertRecordsTool(conn.Client, conn.Options, conn.Context).upsert_records(
                             entity_name ?? "",

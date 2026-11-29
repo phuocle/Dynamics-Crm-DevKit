@@ -371,6 +371,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly (string UrlPattern, string RedirectTool, string Reason)[] BlockedPostEndpoints =
         [
+            ("bulkdelete", "manage_data(resource='bulk', action='delete')", "Bulk delete requires interactive user confirmation."),
+            ("deletemultiple", "manage_data(resource='bulk', action='delete')", "Bulk delete requires interactive user confirmation."),
             ("importsolution", null, "Solution imports can change protected table metadata."),
             ("stagesolution", null, "Staging a solution can prepare changes to protected table metadata."),
             ("stageandupgrade", null, "Solution upgrades can change protected table metadata."),
