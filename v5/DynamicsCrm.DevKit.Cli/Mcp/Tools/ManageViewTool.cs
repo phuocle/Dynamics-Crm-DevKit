@@ -1053,8 +1053,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var target = view.ToEntityReference();
             var principalRef = principal.ToEntityReference();
-            var shared = (RetrieveSharedPrincipalsAndAccessResponse)_orgService.Execute(new RetrieveSharedPrincipalsAndAccessRequest { Target = target });
-            var shares = shared.PrincipalAccesses ?? throw new InvalidOperationException("Dataverse did not return sharing permissions.");
+            var shares = DataverseSharingReader.ReadDirectShares(_orgService, target);
             var previous = shares.SingleOrDefault(access => access.Principal?.Id == principalId &&
                 string.Equals(access.Principal.LogicalName, principalType, StringComparison.OrdinalIgnoreCase))?.AccessMask ?? AccessRights.None;
             var isShare = action == "share";

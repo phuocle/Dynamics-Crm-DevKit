@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -16,10 +17,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AuditOptionKeys = ["user_filter", "operation", "attribute_name", "from_date", "to_date"];
         private static readonly string[] PluginTraceOptionKeys = ["type_name", "message_name", "mode"];
         private static readonly string[] SystemJobOptionKeys = ["status", "operation_type", "name_filter"];
+        private static readonly string[] RecordAccessOptionKeys = ["user_id", "team_id"];
 
         [McpServerTool(
             Name = "inspect_diagnostics",
-            Title = "Inspect audit history, plugin trace logs, and async system jobs",
+            Title = "Inspect audit history, plugin traces, system jobs, and record access",
             ReadOnly = true,
             Idempotent = true,
             Destructive = false,
@@ -30,37 +32,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES:\n" +
             "- 'audit': browse recent audit events or inspect field-level changes for one record (record_id + entity_name)\n" +
             "- 'plugin_traces': list recent plugin trace logs or inspect one trace by record_id\n" +
-            "- 'system_jobs': list asynchronous system jobs (default status='failed') or inspect one job by record_id")]
+            "- 'system_jobs': list asynchronous system jobs (default status='failed') or inspect one job by record_id\n" +
+            "- 'record_access': inspect direct shares for entity_name + record_id and effective rights for one optional User or Team (docs://data_operations_guide)")]
         public Task<CallToolResult> InvokeAsync(
-            [Description("Required: 'audit', 'plugin_traces', or 'system_jobs'.")] string? resource = null,
-            [Description("GUID → detail mode (audit record GUID [requires entity_name], plugintracelog GUID, or asyncoperation GUID). Empty = list.")] string? record_id = null,
-            [Description("Entity Display/logical name filter (required with record_id for audit).")] string? entity_name = null,
+            [Description("Required: 'audit', 'plugin_traces', 'system_jobs', or 'record_access'.")] string? resource = null,
+            [Description("GUID → detail mode. Required for record_access. For audit record detail, also pass entity_name. Empty = list where supported.")] string? record_id = null,
+            [Description("Entity Display/logical name (required for record_access and for audit with record_id).")] string? entity_name = null,
             [Description("Lookback minutes (max 43200). Defaults: audit=1440, plugin_traces=60, system_jobs=1440.")] int? minutes_ago = null,
-            [Description("List cap (default 50; max: audit/system_jobs=500, plugin_traces=200).")] int? max_records = null,
+            [Description("List cap (default 50; max: audit/system_jobs/record_access=500, plugin_traces=200). For record_access this caps the number of direct shares returned.")] int? max_records = null,
             [Description("GUID to trace one request across plugin_traces or system_jobs.")] string? correlation_id = null,
-            [Description("Resource-specific filters. audit: {user_filter, operation, attribute_name, from_date, to_date}. plugin_traces: {type_name, message_name, mode ('sync'|'async')}. system_jobs: {status ('failed'|'succeeded'|'waiting'|'in_progress'|'canceled'|'all'), operation_type, name_filter}.")] JsonObject? options = null,
+            [Description("Resource-specific filters. audit: {user_filter, operation, attribute_name, from_date, to_date}. plugin_traces: {type_name, message_name, mode ('sync'|'async')}. system_jobs: {status ('failed'|'succeeded'|'waiting'|'in_progress'|'canceled'|'all'), operation_type, name_filter}. record_access: {user_id or team_id (one Dataverse GUID for effective rights); omit both for direct shares only}.")] JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
                 return Task.FromResult(Error(
                     "resource is required.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs"))
+            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "record_access"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource.Trim()}'.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
             {
                 "audit" => AuditOptionKeys,
                 "plugin_traces" => PluginTraceOptionKeys,
+                "record_access" => RecordAccessOptionKeys,
                 _ => SystemJobOptionKeys
             };
-            var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_diagnostics({normalizedResource})");
+            var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_diagnostics({normalizedResource})",
+                normalizedResource == "record_access" ? "docs://data_operations_guide" : null);
             if (keyError != null)
                 return Task.FromResult(keyError);
 
@@ -90,6 +95,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             correlation_id ?? "",
                             minutes_ago ?? 0,
                             max_records ?? 50),
+
+                        "record_access" => RecordAccessInspector.Inspect(conn.OrgService, entity_name, record_id,
+                            payload.GetNullableString("user_id"), payload.GetNullableString("team_id"), max_records ?? 50),
 
                         _ => new GetSystemJobsTool(conn.OrgService).get_system_jobs(
                             record_id ?? "",
