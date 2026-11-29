@@ -36,6 +36,50 @@ public sealed class Phase2RouterTests
         "manage_admin", "execute_webapi"
     ];
 
+    [TestMethod]
+    public async Task ManageUi_AppRolesRoutesPayloadAndDryRunAndRejectsWrongTypes()
+    {
+        using var fake = new Infrastructure.FakeSdkClient();
+        var appId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        fake.OnRetrieveMultiple = query =>
+        {
+            var request = (Microsoft.Xrm.Sdk.Query.QueryExpression)query;
+            if (request.EntityName == "appmodule")
+                return new EntityCollection([new Entity("appmodule", appId) { ["name"] = "Test App" }]);
+            Assert.AreEqual("role", request.EntityName);
+            return new EntityCollection(request.LinkEntities.Count == 0
+                ? [new Entity("role", roleId) { ["name"] = "App Role" }]
+                : []);
+        };
+        fake.OnExecute = request =>
+        {
+            Assert.IsInstanceOfType<Microsoft.Crm.Sdk.Messages.RetrieveUnpublishedMultipleRequest>(request);
+            return new Microsoft.Crm.Sdk.Messages.RetrieveUnpublishedMultipleResponse
+            {
+                Results = { ["EntityCollection"] = new EntityCollection() }
+            };
+        };
+        var resolver = new FakeResolver(fake.Client, true, new StubWebApiExecutor());
+        var tool = new ManageUiTool(resolver);
+        var read = await tool.InvokeAsync(resource: "app", action: "get_roles", id: appId.ToString());
+        Assert.IsFalse(read.IsError == true, Text(read));
+        Assert.AreEqual(0, read.StructuredContent!.Value.GetProperty("roles").GetArrayLength());
+        var preview = await tool.InvokeAsync(resource: "app", action: " SET_ROLES ", id: appId.ToString(),
+            payload: new JsonObject { ["role_ids"] = new JsonArray(roleId.ToString()) });
+        Assert.IsFalse(preview.IsError == true, Text(preview));
+        Assert.AreEqual("not_executed", preview.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual(roleId, preview.StructuredContent.Value.GetProperty("rolesAdded")[0].GetProperty("roleId").GetGuid());
+        var invalid = await tool.InvokeAsync(resource: "app", action: "set_roles", id: appId.ToString(),
+            payload: new JsonObject { ["role_ids"] = roleId.ToString() });
+        Assert.IsTrue(invalid.IsError == true);
+        StringAssert.Contains(Text(invalid), "must be an array");
+        var wrongAction = await tool.InvokeAsync(resource: "app", action: "get_roles", id: appId.ToString(),
+            payload: new JsonObject { ["role_ids"] = new JsonArray() });
+        Assert.IsTrue(wrongAction.IsError == true);
+        StringAssert.Contains(Text(wrongAction), "docs://instructions_for_manage_app");
+    }
+
     private static readonly string[] Phase1RoToolNames =
     [
         "get_context", "read_instruction", "query_data",

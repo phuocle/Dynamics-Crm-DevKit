@@ -380,7 +380,7 @@
               <tr><td>4. Phân quyền Form theo Role (Manager thấy Form A, Sales thấy Form B) &amp; đặt Form Order</td><td><span class="pill p0">❌ KHỰNG</span> — <code>manage_form</code> chưa có <code>set_roles</code> &amp; <code>set_order</code></td><td><strong>#2</strong> Form Roles &amp; Order</td></tr>
               <tr><td>5. Tạo System Views, Quick Find, Charts, Web Resources, Classic Ribbon / Command Bar</td><td><span class="pill t1">✅ RẤT MẠNH</span> — Đã bật/tắt Public View, xóa Public View và System Chart, chia sẻ và gỡ chia sẻ Personal View cho User/Team.</td><td><strong>#4</strong> View/Chart Lifecycle</td></tr>
               <tr><td>6. Tạo MDA App, thêm Components, dựng SiteMap Navigation</td><td><span class="pill t1">✅ RẤT MẠNH</span> — <code>manage_app</code> làm rất tốt</td><td>—</td></tr>
-              <tr><td>7. Gán Security Roles cho MDA App &amp; bật App Settings (New Look, In-App Notifications, Async Save...)</td><td><span class="pill p0">❌ KHỰNG</span> — App tạo xong user bình thường không mở được, không chỉnh được App Settings</td><td><strong>#1</strong> App Roles &amp; Settings</td></tr>
+              <tr><td>7. Gán Security Roles cho MDA App &amp; bật App Settings (New Look, In-App Notifications, Async Save...)</td><td><span class="pill t1">✅ App Roles</span> — Có get_roles/set_roles với dry-run và danh sách role thêm/gỡ. App Settings còn lại.</td><td><strong>#1</strong> App Roles &amp; Settings</td></tr>
               <tr><td>8. Gắn Custom Page / Dialog hiện đại vào App &amp; Command Bar</td><td><span class="pill p1">⚠️ CHƯA CÓ</span> — Chưa inspect được Custom Pages / quản lý Dialog</td><td><strong>#3</strong> Custom Pages &amp; Dialogs</td></tr>
               <tr><td>9. Bật Column Security cho cột nhạy cảm (Lương/Giá vốn) &amp; gán quyền</td><td><span class="pill p0">❌ KHỰNG</span> — Bật <code>is_secured=true</code> được nhưng không tạo/gán được Field Security Profile</td><td><strong>#9</strong> Field Security Profile</td></tr>
               <tr><td>10. Kiểm tra Connection References, bật Cloud Flow / Workflow, bật Plugin Trace Log khi test</td><td><span class="pill p0">❌ KHỰNG</span> — Không bật/tắt được Flow/Workflow, không kiểm tra unbound Connection Ref, không bật được Trace Log</td><td><strong>#8, #12, #17</strong></td></tr>
@@ -447,8 +447,8 @@
               </tr>
               <tr>
                 <td><code>manage_ui</code> <span class="small muted">(RW)</span></td>
-                <td class="small"><code>form</code>, <code>view</code>, <code>chart</code>, <code>app</code></td>
-                <td class="small"><code>app</code> (+roles/settings #1); <code>form</code> (+create Main/QV/Card, roles, order, state, delete #2); <code>view</code>/<code>chart</code> (+state/delete/share #4); thêm <code>custom_page</code>, <code>dialog</code> (#3)</td>
+                <td class="small"><code>form</code>, <code>view</code>, <code>chart</code>, <code>app</code> (đã có <code>get_roles</code>/<code>set_roles</code> #1)</td>
+                <td class="small"><code>app</code> (+settings #1); <code>form</code> (+create Main/QV/Card, roles, order, state, delete #2); <code>view</code>/<code>chart</code> (+state/delete/share #4); thêm <code>custom_page</code>, <code>dialog</code> (#3)</td>
                 <td><span class="pill t1">Tầng 1</span> + <span class="pill t2">Tầng 2</span></td>
               </tr>
               <tr>
@@ -528,9 +528,9 @@ const GAPS = [
   {
     id: 1, prio: "P0", pillar: "MDA", pillarName: "MDA UI & App",
     title: "MDA App Security Roles & App Settings (appmoduleroles / appsetting)",
-    checked: true, tier: "T1", targetTool: "manage_ui", route: 'resource="app", action="get_roles|set_roles|get_settings|set_setting"',
-    why: "manage_app tạo App & SiteMap rất tốt nhưng KHÔNG gán được Security Role cho App (App vừa tạo user không thấy!) và không bật/tắt được App Settings (New Look, In-App Notifications, Async Save, Offline, Copilot).",
-    apis: "Associate/Disassociate appmoduleroles; query/upsert appsetting + settingdefinition; trả App URL đầy đủ."
+    checked: true, progress: "App get_roles/set_roles có dry-run và danh sách role thêm/gỡ", tier: "T1", targetTool: "manage_ui", route: 'resource="app", action="get_roles|set_roles"; get_settings|set_setting (còn lại)',
+    why: "Đã xem và đặt danh sách Security Role cho App, hiển thị role thêm, gỡ và giữ lại. Giữ System Administrator và System Customizer theo roletemplateid. Có dry-run, transaction và kiểm tra lại sau ghi, đã verify trên App thử nghiệm ở mcp-dev. Phần App Settings (New Look, In-App Notifications, Async Save, Offline, Copilot) còn lại.",
+    apis: "Associate/Disassociate appmoduleroles_association trong ExecuteTransactionRequest. App Settings còn lại dùng query/upsert appsetting + settingdefinition."
   },
   {
     id: 2, prio: "P0", pillar: "MDA", pillarName: "MDA UI & App",
