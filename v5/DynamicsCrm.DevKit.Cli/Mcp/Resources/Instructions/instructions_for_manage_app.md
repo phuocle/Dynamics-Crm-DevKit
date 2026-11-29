@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'validate'|'undo', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}).
+> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'get_roles'|'set_roles'|'validate'|'undo', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}). For set_roles use payload={role_ids}; for get_roles omit payload.
 
 
 # Instructions for manage_ui(resource='app')
@@ -6,6 +6,22 @@
 Use `manage_ui(resource='app')` for model-driven app metadata, app navigation, and table, system view, form, chart, and dashboard membership.
 
 For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
+
+## App Security Roles
+
+```json
+{"resource":"app","action":"get_roles","id":"11111111-1111-1111-1111-111111111111"}
+```
+
+```json
+{"resource":"app","action":"set_roles","id":"11111111-1111-1111-1111-111111111111","payload":{"role_ids":["22222222-2222-2222-2222-222222222222"]}}
+```
+
+Both actions accept `id` or `name`. `get_roles` returns all explicit app role associations, including each role's GUID, name, and Business Unit GUID. `set_roles` replaces configurable associations with the `role_ids` array and preserves existing System Administrator and System Customizer associations, identified by their stable role template GUIDs. Discover role IDs with `manage_admin(resource='role', action='list')`. An explicit `[]` clears configurable associations while retaining those system roles. A missing array, invalid or duplicate GUID, or unknown role returns an error before any write.
+
+Results include `roles` (current assignments), `requestedRoles`, `rolesAdded`, `rolesRemoved`, `rolesKept`, and `systemRolesPreserved`. `requestedRoles` includes the preserved system roles. Server dry-run returns the proposed difference and `status="not_executed"` when changes are needed. Repeating an already applied list returns `status="no_changes"`. Writes use a single transaction through `appmoduleroles_association` and then read back the assignments. Failed post-write verification reports that changes were saved and directs the caller to `get_roles`.
+
+User and Team role assignments use `manage_admin(resource='role', action='assign'|'unassign', payload={user_id or team_id, role_id})`. App role associations govern App access alongside Dataverse's other access rules. [Microsoft app role documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/create-manage-model-driven-apps-using-code), [system role templates](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles).
 
 ## Golden Rules
 

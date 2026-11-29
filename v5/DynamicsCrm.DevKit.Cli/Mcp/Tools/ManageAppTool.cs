@@ -78,7 +78,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- execute_webapi → blocked for appmodule/sitemap/appmodulecomponent; use this tool instead")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'validate', or 'undo'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -94,19 +94,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("add_components/remove_components. Array of system view GUIDs or exact names for entity_name.")] string[] view_ids = null,
             [Description("add_components/remove_components. Array of system form GUIDs or exact names for entity_name.")] string[] form_ids = null,
             [Description("add_components/remove_components. Array of system dashboard GUIDs or exact names.")] string[] dashboard_ids = null,
-            [Description("add_components/remove_components. Array of system chart GUIDs or exact names for entity_name. Removing default-visible charts explicitly selects the remaining charts. At least one chart must remain.")] string[] chart_ids = null)
+            [Description("add_components/remove_components. Array of system chart GUIDs or exact names for entity_name. Removing default-visible charts explicitly selects the remaining charts. At least one chart must remain.")] string[] chart_ids = null,
+            [Description("set_roles: desired security role GUID array. [] clears configurable associations. System Administrator and System Customizer are preserved.")] string[] role_ids = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageAppTool(conn.OrgService, conn.Options, conn.Context);
                 return worker.manage_app(server, action, app, app_name, solution_name, display_name, unique_name, description, icon_webresource, operations, max_records,
-                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids);
+                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids, role_ids);
             }, cancellationToken);
         }
 
         public async Task<CallToolResult> manage_app(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'validate', or 'undo'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -120,7 +121,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string[] view_ids = null,
             string[] form_ids = null,
             string[] dashboard_ids = null,
-            string[] chart_ids = null)
+            string[] chart_ids = null,
+            string[] role_ids = null)
         {
             try
             {
@@ -133,6 +135,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(app_name, max_records),
                     "detail" => HandleDetail(app),
+                    "get_roles" or "set_roles" => HandleAppRoles(normalizedAction, app, role_ids),
                     "create" => HandleCreate(solution_name, display_name, unique_name, description, icon_webresource),
                     "update" => HandleUpdate(app, display_name, description, icon_webresource),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
@@ -140,7 +143,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, operations),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'validate', 'undo'.")
                 };
             }
             catch (Exception ex)
@@ -191,6 +194,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 TotalCount = entries.Count,
                 Apps = entries.Count > 0 ? entries : null
             });
+        }
+
+        private CallToolResult HandleAppRoles(string action, string app, string[] roleIds)
+        {
+            if (string.IsNullOrWhiteSpace(app))
+                return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
+            var (appModule, resolveError) = ResolveApp(app.Trim());
+            return resolveError ?? AppSecurityRoles.Apply(_orgService, _options, _context, action, appModule, roleIds);
         }
 
         private CallToolResult HandleDetail(string app)
