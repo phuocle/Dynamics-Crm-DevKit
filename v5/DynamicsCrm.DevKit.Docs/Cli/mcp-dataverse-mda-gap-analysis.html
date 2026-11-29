@@ -565,8 +565,8 @@ const GAPS = [
   {
     id: 6, prio: "P0", pillar: "ALM", pillarName: "Solution & ALM",
     title: "Dependency Graph Inspector (RetrieveDependenciesForDelete / Dependent Components)",
-    checked: true, tier: "T2", targetTool: "inspect_metadata", route: 'resource="dependencies", options={component_type, object_id, mode:"for_delete|dependent|required"}',
-    why: "Cực kỳ thiết yếu trước khi xóa bất kỳ Table/Column/View/Form/Role/WebResource nào hoặc khi debug lỗi Missing Dependencies lúc import solution. Hiện AI hoàn toàn mù đồ thị phụ thuộc.",
+    checked: true, completed: true, tier: "T2", targetTool: "inspect_metadata", route: 'resource="dependencies", options={component_type, object_id, mode:"for_delete|dependent|required"}',
+    why: "Đã có ba chế độ chỉ đọc: for_delete kiểm tra phụ thuộc có thể chặn xóa, dependent liệt kê thành phần đang sử dụng và required liệt kê thành phần cần có. Dùng được khi chuẩn bị xóa hoặc phân tích lỗi phụ thuộc của solution.",
     apis: "RetrieveDependenciesForDeleteRequest, RetrieveDependentComponentsRequest, RetrieveRequiredComponentsRequest."
   },
   {
@@ -692,6 +692,7 @@ function renderGaps() {
             <span>#${g.id}. ${g.title}</span>
           </label>
           <div class="gap-badges">
+            ${g.completed ? '<span class="pill zero" data-gap-status="complete">✅ Hoàn tất</span>' : ""}
             <span class="pill ${prioCls}">${g.prio}</span>
             <span class="pill" style="background:#f1f5f9;color:#334155;">${g.pillarName}</span>
             ${tierBadge}

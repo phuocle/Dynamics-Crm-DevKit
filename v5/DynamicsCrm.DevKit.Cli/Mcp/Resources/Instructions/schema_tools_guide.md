@@ -7,6 +7,16 @@ Reference for `manage_schema(resource='table')`, `manage_schema(resource='column
 
 For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
 
+## inspect_metadata(resource='dependencies')
+
+Use `options.component_type` (positive integer) and `options.object_id` (the component object's GUID from `solution_components`, not the solution component row ID). Set `options.mode` to `for_delete` (default) for dependencies that can block deletion, `dependent` for direct consumers, or `required` for direct prerequisites.
+
+```json
+{"resource":"dependencies","options":{"component_type":61,"object_id":"11111111-1111-1111-1111-111111111111","mode":"for_delete"}}
+```
+
+Each returned dependency includes its `dependent` and `required` endpoints, with object ID, component type and any parent or base solution ID supplied by Dataverse. An empty list means no dependencies were returned for the selected mode. The tool only inspects dependencies.
+
 ## manage_schema(resource='table')
 
 ### Three-Field Name Model

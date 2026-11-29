@@ -2,12 +2,14 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Shared.Services;
 using FakeXrmEasy.Middleware;
 using FakeXrmEasy.Middleware.Crud;
 using FakeXrmEasy.Middleware.Messages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
 using ModelContextProtocol.Protocol;
@@ -185,6 +187,101 @@ public sealed class Phase1RouterTests
         var badPcf = await tool.InvokeAsync(resource: "custom_controls", options: JsonNode.Parse("""{"nameMatch":"regex"}""")!.AsObject());
         Assert.IsTrue(badPcf.IsError == true);
         StringAssert.Contains(Text(badPcf), "name_match must be contains, prefix, or exact");
+    }
+
+    [TestMethod]
+    [DataRow("for_delete", "RetrieveDependenciesForDelete")]
+    [DataRow(" DEPENDENT ", "RetrieveDependentComponents")]
+    [DataRow("required", "RetrieveRequiredComponents")]
+    public async Task InspectMetadata_Dependencies_ExecutesExpectedRequestAndReturnsBothEndpoints(string mode, string requestName)
+    {
+        var objectId = Guid.NewGuid();
+        var dependentId = Guid.NewGuid();
+        var dependencyId = Guid.NewGuid();
+        var row = new Entity("dependency", dependencyId)
+        {
+            ["dependencytype"] = new OptionSetValue(2),
+            ["dependentcomponentobjectid"] = dependentId,
+            ["dependentcomponenttype"] = new OptionSetValue(60),
+            ["requiredcomponentobjectid"] = objectId,
+            ["requiredcomponenttype"] = new OptionSetValue(61)
+        };
+        row.FormattedValues["dependentcomponenttype"] = "System Form (localized)";
+        var rows = new EntityCollection([row]);
+        var requests = new List<OrganizationRequest>();
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = request =>
+        {
+            requests.Add(request);
+            return request switch
+            {
+                RetrieveDependenciesForDeleteRequest => new RetrieveDependenciesForDeleteResponse { Results = { ["EntityCollection"] = rows } },
+                RetrieveDependentComponentsRequest => new RetrieveDependentComponentsResponse { Results = { ["EntityCollection"] = rows } },
+                RetrieveRequiredComponentsRequest => new RetrieveRequiredComponentsResponse { Results = { ["EntityCollection"] = rows } },
+                _ => throw new InvalidOperationException($"Unexpected SDK request '{request.RequestName}'.")
+            };
+        };
+
+        var result = await new InspectMetadataTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "dependencies", options: new JsonObject
+            {
+                ["component_type"] = 61,
+                ["object_id"] = objectId.ToString(),
+                ["mode"] = mode
+            });
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(1, requests.Count);
+        Assert.AreEqual(requestName, requests[0].RequestName);
+        Assert.AreEqual(61, requests[0]["ComponentType"]);
+        Assert.AreEqual(objectId, requests[0]["ObjectId"]);
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual(mode.Trim().ToLowerInvariant(), output.GetProperty("mode").GetString());
+        Assert.AreEqual(1, output.GetProperty("count").GetInt32());
+        var dependency = output.GetProperty("dependencies")[0];
+        Assert.AreEqual(dependencyId, dependency.GetProperty("dependencyId").GetGuid());
+        Assert.AreEqual(2, dependency.GetProperty("dependencyType").GetInt32());
+        Assert.AreEqual(dependentId, dependency.GetProperty("dependent").GetProperty("objectId").GetGuid());
+        Assert.AreEqual("System Form (localized)", dependency.GetProperty("dependent").GetProperty("componentTypeName").GetString());
+        Assert.AreEqual(objectId, dependency.GetProperty("required").GetProperty("objectId").GetGuid());
+        Assert.AreEqual("Web Resource", dependency.GetProperty("required").GetProperty("componentTypeName").GetString());
+    }
+
+    [TestMethod]
+    public async Task InspectMetadata_Dependencies_DefaultsToForDeleteAndReturnsEmptyArray()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = request => request is RetrieveDependenciesForDeleteRequest
+            ? new RetrieveDependenciesForDeleteResponse { Results = { ["EntityCollection"] = new EntityCollection() } }
+            : throw new InvalidOperationException($"Unexpected SDK request '{request.RequestName}'.");
+        var result = await new InspectMetadataTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "dependencies", options: JsonNode.Parse(
+                """{"component_type":61,"object_id":"11111111-1111-1111-1111-111111111111"}""")!.AsObject());
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("for_delete", output.GetProperty("mode").GetString());
+        Assert.AreEqual(0, output.GetProperty("count").GetInt32());
+        Assert.AreEqual(0, output.GetProperty("dependencies").GetArrayLength());
+    }
+
+    [TestMethod]
+    [DataRow("component_type", "null", "options.component_type")]
+    [DataRow("component_type", "0", "options.component_type")]
+    [DataRow("component_type", "4294967297", "options.component_type")]
+    [DataRow("component_type", "61.5", "options.component_type")]
+    [DataRow("object_id", "\"bad-guid\"", "options.object_id")]
+    [DataRow("object_id", "\"00000000-0000-0000-0000-000000000000\"", "options.object_id")]
+    [DataRow("mode", "\"all\"", "Invalid dependency mode")]
+    [DataRow("unknown", "true", "Unknown option/payload key")]
+    public async Task InspectMetadata_Dependencies_RejectsInvalidOptionsBeforeConnecting(string key, string value, string expected)
+    {
+        var options = JsonNode.Parse("""{"component_type":61,"object_id":"11111111-1111-1111-1111-111111111111"}""")!.AsObject();
+        options[key] = JsonNode.Parse(value);
+
+        var result = await new InspectMetadataTool(null!).InvokeAsync(resource: "dependencies", options: options);
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), expected);
     }
 
     // ── InspectAutomationTool tests ──────────────────────────────────────────
