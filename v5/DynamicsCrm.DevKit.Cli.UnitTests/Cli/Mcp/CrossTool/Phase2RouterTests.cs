@@ -86,6 +86,54 @@ public sealed class Phase2RouterTests
         "inspect_metadata", "inspect_automation", "inspect_diagnostics"
     ];
 
+    [TestMethod]
+    public async Task ManageUi_AppSettingsRoutesTypedValueAndRejectsUnknownKeys()
+    {
+        using var fake = new Infrastructure.FakeSdkClient();
+        var appId = Guid.NewGuid();
+        var settingId = Guid.NewGuid();
+        fake.OnRetrieveMultiple = query =>
+        {
+            var request = (Microsoft.Xrm.Sdk.Query.QueryExpression)query;
+            return request.EntityName switch
+            {
+                "appmodule" => new EntityCollection([new Entity("appmodule", appId) { ["name"] = "App", ["uniquename"] = "test_app" }]),
+                "settingdefinition" => new EntityCollection([new Entity("settingdefinition", settingId)
+                {
+                    ["uniquename"] = "AsyncOnSave", ["datatype"] = new OptionSetValue(2),
+                    ["defaultvalue"] = "false", ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(0)
+                }]),
+                _ => new EntityCollection()
+            };
+        };
+        fake.OnExecute = request =>
+        {
+            Assert.IsInstanceOfType<Microsoft.Crm.Sdk.Messages.RetrieveUnpublishedMultipleRequest>(request);
+            return new Microsoft.Crm.Sdk.Messages.RetrieveUnpublishedMultipleResponse
+            {
+                Results = { ["EntityCollection"] = new EntityCollection() }
+            };
+        };
+        var tool = new ManageUiTool(new FakeResolver(fake.Client, true, new StubWebApiExecutor()));
+        var payload = new JsonObject { ["setting_name"] = "AsyncOnSave", ["value"] = true };
+        var preview = await tool.InvokeAsync(resource: "app", action: " SET_SETTING ", id: appId.ToString(), payload: payload);
+        Assert.IsFalse(preview.IsError == true, Text(preview));
+        Assert.AreEqual("not_executed", preview.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsTrue(preview.StructuredContent.Value.GetProperty("value").GetBoolean());
+        payload["value"] = "true";
+        var wrongType = await tool.InvokeAsync(resource: "app", action: "set_setting", id: appId.ToString(), payload: payload);
+        Assert.IsTrue(wrongType.IsError == true);
+        StringAssert.Contains(Text(wrongType), "JSON Boolean");
+        var read = await tool.InvokeAsync(resource: "app", action: "get_settings", id: appId.ToString(),
+            payload: new JsonObject { ["setting_name"] = "AsyncOnSave" });
+        Assert.IsFalse(read.IsError == true, Text(read));
+        Assert.AreEqual("default", read.StructuredContent!.Value.GetProperty("settings")[0].GetProperty("source").GetString());
+        var wrongKey = await tool.InvokeAsync(resource: "app", action: "set_setting", id: appId.ToString(),
+            payload: new JsonObject { ["setting"] = "AsyncOnSave", ["value"] = true });
+        Assert.IsTrue(wrongKey.IsError == true);
+        StringAssert.Contains(Text(wrongKey), "docs://instructions_for_manage_app");
+    }
+
     private static readonly string[] Phase2RwToolNames =
     [
         "manage_data", "manage_schema", "manage_ui",
