@@ -77,7 +77,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse web resources — list / detail / create / update / delete.\n" +
             "detail/update/delete need web_resource_id (GUID, Display Name, or unique name); " +
             "create needs name + file_path + type + solution_name.\n" +
-            "For detail, include_content=true saves the resource under the workspace's .devkit/manage_webresource/ folder. " +
+            "For detail, include_content=true saves the resource under the workspace's .devkit/{envId}/webresource/ folder. " +
             "Open the returned absolute contentPath to read the file. byteLength counts the saved bytes and encoding is utf-8 (BOM removed) or binary.\n" +
             "On create the prefix in name must match the solution's publisher prefix; on mismatch the tool errors " +
             "with the suggested name — re-call with it. Create adds the web resource to the solution and publishes; " +
@@ -112,7 +112,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
             {
-                var worker = new ManageWebResourceTool(conn.OrgService, conn.Options, conn.Context) { _envId = conn.EnvId };
+                var worker = new ManageWebResourceTool(conn.OrgService, conn.Options, conn.Context) { _envId = conn.EnvFolderName };
                 if (include_content && string.Equals(action?.Trim(), "detail", StringComparison.OrdinalIgnoreCase))
                     worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken);
                 return worker.manage_webresource(action, web_resource_id, name, display_name, description, file_path, type, solution_name, type_filter, max_records, include_content);
@@ -303,8 +303,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var extension = TypeCodeMap.TryGetValue(typeCode, out var type) ? type.ToLowerInvariant() : "bin";
-            var folder = Path.GetFullPath(Path.Combine(_workspaceFolder ?? Environment.CurrentDirectory,
-                ".devkit", "manage_webresource", _envId));
+            var folder = Path.GetFullPath(DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envId, "webresource"));
             Directory.CreateDirectory(folder);
             // Keep each export so two calls can be compared even for the same resource ID.
             var path = Path.Combine(folder, $"{id:D}_{Guid.NewGuid():N}.{extension}");

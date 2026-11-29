@@ -12,6 +12,7 @@ using System.IO;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
 
@@ -20,6 +21,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class WhoAmITool : McpToolBase
     {
         internal string RoutingEnvId { get; set; } = "default";
+        internal string EnvFolderName { get; set; } = "default";
+        internal string _workspaceFolder { get; set; } = "";
         private readonly IOrganizationService _orgService;
         private readonly IMcpConnectionInfo _connectionInfo;
         private readonly McpExecutionContext _context;
@@ -50,13 +53,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- manage_admin(resource='role') → inspect role definitions and assignments")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            McpServer server = null)
         {
-            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
+            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
             {
-                var worker = new WhoAmITool(conn.OrgService, conn.Context, conn.ConnectionInfo);
-                worker.RoutingEnvId = conn.EnvId;
-                return System.Threading.Tasks.Task.FromResult(worker.whoami());
+                var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                var worker = new WhoAmITool(conn.OrgService, conn.Context, conn.ConnectionInfo)
+                {
+                    RoutingEnvId = conn.EnvId,
+                    EnvFolderName = conn.EnvFolderName,
+                    _workspaceFolder = workspaceFolder
+                };
+                return worker.whoami();
             }, cancellationToken);
         }
 
@@ -102,6 +111,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // Empty lists carry no meaning here; serialize as absent, not [].
                 if (structured.Roles?.Count == 0) structured.Roles = null;
                 if (structured.Warnings?.Count == 0) structured.Warnings = null;
+
+                var envFolder = !string.IsNullOrWhiteSpace(EnvFolderName) ? EnvFolderName : RoutingEnvId;
+                DevKitWorkspaceHelper.EnsureEnvironmentReadme(
+                    _workspaceFolder,
+                    envFolder,
+                    structured.EnvironmentUrl,
+                    structured.OrgFriendlyName,
+                    structured.OrgUniqueName,
+                    structured.Version,
+                    structured.FullName ?? structured.DomainName ?? structured.Email,
+                    structured.UserId,
+                    structured.EnvironmentId,
+                    structured.TenantId);
 
                 // Build compact text
                 var text = BuildCompactText(structured);

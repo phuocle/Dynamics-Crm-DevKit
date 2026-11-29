@@ -96,7 +96,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     switch (normalizedResource)
                     {
                         case "form":
-                            return await new ManageFormTool(conn.OrgService, conn.Options, conn.Context).manage_form(
+                            return await new ManageFormTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_form(
                                 server,
                                 action ?? "",
                                 entity_name ?? "",
@@ -109,7 +109,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 solution_name ?? "").ConfigureAwait(false);
 
                         case "view":
-                            return await new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi).manage_view(
+                            return await new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi) { _envFolder = conn.EnvFolderName }.manage_view(
                                 server,
                                 action ?? "",
                                 entity_name ?? "",
@@ -128,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("team_id")).ConfigureAwait(false);
 
                         case "chart":
-                            return await new ManageChartTool(conn.OrgService, conn.Options, conn.Context).manage_chart(
+                            return await new ManageChartTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_chart(
                                 server,
                                 action ?? "",
                                 entity_name ?? "",
@@ -153,7 +153,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 ? id
                                 : (!string.IsNullOrWhiteSpace(name) ? name : p.GetString("app"));
                             var appNameFilter = p.HasKey("app_name") ? p.GetString("app_name") : (name ?? "");
-                            return await new ManageAppTool(conn.OrgService, conn.Options, conn.Context).manage_app(
+                            return await new ManageAppTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_app(
                                 server,
                                 string.IsNullOrWhiteSpace(action) ? "detail" : action,
                                 appSelector,

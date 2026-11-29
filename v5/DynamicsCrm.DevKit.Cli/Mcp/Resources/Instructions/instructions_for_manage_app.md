@@ -158,5 +158,5 @@ Undo:
 
 ```json
 {"resource":"app","action":"undo","name":"Sales App",
- "payload":{"operations":".devkit/manage_app/sales_app/...app.json"}}
+ "payload":{"operations":".devkit/{envId}/app/sales_app/...app.json"}}
 ```

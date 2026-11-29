@@ -35,6 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -90,7 +91,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi);
+                var worker = new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi) { _envFolder = conn.EnvFolderName };
                 return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name, state, publish, user_id, team_id);
             }, cancellationToken);
         }
@@ -635,7 +636,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false
                 }, solutionUniqueName);
 
-            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, updateId, currentViewName, currentFetchXml, currentLayoutXml, _workspaceFolder);
+            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, updateId, currentViewName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "update");
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             var published = PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
@@ -744,7 +745,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }, solutionUniqueName);
 
             // Backup only when actually mutating
-            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, renameId, oldName, currentFetchXml, currentLayoutXml, _workspaceFolder);
+            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, renameId, oldName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "rename");
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             var published = PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
@@ -976,7 +977,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             _context.AssertMutationAllowed($"Delete savedquery {viewId:D}");
             var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
-            result.BackupPath = ViewBackupHelper.SaveDeleteBackup(workspaceFolder, entityName, view);
+            result.BackupPath = ViewBackupHelper.SaveDeleteBackup(workspaceFolder, entityName, view, _envFolder);
 
             try
             {
@@ -1133,21 +1134,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use manage_ui(resource='view') action='list' to find views, then pass a valid view_id GUID.");
             if (string.IsNullOrWhiteSpace(backupPathArg))
                 return Error("fetchxml (.fetchxml.xml backup file path) is required when action='undo'.",
-                    "Pass BOTH backup files of one pair: fetchxml=<.fetchxml.xml path> and layoutxml=<.layoutxml.xml path>. Backup pairs are at: .devkit/manage_view/{entity}/");
+                    "Pass BOTH backup files of one pair: fetchxml=<.fetchxml.xml path> and layoutxml=<.layoutxml.xml path> (or a .view.json delete backup in fetchxml). Backups are at: .devkit/{envId}/view/{entity}/");
+
+            var resolvedPrimaryPath = DevKitWorkspaceHelper.ResolveBackupPath(backupPathArg, _workspaceFolder);
+            if (string.IsNullOrWhiteSpace(layoutBackupPathArg) &&
+                resolvedPrimaryPath.EndsWith(".view.json", StringComparison.OrdinalIgnoreCase))
+            {
+                return RestoreDeletedViewFromBackup(entityName, undoId, resolvedPrimaryPath);
+            }
+
             if (string.IsNullOrWhiteSpace(layoutBackupPathArg))
                 return Error("layoutxml (.layoutxml.xml backup file path) is required when action='undo'.",
-                    "Pass BOTH backup files of one pair: fetchxml=<.fetchxml.xml path> and layoutxml=<.layoutxml.xml path>. Backup pairs are at: .devkit/manage_view/{entity}/");
+                    "Pass BOTH backup files of one pair: fetchxml=<.fetchxml.xml path> and layoutxml=<.layoutxml.xml path>. Backup pairs are at: .devkit/{envId}/view/{entity}/");
 
-            var fetchBackupPath = backupPathArg.Trim();
+            var fetchBackupPath = resolvedPrimaryPath;
             if (!fetchBackupPath.EndsWith(".fetchxml.xml", StringComparison.OrdinalIgnoreCase))
                 return Error(
                     $"fetchxml must be a .fetchxml.xml backup file: '{fetchBackupPath}'.",
-                    "A backup pair is {viewId}_{timestamp}.fetchxml.xml + {viewId}_{timestamp}.layoutxml.xml at: .devkit/manage_view/{entity}/ — pass the .fetchxml.xml file as fetchxml and the .layoutxml.xml file as layoutxml.");
-            var layoutBackupPath = layoutBackupPathArg.Trim();
+                    "A backup pair is {viewId:N}-{timestamp}-{action}.fetchxml.xml + .layoutxml.xml at: .devkit/{envId}/view/{entity}/ — pass the .fetchxml.xml file as fetchxml and the .layoutxml.xml file as layoutxml.");
+            var layoutBackupPath = DevKitWorkspaceHelper.ResolveBackupPath(layoutBackupPathArg, _workspaceFolder);
             if (!layoutBackupPath.EndsWith(".layoutxml.xml", StringComparison.OrdinalIgnoreCase))
                 return Error(
                     $"layoutxml must be a .layoutxml.xml backup file: '{layoutBackupPath}'.",
-                    "A backup pair is {viewId}_{timestamp}.fetchxml.xml + {viewId}_{timestamp}.layoutxml.xml at: .devkit/manage_view/{entity}/ — pass the .fetchxml.xml file as fetchxml and the .layoutxml.xml file as layoutxml.");
+                    "A backup pair is {viewId:N}-{timestamp}-{action}.fetchxml.xml + .layoutxml.xml at: .devkit/{envId}/view/{entity}/ — pass the .fetchxml.xml file as fetchxml and the .layoutxml.xml file as layoutxml.");
 
             var fetchStem = Path.GetFileName(fetchBackupPath);
             fetchStem = fetchStem.Substring(0, fetchStem.Length - ".fetchxml.xml".Length);
@@ -1156,18 +1165,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.Equals(fetchStem, layoutStem, StringComparison.OrdinalIgnoreCase))
                 return Error(
                     $"fetchxml and layoutxml are not one backup pair — stems differ: '{fetchStem}' vs '{layoutStem}'.",
-                    "Pass BOTH files of ONE pair (same {viewId}_{timestamp} stem) from a single update/rename/undo result — mixing files from different backups restores a hybrid state.");
+                    "Pass BOTH files of ONE pair (same {viewId}-{timestamp}-{action} stem) from a single update/rename/undo result — mixing files from different backups restores a hybrid state.");
 
             if (!File.Exists(fetchBackupPath))
                 return Error(
                     $"Fetch backup file not found: '{fetchBackupPath}'.",
-                    "Check the file path. Backup pairs are at: .devkit/manage_view/{entity}/");
+                    "Check the file path. Backup pairs are at: .devkit/{envId}/view/{entity}/");
             if (!File.Exists(layoutBackupPath))
                 return Error(
                     $"Layout backup file not found: '{layoutBackupPath}'.",
-                    "Check the file path. Backup pairs are at: .devkit/manage_view/{entity}/ — single-file .fetchxml.xml backups written before the pair convention cannot restore LayoutXML; pick a pair with the same timestamp.");
+                    "Check the file path. Backup pairs are at: .devkit/{envId}/view/{entity}/ — single-file .fetchxml.xml backups written before the pair convention cannot restore LayoutXML; pick a pair with the same timestamp.");
 
             var fetchContent = File.ReadAllText(fetchBackupPath, Encoding.UTF8);
+            if (TryExtractViewIdFromBackup(fetchBackupPath, fetchContent, out var backupViewId) && backupViewId != undoId)
+                return Error(
+                    $"Backup file belongs to view '{backupViewId:D}', not '{undoId:D}'.",
+                    "Pass the backup pair written for the target view_id.");
             var strippedFetch = ViewXmlHelper.StripXmlComments(fetchContent);
             if (string.IsNullOrWhiteSpace(strippedFetch))
                 return Error(
@@ -1254,7 +1267,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             // Backup pre-restore state only when actually mutating
-            var (preFetchBackupPath, preLayoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, undoId, viewName, currentFetchXml, currentLayoutXml, _workspaceFolder);
+            var (preFetchBackupPath, preLayoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, undoId, viewName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "pre_undo");
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             var published = PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
@@ -1273,6 +1286,121 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FetchXmlBackupPath = preFetchBackupPath, LayoutXmlBackupPath = preLayoutBackupPath,
                 Published = published
             });
+        }
+
+        private static bool TryExtractViewIdFromBackup(string path, string content, out Guid viewId)
+        {
+            if (DevKitWorkspaceHelper.TryExtractBackupGuidFromFileName(path, out viewId))
+                return true;
+            if (!string.IsNullOrWhiteSpace(content))
+            {
+                var match = Regex.Match(content, @"<!--\s*ViewId:\s*([0-9a-fA-F\-]{32,36})\s*-->", RegexOptions.IgnoreCase);
+                if (match.Success && Guid.TryParse(match.Groups[1].Value, out viewId) && viewId != Guid.Empty)
+                    return true;
+            }
+            viewId = Guid.Empty;
+            return false;
+        }
+
+        private CallToolResult RestoreDeletedViewFromBackup(string entityName, Guid undoId, string deleteBackupPath)
+        {
+            if (!File.Exists(deleteBackupPath))
+                return Error($"Delete backup file not found: '{deleteBackupPath}'.",
+                    "Check the file path. Delete backups are at: .devkit/{envId}/view/{entity}/");
+
+            System.Text.Json.Nodes.JsonObject root;
+            try
+            {
+                root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(deleteBackupPath, Encoding.UTF8))?.AsObject();
+            }
+            catch (JsonException ex)
+            {
+                return Error($"Delete backup file is not valid JSON: '{deleteBackupPath}'. {ex.Message}");
+            }
+            if (root == null)
+                return Error($"Delete backup file is empty: '{deleteBackupPath}'.");
+
+            var backupViewIdStr = root["viewId"]?.GetValue<string>();
+            if (!Guid.TryParse(backupViewIdStr, out var backupViewId) || backupViewId == Guid.Empty)
+                return Error($"Delete backup file has no valid viewId: '{deleteBackupPath}'.");
+            if (backupViewId != undoId)
+                return Error($"Backup file belongs to view '{backupViewId:D}', not '{undoId:D}'.",
+                    "Pass the delete backup file created for the target view_id.");
+
+            var backupEntity = root["entity"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(backupEntity) &&
+                !string.Equals(backupEntity, entityName, StringComparison.OrdinalIgnoreCase))
+                return Error($"Backup file belongs to entity '{backupEntity}', not '{entityName}'.",
+                    "Pass the delete backup file created for the target entity.");
+
+            var existing = RetrieveView(undoId);
+            if (existing != null)
+                return Error($"View '{undoId:D}' already exists.",
+                    "To restore an existing view's XML, pass the .fetchxml.xml and .layoutxml.xml backup pair.");
+
+            var viewName = root["viewName"]?.GetValue<string>() ?? "Restored View";
+            var fetchXml = root["fetchXml"]?.GetValue<string>();
+            var layoutXml = root["layoutXml"]?.GetValue<string>();
+            var queryType = root["queryType"]?.GetValue<int?>() ?? 0;
+            var description = root["description"]?.GetValue<string>();
+            var layoutJson = root["layoutJson"]?.GetValue<string>();
+            var columnSetXml = root["columnSetXml"]?.GetValue<string>();
+            var conditionalFormatting = root["conditionalFormatting"]?.GetValue<string>();
+            var roleDisplayConditionsXml = root["roleDisplayConditionsXml"]?.GetValue<string>();
+            var advancedGroupBy = root["advancedGroupBy"]?.GetValue<string>();
+            var offlineSqlQuery = root["offlineSqlQuery"]?.GetValue<string>();
+            var enableCrossPartition = root["enableCrossPartition"]?.GetValue<bool?>();
+            var targetEntity = string.IsNullOrWhiteSpace(backupEntity) ? entityName : backupEntity;
+
+            if (_options.DryRun)
+                return DryRun($"Would RESTORE deleted view '{viewName}' ({undoId}) on '{targetEntity}' from '{deleteBackupPath}'.",
+                    new UpsertViewResult
+                    {
+                        Action = "undo",
+                        Entity = targetEntity,
+                        ViewId = undoId.ToString(),
+                        ViewName = viewName,
+                        Status = "not_executed",
+                        Published = false
+                    });
+
+            var createEntity = new Entity("savedquery")
+            {
+                ["name"] = viewName,
+                ["returnedtypecode"] = targetEntity,
+                ["querytype"] = queryType
+            };
+            if (!string.IsNullOrWhiteSpace(fetchXml)) createEntity["fetchxml"] = fetchXml;
+            if (!string.IsNullOrWhiteSpace(layoutXml)) createEntity["layoutxml"] = layoutXml;
+            if (description != null) createEntity["description"] = description;
+            if (!string.IsNullOrWhiteSpace(layoutJson)) createEntity["layoutjson"] = layoutJson;
+            if (!string.IsNullOrWhiteSpace(columnSetXml)) createEntity["columnsetxml"] = columnSetXml;
+            if (!string.IsNullOrWhiteSpace(conditionalFormatting)) createEntity["conditionalformatting"] = conditionalFormatting;
+            if (!string.IsNullOrWhiteSpace(roleDisplayConditionsXml)) createEntity["roledisplayconditionsxml"] = roleDisplayConditionsXml;
+            if (!string.IsNullOrWhiteSpace(advancedGroupBy)) createEntity["advancedgroupby"] = advancedGroupBy;
+            if (!string.IsNullOrWhiteSpace(offlineSqlQuery)) createEntity["offlinesqlquery"] = offlineSqlQuery;
+            if (enableCrossPartition.HasValue) createEntity["enablecrosspartition"] = enableCrossPartition.Value;
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                _context, _orgService, createEntity, undoId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+            var published = PublishHelper.PublishEntity(_context, _orgService, targetEntity);
+            var guidSummary = reusedOriginalGuid
+                ? $"original view ID ({createdId}) preserved"
+                : $"assigned NEW view ID ({createdId}; original {undoId} fallback)";
+
+            return Success($"Re-created deleted view '{viewName}' ({guidSummary}) on '{targetEntity}' from '{deleteBackupPath}'.",
+                new UpsertViewResult
+                {
+                    Action = "undo",
+                    Entity = targetEntity,
+                    ViewId = createdId.ToString(),
+                    ViewName = viewName,
+                    Status = "restored",
+                    BackupPath = deleteBackupPath,
+                    ValidationWarnings = fallbackWarning != null ? new List<string> { fallbackWarning } : null,
+                    Published = published
+                });
         }
 
 

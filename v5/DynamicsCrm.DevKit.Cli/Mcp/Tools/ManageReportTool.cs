@@ -33,6 +33,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IMcpConnectionInfo _connectionInfo;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
+        internal string _envFolder = "default";
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
         public ManageReportTool(IOrganizationServiceAsync2 orgServiceAsync, McpDryRunOptions options, McpExecutionContext context, IMcpConnectionInfo connectionInfo) : this(orgServiceAsync, options, context, connectionInfo, null) { }
@@ -70,14 +71,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("add_dataset/update_dataset: dataset name to create or update. Required for dataset actions.")] string dataset_name = "",
             [Description("add_dataset/update_dataset: FetchXML or a system view name. A view name also requires entity_name. Required for add_dataset/update_dataset.")] string fetchxml = "",
             [Description("add_dataset/update_dataset: entity display/logical name required when fetchxml is a system view name; optional for direct FetchXML and validated when supplied.")] string entity_name = "",
-            [Description("create/download: local folder to save the .rdl into instead of the default folder (.devkit/manage_report/ for create, .devkit/manage_report/downloads/{languageCode}/ for download). Relative paths resolve against the workspace folder. If the folder contains exactly one .rptproj, the saved .rdl is added to it as a Report item when missing.")] string output_folder = "",
+            [Description("create/download: local folder to save the .rdl into instead of the default folder (.devkit/{envId}/report/ for create, .devkit/{envId}/report/downloads/{languageCode}/ for download). Relative paths resolve against the workspace folder. If the folder contains exactly one .rptproj, the saved .rdl is added to it as a Report item when missing.")] string output_folder = "",
             [Description("add_dataset/update_dataset: enable the VSIX-style pre-filter for the root entity. Linked entities are never pre-filtered.")] bool prefilter = true,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo);
+                var worker = new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo) { _envFolder = conn.EnvFolderName };
                 return worker.manage_report(server, action, report_id, file_path, name, description, language, solution_name, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter);
             }, cancellationToken);
         }
@@ -96,7 +97,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("add_dataset/update_dataset: dataset name to create or update. Required for dataset actions.")] string dataset_name = "",
             [Description("add_dataset/update_dataset: FetchXML or a system view name. A view name also requires entity_name. Required for add_dataset/update_dataset.")] string fetchxml = "",
             [Description("add_dataset/update_dataset: entity display/logical name required when fetchxml is a system view name; optional for direct FetchXML and validated when supplied.")] string entity_name = "",
-            [Description("create/download: local folder to save the .rdl into instead of the default folder (.devkit/manage_report/ for create, .devkit/manage_report/downloads/{languageCode}/ for download). Relative paths resolve against the workspace folder. If the folder contains exactly one .rptproj, the saved .rdl is added to it as a Report item when missing.")] string output_folder = "",
+            [Description("create/download: local folder to save the .rdl into instead of the default folder (.devkit/{envId}/report/ for create, .devkit/{envId}/report/downloads/{languageCode}/ for download). Relative paths resolve against the workspace folder. If the folder contains exactly one .rptproj, the saved .rdl is added to it as a Report item when missing.")] string output_folder = "",
             [Description("add_dataset/update_dataset: enable the VSIX-style pre-filter for the root entity. Linked entities are never pre-filtered.")] bool prefilter = true)
         {
             try
@@ -288,7 +289,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var useCustomOutputFolder = !string.IsNullOrWhiteSpace(outputFolder);
             var outputFolderPath = useCustomOutputFolder
                 ? ResolveFilePath(outputFolder, workspaceFolder)
-                : Path.Combine(workspaceFolder, ".devkit", "manage_report");
+                : DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "report");
             var savedFileName = FileColumnTransferHelper.SanitizeFolderName(reportName) + ".rdl";
             var outputPath = Path.Combine(outputFolderPath, savedFileName);
             if (File.Exists(outputPath))
@@ -951,7 +952,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var placeholder = document.Descendants(document.Root.GetDefaultNamespace() + "DataSet")
                 .FirstOrDefault(d => (string)d.Attribute("Name") == "__DATASET_NAME__");
             placeholder?.SetAttributeValue("Name", datasetName);
-            var backupPath = ReportBackupHelper.SaveBackup(resolvedPath, datasetName, workspaceFolder);
+            var backupPath = ReportBackupHelper.SaveBackup(resolvedPath, datasetName, workspaceFolder, _envFolder);
             var output = document.ToString(SaveOptions.DisableFormatting);
             await FileHelper.ForceWriteAllTextAsync(resolvedPath, output);
             return Success($"Local RDL dataset action '{action}' completed for '{datasetName}' (see savedPath).",
@@ -1057,7 +1058,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var useCustomOutputFolder = !string.IsNullOrWhiteSpace(outputFolder);
             var folder = useCustomOutputFolder
                 ? ResolveFilePath(outputFolder, workspaceFolder)
-                : GetReportOutputFolder(workspaceFolder, entry.LanguageCode);
+                : ResolveReportOutputFolder(workspaceFolder, entry.LanguageCode);
             var dryRunRptproj = useCustomOutputFolder ? SyncSingleRptProj(folder, downloadFileName, dryRun: true) : (null, null);
             if (_options.DryRun)
             {
@@ -1145,7 +1146,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                  "Use action='list' to get the report GUID and pass it as report_id.");
                 id = matches[0].Id;
             }
-            var existing = RetrieveById(id, new ColumnSet("reportid", "name", "filename", "languagecode", "ismanaged", "iscustomizable", "bodytext", "defaultfilter"));
+            var existing = RetrieveById(id, new ColumnSet("reportid", "name", "filename", "languagecode", "ismanaged", "iscustomizable", "description", "bodytext", "defaultfilter"));
             if (existing == null)
                 return Error($"Report '{reportId}' not found.",
                              "Use action='list' to find valid report IDs.");
@@ -1222,11 +1223,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         }
                     ]
                 });
+            var backupPath = ReportBackupHelper.SaveServerUpdateBackup(
+                id,
+                existingName,
+                existing.GetAttributeValue<string>("filename"),
+                existing.GetAttributeValue<int?>("languagecode"),
+                existing.GetAttributeValue<string>("description"),
+                existing.GetAttributeValue<string>("defaultfilter"),
+                existing.GetAttributeValue<string>("bodytext"),
+                workspaceFolder,
+                _envFolder);
             DataverseMutationExecutor.Update(_context, _orgServiceAsync, update);
-            return Success($"Updated report '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}. No publish needed for reports.", new ManageReportResult
+            return Success($"Updated report '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}. Backup saved. No publish needed for reports.", new ManageReportResult
             {
                 Action = "updated",
                 TotalCount = 1,
+                BackupPath = backupPath,
                 Reports =
                 [
                     new ReportEntry
@@ -1303,10 +1315,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Path.GetFullPath(Path.Combine(workspaceFolder, trimmed));
         }
 
+        private string ResolveReportOutputFolder(string workspaceFolder, int? languageCode)
+        {
+            var languageFolder = FileColumnTransferHelper.SanitizeFolderName((languageCode ?? 1033).ToString());
+            return DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "report", "downloads", languageFolder);
+        }
+
         private static string GetReportOutputFolder(string workspaceFolder, int? languageCode)
         {
             var languageFolder = FileColumnTransferHelper.SanitizeFolderName((languageCode ?? 1033).ToString());
-            return Path.Combine(workspaceFolder, ".devkit", "manage_report", "downloads", languageFolder);
+            return DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, "default", "report", "downloads", languageFolder);
         }
 
         private static string GetReportOutputPath(string workspaceFolder, string reportName, int? languageCode)

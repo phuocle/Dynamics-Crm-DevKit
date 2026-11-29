@@ -40,6 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -63,7 +64,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = false, ReadOnly = false, Idempotent = true,
             UseStructuredContent = true, OutputSchemaType = typeof(GenerateDemoDataResult)),
         Description(
-            "Bogus-generated demo data for an entity → JSON file at {workspace}/.devkit/generate_demo_data/{entity}/ (workspace auto-resolved from MCP roots or server cwd) → pipe to manage_data(resource='bulk'). from_date/to_date REQUIRED (ISO 8601, ask user, never infer). Auto-selects creatable fields with smart mapping (email→Email, telephone→Phone…) and overriddencreatedon. Lookups: real GUIDs auto-fetched; polymorphic uses 'field@entity'.\n\n" +
+            "Bogus-generated demo data for an entity → JSON file at {workspace}/.devkit/{envId}/demo_data/{entity}/ (workspace auto-resolved from MCP roots or server cwd) → pipe to manage_data(resource='bulk'). from_date/to_date REQUIRED (ISO 8601, ask user, never infer). Auto-selects creatable fields with smart mapping (email→Email, telephone→Phone…) and overriddencreatedon. Lookups: real GUIDs auto-fetched; polymorphic uses 'field@entity'.\n\n" +
             "WHEN TO USE:\n" +
             "- Generate demo/test data for an entity → pipe to manage_data(resource='bulk')\n" +
             "- Reproducible runs (fix seed); rotate lookups/enums via field_overrides 'in'\n" +
@@ -85,7 +86,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new GenerateDemoDataTool(conn.OrgService, conn.Options);
+                var worker = new GenerateDemoDataTool(conn.OrgService, conn.Options) { _envFolder = conn.EnvFolderName };
                 return worker.generate_demo_data(server, entity_name, from_date, to_date, count, fields, seed, field_overrides);
             }, cancellationToken);
         }
@@ -254,8 +255,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         dryRunStructured);
                 }
 
-                // Save to {workspace}/.devkit/generate_demo_data/{entity}/
-                var outputDir = Path.Combine(workspaceFolder, ".devkit", "generate_demo_data", entityName);
+                // Save to {workspace}/.devkit/{envId}/demo_data/{entity}/
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "demo_data", entityName);
                 Directory.CreateDirectory(outputDir);
                 var timestamp = DateTime.Now.ToString("yyyyMMddHHmm");
 

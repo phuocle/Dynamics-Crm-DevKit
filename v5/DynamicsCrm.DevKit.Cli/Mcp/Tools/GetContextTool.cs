@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
@@ -30,7 +31,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'whoami' (default), 'connections' (offline), or 'parse_url'.")] string? action = "whoami",
             [Description("Required for action='parse_url': Dynamics 365 URL, Web API URL, maker portal URL, or raw GUID.")] string? input = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            McpServer? server = null)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action)
                 ? "whoami"
@@ -46,13 +48,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Task.FromResult(new ConnectionListTool(connections).connection_list());
 
                 case "whoami":
-                    return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    return McpToolInvocation.InvokeAsync(connections, env, async conn =>
                     {
+                        var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
                         var worker = new WhoAmITool(conn.OrgService, conn.Context, conn.ConnectionInfo)
                         {
-                            RoutingEnvId = conn.EnvId
+                            RoutingEnvId = conn.EnvId,
+                            EnvFolderName = conn.EnvFolderName,
+                            _workspaceFolder = workspaceFolder
                         };
-                        return Task.FromResult(worker.whoami());
+                        return worker.whoami();
                     }, cancellationToken);
 
                 case "parse_url":

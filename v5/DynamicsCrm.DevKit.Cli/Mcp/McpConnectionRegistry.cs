@@ -22,6 +22,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
     public sealed class ConnectionBundle : IDisposable
     {
         public string EnvId { get; }
+        public string EnvAlias { get; internal set; }
+        public string EnvFolderName => !string.IsNullOrWhiteSpace(EnvAlias)
+            ? EnvAlias.Trim()
+            : (!string.IsNullOrWhiteSpace(EnvId) ? EnvId.Trim() : "default");
         public ServiceClient Client { get; }
         public IOrganizationService OrgService { get; }
         public IOrganizationServiceAsync2 OrgServiceAsync { get; }
@@ -94,6 +98,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             Func<string, McpCommandArgs, CancellationToken, Task<ConnectionBundle>> factory = null)
         {
             _snapshot = snapshot;
+            if (startup != null)
+                startup.EnvAlias ??= _snapshot.Alias(StartupEnvId);
             _settings = snapshot.GroupIds.ToDictionary(id => id, id => id == StartupEnvId ? startupArgs : snapshot.CreateGroupArgs(id, dryRunFlag));
             _factory = factory ?? McpConnectionFactory.ConnectBundleAsync;
             _entries.Add(StartupEnvId, new Lazy<Task<ConnectionBundle>>(() => Task.FromResult(startup)));
@@ -133,7 +139,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     Lazy<Task<ConnectionBundle>> created = null;
                     created = new Lazy<Task<ConnectionBundle>>(() => Task.Run(async () =>
                     {
-                        try { return await _factory(id, _settings[id], _shutdown.Token).ConfigureAwait(false); }
+                        try
+                        {
+                            var bundle = await _factory(id, _settings[id], _shutdown.Token).ConfigureAwait(false);
+                            if (bundle != null)
+                                bundle.EnvAlias ??= _snapshot.Alias(id);
+                            return bundle;
+                        }
                         catch
                         {
                             lock (_gate)

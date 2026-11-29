@@ -245,7 +245,7 @@ namespace DynamicsCrm.DevKit.Lib
             IsDirty = true;
         }
 
-        public async Task<string> SaveAsync(string solutionFolder)
+        public async Task<string> SaveAsync(string solutionFolder, string envFolder = "default")
         {
             if (!IsDirty) return null;
             var currentBytes = await Task.Run(() => File.ReadAllBytes(filePath));
@@ -254,10 +254,10 @@ namespace DynamicsCrm.DevKit.Lib
                 throw new IOException("The RDL changed outside this dialog. Reload it before saving.");
             var directory = Path.GetDirectoryName(filePath);
             var backupRoot = Directory.Exists(solutionFolder) ? solutionFolder : directory;
-            var backupDirectory = Path.Combine(backupRoot, ".devkit", "manage_report", "backups");
-            Directory.CreateDirectory(backupDirectory);
-            var backupPath = Path.Combine(backupDirectory, Path.GetFileNameWithoutExtension(filePath) + "_" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + ".rdl");
-            File.Copy(filePath, backupPath, false);
+            var normalizedEnv = SanitizeSegment(envFolder, "default");
+            var backupDirectory = Path.Combine(backupRoot, ".devkit", normalizedEnv, "report");
+            var baseName = SanitizeSegment(Path.GetFileNameWithoutExtension(filePath), "report");
+            var backupPath = CreateUniqueBackupFile(backupDirectory, Guid.NewGuid(), baseName + ".rdl", currentBytes);
             var tempPath = filePath + ".devkit." + Guid.NewGuid().ToString("N") + ".tmp";
             var replaced = false;
             try
@@ -286,6 +286,51 @@ namespace DynamicsCrm.DevKit.Lib
                 if (replaced && File.Exists(backupPath)) File.Copy(backupPath, filePath, true);
                 if (File.Exists(tempPath)) File.Delete(tempPath);
                 throw;
+            }
+        }
+
+        private static string SanitizeSegment(string value, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return fallback;
+            var invalid = Path.GetInvalidFileNameChars();
+            var cleaned = new string(value.Trim().Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray());
+            return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+        }
+
+        private static string CreateUniqueBackupFile(string directory, Guid backupGuid, string suffixWithExt, byte[] content)
+        {
+            Directory.CreateDirectory(directory);
+            var effectiveGuid = backupGuid == Guid.Empty ? Guid.NewGuid() : backupGuid;
+            var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
+            for (var suffix = 1; ; suffix++)
+            {
+                var fileName = suffix == 1
+                    ? $"{effectiveGuid:N}-{timestamp}-{suffixWithExt}"
+                    : $"{effectiveGuid:N}-{timestamp}-{suffix}-{suffixWithExt}";
+                var path = Path.Combine(directory, fileName);
+                FileStream stream;
+                try
+                {
+                    stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                }
+                catch (IOException) when (File.Exists(path))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    using (stream)
+                    {
+                        stream.Write(content, 0, content.Length);
+                    }
+                    return path;
+                }
+                catch
+                {
+                    try { if (File.Exists(path)) File.Delete(path); } catch { }
+                    throw;
+                }
             }
         }
 

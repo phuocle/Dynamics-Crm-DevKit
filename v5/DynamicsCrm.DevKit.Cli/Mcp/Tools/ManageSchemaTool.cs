@@ -157,8 +157,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         case "column":
                         {
                             var logicalName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("logical_name");
-                            var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections);
-                            worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                            var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections)
+                            {
+                                _envFolder = conn.EnvFolderName,
+                                _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)
+                            };
                             return worker.manage_column(
                                 entity_name ?? "",
                                 logicalName,

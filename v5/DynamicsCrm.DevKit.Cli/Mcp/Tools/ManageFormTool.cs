@@ -38,6 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -84,7 +85,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageFormTool(conn.OrgService, conn.Options, conn.Context);
+                var worker = new ManageFormTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
                 return worker.manage_form(server, action, entity_name, form_id, form_name, form_type, include_formxml, formxml, operations, solution_name);
             }, cancellationToken);
         }
@@ -127,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     && RoleGateHelper.EnsureSystemAdministrator(_orgService) is { } gate)
                     return gate;
 
-                if (normalizedAction is "update" or "rename")
+                if (normalizedAction is "create" or "update" or "rename" or "undo")
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
 
                 string solution = null;
@@ -444,7 +445,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use the existing form ID for detail or update. If only publishing failed, use manage_admin(resource='publish').", result);
             }
 
-            var resolvedXml = ResolveFormXmlInput(formxml.Trim(), deleteTempFileAfterRead: false);
+            var resolvedXml = ResolveFormXmlInputForWorkspace(formxml.Trim(), deleteTempFileAfterRead: false);
             if (resolvedXml == null)
                 return Error($"FormXML file not found at '{formxml.Trim()}'.", "Pass inline FormXML or an existing file path.");
 
@@ -600,7 +601,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             // Backup (fail-safe: exception bubbles to entry catch) — only when actually mutating
-            var backupPath = SaveBackup(entityName, id, formName, currentFormXml);
+            var backupPath = SaveBackup(entityName, id, formName, currentFormXml, "update");
             DataverseMutationExecutor.Update(_context, _orgService, updateEntity);
 
             var result = new UpsertFormResult
@@ -628,7 +629,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var dashboard = entityName == null;
             // Resolve formxml: if it's a file path, read content from file.
             // In dry-run never delete the source file — zero disk side effects.
-            var resolvedFormXml = ResolveFormXmlInput(formxml.Trim(), deleteTempFileAfterRead: !dashboard && !_options.DryRun);
+            var resolvedFormXml = ResolveFormXmlInputForWorkspace(formxml.Trim(), deleteTempFileAfterRead: !dashboard && !_options.DryRun);
             if (resolvedFormXml == null)
                 return Error(
                     $"FormXML file not found at '{formxml.Trim()}'.",
@@ -705,7 +706,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"Would UPDATE FormXML for form '{formName}' ({id}) on entity '{entityName}'.", result);
 
             // Backup (fail-safe: exception bubbles to entry catch) — only when actually mutating
-            result.BackupPath = SaveBackup(entityName, id, formName, currentFormXml);
+            result.BackupPath = SaveBackup(entityName, id, formName, currentFormXml, "update");
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             AddFormToSolution(id, solution, result);
@@ -784,7 +785,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // Backup (fail-safe: exception bubbles to entry catch) — only when actually mutating
             var currentFormXml = currentForm.GetAttributeValue<string>("formxml") ?? "";
-            var backupPath = SaveBackup(entityName, id, oldName, currentFormXml);
+            var backupPath = SaveBackup(entityName, id, oldName, currentFormXml, "rename");
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             var result = new UpsertFormResult
@@ -822,15 +823,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (string.IsNullOrWhiteSpace(backupFilePath))
                 return Error("formxml (backup file path) is required when action='undo'.",
-                    "Pass the backupPath returned by a previous update/rename as formxml. Backup files live at .devkit/manage_form/{entity}/.");
+                    "Pass the backupPath returned by a previous update/rename as formxml. Backup files live at .devkit/{envId}/form/{entity}/.");
 
-            backupFilePath = backupFilePath.Trim();
+            backupFilePath = DevKitWorkspaceHelper.ResolveBackupPath(backupFilePath, _workspaceFolder);
 
             // Step 1: Read backup file (JSON parse errors bubble to entry catch)
             if (!File.Exists(backupFilePath))
                 return Error(
                     $"Backup file not found at '{backupFilePath}'.",
-                    "Backup files are saved at .devkit/manage_form/{entity}/.");
+                    "Backup files are saved at .devkit/{envId}/form/{entity}/.");
 
             var json = File.ReadAllText(backupFilePath, Encoding.UTF8);
             var backupData = JsonSerializer.Deserialize<FormBackup>(json);
@@ -838,6 +839,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(
                     $"Backup file '{backupFilePath}' is empty or invalid.",
                     "The backup file must be a JSON file with a 'formxml' field.");
+
+            if (!string.IsNullOrWhiteSpace(backupData.FormId))
+            {
+                if (!Guid.TryParse(backupData.FormId, out var backupFormId))
+                    return Error(
+                        $"Backup file has invalid formId '{backupData.FormId}'.",
+                        "Pass the backupPath created for the target form_id.");
+                if (backupFormId != Guid.Empty && backupFormId != id)
+                    return Error(
+                        $"Backup file belongs to form '{backupData.FormId}', not '{id}'.",
+                        "Pass the backupPath created for the target form_id.");
+            }
+
+            if (!dashboard && !string.IsNullOrWhiteSpace(backupData.Entity) &&
+                !string.Equals(backupData.Entity, entityName, StringComparison.OrdinalIgnoreCase))
+                return Error(
+                    $"Backup file belongs to entity '{backupData.Entity}', not '{entityName}'.",
+                    "Pass a backup file created for the target entity.");
 
             var restoredFormXml = StripXmlDeclaration(backupData.FormXml.Trim());
 
@@ -850,6 +869,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var formName = currentForm.GetAttributeValue<string>("name") ?? "";
             var objectTypeCode = currentForm.GetAttributeValue<string>("objecttypecode") ?? entityName;
+            var currentFormXml = currentForm.GetAttributeValue<string>("formxml") ?? "";
 
             if (dashboard != IsSystemDashboard(currentForm))
                 return Error($"Form '{id}' does not match the requested form type.", "Omit entity_name for a system dashboard.");
@@ -884,7 +904,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         });
             }
 
-            // Step 4: Update form with restored FormXML (NO backup — we're restoring!)
+            // Step 4: Update form with restored FormXML (save pre-undo backup first)
             var update = new Entity("systemform", id);
             update["formxml"] = restoredFormXml;
             if (_options.DryRun)
@@ -901,6 +921,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     SolutionName = solution,
                     Published = false
                 });
+            var preUndoBackupPath = SaveBackup(entityName, id, formName, currentFormXml, "pre_undo");
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             var target = dashboard ? $"dashboard '{formName}' ({id})" : $"form '{formName}' ({id}) on '{entityName}'";
@@ -912,6 +933,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FormName = formName,
                 Validated = true,
                 ValidationWarnings = validationWarnings,
+                BackupPath = preUndoBackupPath,
                 RestoredFromBackup = backupFilePath,
                 SolutionName = solution
             };
@@ -1065,6 +1087,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ///   .formxml / .xml       — raw FormXML file; returned as-is (temp .formxml files are deleted after read).
         /// Returns null if the path was detected but the file does not exist.
         /// </summary>
+        private string ResolveFormXmlInputForWorkspace(string formxml, bool deleteTempFileAfterRead = true)
+        {
+            if (string.IsNullOrWhiteSpace(formxml) || formxml.TrimStart().StartsWith("<"))
+                return ResolveFormXmlInput(formxml, deleteTempFileAfterRead);
+
+            var trimmed = formxml.Trim();
+            if (!Path.IsPathRooted(trimmed) && LooksLikeFormXmlPath(trimmed))
+            {
+                var workspacePath = DevKitWorkspaceHelper.ResolveBackupPath(trimmed, _workspaceFolder);
+                if (File.Exists(workspacePath))
+                    return ResolveFormXmlInput(workspacePath, deleteTempFileAfterRead);
+            }
+
+            return ResolveFormXmlInput(trimmed, deleteTempFileAfterRead);
+        }
+
+        private static bool LooksLikeFormXmlPath(string formxml) =>
+            formxml.Contains('\\') ||
+            formxml.Contains('/') ||
+            formxml.Contains(':') ||
+            formxml.EndsWith(".formxml", StringComparison.OrdinalIgnoreCase) ||
+            formxml.EndsWith(".formxml.json", StringComparison.OrdinalIgnoreCase) ||
+            formxml.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
+            formxml.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
         private static string ResolveFormXmlInput(string formxml, bool deleteTempFileAfterRead = true)
         {
             // Inline XML always starts with '<' — return immediately without any file I/O.
@@ -1074,16 +1121,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Detect whether the value looks like a file path.
             // A path contains a separator character (\, /) or a drive-letter colon (:),
             // or ends with one of the known FormXML file extensions.
-            var looksLikePath =
-                formxml.Contains('\\') ||
-                formxml.Contains('/') ||
-                formxml.Contains(':') ||
-                formxml.EndsWith(".formxml",      StringComparison.OrdinalIgnoreCase) ||
-                formxml.EndsWith(".formxml.json", StringComparison.OrdinalIgnoreCase) ||
-                formxml.EndsWith(".xml",          StringComparison.OrdinalIgnoreCase) ||
-                formxml.EndsWith(".json",         StringComparison.OrdinalIgnoreCase);
-
-            if (!looksLikePath)
+            if (!LooksLikeFormXmlPath(formxml))
                 return formxml; // Treat as raw XML; the XML parser will surface a clear error if invalid.
 
             // Path detected — verify the file exists before reading.
@@ -1146,14 +1184,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return result.Entities.Count > 0 ? result.Entities[0] : null;
         }
 
-        private string SaveBackup(string entityName, Guid formId, string formName, string currentFormXml)
+        private string SaveBackup(string entityName, Guid formId, string formName, string currentFormXml, string action = "update")
         {
-            var backupDir = Path.Combine(_workspaceFolder, ".devkit", "manage_form", entityName ?? "dashboard");
-            Directory.CreateDirectory(backupDir);
-
-            var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-            var backupFile = $"{formId:N}_{timestamp}.formxml.json";
-            var backupPath = Path.Combine(backupDir, backupFile);
+            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "form", entityName ?? "dashboard");
+            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
 
             var prettyXml = PrettyPrintXml(currentFormXml);
             var singleLineXml = prettyXml
@@ -1166,6 +1200,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FormId = formId.ToString(),
                 FormName = formName,
                 Timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                TimestampUtc = DateTime.UtcNow.ToString("O"),
                 FormXml = singleLineXml
             };
 
@@ -1175,9 +1210,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             });
 
-            File.WriteAllText(backupPath, json, Encoding.UTF8);
-
-            return backupPath;
+            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, formId, $"{safeAction}.formxml.json", json);
         }
 
         private static (List<string> Errors, List<string> Warnings) ValidateFormXml(string formXml, bool requireFormRoot = false, bool dashboard = false)
@@ -1313,6 +1346,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             [JsonPropertyName("timestamp")]
             public string Timestamp { get; set; }
+
+            [JsonPropertyName("timestampUtc")]
+            public string TimestampUtc { get; set; }
 
             [JsonPropertyName("formxml")]
             public string FormXml { get; set; }
