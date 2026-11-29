@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Shared.Services;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -14,9 +15,11 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
 
@@ -51,12 +54,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(UpsertViewResult)),
         Description(
-            "Manage views (savedquery/userquery). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'rename', 'set_default', 'set_state', 'undo' (mutations).\n\n" +
+            "Manage views (savedquery/userquery). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'undo' (mutations).\n\n" +
             "WHEN TO USE:\n" +
             "- List or inspect views of an entity (system savedquery or personal userquery, scoped by is_personal_view; use detail for XML) — always list/detail BEFORE editing\n" +
             "- Create/update a view from FetchXML. Grid columns follow attribute order and start with widths based on data type. On update, use cell_updates_json to patch the current grid or the grid rebuilt from fetchxml in the same call. Use layoutxml for undo. Created views are always Public (querytype=0).\n" +
             "- Add a system view to an unmanaged solution with solution_name. Use manage_ui(resource='app') action='add_components' for app membership\n" +
             "- QuickFind views: searchable fields are <condition> in <filter isquickfindfields=\"1\">; grid columns are display only\n" +
+            "- Delete an unmanaged Public View by GUID after checking protection and dependencies and saving a .view.json backup\n" +
+            "- Share a Personal View by GUID with one User or Team, or revoke that recipient's direct share\n" +
             "- Restore a view from a backup pair written by update/rename/undo (undo) — the result's fetchXmlBackupPath + layoutXmlBackupPath point to the pre-change backup; pass both to action='undo' to restore\n\n" +
             "Read docs://instructions_for_views before creating or changing views, especially layout cell attributes and icon/tooltip functions.\n\n" +
             "RELATED TOOLS:\n" +
@@ -65,9 +70,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- manage_ui(resource='form') → entity forms; manage_admin(resource='publish') → batch publish; execute_webapi → raw savedquery access")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.")] string action = "",
-            [Description("Entity Display/logical name (Display Name resolved first).")] string entity_name = "",
-            [Description("View GUID. Required for rename/set_state/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
+            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'undo'.")] string action = "",
+            [Description("Entity Display/logical name (Display Name resolved first). Optional for delete/share/unshare.")] string entity_name = "",
+            [Description("View GUID. Required for rename/set_state/delete/share/unshare/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
             [Description("Create/rename: the new name. System views on the same table may share a name. List/detail/update/set_default: name filter. Use view_id to select a specific view when names are ambiguous.")] string view_name = "",
             [Description("false = system views (savedquery), true = personal views (userquery) — scopes list and view_name resolution.")] bool is_personal_view = false,
             [Description("create/update: FetchXML — grid columns are auto-generated from it (follow attribute order, width by data type). undo: .fetchxml.xml backup file path (pass layoutxml too).")] string fetchxml = "",
@@ -78,20 +83,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Detail: include raw layoutJson in Antigravity's text result when layoutXml is available. Use when you need the JSON grid settings.")] bool include_layoutjson = false,
             [Description("Optional system view description for create/update. Update can change the description by itself. Omitted or null keeps the current description on update.")] string description = null,
             [Description("Optional unmanaged solution display or unique name for system view create/update/rename/set_default/set_state. Update can add an existing view to the solution by itself.")] string solution_name = null,
-            [Description("Public view set_state only: 'active' or 'inactive'.")] string state = null)
+            [Description("Public view set_state only: 'active' or 'inactive'.")] string state = null,
+            [Description("Delete only: publish the view's table after deletion. Defaults to true.")] bool publish = true,
+            [Description("Share/unshare only: systemuserid GUID. Pass exactly one of user_id or team_id.")] string user_id = null,
+            [Description("Share/unshare only: teamid GUID. Pass exactly one of user_id or team_id.")] string team_id = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi);
-                return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name, state);
+                return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name, state, publish, user_id, team_id);
             }, cancellationToken);
         }
 
         public async Task<CallToolResult> manage_view(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.")] string action = "",
-            [Description("Entity Display/logical name (Display Name resolved first).")] string entity_name = "",
-            [Description("View GUID. Required for rename/set_state/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
+            [Description("'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'undo'.")] string action = "",
+            [Description("Entity Display/logical name (Display Name resolved first). Optional for delete/share/unshare.")] string entity_name = "",
+            [Description("View GUID. Required for rename/set_state/delete/share/unshare/undo. Use it to select a specific view when names are ambiguous.")] string view_id = "",
             [Description("Create/rename: the new name. System views on the same table may share a name. List/detail/update/set_default: name filter. Use view_id to select a specific view when names are ambiguous.")] string view_name = "",
             [Description("false = system views (savedquery), true = personal views (userquery) — scopes list and view_name resolution.")] bool is_personal_view = false,
             [Description("create/update: FetchXML — grid columns are auto-generated from it (follow attribute order, width by data type). undo: .fetchxml.xml backup file path (pass layoutxml too).")] string fetchxml = "",
@@ -100,17 +108,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool include_layoutjson = false,
             string description = null,
             string solution_name = null,
-            string state = null)
+            string state = null,
+            bool publish = true,
+            string user_id = null,
+            string team_id = null)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'undo'.");
+
+                var normalizedAction = action.Trim().ToLowerInvariant();
+                if (normalizedAction == "delete")
+                {
+                    if (!string.IsNullOrWhiteSpace(solution_name))
+                        return Error("solution_name is supported for system view create, update, rename, set_default and set_state.");
+                    if (state != null)
+                        return Error("payload.state is supported only for action='set_state'.");
+                    if (description != null)
+                        return Error("description is supported for system view create and update.");
+                    return await HandleDeleteAsync(server, entity_name, view_id, is_personal_view, publish).ConfigureAwait(false);
+                }
+                if (normalizedAction is "share" or "unshare")
+                {
+                    if (!string.IsNullOrWhiteSpace(solution_name))
+                        return Error("solution_name is supported for system view create, update, rename, set_default and set_state.");
+                    return HandlePersonalViewSharing(normalizedAction, entity_name, view_id, user_id, team_id);
+                }
 
                 if (string.IsNullOrWhiteSpace(entity_name))
                     return Error("entity_name is required.", "Use inspect_metadata(resource='tables') to list valid entity names.");
 
-                var normalizedAction = action.Trim().ToLowerInvariant();
                 var entityName = entity_name.Trim();
                 var requestedState = state?.Trim().ToLowerInvariant();
                 var stateViewId = Guid.Empty;
@@ -197,7 +225,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "set_default" => HandleSetDefault(entityName, view_id, view_name, solutionUniqueName),
                     "set_state" => HandleSetState(entityName, stateViewId, requestedState, solutionUniqueName),
                     "undo" => HandleUndo(entityName, view_id, fetchxml, layoutxml),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'undo'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'undo'.")
                 };
             }
             catch (Exception ex)
@@ -876,6 +904,196 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 : Partial($"{message} Publishing failed. Retry with manage_admin(resource='publish', target='{entityName}').", result);
         }
 
+        private async Task<CallToolResult> HandleDeleteAsync(McpServer server, string entityNameInput, string viewIdInput,
+            bool isPersonalView, bool publish)
+        {
+            if (isPersonalView)
+                return Error("delete is supported only for Public Views (savedquery, querytype=0).");
+            if (!Guid.TryParse(viewIdInput, out var viewId) || viewId == Guid.Empty)
+                return Error("A valid Public View GUID is required for action='delete'.",
+                    "Use manage_ui(resource='view', action='list') to find the view, then pass its GUID as id.");
+
+            var view = TryGetSystemView(viewId);
+            if (view == null)
+                return Error($"Public View '{viewId:D}' was not found.");
+
+            var isManaged = view.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged == true)
+                return Error($"Managed Public View '{viewId:D}' cannot be deleted.");
+            if (isManaged == null)
+                return Error($"Could not verify that Public View '{viewId:D}' is unmanaged. Deletion blocked.");
+
+            if (view.GetAttributeValue<int?>("querytype") != 0)
+                return Error("delete is supported only for Public Views (savedquery, querytype=0).");
+            var isDefault = view.GetAttributeValue<bool?>("isdefault");
+            if (isDefault == true)
+                return Error($"The default Public View '{viewId:D}' cannot be deleted.",
+                    "Use manage_ui(resource='view', action='set_default') to choose another active Public View first.");
+            if (isDefault == null || view.GetAttributeValue<BooleanManagedProperty>("canbedeleted")?.Value != true)
+                return Error($"Public View '{viewId:D}' is protected or could not be verified as deletable.");
+
+            var entityName = view.GetAttributeValue<string>("returnedtypecode");
+            if (string.IsNullOrWhiteSpace(entityName) || !Regex.IsMatch(entityName, @"\A[a-zA-Z0-9_]+\z"))
+                return Error($"Could not verify the table for Public View '{viewId:D}'. Deletion blocked.");
+            if (!string.IsNullOrWhiteSpace(entityNameInput))
+            {
+                var scopedEntity = DisplayNameFirstResolver.ResolveEntity(_orgService, entityNameInput.Trim(), "manage_ui(resource='view')");
+                if (!scopedEntity.IsSuccess || !string.Equals(scopedEntity.Value.LogicalName, entityName, StringComparison.OrdinalIgnoreCase))
+                    return Error($"Public View '{viewId:D}' belongs to table '{entityName}'.",
+                        "Pass the view's table in entity_name or omit it to select by GUID.");
+            }
+
+            var dependencies = DependencyInspector.RetrieveForDelete(_orgService, SavedQueryComponentType, viewId);
+            if (dependencies.Entities.Count != 0 || dependencies.MoreRecords)
+                return Error($"Public View '{viewId:D}' has deletion dependencies or the dependency result is incomplete.",
+                    "Use inspect_metadata(resource='dependencies') with component_type=26 and mode='for_delete' to review blockers.",
+                    new
+                    {
+                        viewId,
+                        count = dependencies.Entities.Count,
+                        hasMore = dependencies.MoreRecords,
+                        dependencies = dependencies.Entities.Select(DependencyInspector.Describe).ToArray()
+                    });
+
+            var result = new UpsertViewResult
+            {
+                Action = "delete",
+                Entity = entityName,
+                ViewId = viewId.ToString(),
+                ViewName = view.GetAttributeValue<string>("name"),
+                QueryType = 0,
+                Source = "system",
+                IsManaged = false,
+                IsDefault = false
+            };
+            var label = $"Public View '{result.ViewName ?? result.ViewId}' ({viewId:D})";
+            if (_options.DryRun)
+            {
+                result.Status = "not_executed";
+                var publishPlan = publish ? $" and publish table '{entityName}'" : "";
+                return DryRun($"Would back up and delete {label}{publishPlan}. No deletion blockers found.", result);
+            }
+
+            _context.AssertMutationAllowed($"Delete savedquery {viewId:D}");
+            var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
+            result.BackupPath = ViewBackupHelper.SaveDeleteBackup(workspaceFolder, entityName, view);
+
+            try
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, "savedquery", viewId);
+            }
+            catch (Exception)
+            {
+                result.Status = "delete_unconfirmed";
+                return Error($"Dataverse did not confirm deletion of {label}.",
+                    "The backup was saved. Check whether the view still exists before retrying.", result);
+            }
+
+            result.Published = publish && PublishHelper.PublishEntity(_context, _orgService, entityName);
+            result.Status = publish && !result.Published ? "deleted_publish_failed" : "deleted";
+            var message = $"Deleted {label}. Backup saved to '{result.BackupPath}'.";
+            if (result.Status == "deleted_publish_failed")
+                return Partial($"{message} Publishing failed. Retry with manage_admin(resource='publish', target='{entityName}').", result);
+            return Success(result.Published ? $"{message} Published table '{entityName}'." : message, result);
+        }
+
+        private CallToolResult HandlePersonalViewSharing(string action, string entityNameInput, string viewIdInput,
+            string userId, string teamId)
+        {
+            if (!Guid.TryParse(viewIdInput, out var viewId) || viewId == Guid.Empty)
+                return Error($"A valid Personal View GUID is required for action='{action}'.",
+                    "Use manage_ui(resource='view', action='list') with payload.is_personal_view=true, then pass its GUID as id.");
+
+            var hasUser = !string.IsNullOrWhiteSpace(userId);
+            var hasTeam = !string.IsNullOrWhiteSpace(teamId);
+            if (hasUser == hasTeam)
+                return Error("Pass exactly one of payload.user_id or payload.team_id.");
+            var principalKey = hasUser ? "user_id" : "team_id";
+            if (!Guid.TryParse(hasUser ? userId : teamId, out var principalId) || principalId == Guid.Empty)
+                return Error($"payload.{principalKey} must be a non-empty GUID.");
+
+            var view = TryGetPersonalView(viewId, new ColumnSet("name", "returnedtypecode", "ownerid"));
+            if (view == null)
+                return Error($"Personal View '{viewId:D}' was not found.");
+
+            var entityName = view.GetAttributeValue<string>("returnedtypecode");
+            if (!string.IsNullOrWhiteSpace(entityNameInput))
+            {
+                var scopedEntity = DisplayNameFirstResolver.ResolveEntity(_orgService, entityNameInput.Trim(), "manage_ui(resource='view')");
+                if (!scopedEntity.IsSuccess || !string.Equals(scopedEntity.Value.LogicalName, entityName, StringComparison.OrdinalIgnoreCase))
+                    return Error($"Personal View '{viewId:D}' belongs to table '{entityName}'.",
+                        "Pass the view's table in entity_name or omit it to select by GUID.");
+            }
+
+            var principalType = hasUser ? "systemuser" : "team";
+            var principalNameColumn = hasUser ? "fullname" : "name";
+            var principalQuery = new QueryExpression(principalType) { ColumnSet = new ColumnSet(principalNameColumn), TopCount = 1 };
+            principalQuery.Criteria.AddCondition(hasUser ? "systemuserid" : "teamid", ConditionOperator.Equal, principalId);
+            var principal = _orgService.RetrieveMultiple(principalQuery).Entities.FirstOrDefault();
+            var recipientType = hasUser ? "User" : "Team";
+            if (principal == null)
+                return Error($"{recipientType} '{principalId:D}' was not found.");
+
+            var result = new UpsertViewResult
+            {
+                Action = action,
+                Entity = entityName,
+                ViewId = viewId.ToString("D"),
+                ViewName = view.GetAttributeValue<string>("name"),
+                Source = "personal",
+                PrincipalId = principalId.ToString("D"),
+                PrincipalType = hasUser ? "user" : "team",
+                PrincipalName = principal.GetAttributeValue<string>(principalNameColumn)
+            };
+            var viewLabel = $"Personal View '{result.ViewName ?? result.ViewId}' ({viewId:D})";
+            var recipient = $"{recipientType} '{result.PrincipalName ?? result.PrincipalId}' ({principalId:D})";
+            var owner = view.GetAttributeValue<EntityReference>("ownerid");
+            if (owner?.Id == principalId && string.Equals(owner.LogicalName, principalType, StringComparison.OrdinalIgnoreCase))
+                return Error($"{recipient} owns {viewLabel}. Sharing applies to recipients other than the owner.", details: result);
+
+            var target = view.ToEntityReference();
+            var principalRef = principal.ToEntityReference();
+            var shared = (RetrieveSharedPrincipalsAndAccessResponse)_orgService.Execute(new RetrieveSharedPrincipalsAndAccessRequest { Target = target });
+            var shares = shared.PrincipalAccesses ?? throw new InvalidOperationException("Dataverse did not return sharing permissions.");
+            var previous = shares.SingleOrDefault(access => access.Principal?.Id == principalId &&
+                string.Equals(access.Principal.LogicalName, principalType, StringComparison.OrdinalIgnoreCase))?.AccessMask ?? AccessRights.None;
+            var isShare = action == "share";
+            var requested = isShare ? previous | AccessRights.ReadAccess : AccessRights.None;
+            result.PreviousAccessRights = previous.ToString();
+            result.RequestedAccessRights = requested.ToString();
+
+            if (requested == previous)
+            {
+                result.Status = "no_changes";
+                var message = isShare ? $"{recipient} already has shared Read access to {viewLabel}."
+                    : $"{viewLabel} has no direct share for {recipient}.";
+                return _options.DryRun ? DryRun(message, result) : Success(message, result);
+            }
+
+            if (_options.DryRun)
+            {
+                result.Status = "not_executed";
+                return DryRun(isShare ? $"Would grant Read access to {viewLabel} for {recipient}."
+                    : $"Would revoke direct shared access to {viewLabel} for {recipient}.", result);
+            }
+
+            OrganizationRequest request;
+            if (isShare)
+            {
+                var access = new PrincipalAccess { Principal = principalRef, AccessMask = requested };
+                request = previous == AccessRights.None
+                    ? new GrantAccessRequest { Target = target, PrincipalAccess = access }
+                    : new ModifyAccessRequest { Target = target, PrincipalAccess = access };
+            }
+            else
+                request = new RevokeAccessRequest { Target = target, Revokee = principalRef };
+
+            DataverseMutationExecutor.Execute(_context, _orgService, request);
+            result.Status = isShare ? "shared" : "unshared";
+            return Success(isShare ? $"Shared {viewLabel} with {recipient} for Read access."
+                : $"Revoked direct shared access to {viewLabel} for {recipient}.", result);
+        }
+
         private CallToolResult PreviewMutation(string text, UpsertViewResult result, string solutionUniqueName)
         {
             result.SolutionName = solutionUniqueName;
@@ -1249,9 +1467,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return result.Entities.Count > 0 ? result.Entities[0] : null;
         }
 
-        private Entity TryGetPersonalView(Guid viewId)
+        private Entity TryGetPersonalView(Guid viewId, ColumnSet columns = null)
         {
-            var query = new QueryExpression("userquery") { ColumnSet = new ColumnSet(true) };
+            var query = new QueryExpression("userquery") { ColumnSet = columns ?? new ColumnSet(true) };
             query.Criteria.AddCondition("userqueryid", ConditionOperator.Equal, viewId);
             var result = _orgService.RetrieveMultiple(query);
             return result.Entities.Count > 0 ? result.Entities[0] : null;

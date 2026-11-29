@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Text.Json;
+using Microsoft.Xrm.Sdk;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
@@ -9,7 +11,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         public static (string FetchBackupPath, string LayoutBackupPath) SaveBackup(
             string entityName, Guid viewId, string viewName, string currentFetchXml, string currentLayoutXml, string workspaceFolder = "")
         {
-            var backupDir = Path.Combine(workspaceFolder, ".devkit", "manage_view", entityName);
+            var backupDir = GetBackupDirectory(workspaceFolder, entityName);
             Directory.CreateDirectory(backupDir);
 
             var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
@@ -25,6 +27,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             return (fetchBackupPath, layoutBackupPath);
         }
+
+        public static string SaveDeleteBackup(string workspaceFolder, string entityName, Entity view)
+        {
+            var backupDir = GetBackupDirectory(workspaceFolder, entityName);
+            Directory.CreateDirectory(backupDir);
+
+            var timestamp = DateTimeOffset.UtcNow;
+            var backupPath = Path.Combine(backupDir, $"{view.Id:N}_{timestamp:yyyyMMddHHmmss}_delete_{Guid.NewGuid():N}.view.json");
+            var snapshot = new
+            {
+                entity = entityName,
+                viewId = view.Id,
+                viewName = view.GetAttributeValue<string>("name"),
+                timestamp,
+                description = view.GetAttributeValue<string>("description"),
+                queryType = view.GetAttributeValue<int?>("querytype"),
+                stateCode = view.GetAttributeValue<OptionSetValue>("statecode")?.Value,
+                statusCode = view.GetAttributeValue<OptionSetValue>("statuscode")?.Value,
+                fetchXml = view.GetAttributeValue<string>("fetchxml"),
+                layoutXml = view.GetAttributeValue<string>("layoutxml"),
+                layoutJson = view.GetAttributeValue<string>("layoutjson"),
+                columnSetXml = view.GetAttributeValue<string>("columnsetxml"),
+                conditionalFormatting = view.GetAttributeValue<string>("conditionalformatting"),
+                roleDisplayConditionsXml = view.GetAttributeValue<string>("roledisplayconditionsxml"),
+                advancedGroupBy = view.GetAttributeValue<string>("advancedgroupby"),
+                offlineSqlQuery = view.GetAttributeValue<string>("offlinesqlquery"),
+                enableCrossPartition = view.GetAttributeValue<bool?>("enablecrosspartition"),
+                introducedVersion = view.GetAttributeValue<string>("introducedversion")
+            };
+            using var stream = new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            JsonSerializer.Serialize(stream, snapshot, new JsonSerializerOptions { WriteIndented = true });
+            return backupPath;
+        }
+
+        private static string GetBackupDirectory(string workspaceFolder, string entityName) =>
+            Path.Combine(workspaceFolder, ".devkit", "manage_view", entityName);
 
         private static void WriteBackupFile(string path, string viewName, string entityName, Guid viewId,
             string xml, string emptyPlaceholder)

@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** View operations use manage_ui(resource='view', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'set_state'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state}).
+> **Consolidated MCP Routing:** View operations use manage_ui(resource='view', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'set_state'|'delete'|'share'|'unshare'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state, publish, user_id, team_id}).
 
 
 # View (SavedQuery) Manipulation Rules
@@ -22,7 +22,7 @@
 - `create` and `rename` accept a name already used by another system view on the same table. A create returns a new `viewId`, and a rename changes the view identified by `id`.
 - Use `list` to find views that share a name, then pass the intended `id` in your next call. Each system view has its own `savedqueryid`.
 - List summaries include `modifiedOn` when Dataverse returns a modification timestamp for the view.
-- Use top-level `entity_name` for all view actions. For `list` and `detail`, set `payload.is_personal_view=true` to inspect personal views or `payload.include_layoutjson=true` to include grid JSON in the text result when available.
+- Use top-level `entity_name` for view actions other than `delete`, `share`, and `unshare`, where the GUID is sufficient. For `list` and `detail`, set `payload.is_personal_view=true` to inspect personal views or `payload.include_layoutjson=true` to include grid JSON in the text result when available.
 - For `rename`, pass the view GUID as `id` and the new display name as `name`. For `set_default`, pass a public system view's `id` or unique `name`.
 
 ## Activate or deactivate a Public View
@@ -37,6 +37,30 @@ Use `set_state` with the table in `entity_name`, the view GUID in `id`, and `pay
 Only Public Views (`querytype=0`) support this action. To deactivate the default view, first use `set_default` to select another active Public View. An already matching state returns `no_changes`.
 
 Server dry-run previews the change without updating or publishing. The result shows `isActive` for the current state and `requestedState` for the target. A state change publishes the table. If the result is `state_changed_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
+
+## Delete a Public View
+
+```json
+{"resource":"view","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
+```
+
+Use a Public View GUID (`savedquery`, `querytype=0`). Optional `entity_name` must match its table. The tool rejects managed views first, then checks the default flag, deletion protection, and dependencies (`inspect_metadata(resource='dependencies')`, `component_type=26`, `mode='for_delete'`). Dry-run returns `not_executed` after these checks without writing a file or changing Dataverse.
+
+Deletion requires a successful `.view.json` backup and returns its path as `backupPath`. The backup includes the view definition for manual recovery. `undo` restores XML on an existing view. The tool publishes by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
+
+## Share or unshare a Personal View
+
+```json
+{"resource":"view","action":"share","id":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222"}}
+```
+
+```json
+{"resource":"view","action":"unshare","id":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"33333333-3333-3333-3333-333333333333"}}
+```
+
+Both actions use a Personal View (`userquery`) GUID and exactly one Dataverse `user_id` (`systemuserid`) or `team_id` (`teamid`). You can supply either recipient type for each action. Find Personal View IDs with `list` and `payload.is_personal_view=true`. Optional `entity_name` must match the view's table.
+
+`share` grants Read on the view and preserves existing shared rights. `unshare` removes the specified recipient's direct share. Access from roles, ownership, or other team shares can still apply. Sharing the view does not grant access to records returned by the view. An already satisfied request returns `no_changes`. Server dry-run reads current sharing permissions and previews the change without writing. These record-level actions require no publish.
 
 ## System View Description and Solution Membership
 
