@@ -125,6 +125,8 @@ public sealed class ExecuteWebApiFakeExecutorCoverageTests
     [DataRow("POST", "StageAndUpgrade", "Solution upgrades")]
     [DataRow("POST", "ApplySolutionUpgrade", "Solution upgrades")]
     [DataRow("POST", "$batch", "Batch requests")]
+    [DataRow("POST", "BulkDelete", "interactive user confirmation")]
+    [DataRow("POST", "accounts/Microsoft.Dynamics.CRM.DeleteMultiple", "interactive user confirmation")]
     [DataRow("POST", "%24b%61tch", "Batch requests")]
     [DataRow("GET", "%24batch", "Batch requests")]
     [DataRow("POST", "workflows", "Workflows contain business process definitions")]

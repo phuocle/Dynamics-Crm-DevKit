@@ -37,6 +37,23 @@ public sealed class Phase2RouterTests
     ];
 
     [TestMethod]
+    public async Task ManageData_BulkDeleteRoutesWithoutAcceptingAClientSuppliedConfirmation()
+    {
+        var tool = new ManageDataTool(new FakeResolver(NewFakeService(), false, new StubWebApiExecutor()));
+        var missing = await tool.InvokeAsync(resource: "bulk", action: " DELETE ", entity_name: "account");
+        Assert.IsTrue(missing.IsError == true);
+        StringAssert.Contains(Text(missing), "unfiltered bulk delete is blocked");
+        var invalid = await tool.InvokeAsync(resource: "bulk", action: "delete", entity_name: "account",
+            payload: new JsonObject { ["importsequencenumber"] = 999990, ["record_ids"] = null });
+        Assert.IsTrue(invalid.IsError == true);
+        StringAssert.Contains(Text(invalid), "cannot be null");
+        var bypass = await tool.InvokeAsync(resource: "bulk", action: "delete", entity_name: "account",
+            payload: new JsonObject { ["importsequencenumber"] = 999990, ["confirmed"] = true });
+        Assert.IsTrue(bypass.IsError == true);
+        StringAssert.Contains(Text(bypass), "docs://data_operations_guide");
+    }
+
+    [TestMethod]
     public async Task ManageUi_AppRolesRoutesPayloadAndDryRunAndRejectsWrongTypes()
     {
         using var fake = new Infrastructure.FakeSdkClient();
