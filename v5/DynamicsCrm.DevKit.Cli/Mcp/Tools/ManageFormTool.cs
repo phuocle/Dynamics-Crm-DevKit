@@ -30,7 +30,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private const int DashboardFormType = 0;
         internal const int SystemFormComponentType = 60;
+        private const int MainFormType = (int)DynamicsCrm.DevKit.Shared.FormType.Main;
+        private const int QuickViewFormType = (int)DynamicsCrm.DevKit.Shared.FormType.QuickView;
         private const int QuickCreateFormType = (int)DynamicsCrm.DevKit.Shared.FormType.QuickCreate;
+        private const int CardFormType = 11;
         private readonly IOrganizationService _orgService;
         private static XmlSchemaSet _cachedSchemaSet;
         private static readonly object _schemaLock = new();
@@ -61,7 +64,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "WHEN TO USE:\n" +
             "- List or inspect entity forms and system dashboards (list, detail) before editing. For system dashboards, omit entity_name and use form_type=0.\n" +
             "- List the Related menu of an entity form with navigation_list and form_id before changing it with manage_navigation operations\n" +
-            "- Create a Quick Create form with action='create', form_type=7, form_name, and FormXML from the source form's detail result or a file\n" +
+            "- Create Main (2), Quick View (6), Quick Create (7), or Card (11) forms from inline FormXML or a file. Main, Quick View, and Card default to dry-run.\n" +
             "- Create a system dashboard with form_type=0, form_name, and formxml. Dashboard detail accepts form_id or a unique form_name match. Update and undo require form_id.\n" +
             "- Apply form operations via action=update (recommended: operations JSON) or raw formxml (advanced/undo)\n" +
             "- Bind installed PCF controls to field or subgrid instances with manage_custom_control operations. Discover names and manifest parameters with inspect_metadata(resource='custom_controls').\n" +
@@ -75,18 +78,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Entity display or logical name, e.g. 'Account' or 'account'. Omit for system dashboard list/detail/create/update/undo.")] string entity_name = "",
             [Description("Form GUID. Required for update/rename/undo/navigation_list. For detail, provide form_id or a form_name filter; use the GUID when name matches are ambiguous.")] string form_id = "",
             [Description("create/rename: new form name. list/detail: name contains filter. Dashboard list returns all matches. Entity list with one name match returns detail. In detail, ignored if form_id is set.")] string form_name = "",
-            [Description("System dashboards: 0 (default) with entity_name omitted. Entity create: 7=QuickCreate. Entity list/detail: 0 or omit for all types, 2=Main, 4=Preview, 5=Mobile, 6=QuickView, 7=QuickCreate, 8=Dialog, 11=Card, 12=MainInteractive.")] int form_type = 0,
+            [Description("System dashboards: 0 (default) with entity_name omitted. Entity create: 2=Main, 6=QuickView, 7=QuickCreate, 11=Card. Entity list/detail: 0 or omit for all types, 2=Main, 4=Preview, 5=Mobile, 6=QuickView, 7=QuickCreate, 8=Dialog, 11=Card, 12=MainInteractive.")] int form_type = 0,
             [Description("List mode only — include formxml in each entry. Detail always includes formxml.")] bool include_formxml = false,
             [Description("Raw FormXML or a file path for create/update. Required for dashboards. For undo, use the backupPath from update.")] string formxml = "",
             [Description("Entity-form update only: serialized JSON operation array. Each object uses action for the family and manage_action for its verb. See docs://instructions_for_formxml.")] string operations = "",
             [Description("Optional unmanaged solution unique or display name. Entity forms: create/update/rename/undo. System dashboards: create/update.")] string solution_name = "",
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            [Description("Create only. Defaults to true for Main, Quick View, and Card. Server dry-run still applies.")] bool? dry_run = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageFormTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
-                return worker.manage_form(server, action, entity_name, form_id, form_name, form_type, include_formxml, formxml, operations, solution_name);
+                return worker.manage_form(server, action, entity_name, form_id, form_name, form_type, include_formxml, formxml, operations, solution_name, dry_run);
             }, cancellationToken);
         }
 
@@ -96,11 +100,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Entity display or logical name, e.g. 'Account' or 'account'. Omit for system dashboard list/detail/create/update/undo.")] string entity_name = "",
             [Description("Form GUID. Required for update/rename/undo/navigation_list. For detail, provide form_id or a form_name filter; use the GUID when name matches are ambiguous.")] string form_id = "",
             [Description("create/rename: new form name. list/detail: name contains filter. Dashboard list returns all matches. Entity list with one name match returns detail. In detail, ignored if form_id is set.")] string form_name = "",
-            [Description("System dashboards: 0 (default) with entity_name omitted. Entity create: 7=QuickCreate. Entity list/detail: 0 or omit for all types, 2=Main, 4=Preview, 5=Mobile, 6=QuickView, 7=QuickCreate, 8=Dialog, 11=Card, 12=MainInteractive.")] int form_type = 0,
+            [Description("System dashboards: 0 (default) with entity_name omitted. Entity create: 2=Main, 6=QuickView, 7=QuickCreate, 11=Card. Entity list/detail: 0 or omit for all types, 2=Main, 4=Preview, 5=Mobile, 6=QuickView, 7=QuickCreate, 8=Dialog, 11=Card, 12=MainInteractive.")] int form_type = 0,
             [Description("List mode only — include formxml in each entry. Detail always includes formxml.")] bool include_formxml = false,
             [Description("Raw FormXML or a file path for create/update. Required for dashboards. For undo, use the backupPath from update.")] string formxml = "",
             [Description("Entity-form update only: serialized JSON operation array. Each object uses action for the family and manage_action for its verb. See docs://instructions_for_formxml.")] string operations = "",
-            [Description("Optional unmanaged solution unique or display name. Entity forms: create/update/rename/undo. System dashboards: create/update.")] string solution_name = "")
+            [Description("Optional unmanaged solution unique or display name. Entity forms: create/update/rename/undo. System dashboards: create/update.")] string solution_name = "",
+            [Description("Create only. Defaults to true for Main, Quick View, and Card. Server dry-run still applies.")] bool? dry_run = null)
         {
             try
             {
@@ -150,7 +155,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "list" => HandleList(entityName, form_name, form_type, include_formxml),
                     "detail" => HandleDetail(entityName, form_id, form_name, form_type),
                     "navigation_list" => HandleNavigationList(entityName, form_id, entityCatalog),
-                    "create" => HandleCreate(entity, form_id, form_name, form_type, formxml, operations, solution),
+                    "create" => HandleCreate(entity, form_id, form_name, form_type, formxml, operations, solution, dry_run),
                     "update" => HandleUpdate(entityName, form_id, formxml, operations, solution, entityCatalog),
                     "rename" => HandleRename(entityName, form_id, form_name, solution),
                     "undo" => HandleUndo(entityName, form_id, formxml, solution),
@@ -410,12 +415,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         // ── Action: create ────────────────────────────────────────────────
 
         private CallToolResult HandleCreate(EntityMetadata entity, string formId, string formName, int formType,
-            string formxml, string operations, string solution)
+            string formxml, string operations, string solution, bool? dryRun)
         {
             var dashboard = entity == null;
-            if (!dashboard && formType != QuickCreateFormType)
-                return Error("action='create' requires form_type=7 (QuickCreate) for entity forms. For a system dashboard, use form_type=0 and omit entity_name.");
-            var kind = dashboard ? "Dashboard" : "Quick Create form";
+            var verifyPublished = formType is MainFormType or QuickViewFormType or CardFormType;
+            if (!dashboard && !verifyPublished && formType != QuickCreateFormType)
+                return Error("action='create' requires form_type=2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card) for entity forms. For a system dashboard, use form_type=0 and omit entity_name.");
+            var kind = formType switch
+            {
+                DashboardFormType => "Dashboard",
+                MainFormType => "Main form",
+                QuickViewFormType => "Quick View form",
+                CardFormType => "Card form",
+                _ => "Quick Create form"
+            };
             var entityName = entity?.LogicalName;
             var scope = dashboard ? "" : $" on '{entityName}'";
             if (string.IsNullOrWhiteSpace(formName) || formName.Trim().Length > 100)
@@ -436,7 +449,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FormType = formType, FormTypeName = MapFormType(formType), SolutionName = solution
             };
 
-            var duplicate = FindFormByName(entityName, formName, formType);
+            var duplicate = FindFormByName(entityName, formName, formType, includeUnpublished: verifyPublished);
             if (duplicate != null)
             {
                 result.FormId = duplicate.Id.ToString();
@@ -450,7 +463,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"FormXML file not found at '{formxml.Trim()}'.", "Pass inline FormXML or an existing file path.");
 
             var newFormXml = StripXmlDeclaration(resolvedXml);
-            var (errors, warnings) = ValidateFormXml(newFormXml, requireFormRoot: true, dashboard: dashboard);
+            var (errors, warnings) = ValidateFormXmlCore(newFormXml, requireFormRoot: true, formKind: dashboard ? "dashboard" : kind);
             result.Validated = true;
             result.ValidationWarnings = warnings.Count > 0 ? warnings : null;
             if (errors.Count > 0)
@@ -461,7 +474,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Fix the FormXML errors and retry. Read schema://formxml and docs://instructions_for_formxml.", result);
             }
 
-            if (_options.DryRun)
+            if (_options.DryRun || (dryRun ?? verifyPublished) || (verifyPublished && _context.MutationsBlocked))
             {
                 result.Status = "not_executed";
                 return DryRun($"Would CREATE {kind} '{formName}'{scope}.", result);
@@ -483,6 +496,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             AddFormToSolution(id, solution, result);
             result.Published = PublishForm(entityName, id);
             result.Status = result.Published ? "created" : "created_publish_failed";
+
+            if (verifyPublished && result.Published)
+            {
+                try
+                {
+                    var publishedForm = RetrieveForm(id);
+                    if (publishedForm == null || publishedForm.GetAttributeValue<OptionSetValue>("type")?.Value != formType ||
+                        !string.Equals(publishedForm.GetAttributeValue<string>("objecttypecode"), entityName, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(publishedForm.GetAttributeValue<string>("name"), formName, StringComparison.Ordinal) ||
+                        string.IsNullOrWhiteSpace(publishedForm.GetAttributeValue<string>("formxml")))
+                    {
+                        result.Status = "created_readback_mismatch";
+                        return Partial($"Created {kind} '{formName}' ({id}){scope}. The published form did not match the expected name, type, table, or FormXML.", result);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result.Status = "created_readback_failed";
+                    return Partial($"Created {kind} '{formName}' ({id}){scope}. Could not verify the published form: {ex.Message}", result);
+                }
+            }
 
             var summary = result.Published
                 ? $"Created and published {kind} '{formName}' ({id}){scope}."
@@ -1163,7 +1197,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return content;
         }
 
-        private Entity FindFormByName(string entityName, string formName, int? formType, Guid? excludeFormId = null)
+        private Entity FindFormByName(string entityName, string formName, int? formType, Guid? excludeFormId = null,
+            bool includeUnpublished = false)
         {
             var query = new QueryExpression("systemform")
             {
@@ -1180,7 +1215,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (excludeFormId.HasValue)
                 query.Criteria.AddCondition("formid", ConditionOperator.NotEqual, excludeFormId.Value);
 
-            var result = entityName == null ? RetrieveDashboardForms(query) : _orgService.RetrieveMultiple(query);
+            var result = includeUnpublished
+                ? ((RetrieveUnpublishedMultipleResponse)_orgService.Execute(new RetrieveUnpublishedMultipleRequest { Query = query })).EntityCollection
+                    ?? throw new InvalidOperationException("Dataverse did not return the form collection for the duplicate check.")
+                : entityName == null ? RetrieveDashboardForms(query) : _orgService.RetrieveMultiple(query);
             return result.Entities.Count > 0 ? result.Entities[0] : null;
         }
 
@@ -1217,7 +1255,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, formId, $"{safeAction}.formxml.json", json);
         }
 
-        internal static (List<string> Errors, List<string> Warnings) ValidateFormXml(string formXml, bool requireFormRoot = false, bool dashboard = false)
+        internal static (List<string> Errors, List<string> Warnings) ValidateFormXml(string formXml, bool requireFormRoot = false,
+            bool dashboard = false) => ValidateFormXmlCore(formXml, requireFormRoot, dashboard ? "dashboard" : "Quick Create form");
+
+        private static (List<string> Errors, List<string> Warnings) ValidateFormXmlCore(string formXml, bool requireFormRoot, string formKind)
         {
             var errors = new List<string>();
             var warnings = new List<string>();
@@ -1263,7 +1304,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 using var xmlReader = XmlReader.Create(stringReader, settings);
                 if (requireFormRoot && (xmlReader.MoveToContent() != XmlNodeType.Element || xmlReader.Name != "form" || xmlReader.NamespaceURI.Length != 0))
                 {
-                    errors.Add($"Error: FormXML for a {(dashboard ? "dashboard" : "Quick Create form")} must have a <form> root element.");
+                    errors.Add($"Error: FormXML for a {formKind} must have a <form> root element.");
                     return (errors, warnings);
                 }
                 while (xmlReader.Read()) { }

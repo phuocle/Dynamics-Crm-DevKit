@@ -73,18 +73,18 @@ To apply, set `dry_run:false` with System Administrator access and server dry-ru
 - Understand the existing structure before modifying
 - Validate changes against schema://formxml XSD before writing
 
-## Create a Quick Create Form
+## Create a table form
 
-1. Read the source Quick Create form with `manage_ui(resource='form', action='detail', entity_name=..., id=...)` in the source environment.
-2. In the target environment, supply the target table and form name. Pass the source `formXml` or a FormXML file path in `payload.formxml`.
-3. Use the returned `formId` to inspect the new form. If `status` is `created_publish_failed`, publish the target table with `manage_admin(resource='publish')`.
+`form_type` is 2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card). Supply `entity_name`, `name`, and the complete FormXML inline or as a file path. To reuse a layout, read `formXml` from a form of the same type with `action='detail'`. Use the Card layout for type 11. The target table and referenced fields and web resources must already exist.
 
 ```json
-{"resource":"form","action":"create","entity_name":"account","name":"Account Quick Create",
- "solution_name":"MySolution","payload":{"form_type":7,"formxml":"C:/customizations/account-quick-create.xml"}}
+{"resource":"form","action":"create","entity_name":"account","name":"Account Main",
+ "payload":{"form_type":2,"formxml":"C:/customizations/account-main.formxml","dry_run":true}}
 ```
 
-The target table and the fields and web resources referenced by the form must already exist. Enable Quick Create on the target table to use the form in the app.
+Main, Quick View, and Card default to dry-run. Set `dry_run:false` to create the form and publish the table. Server dry-run always takes precedence. Quick Create supports explicit dry-run and otherwise uses the server setting. Enable Quick Create on the table to use that form in the app.
+
+Supply `solution_name` to add the form to an unmanaged solution. Check `formId`, `published`, and `isAddToSolution` when a solution was supplied. For Main, Quick View, and Card, the tool checks for a duplicate name on the same table and type, including unpublished forms, and reads back the new form after publish. If publish failed after creation, use the returned `formId` to identify the existing form and retry publish with `manage_admin(resource='publish')`.
 
 ## System Dashboards
 
@@ -92,7 +92,7 @@ Call `manage_ui(resource='form', action='list', payload={form_type:0})` with `en
 
 Call `manage_ui(resource='form', action='detail', id=..., payload={form_type:0})` to inspect one dashboard. Use top-level `name` when the substring identifies a single dashboard. If several match, use a candidate `formId` from the response.
 
-For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
+For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. Explicit `payload.dry_run:true` previews creation. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
 
 To replace dashboard FormXML, call `update` with the dashboard `id`, `payload.form_type=0`, and the complete XML or file path in `payload.formxml`. Update saves a backup under `.devkit/{envId}/form/dashboard/`. Restore it with `action='undo'`, the same `id`, and the returned `backupPath` in `payload.formxml`.
 
