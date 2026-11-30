@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
+> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
 
 
 # FormXML Manipulation Rules
@@ -18,6 +18,16 @@ Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors 
 ```
 
 Pass the complete desired list of role GUIDs from `manage_admin(resource='role', action='list')`. An explicit empty array selects `Everyone`. Check `rolesAdded`, `rolesRemoved` and the desired access mode. `dry_run` defaults to `true`, and server-level dry-run also previews only. A live update requires System Administrator. The tool preserves the form's fallback and order, blocks existing unpublished FormXML changes, and returns `backupPath` after saving the original FormXML. It publishes the selected table and verifies the published role configuration. Table publishing can include other pending customizations on that table.
+
+## Set the Main Form order
+
+```json
+{"resource":"form","action":"set_order","entity_name":"account","payload":{"form_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"],"dry_run":true}}
+```
+
+Use the table logical name. Omit `form_ids` to discover `currentOrder`, including inactive Main Forms. A missing stored order is shown as `null`. Ties and missing orders are listed by GUID within their group. Pass every Main Form GUID on that table once in the desired sequence. Positions start at 1. Check `currentOrder`, `desiredOrder`, and `changedCount` before applying. `dry_run` defaults to `true` and the server dry-run still applies when set to `false`.
+
+A live update requires System Administrator. It blocks pre-existing unpublished Main Form XML or state changes and changes to protected forms. It preserves security roles and fallback, backs up each changed FormXML in `backups[].backupPath`, and saves the order in one transaction with row-version checks. It publishes and verifies the table. Table publishing can include other pending customizations on that table.
 
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.

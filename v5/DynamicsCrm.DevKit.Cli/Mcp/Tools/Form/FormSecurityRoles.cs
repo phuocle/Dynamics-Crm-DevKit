@@ -85,18 +85,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 if (accessModeBefore == accessModeDesired && config.RoleIds.SetEquals(desiredIds))
                     return McpToolResults.Success($"No changes to {change}", Details("no_changes"));
 
+                var currentXml = form.GetAttributeValue<string>("formxml");
                 var draft = (RetrieveUnpublishedResponse)orgService.Execute(new RetrieveUnpublishedRequest
                 {
                     Target = new EntityReference("systemform", formId),
                     ColumnSet = new ColumnSet("formxml", "versionnumber")
                 });
-                var currentXml = form.GetAttributeValue<string>("formxml");
                 if (!string.Equals(currentXml, draft.Entity?.GetAttributeValue<string>("formxml"), StringComparison.Ordinal))
                     return McpToolResults.Error("The Main Form has unpublished FormXML changes. Resolve them before setting roles.",
                         details: Details("blocked_unpublished"));
-                var version = draft.Entity?.RowVersion ??
-                    draft.Entity?.GetAttributeValue<long?>("versionnumber")?.ToString(CultureInfo.InvariantCulture);
-                if (!long.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var rowVersion) || rowVersion <= 0)
+                var version = GetFormRowVersion(draft.Entity);
+                if (version == null)
                     return McpToolResults.Error("Dataverse did not return a usable row version for the Main Form.",
                         details: Details("row_version_missing"));
 
@@ -163,7 +162,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return orgService.RetrieveMultiple(query).Entities.FirstOrDefault();
         }
 
-        private static FormConfiguration ReadConfiguration(Entity? form, Guid formId)
+        internal static string? GetFormRowVersion(Entity? form)
+        {
+            var version = form?.RowVersion ??
+                form?.GetAttributeValue<long?>("versionnumber")?.ToString(CultureInfo.InvariantCulture);
+            return long.TryParse(version, NumberStyles.None, CultureInfo.InvariantCulture, out var rowVersion) && rowVersion > 0
+                ? version : null;
+        }
+
+        internal static FormConfiguration ReadConfiguration(Entity? form, Guid formId)
         {
             if (form == null)
                 throw new InvalidDataException($"No system form found with ID '{formId:D}'.");
@@ -211,18 +218,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 throw new InvalidDataException($"The FormXML for Main Form '{formId:D}' specifies both Everyone and security roles.");
 
             var accessMode = everyone ? "everyone" : roleIds.Count > 0 ? "specific_roles" : "unspecified";
-            return new(root, displayConditions, roleIds, accessMode, isFallback, displayConditions?.Attribute("Order")?.Value);
+            return new(root, roleIds, accessMode, isFallback, displayConditions?.Attribute("Order")?.Value);
         }
 
         private static string ReplaceRoleSelectors(FormConfiguration config, HashSet<Guid> desiredIds)
         {
             var ns = config.Root.Name.Namespace;
-            var displayConditions = config.DisplayConditions;
-            if (displayConditions == null)
-            {
-                displayConditions = new XElement(ns + "DisplayConditions");
-                config.Root.Add(displayConditions);
-            }
+            var displayConditions = config.GetOrCreateDisplayConditions();
             displayConditions.Elements(ns + "Role").Remove();
             displayConditions.Elements(ns + "Everyone").Remove();
             if (desiredIds.Count == 0)
@@ -252,7 +254,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
         private sealed record RoleEntry(Guid roleId, string? name);
 
-        private sealed record FormConfiguration(XElement Root, XElement? DisplayConditions, HashSet<Guid> RoleIds,
-            string AccessMode, bool? IsFallback, string? Order);
+        internal sealed record FormConfiguration(XElement Root, HashSet<Guid> RoleIds, string AccessMode, bool? IsFallback, string? Order)
+        {
+            internal XElement GetOrCreateDisplayConditions()
+            {
+                var conditions = Root.Element(Root.Name.Namespace + "DisplayConditions");
+                if (conditions != null)
+                    return conditions;
+
+                conditions = new XElement(Root.Name.Namespace + "DisplayConditions");
+                Root.Add(conditions);
+                return conditions;
+            }
+        }
     }
 }
