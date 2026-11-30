@@ -18,10 +18,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
+        private static readonly string[] ComponentLayerOptionKeys = ["component_type", "object_id"];
 
         [McpServerTool(
             Name = "inspect_metadata",
-            Title = "Inspect tables, solution components, dependencies, or installed PCF controls",
+            Title = "Inspect tables, solution components, layers, dependencies, or installed PCF controls",
             ReadOnly = true,
             Idempotent = true,
             Destructive = false,
@@ -32,16 +33,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES:\n" +
             "- 'tables' (default): list tables (name empty) or inspect entity attributes, relationships, alternate keys, and formula clone metadata (name set; detail_level='full' for formulas/cascades)\n" +
             "- 'solution_components': list components in a named solution with optional ActiveLayer (unmanaged) checks\n" +
+            "- 'component_layers': list the solution layers for one component from top to base and identify the unmanaged Active layer\n" +
             "- 'custom_controls': discover installed field or dataset PCF controls and manifest properties\n" +
             "- 'dependencies': inspect solution component dependencies (for_delete, dependent, required)\n\n" +
             "Read docs://schema_tools_guide for schema rules before modifying metadata.")]
         public Task<CallToolResult> InvokeAsync(
-            [Description("'tables' (default), 'solution_components', 'custom_controls', or 'dependencies'.")] string? resource = "tables",
+            [Description("'tables' (default), 'solution_components', 'component_layers', 'custom_controls', or 'dependencies'.")] string? resource = "tables",
             [Description("tables: entity logical/display name (empty = list). solution_components: required solution unique/display name. custom_controls: optional PCF name filter.")] string? name = null,
             [Description("tables only: list keyword filter, or detail attribute prefix/word-boundary filter.")] string? filter = null,
             [Description("tables detail only: 'compact' (default), 'standard', or 'full'.")] string? detail_level = null,
             [Description("tables list only: 1-500 (default 100).")] int? max_records = null,
-            [Description("Resource-specific options. tables: {custom_only, include_intersect, names}. solution_components: {include_active_layers, active_layers_only}. custom_controls: {name_match ('contains'|'prefix'|'exact'), kind ('field'|'dataset'), data_type}. dependencies: {component_type (integer), object_id (component GUID), mode ('for_delete' default|'dependent'|'required')}.")] JsonObject? options = null,
+            [Description("Resource-specific options. tables: {custom_only, include_intersect, names}. solution_components: {include_active_layers, active_layers_only}. component_layers: {component_type (integer), object_id (component GUID)}. custom_controls: {name_match ('contains'|'prefix'|'exact'), kind ('field'|'dataset'), data_type}. dependencies: {component_type (integer), object_id (component GUID), mode ('for_delete' default|'dependent'|'required')}.")] JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -49,26 +51,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? "tables"
                 : resource.Trim().ToLowerInvariant();
 
-            if (normalizedResource is not ("tables" or "solution_components" or "custom_controls" or "dependencies"))
+            if (normalizedResource is not ("tables" or "solution_components" or "component_layers" or "custom_controls" or "dependencies"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource?.Trim()}'.",
-                    "Valid values: 'tables', 'solution_components', 'custom_controls', 'dependencies'."));
+                    "Valid values: 'tables', 'solution_components', 'component_layers', 'custom_controls', 'dependencies'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
             {
                 "tables" => TableOptionKeys,
                 "solution_components" => SolutionComponentOptionKeys,
+                "component_layers" => ComponentLayerOptionKeys,
                 "dependencies" => DependencyOptionKeys,
                 _ => CustomControlOptionKeys
             };
-            var docUri = normalizedResource is "tables" or "dependencies" ? "docs://schema_tools_guide" : null;
+            var docUri = normalizedResource is "tables" or "dependencies" or "component_layers" ? "docs://schema_tools_guide" : null;
             var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_metadata({normalizedResource})", docUri);
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            if (normalizedResource == "dependencies")
-                return InspectDependenciesAsync(payload, env, cancellationToken);
+            if (normalizedResource is "dependencies" or "component_layers")
+                return InspectComponentAsync(normalizedResource, payload, env, cancellationToken);
 
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {
@@ -104,7 +107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }, cancellationToken);
         }
 
-        private Task<CallToolResult> InspectDependenciesAsync(McpPayload options, string? env, CancellationToken cancellationToken)
+        private Task<CallToolResult> InspectComponentAsync(string resource, McpPayload options, string? env, CancellationToken cancellationToken)
         {
             long? componentType;
             try
@@ -123,6 +126,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!Guid.TryParse(options.GetString("object_id"), out var objectId) || objectId == Guid.Empty)
                 return Task.FromResult(Error("options.object_id must be a non-empty GUID.",
                     "Use the component's object ID from inspect_metadata(resource='solution_components')."));
+
+            if (resource == "component_layers")
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    Task.FromResult(SolutionLayerInspector.Inspect(conn.OrgService, (int)componentType.Value, objectId, cancellationToken)),
+                    cancellationToken);
 
             var mode = options.GetString("mode", "for_delete").Trim().ToLowerInvariant();
             if (mode is not ("for_delete" or "dependent" or "required"))

@@ -429,8 +429,8 @@
             <tbody>
               <tr>
                 <td><code>inspect_metadata</code> <span class="small muted">(RO)</span></td>
-                <td class="small"><code>tables</code>, <code>solution_components</code>, <code>custom_controls</code></td>
-                <td class="small"><code>solutions</code> (#5), <code>publishers</code> (#5), <code>dependencies</code> (#6), <code>component_layers</code> (#7), <code>custom_pages</code> (#3), <code>env_diff</code> (#16*)</td>
+                <td class="small"><code>tables</code>, <code>solution_components</code>, <code>custom_controls</code>, <code>component_layers</code> (#7)</td>
+                <td class="small"><code>solutions</code> (#5), <code>publishers</code> (#5), <code>dependencies</code> (#6), <code>custom_pages</code> (#3), <code>env_diff</code> (#16*)</td>
                 <td><span class="pill t2">Tầng 2 · Resource</span></td>
               </tr>
               <tr>
@@ -572,9 +572,9 @@ const GAPS = [
   {
     id: 7, prio: "P0", pillar: "ALM", pillarName: "Solution & ALM",
     title: "Solution Layer Stack Inspector & Remove Active (Unmanaged) Layer",
-    checked: true, tier: "T2", targetTool: "inspect_metadata + manage_admin", route: 'inspect_metadata(resource="component_layers") & manage_admin(resource="solution", action="remove_active_layer")',
-    why: "get_solution_components mới chỉ phát hiện ActiveLayer=Yes, CHƯA xem được chi tiết các layer đang chồng nhau và CHƯA gỡ được Active Layer — thao tác cứu hộ kinh điển khi Managed Solution bị đè trên UAT/Prod!",
-    apis: "Query msdyn_componentlayer (order, solutionname, changes JSON); RemoveActiveCustomizationsRequest (SysAdmin + DryRun gate)."
+    checked: true, progress: "Xem Solution Layers và nhận diện Active Layer", tier: "T2", targetTool: "inspect_metadata + manage_admin", route: 'inspect_metadata(resource="component_layers", options={component_type, object_id}) | manage_admin(resource="solution", action="remove_active_layer") (còn lại)',
+    why: "Đã xem được từng layer từ trên xuống theo thứ tự Dataverse, gồm tên solution và cờ Active Layer. Đã đối chiếu trên mcp-dev các trường hợp có và không có lớp unmanaged. Phần gỡ Active Layer còn lại.",
+    apis: "Đọc msdyn_componentlayer theo loại và GUID của component. Kết quả gồm msdyn_order và msdyn_solutionname. RemoveActiveCustomizationsRequest dành cho phần gỡ layer."
   },
   {
     id: 8, prio: "P0", pillar: "ALM", pillarName: "Solution & ALM",

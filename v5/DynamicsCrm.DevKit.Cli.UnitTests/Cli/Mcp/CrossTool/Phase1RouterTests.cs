@@ -14,6 +14,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
@@ -282,6 +283,131 @@ public sealed class Phase1RouterTests
         options[key] = JsonNode.Parse(value);
 
         var result = await new InspectMetadataTool(null!).InvokeAsync(resource: "dependencies", options: options);
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), expected);
+    }
+
+    [TestMethod]
+    public async Task InspectMetadata_ComponentLayers_UsesComponentScopeAndSortsTheEntireStack()
+    {
+        var objectId = Guid.NewGuid();
+        using var fake = new FakeSdkClient();
+        var queryCount = 0;
+        fake.OnRetrieveMultiple = queryBase =>
+        {
+            var query = (QueryExpression)queryBase;
+            Assert.AreEqual("msdyn_componentlayer", query.EntityName);
+            CollectionAssert.AreEquivalent(new[] { "msdyn_order", "msdyn_solutionname" }, query.ColumnSet.Columns.ToArray());
+            var conditions = query.Criteria.Conditions.ToDictionary(condition => condition.AttributeName);
+            Assert.AreEqual(2, conditions.Count);
+            Assert.IsTrue(conditions.Values.All(condition => condition.Operator == ConditionOperator.Equal));
+            Assert.AreEqual("Entity", conditions["msdyn_solutioncomponentname"].Values.Single());
+            Assert.AreEqual(objectId.ToString("D"), conditions["msdyn_componentid"].Values.Single());
+            Assert.AreEqual(++queryCount, query.PageInfo.PageNumber);
+
+            if (queryCount == 1)
+            {
+                return new EntityCollection([
+                    new Entity("msdyn_componentlayer") { ["msdyn_order"] = 1, ["msdyn_solutionname"] = "System" },
+                    new Entity("msdyn_componentlayer") { ["msdyn_solutionname"] = "OrderNotSupplied" }
+                ]) { MoreRecords = true, PagingCookie = "layer-cursor" };
+            }
+
+            Assert.AreEqual("layer-cursor", query.PageInfo.PagingCookie);
+            return new EntityCollection([
+                new Entity("msdyn_componentlayer") { ["msdyn_order"] = 3, ["msdyn_solutionname"] = "active" },
+                new Entity("msdyn_componentlayer") { ["msdyn_order"] = 2, ["msdyn_solutionname"] = "ManagedSolution" }
+            ]);
+        };
+
+        var result = await new InspectMetadataTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: " COMPONENT_LAYERS ", options: new JsonObject { ["component_type"] = 1, ["object_id"] = objectId.ToString() });
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(2, queryCount);
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual(1, output.GetProperty("componentType").GetInt32());
+        Assert.AreEqual(objectId, output.GetProperty("objectId").GetGuid());
+        Assert.AreEqual(4, output.GetProperty("count").GetInt32());
+        Assert.IsTrue(output.GetProperty("hasActiveLayer").GetBoolean());
+        var layers = output.GetProperty("layers").EnumerateArray().ToArray();
+        CollectionAssert.AreEqual(new[] { "active", "ManagedSolution", "System", "OrderNotSupplied" },
+            layers.Select(layer => layer.GetProperty("solutionName").GetString()).ToArray());
+        CollectionAssert.AreEqual(new int?[] { 3, 2, 1, null },
+            layers.Select(layer => layer.GetProperty("order") is { ValueKind: JsonValueKind.Number } order ? (int?)order.GetInt32() : null).ToArray());
+        CollectionAssert.AreEqual(new[] { true, false, false, false },
+            layers.Select(layer => layer.GetProperty("isActiveLayer").GetBoolean()).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task InspectMetadata_ComponentLayers_UsesAppModuleAndDoesNotMarkManagedOrEmptyStackActive(bool empty)
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = query =>
+        {
+            var type = ((QueryExpression)query).Criteria.Conditions.Single(condition => condition.AttributeName == "msdyn_solutioncomponentname");
+            Assert.AreEqual("AppModule", type.Values.Single());
+            return empty ? new EntityCollection() : new EntityCollection([
+                new Entity("msdyn_componentlayer") { ["msdyn_order"] = 1, ["msdyn_solutionname"] = "ActiveAccounts" }
+            ]);
+        };
+        var result = await new InspectMetadataTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "component_layers", options: new JsonObject { ["componentType"] = 80, ["objectId"] = Guid.NewGuid().ToString() });
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var output = result.StructuredContent!.Value;
+        Assert.IsFalse(output.GetProperty("hasActiveLayer").GetBoolean());
+        Assert.AreEqual(empty ? 0 : 1, output.GetProperty("count").GetInt32());
+        var layers = output.GetProperty("layers");
+        Assert.AreEqual(empty ? 0 : 1, layers.GetArrayLength());
+        if (!empty)
+            Assert.IsFalse(layers[0].GetProperty("isActiveLayer").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task InspectMetadata_ComponentLayers_ResolvesDynamicComponentType()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = queryBase =>
+        {
+            var query = (QueryExpression)queryBase;
+            if (query.EntityName == "solutioncomponentdefinition")
+            {
+                return new EntityCollection([
+                    new Entity("solutioncomponentdefinition")
+                    {
+                        ["solutioncomponenttype"] = 10389, ["primaryentityname"] = "customapi", ["name"] = "Custom API"
+                    }
+                ]);
+            }
+
+            Assert.AreEqual("msdyn_componentlayer", query.EntityName);
+            var type = query.Criteria.Conditions.Single(condition => condition.AttributeName == "msdyn_solutioncomponentname");
+            Assert.AreEqual("CustomApi", type.Values.Single());
+            return new EntityCollection();
+        };
+        var result = await new InspectMetadataTool(new FakeResolver(fake.Client)).InvokeAsync(
+            resource: "component_layers", options: new JsonObject { ["component_type"] = 10389, ["object_id"] = Guid.NewGuid().ToString() });
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(0, result.StructuredContent!.Value.GetProperty("count").GetInt32());
+    }
+
+    [TestMethod]
+    [DataRow("component_type", "null", "options.component_type")]
+    [DataRow("component_type", "0", "options.component_type")]
+    [DataRow("component_type", "2147483648", "options.component_type")]
+    [DataRow("component_type", "1.5", "options.component_type")]
+    [DataRow("object_id", "null", "options.object_id")]
+    [DataRow("object_id", "\"invalid\"", "options.object_id")]
+    [DataRow("object_id", "\"00000000-0000-0000-0000-000000000000\"", "options.object_id")]
+    [DataRow("mode", "\"all\"", "docs://schema_tools_guide")]
+    public async Task InspectMetadata_ComponentLayers_RejectsInvalidOptionsBeforeConnecting(string key, string value, string expected)
+    {
+        var options = new JsonObject { ["component_type"] = 1, ["object_id"] = Guid.NewGuid().ToString() };
+        options[key] = JsonNode.Parse(value);
+        var result = await new InspectMetadataTool(null!).InvokeAsync(resource: "component_layers", options: options);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), expected);
     }

@@ -734,7 +734,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             { 181,   "SdkMessagePair" },
         };
 
-        private static string GetComponentApiName(int typeId, IReadOnlyDictionary<int, ComponentDefinition> definitions)
+        internal static string GetComponentApiName(int typeId, IReadOnlyDictionary<int, ComponentDefinition> definitions)
         {
             var definition = definitions?.GetValueOrDefault(typeId);
             var dynamicName = definition?.PrimaryEntityName switch

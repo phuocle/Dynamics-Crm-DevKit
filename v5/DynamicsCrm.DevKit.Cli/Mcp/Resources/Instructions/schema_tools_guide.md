@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** All schema writes go through manage_schema(resource='table'|'column'|'relationship'|'choice', action=..., entity_name=..., name=..., solution_name=..., payload={...}). Read-only metadata inspection → inspect_metadata(resource='tables'|'solution_components'|'custom_controls', ...). Publish changes → manage_admin(resource='publish', ...).
+> **Consolidated MCP Routing:** All schema writes go through manage_schema(resource='table'|'column'|'relationship'|'choice', action=..., entity_name=..., name=..., solution_name=..., payload={...}). Read-only metadata inspection → inspect_metadata(resource='tables'|'solution_components'|'component_layers'|'dependencies'|'custom_controls', ...). Publish changes → manage_admin(resource='publish', ...).
 
 
 # Schema Tools Guide
@@ -16,6 +16,14 @@ Use `options.component_type` (positive integer) and `options.object_id` (the com
 ```
 
 Each returned dependency includes its `dependent` and `required` endpoints, with object ID, component type and any parent or base solution ID supplied by Dataverse. An empty list means no dependencies were returned for the selected mode. The tool only inspects dependencies.
+
+## inspect_metadata(resource='component_layers')
+
+```json
+{"resource":"component_layers","options":{"component_type":1,"object_id":"11111111-1111-1111-1111-111111111111"}}
+```
+
+Use the integer `typeId` and component `objectId` from `solution_components` as `options.component_type` and `options.object_id`. For a table, its object ID is the table metadata GUID. Each layer has its Dataverse `order`, `solutionName` and `isActiveLayer`. Layers appear from highest order to lowest, with missing orders last. `isActiveLayer` identifies the unmanaged layer named `Active`. `hasActiveLayer` summarizes whether it appears anywhere in the stack. An empty array means Dataverse returned no layers for the supplied component.
 
 ## manage_schema(resource='table')
 
