@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
+> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'set_state'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
 
 
 # FormXML Manipulation Rules
@@ -28,6 +28,16 @@ Pass the complete desired list of role GUIDs from `manage_admin(resource='role',
 Use the table logical name. Omit `form_ids` to discover `currentOrder`, including inactive Main Forms. A missing stored order is shown as `null`. Ties and missing orders are listed by GUID within their group. Pass every Main Form GUID on that table once in the desired sequence. Positions start at 1. Check `currentOrder`, `desiredOrder`, and `changedCount` before applying. `dry_run` defaults to `true` and the server dry-run still applies when set to `false`.
 
 A live update requires System Administrator. It blocks pre-existing unpublished Main Form XML or state changes and changes to protected forms. It preserves security roles and fallback, backs up each changed FormXML in `backups[].backupPath`, and saves the order in one transaction with row-version checks. It publishes and verifies the table. Table publishing can include other pending customizations on that table.
+
+## Activate or deactivate a Main Form
+
+```json
+{"resource":"form","action":"set_state","id":"11111111-1111-1111-1111-111111111111","payload":{"state":"inactive","dry_run":true}}
+```
+
+Use the Main Form GUID. To find an inactive form, call `set_order` with the table logical name and omit `form_ids`. Pass `state` as `active` or `inactive`. `dry_run` defaults to `true` and server dry-run always applies. The preview returns `previousState`, `requestedState`, and `isFallback`. Deactivation keeps at least one active Main Form and preserves the last active fallback.
+
+A live change requires System Administrator. The tool blocks protected forms and pre-existing unpublished Main Form XML or state changes on the table. It updates only `formactivationstate` with a row-version check, publishes the table, and verifies the published state and FormXML. Table publishing can include other pending customizations on that table.
 
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.

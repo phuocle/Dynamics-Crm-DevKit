@@ -1,9 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
-using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
-using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
@@ -24,7 +22,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             var orgService = connection.OrgService;
             try
             {
-                var forms = ReadForms(orgService, entity, unpublished: false, cancellationToken)
+                var records = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
+                var forms = records
                     .Values.Select(form => new MainForm(form, FormSecurityRoles.ReadConfiguration(form, form.Id)))
                     .ToDictionary(form => form.Id);
                 var currentOrder = forms.Values.OrderBy(form => form.Order == null).ThenBy(form => form.Order)
@@ -46,12 +45,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 if (changes.Length == 0)
                     return McpToolResults.Success($"No changes to {change}", Details("no_changes", desiredOrder));
 
-                var drafts = ReadForms(orgService, entity, unpublished: true, cancellationToken);
-                if (drafts.Count != forms.Count || forms.Values.Any(form =>
-                    !drafts.TryGetValue(form.Id, out var draft) ||
-                    !string.Equals(form.Xml, draft.GetAttributeValue<string>("formxml"), StringComparison.Ordinal) ||
-                    form.Record.GetAttributeValue<OptionSetValue>("formactivationstate")?.Value !=
-                        draft.GetAttributeValue<OptionSetValue>("formactivationstate")?.Value))
+                var drafts = MainFormRecords.ReadTable(orgService, entity, unpublished: true, cancellationToken);
+                if (MainFormRecords.HasUnpublishedChanges(records, drafts))
                     return McpToolResults.Error("The table has unpublished Main Form changes. Resolve them before setting the order.",
                         details: Details("blocked_unpublished", desiredOrder, changes.Length));
 
@@ -109,7 +104,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         Details("updated_publish_failed", desiredOrder, changes.Length, backups: backups));
                 try
                 {
-                    var published = ReadForms(orgService, entity, unpublished: false, cancellationToken);
+                    var published = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
                     if (published.Count == desiredOrder.Length && desiredOrder.All(target =>
                         published.TryGetValue(target.formId, out var form) && Matches(form, target, forms[target.formId].Configuration)))
                         return McpToolResults.Success($"Updated and verified {change}",
@@ -133,33 +128,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
         }
 
-        private static Dictionary<Guid, Entity> ReadForms(IOrganizationService orgService, string entity,
-            bool unpublished, CancellationToken cancellationToken)
-        {
-            var query = new QueryExpression("systemform")
-            {
-                ColumnSet = new ColumnSet("name", "type", "formxml", "iscustomizable", "formactivationstate", "versionnumber"),
-                PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-            };
-            query.Criteria.AddCondition("objecttypecode", ConditionOperator.Equal, entity);
-            query.Criteria.AddCondition("type", ConditionOperator.Equal, (int)DynamicsCrm.DevKit.Shared.FormType.Main);
-            query.AddOrder("formid", OrderType.Ascending);
-            var forms = new Dictionary<Guid, Entity>();
-            EntityCollection page;
-            do
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                page = unpublished
-                    ? ((RetrieveUnpublishedMultipleResponse)orgService.Execute(new RetrieveUnpublishedMultipleRequest { Query = query })).EntityCollection
-                    : orgService.RetrieveMultiple(query);
-                foreach (var form in page.Entities)
-                    forms.Add(form.Id, form);
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = page.PagingCookie;
-            } while (page.MoreRecords);
-            return forms;
-        }
-
         private static bool Matches(Entity form, FormEntry target, FormSecurityRoles.FormConfiguration original)
         {
             var current = FormSecurityRoles.ReadConfiguration(form, form.Id);
@@ -178,7 +146,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             internal decimal? Order { get; } = ParseOrder(Configuration.Order);
 
             internal FormEntry Describe(decimal? order) => new(Id, Name, order,
-                Record.GetAttributeValue<OptionSetValue>("formactivationstate")?.Value switch { 0 => false, 1 => true, _ => null });
+                MainFormRecords.GetState(Record) switch { MainFormRecords.Inactive => false, MainFormRecords.Active => true, _ => null });
         }
 
         private sealed record FormEntry(Guid formId, string name, decimal? order, bool? isActive);
