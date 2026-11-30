@@ -447,8 +447,8 @@
               </tr>
               <tr>
                 <td><code>manage_ui</code> <span class="small muted">(RW)</span></td>
-                <td class="small"><code>form</code> (<code>get_roles</code>/<code>set_roles</code>/<code>set_order</code>/<code>set_state</code>/<code>delete</code> #2), <code>view</code>, <code>chart</code>, <code>app</code> (đã có Roles và Settings #1)</td>
-                <td class="small"><code>form</code> (+create Main/QV/Card #2); <code>view</code>/<code>chart</code> (+state/delete/share #4); thêm <code>custom_page</code>, <code>dialog</code> (#3)</td>
+                <td class="small"><code>form</code> (<code>get_roles</code>/<code>set_roles</code>/<code>set_order</code>/<code>set_state</code>/<code>delete</code>/<code>create</code> #2), <code>view</code>, <code>chart</code>, <code>app</code> (đã có Roles và Settings #1)</td>
+                <td class="small"><code>view</code>/<code>chart</code> (+state/delete/share #4); thêm <code>custom_page</code>, <code>dialog</code> (#3)</td>
                 <td><span class="pill t1">Tầng 1</span> + <span class="pill t2">Tầng 2</span></td>
               </tr>
               <tr>
@@ -535,9 +535,9 @@ const GAPS = [
   {
     id: 2, prio: "P0", pillar: "MDA", pillarName: "MDA UI & App",
     title: "Form Security Roles, Form Order, State/Delete & Tạo Main / QuickView / Card Form",
-    checked: true, progress: "Security Roles, thứ tự, bật/tắt và xóa Main Form", tier: "T1", targetTool: "manage_ui", route: 'resource="form" | get_roles/set_roles theo id=GUID (role_ids, dry_run cho set_roles) | set_order theo entity_name và payload={form_ids, dry_run} | set_state theo id=GUID và payload={state, dry_run} | delete theo id=GUID và payload={dry_run} | create(2|6|11) (còn lại)',
-    why: "set_roles hiển thị role thêm/gỡ. set_order nhận danh sách GUID theo thứ tự mong muốn. set_state đổi active/inactive. delete dùng GUID, chặn managed và bảo vệ Main Form cuối cùng, Main Form active cuối cùng và fallback. Các action ghi mặc định dry-run. Trên mcp-dev đã kiểm chứng managed bị chặn, dry-run giữ nguyên form và xóa đúng một form thử nghiệm sau khi sao lưu. Còn tạo Main, Quick View và Card Form.",
-    apis: "set_roles, set_order và delete sao lưu systemform.formxml. set_order dùng ExecuteTransactionRequest. set_state chỉ sửa formactivationstate. delete dùng RetrieveDependenciesForDelete (System Form, type 60). Các action ghi kiểm tra row version, publish bảng và đọc lại kết quả."
+    checked: true, completed: true, tier: "T1", targetTool: "manage_ui", route: 'resource="form" | get_roles/set_roles theo id=GUID | set_order theo entity_name và payload={form_ids, dry_run} | set_state theo id=GUID và payload={state, dry_run} | delete theo id=GUID và payload={dry_run} | create theo entity_name, name và payload={form_type, formxml, dry_run}',
+    why: "Xem và đặt role, sắp thứ tự, bật/tắt và xóa Main Form. Xóa theo GUID chặn managed và kiểm tra dependency. Tạo Main (2), Quick View (6) và Card (11) từ FormXML, mặc định dry-run. Trên mcp-dev đã kiểm chứng dry-run, tạo, publish và đọc lại đúng cả ba loại form.",
+    apis: "set_roles, set_order và delete sao lưu systemform.formxml. set_order dùng ExecuteTransactionRequest. set_state sửa formactivationstate. delete dùng RetrieveDependenciesForDelete (System Form, type 60). create kiểm tra trùng tên theo bảng và loại, validate XSD, tạo systemform rồi publish bảng và đọc lại."
   },
   {
     id: 3, prio: "P1", pillar: "MDA", pillarName: "MDA UI & App",

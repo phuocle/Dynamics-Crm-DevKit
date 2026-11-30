@@ -18,6 +18,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using System.Xml.Schema;
@@ -565,7 +567,7 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     // ──────────────────────────────────────────────
-    // create — Quick Create forms
+    // create — entity forms and dashboards
     // ──────────────────────────────────────────────
 
     [TestMethod]
@@ -601,7 +603,10 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
-    [DataRow(2, "<form />", "requires form_type=7")]
+    [DataRow(5, "<form />", "requires form_type=2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card)")]
+    [DataRow(2, "<not-form />", "FormXML for a Main form must have a <form> root element")]
+    [DataRow(6, "<form><tabs /></form>", "incomplete content")]
+    [DataRow(11, "<not-form />", "FormXML for a Card form must have a <form> root element")]
     [DataRow(7, "<not-form />", "must have a <form> root element")]
     [DataRow(7, "<form>", "XML Parsing Error")]
     public async Task Create_InvalidTypeOrXml_DoesNotWrite(int formType, string xml, string expectedError)
@@ -613,6 +618,101 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
         StringAssert.Contains(Text(result), expectedError);
         Assert.AreEqual(0, _service.Creates);
         Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    [DataRow(2, "Main")]
+    [DataRow(6, "QuickView")]
+    [DataRow(11, "Card")]
+    public async Task Create_NewFormTypesDefaultToPreviewThenCreateAndPublish(int formType, string typeName)
+    {
+        SeedDashboardSolution();
+        SeedForm("New Form", type: 7);
+        var tool = NewUiTool();
+        var payload = new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml };
+        var preview = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account",
+            name: " New Form ", solution_name: "Dashboard Solution", payload: payload);
+        Assert.IsFalse(preview.IsError == true, Text(preview));
+        Assert.AreEqual("not_executed", Structured(preview).GetProperty("status").GetString());
+        Assert.IsTrue(Structured(preview).GetProperty("validated").GetBoolean());
+        Assert.AreEqual(0, _service.Creates);
+        Assert.IsEmpty(_service.PublishRequests);
+        Assert.IsEmpty(_service.SolutionRequests);
+
+        payload["dry_run"] = false;
+        var result = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "Account",
+            name: " New Form ", solution_name: "Dashboard Solution", payload: payload);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var data = Structured(result);
+        Assert.AreEqual("created", data.GetProperty("status").GetString());
+        Assert.AreEqual(typeName, data.GetProperty("formTypeName").GetString());
+        Assert.IsTrue(data.GetProperty("published").GetBoolean());
+        var id = Guid.Parse(data.GetProperty("formId").GetString()!);
+        var form = _service.Retrieve("systemform", id, new ColumnSet(true));
+        Assert.AreEqual("account", form.GetAttributeValue<string>("objecttypecode"));
+        Assert.AreEqual("New Form", form.GetAttributeValue<string>("name"));
+        Assert.AreEqual(formType, form.GetAttributeValue<OptionSetValue>("type").Value);
+        Assert.AreEqual(1, form.GetAttributeValue<OptionSetValue>("formactivationstate").Value);
+        Assert.AreEqual(ValidFormXml, form.GetAttributeValue<string>("formxml"));
+        Assert.AreEqual(1, _service.Creates);
+        StringAssert.Contains(_service.PublishRequests.Single(), "<entity>account</entity>");
+        Assert.AreEqual(id, _service.SolutionRequests.Single().ComponentId);
+    }
+
+    [TestMethod]
+    [DataRow(0, true, false)]
+    [DataRow(7, true, false)]
+    [DataRow(2, false, true)]
+    [DataRow(6, false, true)]
+    [DataRow(11, false, true)]
+    public async Task Create_PayloadAndServerDryRunPreventAllWrites(int formType, bool payloadDryRun, bool serverDryRun)
+    {
+        var result = await NewUiTool(serverDryRun).InvokeAsync(resource: "form", action: "create",
+            entity_name: formType == 0 ? null : "account", name: "Test Form",
+            payload: new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml, ["dry_run"] = payloadDryRun });
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual("not_executed", Structured(result).GetProperty("status").GetString());
+        Assert.AreEqual(0, _service.Creates);
+        Assert.IsEmpty(_service.PublishRequests);
+        Assert.IsEmpty(_service.SolutionRequests);
+    }
+
+    [TestMethod]
+    [DataRow(true, "created_publish_failed")]
+    [DataRow(false, "created_readback_mismatch")]
+    public async Task Create_PartialResultsReturnIdAndRetryDetectsUnpublishedDuplicate(bool failPublish, string status)
+    {
+        _service.HideCreatedFormsFromPublishedLookup = true;
+        _service.FailPublish = failPublish;
+        var tool = NewUiTool();
+        var payload = new JsonObject { ["form_type"] = 6, ["formxml"] = ValidFormXml, ["dry_run"] = false };
+        var first = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account", name: "Retry Form", payload: payload);
+        Assert.IsTrue(first.IsError == true);
+        Assert.AreEqual(status, Structured(first).GetProperty("status").GetString());
+        Assert.AreEqual(!failPublish, Structured(first).GetProperty("published").GetBoolean());
+
+        var retry = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account", name: "Retry Form", payload: payload);
+        Assert.IsTrue(retry.IsError == true);
+        var duplicate = Structured(retry).GetProperty("details");
+        Assert.AreEqual("already_exists", duplicate.GetProperty("status").GetString());
+        Assert.AreEqual(Structured(first).GetProperty("formId").GetString(), duplicate.GetProperty("formId").GetString());
+        Assert.AreEqual(1, _service.Creates);
+        Assert.HasCount(1, _service.PublishRequests);
+    }
+
+    [TestMethod]
+    [DataRow("""{"form_type":2,"dry_run":"false"}""")]
+    [DataRow("""{"form_type":2,"dry_run":null}""")]
+    [DataRow("""{"form_type":4294967298,"dry_run":false}""")]
+    public async Task Create_RejectsMalformedPayload(string payload)
+    {
+        var args = JsonNode.Parse(payload)!.AsObject();
+        args["formxml"] = ValidFormXml;
+        var result = await NewUiTool().InvokeAsync(resource: "form", action: "create", entity_name: "account",
+            name: "Test Form", payload: args);
+        Assert.IsTrue(result.IsError == true, Text(result));
+        Assert.AreEqual(0, _service.Creates);
+        Assert.IsEmpty(_service.PublishRequests);
     }
 
     [TestMethod]
@@ -2137,6 +2237,8 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
         /// <summary>When true, PublishXmlRequest throws so PublishHelper returns false.</summary>
         public bool FailPublish;
         public bool FailSolution;
+        public bool HideCreatedFormsFromPublishedLookup;
+        private readonly HashSet<Guid> _createdFormIds = [];
         public readonly List<string> PublishRequests = new();
         public readonly List<AddSolutionComponentRequest> SolutionRequests = new();
 
@@ -2149,7 +2251,15 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
         public Guid Create(Entity entity)
         {
             Creates++;
-            return _inner.Create(entity);
+            if (entity.LogicalName == "systemform" && entity.Id == Guid.Empty)
+            {
+                entity.Id = Guid.NewGuid();
+                entity["formid"] = entity.Id;
+            }
+            var id = _inner.Create(entity);
+            if (HideCreatedFormsFromPublishedLookup && entity.LogicalName == "systemform")
+                _createdFormIds.Add(id);
+            return id;
         }
 
         public Entity Retrieve(string entityName, Guid id, ColumnSet columnSet) =>
@@ -2191,6 +2301,11 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
                 resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
                 return resp;
             }
+            if (request is RetrieveUnpublishedMultipleRequest unpublished)
+                return new RetrieveUnpublishedMultipleResponse
+                {
+                    Results = { ["EntityCollection"] = _inner.RetrieveMultiple(unpublished.Query) }
+                };
             if (request is WhoAmIRequest)
             {
                 var resp = new WhoAmIResponse();
@@ -2209,7 +2324,10 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
                     rows.Entities.Add(new Entity("role", Guid.NewGuid()) { ["name"] = role });
                 return rows;
             }
-            return _inner.RetrieveMultiple(query);
+            var response = _inner.RetrieveMultiple(query);
+            if (HideCreatedFormsFromPublishedLookup && query is QueryExpression { EntityName: "systemform" })
+                return new EntityCollection(response.Entities.Where(form => !_createdFormIds.Contains(form.Id)).ToArray());
+            return response;
         }
 
         public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
@@ -2217,5 +2335,18 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
 
         public void Disassociate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
             _inner.Disassociate(entityName, entityId, relationship, relatedEntities);
+    }
+
+    private ManageUiTool NewUiTool(bool dryRun = false) =>
+        new(new FormConnectionResolver(new ConnectionBundle("default", null!, dryRun, null!, _service,
+            null!, null!, null!, null!)));
+
+    private sealed class FormConnectionResolver(ConnectionBundle connection) : IMcpConnectionResolver
+    {
+        public string StartupEnvId => connection.EnvId;
+        public Task<ConnectionBundle> ResolveAsync(string env, CancellationToken cancellationToken) => Task.FromResult(connection);
+        public IReadOnlyList<ConnectionGroupInfo> ListGroups() => [];
+        public IDisposable BeginInvocation() => new Lease();
+        private sealed class Lease : IDisposable { public void Dispose() { } }
     }
 }
