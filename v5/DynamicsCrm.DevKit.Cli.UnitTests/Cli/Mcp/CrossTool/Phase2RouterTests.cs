@@ -683,7 +683,75 @@ public sealed class Phase2RouterTests
         StringAssert.StartsWith(Text(rDry), "[DryRun]");
     }
 
+    [TestMethod]
+    [DataRow("abiz_NotificationAiUrl", null, "abiz_NotificationAiUrl")]
+    [DataRow("NotificationAiUrl", null, "abiz_NotificationAiUrl")]
+    [DataRow("ABIZ_NotificationAiUrl", null, "abiz_NotificationAiUrl")]
+    [DataRow("NotificationAiUrl_V2", " ", "abiz_NotificationAiUrl_V2")]
+    [DataRow(null, "NotificationAiUrl", "abiz_NotificationAiUrl")]
+    [DataRow("IgnoredName", "NotificationAiUrl", "abiz_NotificationAiUrl")]
+    [DataRow(null, null, "abiz_NotificationAIEndpointURL")]
+    [DataRow("", " ", "abiz_NotificationAIEndpointURL")]
+    public async Task ManageAdmin_EnvVarCreate_UsesExpectedSchemaName(string? variableName, string? target, string expectedSchemaName)
+    {
+        var service = NewFakeService();
+        SeedEnvVarSolution(service);
+        var router = new ManageAdminTool(new FakeResolver(service, false, new StubWebApiExecutor()));
+        const string displayName = "Notification AI Endpoint URL";
+        var payload = new JsonObject { ["display_name"] = displayName, ["type"] = "string" };
+        if (variableName is not null)
+            payload["variable_name"] = variableName;
+
+        var result = await router.InvokeAsync(resource: "env_var", action: "create", target: target,
+            solution_name: "abiz_Notification", payload: payload);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), $"Created environment variable '{expectedSchemaName}'");
+        Assert.AreEqual(expectedSchemaName, result.StructuredContent?.GetProperty("variableName").GetString());
+        var definition = service.RetrieveMultiple(new QueryExpression("environmentvariabledefinition")
+        {
+            ColumnSet = new ColumnSet("schemaname", "displayname")
+        }).Entities.Single();
+        Assert.AreEqual(expectedSchemaName, definition.GetAttributeValue<string>("schemaname"));
+        Assert.AreEqual(displayName, definition.GetAttributeValue<string>("displayname"));
+    }
+
+    [TestMethod]
+    [DataRow("Notification-AiUrl", null, "Notification AI Endpoint URL")]
+    [DataRow("NotificationAiUrl\n", null, "Notification AI Endpoint URL")]
+    [DataRow(null, "abiz_NotificatiönAiUrl", "Notification AI Endpoint URL")]
+    [DataRow(null, null, "Notification AI-Endpoint URL")]
+    public async Task ManageAdmin_EnvVarCreate_RejectsInvalidSchemaName(string? variableName, string? target, string displayName)
+    {
+        var service = NewFakeService();
+        SeedEnvVarSolution(service);
+        var router = new ManageAdminTool(new FakeResolver(service, false, new StubWebApiExecutor()));
+
+        var result = await router.InvokeAsync(resource: "env_var", action: "create", target: target,
+            solution_name: "abiz_Notification", payload: new JsonObject
+            {
+                ["variable_name"] = variableName,
+                ["display_name"] = displayName,
+                ["type"] = "string"
+            });
+
+        Assert.IsTrue(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "Invalid schema name");
+        Assert.AreEqual(0, service.RetrieveMultiple(new QueryExpression("environmentvariabledefinition")).Entities.Count);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private static void SeedEnvVarSolution(IOrganizationService service)
+    {
+        var publisherId = service.Create(new Entity("publisher") { ["customizationprefix"] = "abiz" });
+        service.Create(new Entity("solution")
+        {
+            ["uniquename"] = "abiz_Notification",
+            ["friendlyname"] = "Notification",
+            ["publisherid"] = new EntityReference("publisher", publisherId)
+        });
+    }
 
     private static string Text(CallToolResult r) =>
         r.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text ?? string.Empty;
