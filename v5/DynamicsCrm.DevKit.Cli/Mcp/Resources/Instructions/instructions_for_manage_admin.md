@@ -1,4 +1,4 @@
-# Roles, environment variables, solution layers, and publishing with `manage_admin`
+# Roles, environment variables, organization settings, solution layers, and publishing with `manage_admin`
 
 ## Role
 
@@ -55,6 +55,24 @@ Delete
 ```json
 {"resource":"env_var","action":"delete","target":"prefix_ReviewEnabled"}
 ```
+
+## Organization settings
+
+Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
+
+```json
+{"resource":"org_setting","action":"set","target":"is_audit_enabled","payload":{"value":true,"dry_run":true}}
+```
+
+| Setting key | JSON value |
+|---|---|
+| `is_audit_enabled` | Boolean. Controls environment auditing. |
+| `is_user_access_audit_enabled` | Boolean. Enabling requires environment auditing to be enabled. |
+| `quick_find_record_limit_enabled` | Boolean. Controls the Quick Find record limit. |
+| `plugin_trace_log` | String. `"off"`, `"exception"`, or `"all"`. |
+| `max_upload_file_size_bytes` | Integer from 1 to 131072000, in bytes. Applies to attachment and note uploads. |
+
+`set` defaults to dry-run and shows the previous and requested values. Live updates require System Administrator and `dry_run:false`. Server dry-run still takes precedence. Each call updates one setting and verifies it by reading the organization row again. Setting the same value returns `no_changes`.
 
 ## Remove an unmanaged Active layer
 
