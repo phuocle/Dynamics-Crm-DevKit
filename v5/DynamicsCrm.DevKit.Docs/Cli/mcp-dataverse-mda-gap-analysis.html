@@ -350,13 +350,13 @@
 
         <div class="sticky-tally">
           <div class="t-stat">
-            Anh P đang chọn: <strong id="selCount">11 / 18</strong> tính năng &nbsp;|&nbsp;
-            Gồm <strong id="selP0">11 P0</strong>, <strong id="selP1">0 P1</strong>, <strong id="selP2">0 P2</strong> &nbsp;|&nbsp;
+            Anh P đang chọn: <strong id="selCount">9 / 18</strong> tính năng &nbsp;|&nbsp;
+            Gồm <strong id="selP0">9 P0</strong>, <strong id="selP1">0 P1</strong>, <strong id="selP2">0 P2</strong> &nbsp;|&nbsp;
             Số MCP Tools mới phải thêm: <strong id="selNewTools">0 tools (giữ nguyên 14 tools!)</strong>
           </div>
           <div style="display:flex;gap:8px;">
-            <button class="ghost" id="btnP0Only">Chọn mặc định (11 P0)</button>
-            <button class="ghost" id="btnP0P1">Chọn P0 + P1 (17)</button>
+            <button class="ghost" id="btnP0Only">Chọn mặc định (9 P0)</button>
+            <button class="ghost" id="btnP0P1">Chọn P0 + P1 (13)</button>
             <button id="btnCopyPlan">📋 Copy danh sách đã chọn</button>
           </div>
         </div>
@@ -542,7 +542,7 @@ const GAPS = [
   {
     id: 3, prio: "P1", pillar: "MDA", pillarName: "MDA UI & App",
     title: "Custom Pages & MDA Dialogs (canvasapp type=2 / Side-pane / Modal)",
-    checked: false, tier: "T2", targetTool: "inspect_metadata + manage_ui", route: 'inspect_metadata(resource="custom_pages") & manage_ui(resource="custom_page|dialog")',
+    checked: false, skipped: true, tier: "T2", targetTool: "inspect_metadata + manage_ui", route: 'inspect_metadata(resource="custom_pages") & manage_ui(resource="custom_page|dialog")',
     why: "Custom Page là chuẩn thay thế HTML Web Resource trong MDA hiện đại (nhúng SiteMap hoặc gọi từ Command Bar). Hiện chưa inspect được danh sách Custom Pages, liên kết AppComponent hay cấu hình Dialog.",
     apis: "Query canvasapp (canvasapptype=2), appmodulecomponent (ComponentType=300), hỗ trợ gắn vào SiteMap/App."
   },
@@ -558,7 +558,7 @@ const GAPS = [
   {
     id: 5, prio: "P0", pillar: "ALM", pillarName: "Solution & ALM",
     title: "Solution & Publisher Lifecycle (List/Create/Update/Delete Solution, Publisher, Remove Component)",
-    checked: true, tier: "T2", targetTool: "inspect_metadata + manage_admin", route: 'inspect_metadata(resource="solutions|publishers") & manage_admin(resource="solution|publisher")',
+    checked: false, skipped: true, tier: "T2", targetTool: "inspect_metadata + manage_admin", route: 'inspect_metadata(resource="solutions|publishers") & manage_admin(resource="solution|publisher")',
     why: "Hiện tại chỉ có get_solution_components đòi biết sẵn tên 1 solution; KHÔNG liệt kê được toàn bộ solutions/publishers, không tạo được Publisher/Solution mới, không nâng version hay gỡ component bất kỳ khỏi solution.",
     apis: "Query solution/publisher; Create/Update/Delete; RemoveSolutionComponentRequest; AddSolutionComponentRequest (mọi component type)."
   },
