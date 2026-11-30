@@ -1,7 +1,15 @@
-> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
+> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
 
 
 # FormXML Manipulation Rules
+
+## Read Main Form security roles and fallback
+
+```json
+{"resource":"form","action":"get_roles","id":"11111111-1111-1111-1111-111111111111"}
+```
+
+Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors and payload. The read-only action returns the published FormXML configuration. `accessMode` reflects the explicit `DisplayConditions` selector and is `everyone`, `specific_roles`, or `unspecified`. `isFallback` is `true` or `false` when set and `null` when `FallbackForm` is absent. Each assigned role has a `roleId` and a `name` when the role lookup returns one.
 
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
