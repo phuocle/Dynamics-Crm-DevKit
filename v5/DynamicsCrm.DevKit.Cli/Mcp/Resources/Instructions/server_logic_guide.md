@@ -1,9 +1,9 @@
-> **Consolidated MCP Routing:** Read-only inspection → inspect_automation(resource='plugins'|'workflows'|'flows'|'bpfs'|'business_rules'|'messages', entity_name=..., id=..., name=..., status=..., max_records=..., options={...}). Mutations → manage_logic(resource='custom_api'|'function', action=..., name=..., entity_name=..., solution_name=..., payload={...}).
+> **Consolidated MCP Routing:** Read-only inspection → inspect_automation(resource='plugins'|'workflows'|'flows'|'bpfs'|'business_rules'|'messages', entity_name=..., id=..., name=..., status=..., max_records=..., options={...}). Mutations → manage_logic(resource='custom_api'|'function'|'flow'|'workflow'|'business_rule'|'bpf', action=..., name=..., id=..., entity_name=..., solution_name=..., payload={...}).
 
 
 # Server-Side Logic Guide
 
-Reference for automation inspection, Custom APIs, and Power Fx functions.
+Reference for automation inspection and activation, Custom APIs, and Power Fx functions.
 
 ## Tool Overview
 
@@ -28,6 +28,22 @@ These tools support list and detail modes, but their identifiers differ:
 | Detail | Supply the tool's identifier or a supported name match | Details of one item |
 
 An unambiguous top-level `name` can select one result for plugins, workflows, or BPFs. Business rules require `entity_name` in both modes.
+
+## Activate or deactivate automation
+
+Use `manage_logic` with `flow` (solution-aware Cloud Flow), `workflow` (Classic Workflow), `business_rule`, or `bpf`. Pass the definition `workflowid` from `inspect_automation` in top-level `id`. Each call targets one GUID in the selected `env`.
+
+```json
+{"resource":"flow","action":"activate","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+```
+
+```json
+{"resource":"business_rule","action":"deactivate","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+```
+
+`dry_run` defaults to `true`. Preview shows the current and requested state and status reason. Set `dry_run:false` to apply the change, subject to server dry-run and Dataverse permissions. The tool checks the definition's category, rejects suspended processes, and verifies the state and status reason after applying. An already matching state returns `no_changes`.
+
+Activation can enable triggers and can provision the instance table for a BPF. Deactivation changes the definition state. It does not cancel runs already in progress or update existing BPF instances.
 
 ## inspect_automation(resource='plugins')
 
