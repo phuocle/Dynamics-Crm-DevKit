@@ -353,7 +353,7 @@
               <tr><td>10. Kiểm tra kết nối, automation và Trace Log</td><td><ul class="status-list">
                 <li><span data-gap-ref="8"></span> Quản lý Connection References.</li>
                 <li><span data-gap-ref="12"></span> Đọc định nghĩa Flow và bật/tắt automation.</li>
-                <li><span data-gap-ref="17"></span> Cấu hình Plugin Trace Log ở cấp môi trường.</li>
+                <li><span class="pill status" data-status="complete">Đã triển khai</span> Cấu hình Plugin Trace Log ở cấp môi trường qua <code>manage_admin(resource="org_setting")</code>.</li>
               </ul></td><td>#8, #12, #17</td></tr>
               <tr><td>11. Kiểm tra trước khi deploy UAT</td><td><ul class="status-list">
                 <li><span data-gap-ref="6"></span> Kiểm tra dependency theo ba chế độ.</li>
@@ -430,7 +430,7 @@
                   <li><span data-gap-ref="8"></span> #8 <code>connection_reference</code></li>
                   <li><span data-gap-ref="9"></span> #9 <code>field_security</code></li>
                   <li><span data-gap-ref="11"></span> #11 <code>team</code>, <code>business_unit</code>, <code>user</code></li>
-                  <li><span data-gap-ref="17"></span> #17 <code>org_setting</code></li>
+                  <li><span class="pill status" data-status="complete">Đã triển khai</span> #17 <code>org_setting</code> với <code>list</code>, <code>detail</code> và <code>set</code></li>
                   <li><span data-gap-ref="18"></span> #18 <code>duplicate_rule</code>, <code>queue</code></li>
                 </ul></td>
               </tr>
@@ -633,9 +633,9 @@ const GAPS = [
   {
     id: 17, prio: "P1", pillar: "ENT", pillarName: "Multi-Env & Enterprise",
     title: "Org Settings (Bật/tắt Plugin Trace Log, Org Audit, Max Upload Size) & Localized Labels (Đa ngôn ngữ)",
-    checked: false, tier: "T2", targetTool: "manage_admin + manage_schema", route: 'manage_admin(resource="org_setting") & manage_schema(resource="translations")',
-    why: "inspect_diagnostics đọc được Plugin Trace Log. Còn thiếu route cấu hình trace, audit hoặc giới hạn tải tệp ở cấp môi trường, và route đọc/cập nhật nhãn theo LCID.",
-    apis: "Update organization (plugintracelogsetting, isauditenabled, maxuploadfilesize); RetrieveLocLabelsRequest / SetLocLabelsRequest."
+    checked: false, tier: "T2", targetTool: "manage_admin + manage_schema", route: 'manage_admin(resource="org_setting", action="list|detail|set") | manage_schema(resource="translations") (đang chờ)',
+    why: "Org Settings đã hỗ trợ bật/tắt audit, audit truy cập và giới hạn Quick Find, đặt chế độ Plugin Trace Log và giới hạn upload. set mặc định dry-run, kiểm tra kiểu và đọc lại giá trị sau khi ghi. Trên mcp-dev đã xác minh dry-run, bật/tắt Plugin Trace Log và khôi phục giá trị ban đầu qua MCP và SDK. Còn đọc/cập nhật nhãn đa ngôn ngữ theo LCID.",
+    apis: "Đọc và cập nhật từng cột trong organization. Phần nhãn dùng RetrieveLocLabelsRequest / SetLocLabelsRequest."
   },
   {
     id: 18, prio: "P2", pillar: "ENT", pillarName: "Multi-Env & Enterprise",
