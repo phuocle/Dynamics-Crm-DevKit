@@ -29,7 +29,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class ManageFormTool : McpToolBase
     {
         private const int DashboardFormType = 0;
-        private const int SystemFormComponentType = 60;
+        internal const int SystemFormComponentType = 60;
         private const int QuickCreateFormType = (int)DynamicsCrm.DevKit.Shared.FormType.QuickCreate;
         private readonly IOrganizationService _orgService;
         private static XmlSchemaSet _cachedSchemaSet;

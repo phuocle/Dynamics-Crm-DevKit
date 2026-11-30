@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'set_state'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
+> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'set_state'|'delete'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
 
 
 # FormXML Manipulation Rules
@@ -38,6 +38,16 @@ A live update requires System Administrator. It blocks pre-existing unpublished 
 Use the Main Form GUID. To find an inactive form, call `set_order` with the table logical name and omit `form_ids`. Pass `state` as `active` or `inactive`. `dry_run` defaults to `true` and server dry-run always applies. The preview returns `previousState`, `requestedState`, and `isFallback`. Deactivation keeps at least one active Main Form and preserves the last active fallback.
 
 A live change requires System Administrator. The tool blocks protected forms and pre-existing unpublished Main Form XML or state changes on the table. It updates only `formactivationstate` with a row-version check, publishes the table, and verifies the published state and FormXML. Table publishing can include other pending customizations on that table.
+
+## Delete an unmanaged Main Form
+
+```json
+{"resource":"form","action":"delete","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+```
+
+Use the Main Form GUID as the sole selector. Dry-run is the default and shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last Main Forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Main Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
+
+To apply, set `dry_run:false` with System Administrator access and server dry-run disabled. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
 
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.

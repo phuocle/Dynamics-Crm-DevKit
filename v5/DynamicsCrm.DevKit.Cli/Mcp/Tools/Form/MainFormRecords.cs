@@ -17,13 +17,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         internal static int? GetState(Entity form) => form.GetAttributeValue<OptionSetValue>(ActivationState)?.Value;
 
         internal static Dictionary<Guid, Entity> ReadTable(IOrganizationService orgService, string entity,
-            bool unpublished, CancellationToken cancellationToken)
+            bool unpublished, CancellationToken cancellationToken, params string[] additionalColumns)
         {
             var query = new QueryExpression("systemform")
             {
                 ColumnSet = new ColumnSet("name", "type", "formxml", "iscustomizable", ActivationState, "versionnumber"),
                 PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
             };
+            query.ColumnSet.AddColumns(additionalColumns);
             query.Criteria.AddCondition("objecttypecode", ConditionOperator.Equal, entity);
             query.Criteria.AddCondition("type", ConditionOperator.Equal, (int)DynamicsCrm.DevKit.Shared.FormType.Main);
             query.AddOrder("formid", OrderType.Ascending);

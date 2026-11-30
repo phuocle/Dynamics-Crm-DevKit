@@ -25,6 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] FormSetRoleKeys = ["role_ids", "dry_run"];
         private static readonly string[] FormSetOrderKeys = ["form_ids", "dry_run"];
         private static readonly string[] FormSetStateKeys = ["state", "dry_run"];
+        private static readonly string[] FormDeleteKeys = ["dry_run"];
 
         private static readonly string[] ViewKeys =
         [
@@ -62,7 +63,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage Model-Driven App UI artifacts: forms & system dashboards, system/personal views, system charts, and model-driven apps (SiteMap navigation + app components).\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'form': list | detail | navigation_list | get_roles (Main Form GUID, read-only) | set_roles (desired role GUIDs; dry-run by default) | set_order (table logical name and complete ordered Main Form GUID list; dry-run by default) | set_state (Main Form GUID; active/inactive; dry-run by default) | create | update | rename | undo (read docs://instructions_for_formxml & schema://formxml)\n" +
+            "- 'form': list | detail | navigation_list | get_roles (Main Form GUID, read-only) | set_roles (desired role GUIDs; dry-run by default) | set_order (table logical name and complete ordered Main Form GUID list; dry-run by default) | set_state (Main Form GUID; active/inactive; dry-run by default) | delete (unmanaged Main Form GUID; dry-run by default; dependency check and backup) | create | update | rename | undo (read docs://instructions_for_formxml & schema://formxml)\n" +
             "- 'view': list | detail | create | update | rename | set_default | set_state | delete (unmanaged Public View GUID, dependency check, backup) | share | unshare (Personal View GUID, User or Team) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
             "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide for chart examples)\n" +
             "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
@@ -71,11 +72,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             McpServer? server = null,
             [Description("Required: 'form', 'view', 'chart', or 'app'.")] string? resource = null,
             [Description("Action for the selected resource (e.g. 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo').")] string? action = null,
-            [Description("Entity Display or logical name (logical name for form set_order; omit for form get_roles/set_roles/set_state, system dashboard form_type=0, or app list/create).")] string? entity_name = null,
-            [Description("Target GUID: form_id (required for form get_roles/set_roles/set_state), view_id, chart_id, or app GUID.")] string? id = null,
+            [Description("Entity Display or logical name (logical name for form set_order; omit for form get_roles/set_roles/set_state/delete, system dashboard form_type=0, or app list/create).")] string? entity_name = null,
+            [Description("Target GUID: form_id (required for form get_roles/set_roles/set_state/delete), view_id, chart_id, or app GUID.")] string? id = null,
             [Description("Target name or filter: form_name, view_name, chart_name, or app name/unique_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. form: {form_type, include_formxml, formxml, operations}. form get_roles: omit payload. form set_roles: {role_ids (desired GUID array, [] selects Everyone), dry_run (boolean, default true)}. form set_order: {form_ids (complete ordered Main Form GUID array; omit for discovery), dry_run (boolean, default true)}. form set_state: {state ('active' or 'inactive'), dry_run (boolean, default true)}. view: {is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state ('active' or 'inactive' for set_state), publish (boolean for delete), user_id or team_id (one GUID for share/unshare)}. chart: {chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, validate, publish, confirmed}. app: {app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}. app set_roles: {role_ids} (desired GUID array, preserves system roles). app get_roles: omit payload. app get_settings: {setting_name, max_records} (optional). app set_setting: {setting_name, value} (Boolean, Number, or String matching metadata).")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. form: {form_type, include_formxml, formxml, operations}. form get_roles: omit payload. form set_roles: {role_ids (desired GUID array, [] selects Everyone), dry_run (boolean, default true)}. form set_order: {form_ids (complete ordered Main Form GUID array; omit for discovery), dry_run (boolean, default true)}. form set_state: {state ('active' or 'inactive'), dry_run (boolean, default true)}. form delete: {dry_run (boolean, default true)}. view: {is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state ('active' or 'inactive' for set_state), publish (boolean for delete), user_id or team_id (one GUID for share/unshare)}. chart: {chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, validate, publish, confirmed}. app: {app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}. app set_roles: {role_ids} (desired GUID array, preserves system roles). app get_roles: omit payload. app get_settings: {setting_name, max_records} (optional). app set_setting: {setting_name, value} (Boolean, Number, or String matching metadata).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -94,6 +95,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" when normalizedAction == "set_roles" => (FormSetRoleKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "set_order" => (FormSetOrderKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "set_state" => (FormSetStateKeys, "docs://instructions_for_formxml"),
+                "form" when normalizedAction == "delete" => (FormDeleteKeys, "docs://instructions_for_formxml"),
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "share" or "unshare" => (ViewSharingKeys, "docs://instructions_for_views"),
@@ -193,6 +195,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => Task.FromResult(FormState.Set(conn, formId, state == "active",
                         dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+            }
+
+            if (normalizedResource == "form" && normalizedAction == "delete")
+            {
+                if (!Guid.TryParse(id, out var formId) || formId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty Main Form GUID for form delete.",
+                        "Use manage_ui(resource='form', action='set_order', entity_name=<table>) to discover active and inactive forms."));
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Form delete selects by GUID in id. Omit entity_name, name, and solution_name."));
+                var dryRun = p.GetJsonElement("dry_run");
+                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
+
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => FormDelete.RunAsync(conn, formId, dryRun?.ValueKind != JsonValueKind.False,
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "app" && normalizedAction == "set_roles" &&
