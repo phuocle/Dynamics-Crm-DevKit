@@ -453,8 +453,8 @@
               </tr>
               <tr>
                 <td><code>manage_admin</code> <span class="small muted">(RW)</span></td>
-                <td class="small"><code>role</code>, <code>env_var</code>, <code>publish</code></td>
-                <td class="small"><code>solution</code> (+create/delete/remove_component/remove_active_layer #5,#7), <code>publisher</code> (#5), <code>connection_reference</code> (#8), <code>field_security</code> (#9), <code>team</code> / <code>business_unit</code> / <code>user</code> (#11), <code>org_setting</code> (#17), <code>duplicate_rule</code> / <code>queue</code> (#18)</td>
+                <td class="small"><code>role</code>, <code>env_var</code>, <code>publish</code>, <code>solution</code> (<code>remove_active_layer</code> #7)</td>
+                <td class="small"><code>solution</code> (+create/delete/remove_component #5), <code>publisher</code> (#5), <code>connection_reference</code> (#8), <code>field_security</code> (#9), <code>team</code> / <code>business_unit</code> / <code>user</code> (#11), <code>org_setting</code> (#17), <code>duplicate_rule</code> / <code>queue</code> (#18)</td>
                 <td><span class="pill t2">Tầng 2 · Resource</span></td>
               </tr>
               <tr>
@@ -572,9 +572,9 @@ const GAPS = [
   {
     id: 7, prio: "P0", pillar: "ALM", pillarName: "Solution & ALM",
     title: "Solution Layer Stack Inspector & Remove Active (Unmanaged) Layer",
-    checked: true, progress: "Xem Solution Layers và nhận diện Active Layer", tier: "T2", targetTool: "inspect_metadata + manage_admin", route: 'inspect_metadata(resource="component_layers", options={component_type, object_id}) | manage_admin(resource="solution", action="remove_active_layer") (còn lại)',
-    why: "Đã xem được từng layer từ trên xuống theo thứ tự Dataverse, gồm tên solution và cờ Active Layer. Đã đối chiếu trên mcp-dev các trường hợp có và không có lớp unmanaged. Phần gỡ Active Layer còn lại.",
-    apis: "Đọc msdyn_componentlayer theo loại và GUID của component. Kết quả gồm msdyn_order và msdyn_solutionname. RemoveActiveCustomizationsRequest dành cho phần gỡ layer."
+    checked: true, completed: true, tier: "T2", targetTool: "inspect_metadata + manage_admin", route: 'inspect_metadata(resource="component_layers", options={component_type, object_id}) | manage_admin(resource="solution", action="remove_active_layer", target=GUID, payload={component_type, dry_run})',
+    why: "Xem thứ tự layer, tên solution và lớp unmanaged Active. Gỡ layer mặc định là dry-run, hiển thị lớp Active và lớp bên dưới. Chặn gỡ khi Active là lớp duy nhất. Khi gỡ thật, System Administrator cần xác nhận một lần trên form MCP. Trên mcp-dev đã kiểm chứng dry-run, từ chối xác nhận và gỡ lớp Active thứ tự 2 của web resource test. Đọc lại qua MCP và SDK xác nhận lớp managed thứ tự 1, nội dung gốc và mô tả gốc còn nguyên.",
+    apis: "Đọc msdyn_componentlayer theo loại và GUID. Đối chiếu lại layer sau khi xác nhận, gọi SDK RemoveActiveCustomizations rồi kiểm tra Active đã biến mất."
   },
   {
     id: 8, prio: "P0", pillar: "ALM", pillarName: "Solution & ALM",
