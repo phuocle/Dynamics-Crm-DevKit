@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.RegularExpressions;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
@@ -38,7 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(ManageEnvironmentVariableResult)),
         Description(
-            "Manage Dataverse environment variables (definition + current value). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete', 'clear' (mutations — confirm first). CREATE uses the publisher prefix from solution_name directly. 'create' REQUIRES solution_name+display_name+type; schema name = publisher prefix of solution_name + display name (blocks reserved prefix 'new'; rejects if display/schema name exists → use update). Type immutable after create — delete+recreate to change. 'update' with empty value leaves the current value untouched — use 'clear' to remove it. 'clear' removes current value only (definition+default remain). 'delete' is irreversible (no backup). Secret-type values are masked as '(secret)' in all outputs.\n\n" +
+            "Manage Dataverse environment variables (definition + current value). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete', 'clear' (mutations — confirm first). CREATE uses the publisher prefix from solution_name directly. 'create' REQUIRES solution_name+display_name+type. The schema name uses variable_name when supplied and derives the suffix from display_name otherwise. Create blocks reserved prefix 'new' and rejects duplicate display/schema names. Type immutable after create — delete+recreate to change. 'update' with empty value leaves the current value untouched — use 'clear' to remove it. 'clear' removes current value only (definition+default remain). 'delete' is irreversible (no backup). Secret-type values are masked as '(secret)' in all outputs.\n\n" +
             "WHEN TO USE:\n" +
             "- Create or update env vars used by apps, flows, or integrations\n" +
             "- Inspect default/current values; move config between environments via solutions\n\n" +
@@ -47,7 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- inspect_metadata(resource='solution_components') → verify a variable's solution membership")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("'list', 'detail', 'create', 'update', 'delete', 'clear'.")] string action = "",
-            [Description("Display/schema name with prefix (e.g. 'v4_ApiEndpoint'). Required: detail/update/delete/clear. Omit for create (derived from solution).")] string variable_name = "",
+            [Description("Display/schema name with prefix (e.g. 'v4_ApiEndpoint'). Required: detail/update/delete/clear. For create, an optional schema name with or without the solution's publisher prefix.")] string variable_name = "",
             [Description("Display/unique name or GUID. 'list': filter. 'create': REQUIRED (resolves publisher prefix).")] string solution_name = "",
             [Description("List only. Default 50, max 5000.")] int max_records = 50,
             [Description("Human-readable label. Required: create.")] string display_name = "",
@@ -67,7 +68,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public CallToolResult manage_environment_variable(
             [Description("'list', 'detail', 'create', 'update', 'delete', 'clear'.")] string action = "",
-            [Description("Display/schema name with prefix (e.g. 'v4_ApiEndpoint'). Required: detail/update/delete/clear. Omit for create (derived from solution).")] string variable_name = "",
+            [Description("Display/schema name with prefix (e.g. 'v4_ApiEndpoint'). Required: detail/update/delete/clear. For create, an optional schema name with or without the solution's publisher prefix.")] string variable_name = "",
             [Description("Display/unique name or GUID. 'list': filter. 'create': REQUIRED (resolves publisher prefix).")] string solution_name = "",
             [Description("List only. Default 50, max 5000.")] int max_records = 50,
             [Description("Human-readable label. Required: create.")] string display_name = "",
@@ -87,7 +88,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(solution_name, max_records),
                     "detail" => HandleDetail(variable_name),
-                    "create" => HandleCreateAction(display_name, type, default_value, value, description, solution_name),
+                    "create" => HandleCreateAction(variable_name, display_name, type, default_value, value, description, solution_name),
                     "update" => HandleUpdateAction(variable_name, display_name, default_value, value, description),
                     "delete" => HandleDelete(variable_name),
                     "clear" => HandleClear(variable_name),
@@ -100,12 +101,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private CallToolResult HandleCreateAction(string displayName, string type,
+        private CallToolResult HandleCreateAction(string requestedName, string displayName, string type,
             string defaultValue, string currentValue, string description, string solutionName)
         {
             if (string.IsNullOrWhiteSpace(displayName))
                 return Error("display_name is required for 'create'.",
-                    "Provide a human-readable label — the schema name is derived from it.");
+                    "Provide a human-readable label for the environment variable.");
 
             if (string.IsNullOrWhiteSpace(type))
                 return Error("type is required for 'create'.",
@@ -139,8 +140,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"The publisher for solution '{solResult.UniqueName}' uses the reserved prefix 'new'.",
                     "This prefix is Dataverse's default for unconfigured publishers and must not be used. Set a proper customization prefix on the publisher in Power Apps, then retry.");
 
-            var prefix = solResult.Prefix.Trim().ToLowerInvariant();
-            var variableName = $"{prefix}_{displayName.Trim().Replace(" ", "")}";
+            var schemaPrefix = $"{solResult.Prefix.Trim().ToLowerInvariant()}_";
+            var schemaSuffix = requestedName;
+            if (string.IsNullOrWhiteSpace(schemaSuffix))
+                schemaSuffix = displayName.Trim().Replace(" ", "");
+            else if (schemaSuffix.StartsWith(schemaPrefix, StringComparison.OrdinalIgnoreCase))
+                schemaSuffix = schemaSuffix[schemaPrefix.Length..];
+
+            var variableName = schemaPrefix + schemaSuffix;
+            if (!Regex.IsMatch(variableName, @"\A[A-Za-z0-9_]+\z"))
+                return Error($"Invalid schema name '{variableName}'.",
+                    "Use only ASCII letters, digits, and underscores. Provide variable_name explicitly if display_name contains other characters.");
 
             var existingByVariableName = DisplayNameFirstResolver.ResolveEnvironmentVariableDefinition(_orgService, variableName, "manage_admin(resource='env_var')");
             if (existingByVariableName.IsSuccess)

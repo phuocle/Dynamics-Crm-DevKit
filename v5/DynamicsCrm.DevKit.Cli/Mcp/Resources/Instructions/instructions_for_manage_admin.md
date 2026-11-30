@@ -37,10 +37,12 @@ Create
 
 ```json
 {"resource":"env_var","action":"create","solution_name":"MySolution",
- "payload":{"display_name":"Review Enabled","type":"boolean","default_value":"false","value":"true"}}
+ "payload":{"variable_name":"ReviewEnabled","display_name":"Review Feature Enabled","type":"boolean","default_value":"false","value":"true"}}
 ```
 
-`type`: `string`, `number`, `boolean`, `json`, `datasource`, `secret`. Use strings for `default_value` and `value`. The schema name is derived from the solution publisher prefix and display name.
+`type` accepts `string`, `number`, `boolean`, `json`, `datasource`, and `secret`. Use strings for `default_value` and `value`.
+
+On `create`, `payload.variable_name` overrides the schema name derived from `display_name`. You can also supply the name in top-level `target`, which takes precedence when both are set. The tool adds the solution publisher prefix followed by `_` when missing, checks for an existing prefix case-insensitively, and preserves the exact casing of the name after the prefix. Schema names may contain only ASCII letters, digits, and underscores. When both inputs are omitted or blank, the tool derives the schema name from the publisher prefix and `display_name` with spaces removed. `display_name` remains required.
 
 Update
 
