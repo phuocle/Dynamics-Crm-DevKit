@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
@@ -95,6 +96,134 @@ public sealed class Phase2RouterTests
             payload: new JsonObject { ["role_ids"] = new JsonArray() });
         Assert.IsTrue(wrongAction.IsError == true);
         StringAssert.Contains(Text(wrongAction), "docs://instructions_for_manage_app");
+    }
+
+    [TestMethod]
+    public async Task ManageUi_FormGetRolesReadsPublishedMainFormAndPreservesUnresolvedRoleIds()
+    {
+        using var fake = new Infrastructure.FakeSdkClient();
+        var formId = Guid.NewGuid();
+        var assignedRole = Guid.NewGuid();
+        var unresolvedRole = Guid.NewGuid();
+        var queries = new List<string>();
+        fake.OnExecute = _ => throw new AssertFailedException("Form get_roles should only query systemform and role.");
+        fake.OnRetrieveMultiple = query =>
+        {
+            var request = (QueryExpression)query;
+            queries.Add(request.EntityName);
+            var condition = request.Criteria.Conditions.Single();
+            if (request.EntityName == "systemform")
+            {
+                Assert.AreEqual("formid", condition.AttributeName);
+                Assert.AreEqual(ConditionOperator.Equal, condition.Operator);
+                Assert.AreEqual(formId, condition.Values.Single());
+                var form = new Entity("systemform", formId)
+                {
+                    ["type"] = new OptionSetValue(2),
+                    ["name"] = "Test Main Form",
+                    ["objecttypecode"] = "account",
+                    ["formxml"] = $"""
+                    <form xmlns="urn:devkit:form">
+                      <DisplayConditions FallbackForm="1">
+                        <Role Id="{assignedRole:B}" /><Role Id="{unresolvedRole:D}" /><Role Id="{assignedRole:D}" />
+                      </DisplayConditions>
+                    </form>
+                    """
+                };
+                return new EntityCollection([form]);
+            }
+            Assert.AreEqual("role", request.EntityName);
+            Assert.AreEqual("roleid", condition.AttributeName);
+            Assert.AreEqual(ConditionOperator.In, condition.Operator);
+            CollectionAssert.AreEquivalent(new[] { assignedRole, unresolvedRole }, condition.Values.Cast<Guid>().ToArray());
+            return new EntityCollection([new Entity("role", assignedRole) { ["name"] = "Review Team" }]);
+        };
+        var tool = new ManageUiTool(new FakeResolver(fake.Client, true, new StubWebApiExecutor()));
+        var result = await tool.InvokeAsync(resource: " FORM ", action: " GET_ROLES ", id: formId.ToString("B"));
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        CollectionAssert.AreEqual(new[] { "systemform", "role" }, queries);
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual(formId, output.GetProperty("formId").GetGuid());
+        Assert.AreEqual("Test Main Form", output.GetProperty("formName").GetString());
+        Assert.AreEqual("account", output.GetProperty("entity").GetString());
+        Assert.IsTrue(output.GetProperty("isFallback").GetBoolean());
+        Assert.AreEqual("specific_roles", output.GetProperty("accessMode").GetString());
+        Assert.IsFalse(output.TryGetProperty("formXml", out _));
+        var roles = output.GetProperty("roles").EnumerateArray().ToDictionary(role => role.GetProperty("roleId").GetGuid());
+        Assert.AreEqual(2, roles.Count);
+        Assert.AreEqual("Review Team", roles[assignedRole].GetProperty("name").GetString());
+        Assert.AreEqual(JsonValueKind.Null, roles[unresolvedRole].GetProperty("name").ValueKind);
+    }
+
+    [TestMethod]
+    [DataRow("<form><DisplayConditions FallbackForm='false'><Everyone /></DisplayConditions></form>", "everyone", false)]
+    [DataRow("<form><DisplayConditions FallbackForm='true' /></form>", "unspecified", true)]
+    [DataRow("<form><DisplayConditions><Everyone /></DisplayConditions></form>", "everyone", null)]
+    [DataRow("<form />", "unspecified", null)]
+    public async Task ManageUi_FormGetRolesDistinguishesExplicitAndUnsetSettings(string xml, string mode, bool? isFallback)
+    {
+        using var fake = new Infrastructure.FakeSdkClient();
+        var formId = Guid.NewGuid();
+        fake.OnRetrieveMultiple = query =>
+        {
+            Assert.AreEqual("systemform", ((QueryExpression)query).EntityName);
+            return new EntityCollection([new Entity("systemform", formId) { ["type"] = new OptionSetValue(2), ["formxml"] = xml }]);
+        };
+        var tool = new ManageUiTool(new FakeResolver(fake.Client, false, new StubWebApiExecutor()));
+        var result = await tool.InvokeAsync(resource: "form", action: "get_roles", id: formId.ToString());
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual(mode, output.GetProperty("accessMode").GetString());
+        var fallback = output.GetProperty("isFallback");
+        Assert.AreEqual(isFallback, fallback.ValueKind == JsonValueKind.Null ? (bool?)null : fallback.GetBoolean());
+        Assert.AreEqual(0, output.GetProperty("roles").GetArrayLength());
+    }
+
+    [TestMethod]
+    [DataRow(-1, null, "No system form found")]
+    [DataRow(7, "<form />", "not a Main Form")]
+    [DataRow(0, "<form />", "not a Main Form")]
+    [DataRow(2, null, "no FormXML")]
+    [DataRow(2, "<form>", "FormXML for Main Form")]
+    [DataRow(2, "<form><DisplayConditions FallbackForm='invalid' /></form>", "FallbackForm Boolean")]
+    [DataRow(2, "<form><DisplayConditions><Role Id='invalid' /></DisplayConditions></form>", "invalid security role GUID")]
+    [DataRow(2, "<form><DisplayConditions /><DisplayConditions /></form>", "multiple DisplayConditions")]
+    public async Task ManageUi_FormGetRolesRejectsIneligibleFormsAndInvalidMetadata(int formType, string? xml, string expected)
+    {
+        using var fake = new Infrastructure.FakeSdkClient();
+        var formId = Guid.NewGuid();
+        fake.OnRetrieveMultiple = query =>
+        {
+            Assert.AreEqual("systemform", ((QueryExpression)query).EntityName);
+            return formType < 0 ? new EntityCollection() : new EntityCollection([
+                new Entity("systemform", formId) { ["type"] = new OptionSetValue(formType), ["formxml"] = xml }
+            ]);
+        };
+        var tool = new ManageUiTool(new FakeResolver(fake.Client, false, new StubWebApiExecutor()));
+        var result = await tool.InvokeAsync(resource: "form", action: "get_roles", id: formId.ToString());
+        Assert.IsTrue(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), expected);
+    }
+
+    [TestMethod]
+    public async Task ManageUi_FormGetRolesRejectsOtherSelectorsAndRequiresGuidBeforeConnecting()
+    {
+        var tool = new ManageUiTool(null!);
+        foreach (var id in new[] { null, "Main Form", Guid.Empty.ToString() })
+        {
+            var missing = await tool.InvokeAsync(resource: "form", action: "get_roles", id: id);
+            Assert.IsTrue(missing.IsError == true);
+            StringAssert.Contains(Text(missing), "Main Form GUID");
+        }
+        var validId = Guid.NewGuid().ToString();
+        var alternative = await tool.InvokeAsync(resource: "form", action: "get_roles", id: validId, name: "Another Main Form");
+        Assert.IsTrue(alternative.IsError == true);
+        StringAssert.Contains(Text(alternative), "uses id only");
+        var unused = await tool.InvokeAsync(resource: "form", action: "get_roles", id: validId,
+            payload: new JsonObject { ["form_type"] = 2 });
+        Assert.IsTrue(unused.IsError == true);
+        StringAssert.Contains(Text(unused), "docs://instructions_for_formxml");
     }
 
     private static readonly string[] Phase1RoToolNames =
