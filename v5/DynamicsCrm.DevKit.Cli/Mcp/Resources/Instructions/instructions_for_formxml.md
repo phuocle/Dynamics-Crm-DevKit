@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
+> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
 
 
 # FormXML Manipulation Rules
@@ -11,9 +11,17 @@
 
 Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors and payload. The read-only action returns the published FormXML configuration. `accessMode` reflects the explicit `DisplayConditions` selector and is `everyone`, `specific_roles`, or `unspecified`. `isFallback` is `true` or `false` when set and `null` when `FallbackForm` is absent. Each assigned role has a `roleId` and a `name` when the role lookup returns one.
 
+## Set Main Form security roles
+
+```json
+{"resource":"form","action":"set_roles","id":"11111111-1111-1111-1111-111111111111","payload":{"role_ids":["22222222-2222-2222-2222-222222222222"],"dry_run":true}}
+```
+
+Pass the complete desired list of role GUIDs from `manage_admin(resource='role', action='list')`. An explicit empty array selects `Everyone`. Check `rolesAdded`, `rolesRemoved` and the desired access mode. `dry_run` defaults to `true`, and server-level dry-run also previews only. A live update requires System Administrator. The tool preserves the form's fallback and order, blocks existing unpublished FormXML changes, and returns `backupPath` after saving the original FormXML. It publishes the selected table and verifies the published role configuration. Table publishing can include other pending customizations on that table.
+
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
-- `manage_ui(resource='form')` automatically saves the current FormXML before update, rename, or undo and returns `backupPath`. Keep that path for rollback.
+- `manage_ui(resource='form')` automatically saves the current FormXML before update, rename, set_roles, or undo and returns `backupPath`. Keep that path for rollback.
 - Backup file naming (manage_ui(resource='form') update/rename/pre_undo auto-backup): {form_id:N}-{yyyyMMddHHmmss}-{action}.formxml.json
   Example: 8448b78f8f42e61180ff001dd8a1c3f9-20260329180000-update.formxml.json
 - Backup location: {working_directory}/.devkit/{envId}/form/{entity}/

@@ -1186,14 +1186,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private string SaveBackup(string entityName, Guid formId, string formName, string currentFormXml, string action = "update")
         {
-            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "form", entityName ?? "dashboard");
-            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
-
             var prettyXml = PrettyPrintXml(currentFormXml);
             var singleLineXml = prettyXml
                 .Replace("\r\n", "").Replace("\n", "").Replace("\r", "");
             singleLineXml = System.Text.RegularExpressions.Regex.Replace(singleLineXml, @">\s+<", "><");
+            return WriteBackup(_workspaceFolder, _envFolder, entityName, formId, formName, singleLineXml, action);
+        }
 
+        internal static string WriteBackup(string workspaceFolder, string envFolder, string entityName,
+            Guid formId, string formName, string formXml, string action)
+        {
+            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "form", entityName ?? "dashboard");
+            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
             var backupData = new FormBackup
             {
                 Entity = entityName,
@@ -1201,7 +1205,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FormName = formName,
                 Timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
                 TimestampUtc = DateTime.UtcNow.ToString("O"),
-                FormXml = singleLineXml
+                FormXml = formXml
             };
 
             var json = JsonSerializer.Serialize(backupData, new JsonSerializerOptions
@@ -1213,7 +1217,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, formId, $"{safeAction}.formxml.json", json);
         }
 
-        private static (List<string> Errors, List<string> Warnings) ValidateFormXml(string formXml, bool requireFormRoot = false, bool dashboard = false)
+        internal static (List<string> Errors, List<string> Warnings) ValidateFormXml(string formXml, bool requireFormRoot = false, bool dashboard = false)
         {
             var errors = new List<string>();
             var warnings = new List<string>();
