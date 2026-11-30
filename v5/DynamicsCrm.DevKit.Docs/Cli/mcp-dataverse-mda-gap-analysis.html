@@ -377,7 +377,7 @@
               <tr><td>1. Tạo Publisher &amp; Unmanaged Solution mới</td><td><span class="pill p0">❌ KHỰNG</span> — Không có tool tạo Publisher/Solution; phải mở portal tạo tay trước</td><td><strong>#5</strong> Solution &amp; Publisher</td></tr>
               <tr><td>2. Tạo Table, Column, Formula, Autonumber, Relationship, Choice</td><td><span class="pill t1">✅ MẠNH</span> — Nhưng thiếu bật <code>ChangeTracking</code>/<code>Notes</code>/<code>Activities</code>, Composite Key &amp; <code>delete</code> khi tạo nhầm</td><td><strong>#14</strong> Schema Completeness</td></tr>
               <tr><td>3. Tạo/chỉnh Main Form, Quick Create, Quick View, Card Form</td><td><span class="pill p1">⚠️ THIẾU 1 PHẦN</span> — Chỉ tạo mới được QuickCreate (7) &amp; Dashboard (0); chưa tạo/clone Main/QuickView/Card</td><td><strong>#2</strong> Form Lifecycle</td></tr>
-              <tr><td>4. Phân quyền Form theo Role (Manager thấy Form A, Sales thấy Form B) &amp; đặt Form Order</td><td><span class="pill p1">⚠️ THIẾU 1 PHẦN</span> — Đã xem role và fallback của Main Form bằng <code>get_roles</code>. Còn <code>set_roles</code> và <code>set_order</code>.</td><td><strong>#2</strong> Form Roles &amp; Order</td></tr>
+              <tr><td>4. Phân quyền Form theo Role (Manager thấy Form A, Sales thấy Form B) &amp; đặt Form Order</td><td><span class="pill p1">⚠️ THIẾU 1 PHẦN</span> — Đã xem và đặt role cho Main Form bằng <code>get_roles</code>/<code>set_roles</code>. Còn <code>set_order</code>.</td><td><strong>#2</strong> Form Roles &amp; Order</td></tr>
               <tr><td>5. Tạo System Views, Quick Find, Charts, Web Resources, Classic Ribbon / Command Bar</td><td><span class="pill t1">✅ RẤT MẠNH</span> — Đã bật/tắt Public View, xóa Public View và System Chart, chia sẻ và gỡ chia sẻ Personal View cho User/Team.</td><td><strong>#4</strong> View/Chart Lifecycle</td></tr>
               <tr><td>6. Tạo MDA App, thêm Components, dựng SiteMap Navigation</td><td><span class="pill t1">✅ RẤT MẠNH</span> — <code>manage_app</code> làm rất tốt</td><td>—</td></tr>
               <tr><td>7. Gán Security Roles cho MDA App &amp; bật App Settings (New Look, In-App Notifications, Async Save...)</td><td><span class="pill zero">✅ Hoàn tất</span> — Có get_roles/set_roles và get_settings/set_setting, hỗ trợ dry-run, kiểm tra kiểu và phạm vi override của setting.</td><td><strong>#1</strong> App Roles &amp; Settings</td></tr>
@@ -447,8 +447,8 @@
               </tr>
               <tr>
                 <td><code>manage_ui</code> <span class="small muted">(RW)</span></td>
-                <td class="small"><code>form</code> (<code>get_roles</code> #2), <code>view</code>, <code>chart</code>, <code>app</code> (đã có Roles và Settings #1)</td>
-                <td class="small"><code>form</code> (+create Main/QV/Card, set_roles, order, state, delete #2); <code>view</code>/<code>chart</code> (+state/delete/share #4); thêm <code>custom_page</code>, <code>dialog</code> (#3)</td>
+                <td class="small"><code>form</code> (<code>get_roles</code>/<code>set_roles</code> #2), <code>view</code>, <code>chart</code>, <code>app</code> (đã có Roles và Settings #1)</td>
+                <td class="small"><code>form</code> (+create Main/QV/Card, order, state, delete #2); <code>view</code>/<code>chart</code> (+state/delete/share #4); thêm <code>custom_page</code>, <code>dialog</code> (#3)</td>
                 <td><span class="pill t1">Tầng 1</span> + <span class="pill t2">Tầng 2</span></td>
               </tr>
               <tr>
@@ -535,9 +535,9 @@ const GAPS = [
   {
     id: 2, prio: "P0", pillar: "MDA", pillarName: "MDA UI & App",
     title: "Form Security Roles, Form Order, State/Delete & Tạo Main / QuickView / Card Form",
-    checked: true, progress: "Đọc Security Roles và fallback của Main Form", tier: "T1", targetTool: "manage_ui", route: 'resource="form", action="get_roles", id=GUID | create(2|6|7|11), set_roles, set_order, set_state, delete (còn lại)',
-    why: "get_roles đọc cấu hình role đã publish theo GUID của Main Form. Đã đối chiếu trên mcp-dev các trường hợp có role cụ thể, Everyone và cấu hình chưa khai báo. Phần còn lại gồm gán role, sắp thứ tự, bật/tắt, xóa và tạo Main, QuickView hoặc Card Form.",
-    apis: "Đọc DisplayConditions của systemform.formxml và tìm tên role theo GUID. Trả null khi thiếu FallbackForm. Phần đổi trạng thái và xóa dự kiến dùng formactivationstate và kiểm tra dependency."
+    checked: true, progress: "Xem và đặt Security Roles cho Main Form", tier: "T1", targetTool: "manage_ui", route: 'resource="form", action="get_roles|set_roles", id=GUID, payload={role_ids, dry_run} cho set_roles | create(2|6|7|11), set_order, set_state, delete (còn lại)',
+    why: "get_roles đọc cấu hình role đã publish. set_roles mặc định dry-run và hiển thị role thêm/gỡ, giữ fallback và thứ tự. Đã kiểm chứng dry-run, lưu thật, đọc lại và khôi phục role ban đầu trên Main Form thử nghiệm ở mcp-dev. Còn sắp thứ tự, bật/tắt, xóa và tạo Main, QuickView hoặc Card Form.",
+    apis: "Đọc DisplayConditions của systemform.formxml và tìm tên role theo GUID. set_roles sao lưu FormXML, kiểm tra row version trước khi lưu, publish bảng và xác minh lại role, fallback và thứ tự."
   },
   {
     id: 3, prio: "P1", pillar: "MDA", pillarName: "MDA UI & App",
