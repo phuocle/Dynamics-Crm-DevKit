@@ -352,7 +352,8 @@
               <tr><td>9. Bật Column Security và gán quyền</td><td><span data-gap-ref="9"></span> Đã bật được <code>is_secured</code>. Còn quản lý Field Security Profiles và quyền từng cột.</td><td>#9</td></tr>
               <tr><td>10. Kiểm tra kết nối, automation và Trace Log</td><td><ul class="status-list">
                 <li><span data-gap-ref="8"></span> Quản lý Connection References.</li>
-                <li><span data-gap-ref="12"></span> Đọc định nghĩa Flow và bật/tắt automation.</li>
+                <li><span class="pill status" data-status="complete">Đã triển khai</span> Bật/tắt Cloud Flow, Classic Workflow, Business Rule và BPF.</li>
+                <li><span data-gap-ref="12"></span> Đọc định nghĩa Cloud Flow.</li>
                 <li><span class="pill status" data-status="complete">Đã triển khai</span> Cấu hình Plugin Trace Log ở cấp môi trường qua <code>manage_admin(resource="org_setting")</code>.</li>
               </ul></td><td>#8, #12, #17</td></tr>
               <tr><td>11. Kiểm tra trước khi deploy UAT</td><td><ul class="status-list">
@@ -444,9 +445,9 @@
               </tr>
               <tr>
                 <td><code>manage_logic</code> <span class="small muted">(RW)</span></td>
-                <td class="small"><code>custom_api</code>, <code>function</code></td>
+                <td class="small"><code>custom_api</code>, <code>function</code>, <code>flow</code>, <code>workflow</code>, <code>business_rule</code>, <code>bpf</code></td>
                 <td class="small"><ul class="status-list">
-                  <li><span data-gap-ref="12"></span> #12 Bật/tắt Flow, Workflow, Business Rule, BPF</li>
+                  <li><span class="pill status" data-status="complete">Đã triển khai</span> #12 <code>activate</code>/<code>deactivate</code> theo GUID, mặc định dry-run.</li>
                   <li><span data-gap-ref="13"></span> #13 <code>plugin_step</code>, <code>service_endpoint</code></li>
                 </ul></td>
               </tr>
@@ -594,9 +595,9 @@ const GAPS = [
   {
     id: 12, prio: "P0", pillar: "AUTO", pillarName: "Automation & Plugin",
     title: "Cloud Flow Definition Parser (clientdata) & Bật/Tắt Flow, Classic Workflow, Business Rule, BPF",
-    checked: true, tier: "T1", targetTool: "inspect_automation + manage_logic", route: 'inspect_automation(resource="flows", options={include_definition:true}) & manage_logic(resource="flow|workflow|business_rule|bpf", action="activate|deactivate")',
-    why: "inspect_automation đã liệt kê Cloud Flow. Còn thiếu đọc định nghĩa từ workflow.clientdata và route bật/tắt Cloud Flow, Classic Workflow, Business Rule và BPF.",
-    apis: "Parse JSON workflow.clientdata (trigger, actions, connectionReferences, envVars); SetStateRequest / Update statecode+statuscode an toàn."
+    checked: true, tier: "T1", targetTool: "manage_logic + inspect_automation", route: 'manage_logic(resource="flow|workflow|business_rule|bpf", action="activate|deactivate", id=GUID, payload={dry_run}) | inspect_automation(resource="flows", options={include_definition:true}) (đang chờ)',
+    why: "Đã triển khai bật/tắt Cloud Flow, Classic Workflow, Business Rule và BPF theo GUID của bản định nghĩa. Đã xác minh dry-run giữ nguyên trạng thái và bật/tắt thành công cả bốn loại trên mcp-dev qua MCP và SDK. Phần đọc định nghĩa Cloud Flow vẫn đang chờ.",
+    apis: "Cập nhật statecode và statuscode của workflow với kiểm tra row version, sau đó đọc lại cả hai giá trị. Phần còn lại đọc JSON từ workflow.clientdata."
   },
   {
     id: 13, prio: "P1", pillar: "AUTO", pillarName: "Automation & Plugin",
