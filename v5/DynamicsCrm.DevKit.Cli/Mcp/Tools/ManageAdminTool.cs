@@ -1,9 +1,12 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
 using System.ComponentModel;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,9 +33,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "include_global_optionset", "include_sitemap", "appmodules"
         ];
 
+        private static readonly string[] RemoveActiveLayerKeys = ["component_type", "dry_run"];
+
         [McpServerTool(
             Name = "manage_admin",
-            Title = "Manage Dataverse security roles, environment variables, and publish customizations",
+            Title = "Manage Dataverse security roles, environment variables, solution layers, and publishing",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,
@@ -43,38 +48,62 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES & ACTIONS:\n" +
             "- 'role': list | detail | user | assign | unassign | create | update | delete | copy | restore\n" +
             "- 'env_var': list | detail | create | update | delete | clear\n" +
-            "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
+            "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n" +
+            "- 'solution': remove_active_layer — preview the unmanaged Active layer by component GUID and type, and require one interactive MCP confirmation to remove it\n\n" +
             "Read docs://instructions_for_manage_admin for payload examples. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'role', 'env_var', or 'publish'.")] string? resource = null,
-            [Description("Action: role='list'|'detail'|'user'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; publish='publish' (default).")] string? action = null,
-            [Description("Primary target: role GUID (or name for role detail), variable_name for env_var, or comma-separated entities for publish (empty with no payload targets = PublishAll).")] string? target = null,
+            [Description("Required: 'role', 'env_var', 'publish', or 'solution'.")] string? resource = null,
+            [Description("Action: role='list'|'detail'|'user'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; publish='publish' (default); solution='remove_active_layer'.")] string? action = null,
+            [Description("Primary target: role GUID (or name for role detail), variable_name for env_var, comma-separated entities for publish (empty with no payload targets = PublishAll), or component object GUID for solution remove_active_layer.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. role: {user_id, team_id, role_id, role_name, business_unit_id, privileges, backup_path, max_records}. env_var: {variable_name, display_name, type, default_value, value, description, max_records}. publish: {entities, optionset_names, include_ribbons, dashboards, webresources, include_global_optionset, include_sitemap, appmodules}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. role: {user_id, team_id, role_id, role_name, business_unit_id, privileges, backup_path, max_records}. env_var: {variable_name, display_name, type, default_value, value, description, max_records}. publish: {entities, optionset_names, include_ribbons, dashboards, webresources, include_global_optionset, include_sitemap, appmodules}. solution remove_active_layer: {component_type (positive integer), dry_run (boolean, default true)}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'env_var', 'publish'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'env_var', 'publish', 'solution'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "env_var" or "publish"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'env_var', 'publish'."));
+            if (normalizedResource is not ("role" or "env_var" or "publish" or "solution"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'env_var', 'publish', 'solution'."));
 
             var p = McpPayload.From(payload);
             var allowedKeys = normalizedResource switch
             {
                 "role" => RoleKeys,
                 "env_var" => EnvVarKeys,
+                "solution" => RemoveActiveLayerKeys,
                 _ => PublishKeys
             };
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})");
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})",
+                normalizedResource == "solution" ? "docs://instructions_for_manage_admin" : null);
             if (keyError != null)
                 return Task.FromResult(keyError);
 
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
+            if (normalizedResource == "solution")
+            {
+                if (normalizedAction != "remove_active_layer")
+                    return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
+                        "Valid action: 'remove_active_layer'."));
+                if (!string.IsNullOrWhiteSpace(solution_name) || !string.IsNullOrWhiteSpace(entity_name))
+                    return Task.FromResult(Error("Select the component with target and payload.component_type for remove_active_layer."));
+                if (!Guid.TryParse(target, out var objectId) || objectId == Guid.Empty)
+                    return Task.FromResult(Error("target must be a non-empty component object GUID for remove_active_layer.",
+                        "Use the objectId from inspect_metadata(resource='component_layers' or 'solution_components')."));
+                if (p.GetJsonElement("component_type") is not { ValueKind: JsonValueKind.Number } type ||
+                    !type.TryGetInt32(out var componentType) || componentType <= 0)
+                    return Task.FromResult(Error("payload.component_type must be a positive 32-bit integer."));
+                var dryRun = p.GetJsonElement("dry_run");
+                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
+
+                return McpToolInvocation.InvokeAsync(connections, env, conn => ActiveLayerRemoval.RunAsync(conn, componentType, objectId,
+                    dryRun?.ValueKind != JsonValueKind.False, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
             if (normalizedResource == "publish" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "publish")
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'publish'.", "Valid action: 'publish' (or omit action)."));
 

@@ -17,40 +17,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
         {
             try
             {
-                var definitions = componentType >= SolutionComponentDefinitions.FirstDynamicComponentType
-                    ? SolutionComponentDefinitions.Get(orgService)
-                    : null;
-                // The layer provider expects AppModule for model-driven apps (component type 80).
-                var layerComponentName = componentType == 80
-                    ? "AppModule"
-                    : GetSolutionComponentsTool.GetComponentApiName(componentType, definitions);
-
-                var query = new QueryExpression("msdyn_componentlayer")
-                {
-                    ColumnSet = new ColumnSet("msdyn_order", "msdyn_solutionname"),
-                    PageInfo = new PagingInfo { Count = 500, PageNumber = 1 }
-                };
-                query.Criteria.AddCondition("msdyn_solutioncomponentname", ConditionOperator.Equal, layerComponentName);
-                query.Criteria.AddCondition("msdyn_componentid", ConditionOperator.Equal, objectId.ToString("D"));
-
-                var layers = new List<SolutionLayer>();
-                EntityCollection page;
-                do
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    page = orgService.RetrieveMultiple(query);
-                    foreach (var row in page.Entities)
-                    {
-                        var solutionName = row.GetAttributeValue<string>("msdyn_solutionname");
-                        layers.Add(new SolutionLayer(row.GetAttributeValue<int?>("msdyn_order"), solutionName,
-                            string.Equals(solutionName, "Active", StringComparison.OrdinalIgnoreCase)));
-                    }
-
-                    query.PageInfo.PageNumber++;
-                    query.PageInfo.PagingCookie = page.PagingCookie;
-                } while (page.MoreRecords);
-
-                var stack = layers.OrderByDescending(layer => layer.order).ToArray();
+                var layerComponentName = GetLayerComponentName(orgService, componentType);
+                var stack = ReadLayers(orgService, layerComponentName, objectId, cancellationToken).Select(DescribeLayer).ToArray();
                 var hasActiveLayer = stack.Any(layer => layer.isActiveLayer);
                 return McpToolResults.Success(
                     $"Found {stack.Length} solution layer(s) for component {objectId:D} (type {componentType}).",
@@ -62,6 +30,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
             }
         }
 
-        private sealed record SolutionLayer(int? order, string? solutionName, bool isActiveLayer);
+        internal static string GetLayerComponentName(IOrganizationService orgService, int componentType)
+        {
+            var definitions = componentType >= SolutionComponentDefinitions.FirstDynamicComponentType
+                ? SolutionComponentDefinitions.Get(orgService)
+                : null;
+            // The layer provider expects AppModule for model-driven apps (component type 80).
+            return componentType == 80 ? "AppModule" : GetSolutionComponentsTool.GetComponentApiName(componentType, definitions);
+        }
+
+        internal static Entity[] ReadLayers(IOrganizationService orgService, string layerComponentName, Guid objectId,
+            CancellationToken cancellationToken, bool includeDetails = false)
+        {
+            var query = new QueryExpression("msdyn_componentlayer")
+            {
+                ColumnSet = new ColumnSet("msdyn_order", "msdyn_solutionname"),
+                PageInfo = new PagingInfo { Count = 500, PageNumber = 1 }
+            };
+            if (includeDetails)
+                query.ColumnSet.AddColumns("msdyn_name", "msdyn_overwritetime", "msdyn_solutionversion", "msdyn_changes", "msdyn_componentjson");
+            query.Criteria.AddCondition("msdyn_solutioncomponentname", ConditionOperator.Equal, layerComponentName);
+            query.Criteria.AddCondition("msdyn_componentid", ConditionOperator.Equal, objectId.ToString("D"));
+
+            var layers = new List<Entity>();
+            EntityCollection page;
+            do
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                page = orgService.RetrieveMultiple(query);
+                layers.AddRange(page.Entities);
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = page.PagingCookie;
+            } while (page.MoreRecords);
+            return layers.OrderByDescending(layer => layer.GetAttributeValue<int?>("msdyn_order")).ToArray();
+        }
+
+        internal static SolutionLayer DescribeLayer(Entity row)
+        {
+            var solutionName = row.GetAttributeValue<string>("msdyn_solutionname");
+            return new(row.GetAttributeValue<int?>("msdyn_order"), solutionName,
+                string.Equals(solutionName, "Active", StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal sealed record SolutionLayer(int? order, string? solutionName, bool isActiveLayer);
     }
 }

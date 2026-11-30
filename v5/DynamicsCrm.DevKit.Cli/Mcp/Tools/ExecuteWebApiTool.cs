@@ -249,6 +249,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly (string UrlPattern, string RedirectTool, string Reason)[] BlockedEndpoints =
         [
+            ("msdyn_componentlayers", "manage_admin(resource='solution', action='remove_active_layer')", "Solution layer writes require interactive user confirmation."),
             ("systemforms(", "manage_ui(resource='form') or manage_ui(resource='form', operations)",
                 "FormXML defines the UI layout for ALL users. A malformed FormXML breaks the entire entity form with no undo."),
             ("savedqueries(", "manage_ui(resource='view')",
@@ -371,6 +372,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly (string UrlPattern, string RedirectTool, string Reason)[] BlockedPostEndpoints =
         [
+            ("removeactivecustomization", "manage_admin(resource='solution', action='remove_active_layer')", "Active layer removal requires interactive user confirmation."),
             ("bulkdelete", "manage_data(resource='bulk', action='delete')", "Bulk delete requires interactive user confirmation."),
             ("deletemultiple", "manage_data(resource='bulk', action='delete')", "Bulk delete requires interactive user confirmation."),
             ("importsolution", null, "Solution imports can change protected table metadata."),

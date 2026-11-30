@@ -30,11 +30,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             JsonElement? recordIds, JsonElement? importSequenceNumber, JsonElement? preview, CancellationToken cancellationToken,
             int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism)
         {
-            var capability = server?.ClientCapabilities?.Elicitation;
-            // An empty capability object is the original form-only protocol representation.
-            var supportsForm = capability != null && (capability.Form != null || capability.Url == null);
             return RunAsync(connection, entityName, recordIds, importSequenceNumber, preview,
-                supportsForm ? async (request, token) => await server!.ElicitAsync(request, token).ConfigureAwait(false) : null,
+                InteractiveConfirmation.FormHandler(server),
                 cancellationToken, batchSize, maxParallelism);
         }
 
@@ -155,35 +152,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
                     return McpToolResults.Error("Bulk delete requires an identifiable environment and interactive MCP form confirmation.", ConfirmationHint);
 
-                using var confirmationTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                confirmationTimeout.CancelAfter(TimeSpan.FromMinutes(2));
                 var filter = sequence is int batch ? $" Import sequence: {batch}." : "";
-                var form = new ElicitRequestParams
-                {
-                    Message = $"Permanently delete {rows.Length} record(s) from '{logicalName}' in '{environment}' ({environmentHost})?{filter}\n" +
-                        $"Execution uses {batches.Length} transaction batch(es), up to {parallelism} concurrently. A failed batch cannot roll back other batches.\n" +
-                        "Dataverse cascade rules and delete plugins can delete or change related records outside this list. Confirm only if you intend this deletion.\n" +
-                        $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}",
-                    RequestedSchema = new ElicitRequestParams.RequestSchema
-                    {
-                        Properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>
-                        {
-                            [ConfirmationField] = new ElicitRequestParams.BooleanSchema { Title = "Confirm deletion of the listed records" }
-                        },
-                        Required = [ConfirmationField]
-                    }
-                };
-                ElicitResult confirmation;
-                try
-                {
-                    confirmation = await askUser(form, confirmationTimeout.Token).ConfigureAwait(false);
-                }
-                catch (Exception) when (!cancellationToken.IsCancellationRequested)
-                {
+                var message = $"Permanently delete {rows.Length} record(s) from '{logicalName}' in '{environment}' ({environmentHost})?{filter}\n" +
+                    $"Execution uses {batches.Length} transaction batch(es), up to {parallelism} concurrently. A failed batch cannot roll back other batches.\n" +
+                    "Dataverse cascade rules and delete plugins can delete or change related records outside this list. Confirm only if you intend this deletion.\n" +
+                    $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}";
+                var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
+                    "Confirm deletion of the listed records", cancellationToken).ConfigureAwait(false);
+                if (confirmation == ConfirmationDecision.Unavailable)
                     return McpToolResults.Error("Interactive confirmation did not complete. No deletion was sent.", ConfirmationHint);
-                }
-                if (confirmationTimeout.IsCancellationRequested || confirmation?.Action != "accept" ||
-                    confirmation.Content?.TryGetValue(ConfirmationField, out var approved) != true || approved.ValueKind != JsonValueKind.True)
+                if (confirmation != ConfirmationDecision.Accepted)
                     return Report("not_confirmed", 0, "Bulk delete was not confirmed. No deletion was sent.");
 
                 cancellationToken.ThrowIfCancellationRequested();

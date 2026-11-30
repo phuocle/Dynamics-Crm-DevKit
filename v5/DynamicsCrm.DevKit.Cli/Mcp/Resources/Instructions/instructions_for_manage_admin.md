@@ -1,4 +1,4 @@
-# Roles, environment variables, and publishing with `manage_admin`
+# Roles, environment variables, solution layers, and publishing with `manage_admin`
 
 ## Role
 
@@ -53,6 +53,16 @@ Delete
 ```json
 {"resource":"env_var","action":"delete","target":"prefix_ReviewEnabled"}
 ```
+
+## Remove an unmanaged Active layer
+
+```json
+{"resource":"solution","action":"remove_active_layer","target":"11111111-1111-1111-1111-111111111111","payload":{"component_type":1,"dry_run":true}}
+```
+
+Pass the component's `objectId` in `target` and its integer type in `payload.component_type`. Use `inspect_metadata(resource='component_layers')` to inspect the stack. Dry-run defaults to `true` and shows the Active layer and the next layer. A server-level dry-run also allows preview only. The only-layer/base case is blocked.
+
+Set `dry_run:false` to request removal as a System Administrator. The server opens one interactive MCP form showing the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
 
 ## Publish
 
