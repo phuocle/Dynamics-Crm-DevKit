@@ -579,7 +579,7 @@ const GAPS = [
   {
     id: 8, prio: "P0", pillar: "ALM", pillarName: "Solution & ALM",
     title: "Connection References Manager (Tìm Unbound, Bind Connection, Xem Flows phụ thuộc)",
-    checked: true, tier: "T2", targetTool: "manage_admin", route: 'resource="connection_reference", action="list|detail|bind|unbind|usages"',
+    checked: false, skipped: true, tier: "T2", targetTool: "manage_admin", route: 'resource="connection_reference", action="list|detail|bind|unbind|usages"',
     why: "Sau mỗi lần import solution sang môi trường mới, Cloud Flow chết hàng loạt vì Connection Reference chưa gắn connectionid. Hiện chưa có tool inspect unbound connection references hoặc bind connection.",
     apis: "Query connectionreference (connectorid, connectionid, statecode), cross-check workflow.clientdata tham chiếu."
   },
@@ -618,7 +618,7 @@ const GAPS = [
   {
     id: 13, prio: "P1", pillar: "AUTO", pillarName: "Automation & Plugin",
     title: "Plugin Step Controls (Enable/Disable, Filtering Attributes, Rank) & Webhooks / Service Endpoints",
-    checked: false, tier: "T2", targetTool: "inspect_automation + manage_logic", route: 'inspect_automation(resource="service_endpoints") & manage_logic(resource="plugin_step|service_endpoint", action="enable|disable|update")',
+    checked: false, skipped: true, tier: "T2", targetTool: "inspect_automation + manage_logic", route: 'inspect_automation(resource="service_endpoints") & manage_logic(resource="plugin_step|service_endpoint", action="enable|disable|update")',
     why: "get_plugins hiện chỉ đọc. Khi debug sự cố hoặc migration dữ liệu, dev cực hay cần tạm tắt/bật 1 plugin step, thêm/sửa filteringattributes, hoặc inspect cấu hình Webhook / Azure Service Bus.",
     apis: "SetState sdkmessageprocessingstep, Update filteringattributes/rank/configuration, query serviceendpoint."
   },
@@ -688,11 +688,12 @@ function renderGaps() {
       <div class="gap-card ${prioCls}">
         <div class="gap-head">
           <label class="gap-title">
-            <input type="checkbox" data-id="${g.id}" ${g.checked ? "checked" : ""} />
+            <input type="checkbox" data-id="${g.id}" ${g.checked ? "checked" : ""} ${g.skipped ? "disabled" : ""} />
             <span>#${g.id}. ${g.title}</span>
           </label>
           <div class="gap-badges">
-            ${g.completed ? '<span class="pill zero" data-gap-status="complete">✅ Hoàn tất</span>'
+            ${g.skipped ? '<span class="pill" data-gap-status="skipped">⏭ Không làm</span>'
+              : g.completed ? '<span class="pill zero" data-gap-status="complete">✅ Hoàn tất</span>'
               : g.progress ? `<span class="pill t1" data-gap-status="partial">✅ Đã xong: ${g.progress}</span>` : ""}
             <span class="pill ${prioCls}">${g.prio}</span>
             <span class="pill" style="background:#f1f5f9;color:#334155;">${g.pillarName}</span>
@@ -757,11 +758,11 @@ document.querySelectorAll("[data-pillar]").forEach(b => b.addEventListener("clic
 searchEl.addEventListener("input", renderGaps);
 
 document.getElementById("btnP0Only").addEventListener("click", () => {
-  GAPS.forEach(g => g.checked = (g.prio === "P0"));
+  GAPS.forEach(g => g.checked = !g.skipped && (g.prio === "P0"));
   renderGaps();
 });
 document.getElementById("btnP0P1").addEventListener("click", () => {
-  GAPS.forEach(g => g.checked = (g.prio === "P0" || g.prio === "P1"));
+  GAPS.forEach(g => g.checked = !g.skipped && (g.prio === "P0" || g.prio === "P1"));
   renderGaps();
 });
 document.getElementById("btnCopyPlan").addEventListener("click", () => {
