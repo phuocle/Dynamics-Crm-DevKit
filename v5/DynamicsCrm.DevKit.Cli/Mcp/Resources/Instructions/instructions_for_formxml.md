@@ -289,10 +289,10 @@ No `tab` or `section` required for header operations.
 ```
 
 ### Valid manage_action values for manage_fields
-`add`, `update`, `move`, `remove`, `delete` (body fields). Use `tab` and `section` to target a section. For `update`, either or both may be omitted to widen the search.
+`add`, `update`, `move`, `remove`, `delete` (body fields). Both `manage_action: "remove"` and `manage_action: "delete"` require `tab` and `section` to identify the section containing the fields to remove. For `update`, either or both may be omitted to widen the search.
 `add_header`, `update_header`, `remove_header` (header fields — no `tab`/`section` needed)
 
-`delete` is an alias of `remove`. For body field moves, use `target_tab` and/or `target_section` when moving to another location; omit them to move within the same section.
+`delete` is an alias of `remove`. For body field moves, use `target_tab` and/or `target_section` when moving to another location. Omit them to move within the same section.
 
 ---
 

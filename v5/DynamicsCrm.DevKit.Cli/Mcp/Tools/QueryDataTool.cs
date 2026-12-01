@@ -30,7 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'fetchxml', 'sql', 'search', or 'search_status'.")] string? mode = null,
-            [Description("Required for fetchxml (<fetch>...), sql (SELECT ...), or search (1-100 chars keyword query). Omit for search_status.")] string? query = null,
+            [Description("Required for fetchxml (<fetch>...), sql (SELECT ...), or search (1-100 chars keyword query). Omit for search_status. (For fetchxml, do NOT put top, count, page, or paging-cookie attributes inside <fetch>; use max_records and get_all instead.)")] string? query = null,
             [Description("Max rows. Defaults: fetchxml 5000 (1-5000), sql 5000 (1-50000), search 50 (1-100).")] int? max_records = null,
             [Description("fetchxml/sql only: true = auto-page until max_records; false (default) = first page only.")] bool? get_all = null,
             [Description("search only: comma-separated Display Names or logical names (e.g. 'Account,contact'). Empty = all searchable.")] string? entities = null,

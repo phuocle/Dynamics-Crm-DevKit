@@ -239,7 +239,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
         }
 
-        private static List<FormListEntry> BuildFormListEntries(DataCollection<Entity> forms, bool includeFormXml)
+        private static List<FormListEntry> BuildFormListEntries(ICollection<Entity> forms, bool includeFormXml)
         {
             var entries = new List<FormListEntry>(forms.Count);
             foreach (var form in forms)
@@ -292,8 +292,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var query = BuildListQuery(entityName, formType, includeFormXml: false);
             AddNameContainsFilter(query, nameFilter);
 
-            var result = _orgService.RetrieveMultiple(query);
-            var forms = result.Entities;
+            IList<Entity> forms = _orgService.RetrieveMultiple(query).Entities;
+            if (entityName != null && forms.Count > 1)
+            {
+                var exactMatches = forms.Where(form =>
+                    string.Equals(form.GetAttributeValue<string>("name"), nameFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (exactMatches.Count > 0)
+                    forms = exactMatches;
+            }
 
             if (forms.Count == 0)
             {

@@ -70,13 +70,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'column': upsert (default — auto-detects create vs update), create, or update\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
             "- 'choice': list | detail | create | update\n\n" +
+            "(Table and column deletion are intentionally unsupported — remove dependencies first and delete in Power Apps Maker Portal.)\n\n" +
             "Read docs://schema_tools_guide for full payload properties. Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', or 'choice'.")] string? resource = null,
             [Description("Action: table/column='upsert' (default)|'create'|'update'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; choice='list'|'detail'|'create'|'update'.")] string? action = null,
             [Description("Table Display or logical name (required for column; optional for table/relationship polymorphic).")] string? entity_name = null,
-            [Description("Target name: table logical_name, column logical_name, relationship_name, or global choice optionset_name.")] string? name = null,
+            [Description("Target name: table logical_name, column logical_name, relationship_name, or global choice optionset_name. (For column/table update only; for create, pass payload.schema_name / payload.logical_name.)")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
             [Description("Resource-specific metadata properties JSON object. Read docs://schema_tools_guide for all keys.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
