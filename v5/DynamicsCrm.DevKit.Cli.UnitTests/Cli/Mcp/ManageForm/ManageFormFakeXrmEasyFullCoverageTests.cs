@@ -355,6 +355,35 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
+    public async Task Detail_IncludeFormXmlCanBeDisabledAndDefaultsToTrue()
+    {
+        var id = SeedForm("Detail Form");
+        var tool = NewTool();
+
+        var omitted = await tool.manage_form(null!, "detail", "account", form_id: id.ToString());
+        var included = await tool.manage_form(null!, "detail", "account", form_id: id.ToString(), include_formxml: true);
+        var excluded = await tool.manage_form(null!, "detail", "account", form_id: id.ToString(), include_formxml: false);
+        var uiDefault = await NewUiTool().InvokeAsync(resource: "form", action: "detail", entity_name: "account", id: id.ToString());
+        var uiExcluded = await NewUiTool().InvokeAsync(resource: "form", action: "detail", entity_name: "account", id: id.ToString(),
+            payload: new JsonObject { ["include_formxml"] = false });
+
+        Assert.IsFalse(omitted.IsError == true);
+        Assert.IsFalse(included.IsError == true);
+        Assert.IsFalse(excluded.IsError == true);
+        Assert.IsFalse(uiDefault.IsError == true);
+        Assert.IsFalse(uiExcluded.IsError == true);
+        Assert.IsNotNull(Structured(omitted).GetProperty("formXml").GetString());
+        Assert.IsNotNull(Structured(included).GetProperty("formXml").GetString());
+        var excludedContent = Structured(excluded);
+        Assert.IsFalse(excludedContent.TryGetProperty("formXml", out var excludedXml) && excludedXml.ValueKind != JsonValueKind.Null);
+        Assert.IsFalse(Text(excluded).Contains("formxml in structuredContent", StringComparison.OrdinalIgnoreCase));
+        Assert.IsNotNull(Structured(uiDefault).GetProperty("formXml").GetString());
+        var uiExcludedContent = Structured(uiExcluded);
+        Assert.IsFalse(uiExcludedContent.TryGetProperty("formXml", out var uiExcludedXml) && uiExcludedXml.ValueKind != JsonValueKind.Null);
+        Assert.IsFalse(Text(uiExcluded).Contains("formxml in structuredContent", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
     public async Task List_NoForms_WithTypeHint()
     {
         var result = await NewTool().manage_form(null!, "list", "contact", form_type: 7);

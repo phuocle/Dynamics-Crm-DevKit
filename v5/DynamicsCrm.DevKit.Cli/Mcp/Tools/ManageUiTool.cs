@@ -243,7 +243,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 id ?? "",
                                 name ?? "",
                                 isFormCreate ? checked((int)(p.GetNullableLong("form_type") ?? 0)) : p.GetInt("form_type", 0),
-                                p.GetBool("include_formxml", false),
+                                p.GetBool("include_formxml", normalizedAction == "detail"),
                                 p.GetString("formxml"),
                                 p.GetJsonString("operations"),
                                 solution_name ?? "",

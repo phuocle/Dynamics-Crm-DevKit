@@ -21,13 +21,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             _builder = builder;
         }
 
+        internal static void ValidateTabProperties(JsonElement op, string manageAction)
+        {
+            var actionKeys = manageAction switch
+            {
+                "add" => new[] { "position", "reference_tab", "sections" },
+                "update" => new[] { "tab", "new_name" },
+                "move" => new[] { "tab", "position", "reference_tab" },
+                "remove" => new[] { "tab" },
+                _ => Array.Empty<string>()
+            };
+            RejectUnknownTabProperties(op, $"manage_tab {manageAction}", actionKeys);
+        }
+
         public string ExecuteAddTab(XDocument formDoc, JsonElement op,
             Dictionary<string, AttributeMetadata> attrMap, Dictionary<string, string> classIdMap)
         {
+            RejectUnknownTabProperties(op, "add_tab", "position", "reference_tab", "sections");
             var label = FormXmlHelpers.GetStringProp(op, "label")
                 ?? throw new InvalidOperationException("add_tab requires 'label'.");
             var tabName = FormXmlHelpers.GetStringProp(op, "name") ?? FormXmlHelpers.AutoTabName(label);
-            var tabColumns = FormXmlHelpers.GetIntProp(op, "tab_columns", 1);
+            var columnWidths = ReadTabColumnWidths(op);
+            var tabColumns = columnWidths.Length;
             var expanded = FormXmlHelpers.GetBoolProp(op, "expanded", true);
             var position = FormXmlHelpers.ResolvePosition(op, "position", "reference_tab");
             var visible = FormXmlHelpers.GetBoolProp(op, "visible", true);
@@ -42,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     var secLabel = FormXmlHelpers.GetStringProp(sec, "label") ?? "Section";
                     var secName = FormXmlHelpers.GetStringProp(sec, "name") ?? FormXmlHelpers.AutoSectionName(tabName, secLabel);
                     var secColumns = FormXmlHelpers.GetIntProp(sec, "section_columns", 1);
-                    var secTabColumn = FormXmlHelpers.GetIntProp(sec, "tab_column", 0);
+                    var secTabColumn = ReadTabColumn(sec, 1, $"Section '{secName}'");
                     var secShowLabel = FormXmlHelpers.GetBoolProp(sec, "show_label", true);
                     var secVisible = FormXmlHelpers.GetBoolProp(sec, "visible", true);
                     var secHideOnPhone = FormXmlHelpers.GetBoolProp(sec, "hide_on_phone", false);
@@ -73,8 +88,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     new XAttribute("languagecode", McpHelper.GetBaseLanguageCode(_orgService).ToString()))));
 
             var columnsElement = new XElement("columns");
-            var columnWidths = FormXmlHelpers.GetTabColumnWidths(tabColumns);
-
             var columnElements = new List<XElement>();
             for (var i = 0; i < tabColumns; i++)
             {
@@ -87,13 +100,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             var existingControlIds = FormXmlHelpers.CollectExistingControlIds(formDoc);
 
-            for (var secIdx = 0; secIdx < sections.Count; secIdx++)
+            foreach (var section in sections)
             {
-                var (secName, secLabel, secColumns, tabColumn, secShowLabel, secVisible, secHideOnPhone, fields) = sections[secIdx];
-                var targetColIdx = tabColumn > 0
-                    ? Math.Min(tabColumn - 1, tabColumns - 1)
-                    : secIdx % tabColumns;
-                targetColIdx = Math.Max(0, targetColIdx);
+                var (secName, secLabel, secColumns, tabColumn, secShowLabel, secVisible, secHideOnPhone, fields) = section;
+                ValidateTabColumn(tabColumn, tabColumns, $"Section '{secName}'");
+                var targetColIdx = tabColumn - 1;
                 var targetSections = columnElements[targetColIdx].Element("sections");
 
                 var sectionElement = _builder.BuildSectionElement(secName, secLabel, secColumns, fields, attrMap, classIdMap, secShowLabel, secVisible, secHideOnPhone, existingControlIds);
@@ -117,6 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
         public string ExecuteUpdateTab(XDocument formDoc, JsonElement op)
         {
+            RejectUnknownTabProperties(op, "update_tab", "tab", "new_name", "label", "visible", "show_label", "hide_on_phone", "expanded");
             var tabName = FormXmlHelpers.GetStringProp(op, "tab")
                 ?? FormXmlHelpers.GetStringProp(op, "name")
                 ?? throw new InvalidOperationException(
@@ -125,6 +137,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             var tabElement = FormXmlHelpers.FindTab(formDoc, tabName);
             if (tabElement == null)
                 throw new InvalidOperationException($"Tab '{tabName}' not found.");
+
+            if (op.TryGetProperty("columns", out _) || op.TryGetProperty("tab_columns", out _))
+                UpdateTabColumns(tabElement, ReadTabColumnWidths(op), tabName);
 
             if (op.TryGetProperty("new_name", out var newNameProp) && newNameProp.ValueKind == JsonValueKind.String)
             {
@@ -342,6 +357,80 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     "cell_label_position", "labelwidth", "label_width", .. actionKeys]);
         }
 
+        private static void RejectUnknownTabProperties(JsonElement op, string action, params string[] actionKeys)
+        {
+            FormXmlHelpers.RejectUnknownProperties(op, action,
+                ["action", "manage_action", "name", "label", "columns", "tab_columns", "expanded", "visible", "show_label", "hide_on_phone", .. actionKeys]);
+        }
+
+        private static string[] ReadTabColumnWidths(JsonElement op)
+        {
+            if (op.TryGetProperty("columns", out var columns))
+            {
+                if (columns.ValueKind == JsonValueKind.Number && columns.TryGetInt32(out var count) && count is >= 1 and <= 3)
+                    return FormXmlHelpers.GetTabColumnWidths(count);
+
+                if (columns.ValueKind == JsonValueKind.Array)
+                {
+                    var widths = columns.EnumerateArray().ToArray();
+                    if (widths.Length is < 1 or > 3 || widths.Any(width => width.ValueKind != JsonValueKind.String ||
+                        !System.Text.RegularExpressions.Regex.IsMatch(width.GetString() ?? "", @"^(100|[1-9][0-9]?)%$")))
+                        throw new InvalidOperationException("Tab 'columns' must be an integer (1, 2, 3) or an array of 1 to 3 percentage width strings.");
+                    return widths.Select(width => width.GetString()).ToArray();
+                }
+
+                throw new InvalidOperationException("Tab 'columns' must be an integer (1, 2, 3) or an array of percentage width strings.");
+            }
+
+            var legacyCount = FormXmlHelpers.GetIntProp(op, "tab_columns", 1);
+            if (legacyCount is < 1 or > 3)
+                throw new InvalidOperationException("Tab 'tab_columns' must be an integer (1, 2, 3).");
+            return FormXmlHelpers.GetTabColumnWidths(legacyCount);
+        }
+
+        private static void UpdateTabColumns(XElement tabElement, string[] widths, string tabName)
+        {
+            var columnsElement = tabElement.Element("columns");
+            if (columnsElement == null)
+            {
+                columnsElement = new XElement("columns");
+                tabElement.Add(columnsElement);
+            }
+
+            var existing = columnsElement.Elements("column").ToList();
+            if (existing.Count > widths.Length && existing.Skip(widths.Length).Any(column => column.Descendants("section").Any()))
+                throw new InvalidOperationException($"Cannot shrink tab '{tabName}' to {widths.Length} column(s) because removed columns still contain sections.");
+
+            while (existing.Count > widths.Length)
+            {
+                existing[^1].Remove();
+                existing.RemoveAt(existing.Count - 1);
+            }
+            while (existing.Count < widths.Length)
+            {
+                var column = new XElement("column", new XElement("sections"));
+                columnsElement.Add(column);
+                existing.Add(column);
+            }
+            for (var i = 0; i < widths.Length; i++)
+                existing[i].SetAttributeValue("width", widths[i]);
+        }
+
+        private static void ValidateTabColumn(int tabColumn, int columnCount, string context)
+        {
+            if (tabColumn < 1 || tabColumn > columnCount)
+                throw new InvalidOperationException($"{context} tab_column must be between 1 and {columnCount}; received {tabColumn}.");
+        }
+
+        private static int ReadTabColumn(JsonElement element, int defaultValue, string context)
+        {
+            if (!element.TryGetProperty("tab_column", out var value))
+                return defaultValue;
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var tabColumn))
+                throw new InvalidOperationException($"{context} tab_column must be a 1-based integer.");
+            return tabColumn;
+        }
+
         private static int? ReadSectionColumns(JsonElement op)
         {
             if (!op.TryGetProperty("columns", out var columns))
@@ -398,7 +487,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             if (position == "last" && !op.TryGetProperty("position", out _))
                 throw new InvalidOperationException("move_section requires 'position'. Valid values: 'first', 'last', 'before:<section_name>', 'after:<section_name>'.");
             var targetTabName = FormXmlHelpers.GetStringProp(op, "target_tab");
-            var targetTabColumn = FormXmlHelpers.GetIntProp(op, "tab_column", 0);
+            var targetTabColumn = ReadTabColumn(op, 0, "move_section");
 
             var sourceTab = FormXmlHelpers.FindTab(formDoc, tabName);
             if (sourceTab == null)
@@ -427,10 +516,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             if (targetColumns == null || targetColumns.Count == 0)
                 throw new InvalidOperationException($"Target tab '{targetTabName ?? tabName}' has no columns.");
 
+            if (op.TryGetProperty("tab_column", out _) && (targetTabColumn < 1 || targetTabColumn > targetColumns.Count))
+                throw new InvalidOperationException($"move_section tab_column must be between 1 and {targetColumns.Count}; received {targetTabColumn}.");
+
             int targetColIdx;
             if (targetTabColumn > 0)
             {
-                targetColIdx = Math.Min(targetTabColumn - 1, targetColumns.Count - 1);
+                targetColIdx = targetTabColumn - 1;
             }
             else if (targetTab == sourceTab)
             {

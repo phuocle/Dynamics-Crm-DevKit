@@ -161,6 +161,26 @@ Set these properties directly on the operation object. Both actions require `tab
 ]
 ```
 
+### manage_tab columns
+
+`manage_tab` with `manage_action="add"` accepts `columns` as an integer from `1` to `3` or an explicit array of percentage width strings. Omitted `columns` defaults to `1`. Integer defaults are `1` → `["100%"]`, `2` → `["50%", "50%"]`, and `3` → `["34%", "33%", "33%"]`; explicit arrays can set widths such as `["67%", "33%"]`. Each section in the tab's `sections` array accepts a one-based `tab_column` (defaults to `1`) and is placed inside that column. Values outside the available columns return a validation error.
+
+For `manage_tab` with `manage_action="update"`, `columns` changes the widths and count. Expanding adds empty columns. Shrinking fails if any removed column still contains a section.
+
+`manage_section` with `manage_action="move"` accepts an optional one-based `tab_column` to move a section to another column in the same tab. It must be between `1` and the target tab's column count.
+
+```json
+[
+  { "action": "manage_tab", "manage_action": "add", "name": "tab_administrator", "label": "Administrator", "columns": 2,
+    "sections": [
+      { "name": "administrator_sec_audit", "label": "Audit & Status", "tab_column": 1 },
+      { "name": "administrator_sec_system", "label": "System", "tab_column": 2 }
+    ] },
+  { "action": "manage_tab", "manage_action": "update", "tab": "tab_general", "columns": ["67%", "33%"] },
+  { "action": "manage_section", "manage_action": "move", "tab": "tab_general", "section": "general_sec_info", "tab_column": 2, "position": "last" }
+]
+```
+
 ## Tab & Section Positioning
 
 The `position` field controls where a tab or section is inserted/moved.

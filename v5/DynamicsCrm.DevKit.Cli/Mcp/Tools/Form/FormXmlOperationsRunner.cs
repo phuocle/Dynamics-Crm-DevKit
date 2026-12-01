@@ -98,6 +98,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 switch (action)
                 {
                     case "manage_tab":
+                        FormTabSectionOperations.ValidateTabProperties(op, manageAction);
                         opSummaries.Add(manageAction switch
                         {
                             "add"    => tabSec.ExecuteAddTab(formDoc, op, attrMap, classIdMap),
