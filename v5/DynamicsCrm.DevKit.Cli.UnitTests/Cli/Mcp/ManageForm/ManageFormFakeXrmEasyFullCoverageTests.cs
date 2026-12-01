@@ -529,10 +529,45 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
     public async Task Detail_ByName_Found()
     {
         SeedForm("Account Main");
-        var result = await NewTool().manage_form(null!, "detail", "account", form_name: "Account Main");
+        var result = await NewTool().manage_form(null!, "detail", "account", form_name: "Main");
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "'Account Main'");
         StringAssert.Contains(Text(result), "formxml in structuredContent.");
+    }
+
+    [TestMethod]
+    [DataRow("Notification Template")]
+    [DataRow("  notification template  ")]
+    public async Task Detail_ByName_ExactMatchWinsOverSubstringMatches(string name)
+    {
+        SeedForm("Notification Template Card", type: 11);
+        SeedForm("Notification Template Quick View", type: 6);
+        var main = SeedForm("Notification Template");
+
+        var result = await NewTool().manage_form(null!, "detail", "account", form_name: name);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "'Notification Template'");
+        Assert.AreEqual(main.ToString(), Structured(result).GetProperty("formId").GetString());
+        Assert.AreEqual("Main", Structured(result).GetProperty("formTypeName").GetString());
+    }
+
+    [TestMethod]
+    public async Task Detail_ByName_MultipleExactMatches_ReturnsOnlyExactCandidates()
+    {
+        var main = SeedForm("Notification Template");
+        var quickView = SeedForm("notification template", type: 6);
+        SeedForm("Notification Template Card", type: 11);
+
+        var result = await NewTool().manage_form(null!, "detail", "account", form_name: "Notification Template");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "Multiple forms match 'Notification Template'");
+        var details = Structured(result).GetProperty("details");
+        Assert.AreEqual("ambiguous", details.GetProperty("status").GetString());
+        var candidates = details.GetProperty("forms").EnumerateArray()
+            .Select(form => form.GetProperty("formId").GetString()).ToArray();
+        CollectionAssert.AreEquivalent(new[] { main.ToString(), quickView.ToString() }, candidates);
     }
 
     [TestMethod]
@@ -562,8 +597,9 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Multiple forms match 'Account' for 'account'");
         StringAssert.Contains(Text(result), "provide form_id for detail.");
-        StringAssert.Contains(Text(result), "Multiple forms match 'Account' for 'account'");
-        StringAssert.Contains(Text(result), "provide form_id for detail.");
+        var details = Structured(result).GetProperty("details");
+        Assert.AreEqual("ambiguous", details.GetProperty("status").GetString());
+        Assert.AreEqual(2, details.GetProperty("forms").GetArrayLength());
     }
 
     // ──────────────────────────────────────────────

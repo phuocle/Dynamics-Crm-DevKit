@@ -2006,6 +2006,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var firstLine = sb.ToString().Split('\n')[0].TrimEnd('\r');
             if (warnings is { Count: > 0 })
                 firstLine += $" {warnings.Count} warning(s).";
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
             return Success(firstLine, structured);
         }
 
@@ -3220,6 +3221,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!string.IsNullOrWhiteSpace(backupPath))
                     updateSummary += " Formula backup saved.";
                 if (updateWarnings.Count > 0) updateSummary += $" {updateWarnings.Count} warning(s).";
+                EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
                 return Success(updateSummary, structured);
             }
             catch (Exception ex)

@@ -1,6 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn;
 using DynamicsCrm.DevKit.Shared.Services;
 using FakeXrmEasy.Middleware;
 using FakeXrmEasy.Middleware.Crud;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -481,6 +483,68 @@ public sealed class Phase2RouterTests
             new ManageChoiceTool(service, opts, ctx).manage_choice(action: "invalid"));
     }
 
+    [TestMethod]
+    [DoNotParallelize]
+    [DataRow("create", "abiz_body", "Body", "ABIZ_BODY")]
+    [DataRow("update", "abiz_bodyplaintext", "Plain Text Message", "Plain Text Message")]
+    public async Task ManageSchema_ColumnChange_RefreshesManageDataMetadata(
+        string action, string columnName, string displayName, string fieldKey)
+    {
+        const string entityName = "abiz_notificationtemplate";
+        var metadata = new FakeMetadataExecutors();
+        var table = new EntityMetadata { LogicalName = entityName, SchemaName = "abiz_NotificationTemplate" };
+        AttributeMetadata[] attributes =
+        [
+            new StringAttributeMetadata { LogicalName = "abiz_bodyfile", SchemaName = "abiz_BodyFile" },
+            new StringAttributeMetadata { LogicalName = "abiz_bodyplaintext", SchemaName = "abiz_BodyPlainText" },
+            new StringAttributeMetadata { LogicalName = "abiz_bodytemplate", SchemaName = "abiz_BodyTemplate" }
+        ];
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.Attributes))!.SetValue(table, attributes);
+        metadata.Entities.Add(table);
+
+        var service = new MetadataOrgService(NewFakeService(), metadata);
+        var recordId = service.Create(new Entity(entityName));
+        var resolver = new FakeResolver(service, false, new StubWebApiExecutor());
+        var data = new ManageDataTool(resolver);
+        var schema = new ManageSchemaTool(resolver);
+
+        Task<CallToolResult> UpdateRecord(string key, string value) => data.InvokeAsync(
+            resource: "record", action: "update", entity_name: entityName, record_id: recordId.ToString(),
+            payload: new JsonObject { ["fields_json"] = new JsonObject { [key] = value } });
+
+        var warmup = await UpdateRecord("abiz_bodyfile", "Existing body file");
+        Assert.IsFalse(warmup.IsError == true, Text(warmup));
+        var before = await UpdateRecord(fieldKey, "Before schema change");
+        Assert.IsTrue(before.IsError == true, Text(before));
+
+        var payload = new JsonObject { ["display_name"] = displayName };
+        string? solutionName = null;
+        if (action == "create")
+        {
+            StringAssert.Contains(Text(before), "Multiple candidates match");
+            SeedNotificationSolution(service);
+            solutionName = "abiz_Notification";
+            payload["attribute_type"] = "string";
+            payload["schema_name"] = "abiz_Body";
+        }
+        var changed = await schema.InvokeAsync(resource: "column", action: action, entity_name: entityName,
+            name: columnName, solution_name: solutionName, payload: payload);
+        Assert.IsFalse(changed.IsError == true, Text(changed));
+        if (action == "update")
+        {
+            // Dataverse populates UserLocalizedLabel when it returns the updated metadata.
+            var savedLabel = metadata.Updated.Single().DisplayName;
+            savedLabel.UserLocalizedLabel = savedLabel.LocalizedLabels.Single();
+        }
+
+        var updated = await UpdateRecord(fieldKey, "After schema change");
+        Assert.IsFalse(updated.IsError == true, Text(updated));
+        StringAssert.Contains(Text(updated), $"Updated {entityName}");
+        var record = service.Retrieve(entityName, recordId, new ColumnSet(columnName, "abiz_bodyfile"));
+        Assert.AreEqual("After schema change", record.GetAttributeValue<string>(columnName));
+        Assert.AreEqual("Existing body file", record.GetAttributeValue<string>("abiz_bodyfile"));
+    }
+
     // ── ManageUiTool (manage_ui) Parity & Validation ─────────────────────────
 
     [TestMethod]
@@ -695,7 +759,7 @@ public sealed class Phase2RouterTests
     public async Task ManageAdmin_EnvVarCreate_UsesExpectedSchemaName(string? variableName, string? target, string expectedSchemaName)
     {
         var service = NewFakeService();
-        SeedEnvVarSolution(service);
+        SeedNotificationSolution(service);
         var router = new ManageAdminTool(new FakeResolver(service, false, new StubWebApiExecutor()));
         const string displayName = "Notification AI Endpoint URL";
         var payload = new JsonObject { ["display_name"] = displayName, ["type"] = "string" };
@@ -724,7 +788,7 @@ public sealed class Phase2RouterTests
     public async Task ManageAdmin_EnvVarCreate_RejectsInvalidSchemaName(string? variableName, string? target, string displayName)
     {
         var service = NewFakeService();
-        SeedEnvVarSolution(service);
+        SeedNotificationSolution(service);
         var router = new ManageAdminTool(new FakeResolver(service, false, new StubWebApiExecutor()));
 
         var result = await router.InvokeAsync(resource: "env_var", action: "create", target: target,
@@ -742,7 +806,7 @@ public sealed class Phase2RouterTests
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private static void SeedEnvVarSolution(IOrganizationService service)
+    private static void SeedNotificationSolution(IOrganizationService service)
     {
         var publisherId = service.Create(new Entity("publisher") { ["customizationprefix"] = "abiz" });
         service.Create(new Entity("solution")
