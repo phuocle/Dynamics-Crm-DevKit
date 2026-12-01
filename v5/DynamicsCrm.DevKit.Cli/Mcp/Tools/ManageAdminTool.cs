@@ -49,6 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse administration, security, and deployment operations: security roles & privileges, environment variables, organization settings, and PublishXml / PublishAll.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'role': list | detail | user | assign | unassign | create | update | delete | copy | restore\n" +
+            "- 'field_security': list (default) | detail (profile GUID in target), read-only permissions and directly assigned users/teams\n" +
             "- 'env_var': list | detail | create | update | delete | clear\n" +
             "- 'org_setting': list (default) | detail (setting key as target) | set (typed value, dry-run by default)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n" +
@@ -56,27 +57,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Read docs://instructions_for_manage_admin for payload examples. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'role', 'env_var', 'org_setting', 'publish', or 'solution'.")] string? resource = null,
-            [Description("Action: role='list'|'detail'|'user'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; org_setting='list' (default)|'detail'|'set'; publish='publish' (default); solution='remove_active_layer'.")] string? action = null,
-            [Description("Primary target: role GUID (or name for role detail), variable_name for env_var, org_setting key for detail/set, comma-separated entities for publish (empty with no payload targets = PublishAll), or component object GUID for solution remove_active_layer.")] string? target = null,
+            [Description("Required: 'role', 'field_security', 'env_var', 'org_setting', 'publish', or 'solution'.")] string? resource = null,
+            [Description("Action: field_security='list' (default)|'detail'; role='list'|'detail'|'user'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; org_setting='list' (default)|'detail'|'set'; publish='publish' (default); solution='remove_active_layer'.")] string? action = null,
+            [Description("Primary target: field_security profile GUID for detail (omit for list), role GUID (or name for role detail), variable_name for env_var, org_setting key for detail/set, comma-separated entities for publish (empty with no payload targets = PublishAll), or component object GUID for solution remove_active_layer.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. role: {user_id, team_id, role_id, role_name, business_unit_id, privileges, backup_path, max_records}. env_var: {variable_name, display_name, type, default_value, value, description, max_records}. org_setting set: {value (Boolean, choice string, or integer from list), dry_run (Boolean, default true)}. org_setting list/detail: omit payload. publish: {entities, optionset_names, include_ribbons, dashboards, webresources, include_global_optionset, include_sitemap, appmodules}. solution remove_active_layer: {component_type (positive integer), dry_run (boolean, default true)}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. field_security list/detail: omit payload. role: {user_id, team_id, role_id, role_name, business_unit_id, privileges, backup_path, max_records}. env_var: {variable_name, display_name, type, default_value, value, description, max_records}. org_setting set: {value (Boolean, choice string, or integer from list), dry_run (Boolean, default true)}. org_setting list/detail: omit payload. publish: {entities, optionset_names, include_ribbons, dashboards, webresources, include_global_optionset, include_sitemap, appmodules}. solution remove_active_layer: {component_type (positive integer), dry_run (boolean, default true)}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'env_var', 'org_setting', 'publish', 'solution'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publish', 'solution'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "env_var" or "org_setting" or "publish" or "solution"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'env_var', 'org_setting', 'publish', 'solution'."));
+            if (normalizedResource is not ("role" or "field_security" or "env_var" or "org_setting" or "publish" or "solution"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publish', 'solution'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
             var allowedKeys = normalizedResource switch
             {
                 "role" => RoleKeys,
+                "field_security" => Array.Empty<string>(),
                 "env_var" => EnvVarKeys,
                 "org_setting" => normalizedAction == "set" ? OrganizationSettingKeys : Array.Empty<string>(),
                 "solution" => RemoveActiveLayerKeys,
@@ -86,6 +88,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 normalizedResource is "solution" or "org_setting" ? "docs://instructions_for_manage_admin" : null);
             if (keyError != null)
                 return Task.FromResult(keyError);
+
+            if (normalizedResource == "field_security")
+            {
+                var readAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
+                if (readAction is not ("list" or "detail"))
+                    return Task.FromResult(Error("field_security supports read-only actions 'list' and 'detail'."));
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Field security inspection uses target only. Omit entity_name and solution_name."));
+                var profileId = Guid.Empty;
+                if (readAction == "detail" && (!Guid.TryParse(target?.Trim(), out profileId) || profileId == Guid.Empty))
+                    return Task.FromResult(Error("target must be a non-empty Field Security Profile GUID for detail."));
+                if (readAction == "list" && !string.IsNullOrWhiteSpace(target))
+                    return Task.FromResult(Error("Omit target for field_security list. Use detail with a profile GUID."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    FieldSecurityInspection.Read(conn, readAction, profileId, cancellationToken)), cancellationToken);
+            }
 
             if (normalizedResource == "org_setting")
             {

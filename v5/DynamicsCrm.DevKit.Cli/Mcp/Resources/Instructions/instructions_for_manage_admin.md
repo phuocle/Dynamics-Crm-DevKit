@@ -56,6 +56,18 @@ Delete
 {"resource":"env_var","action":"delete","target":"prefix_ReviewEnabled"}
 ```
 
+## Field Security Profiles
+
+```json
+{"resource":"field_security","action":"list"}
+```
+
+```json
+{"resource":"field_security","action":"detail","target":"11111111-1111-1111-1111-111111111111"}
+```
+
+Both actions are read-only. Omit payload, entity_name and solution_name. List returns profile GUIDs, names, descriptions and managed flags. Detail uses a profile GUID and returns column permissions plus directly assigned users and teams, with full paging. Permission values are 0 (Not Allowed) or 4 (Allowed). Missing or unfamiliar values have label Unknown and retain their raw value. These are profile grants. Effective access also depends on other profiles, team membership and administrator privileges.
+
 ## Organization settings
 
 Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
