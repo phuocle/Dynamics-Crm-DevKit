@@ -38,7 +38,10 @@ public sealed class OrganizationSettingsTests
         CollectionAssert.AreEqual(new[] { "off", "exception", "all" }, settings["plugin_trace_log"]
             .GetProperty("allowedValues").EnumerateArray().Select(item => item.GetString()).ToArray());
         CollectionAssert.AreEquivalent(new[] { "isauditenabled", "isuseraccessauditenabled", "quickfindrecordlimitenabled",
+            "isautosaveenabled", "modernadvancedfindfiltering", "allowusershidingsystemviews", "isduplicatedetectionenabled",
+            "isduplicatedetectionenabledforonlinecreateupdate", "maxrecordsforexporttoexcel",
             "plugintracelogsetting", "maxuploadfilesize" }, probe.ReadColumns.Single());
+        Assert.IsTrue(settings["form_fill_assistance"].GetProperty("detailRequired").GetBoolean());
         Assert.HasCount(0, probe.Updates);
         Assert.AreEqual(0, probe.RoleReads);
     }
@@ -80,11 +83,20 @@ public sealed class OrganizationSettingsTests
     [DataRow("plugin_trace_log", "\"ALL\"", "plugintracelogsetting", 2)]
     [DataRow("plugin_trace_log", "\"off\"", "plugintracelogsetting", 0)]
     [DataRow("max_upload_file_size_bytes", "131072000", "maxuploadfilesize", 131072000)]
+    [DataRow("is_auto_save_enabled", "true", "isautosaveenabled", true)]
+    [DataRow("modern_advanced_find_enabled", "true", "modernadvancedfindfiltering", true)]
+    [DataRow("allow_users_hiding_system_views", "true", "allowusershidingsystemviews", true)]
+    [DataRow("is_duplicate_detection_enabled", "true", "isduplicatedetectionenabled", true)]
+    [DataRow("duplicate_detection_on_create_update", "true", "isduplicatedetectionenabledforonlinecreateupdate", true)]
+    [DataRow("max_records_for_export_to_excel", "0", "maxrecordsforexporttoexcel", 0)]
+    [DataRow("max_records_for_export_to_excel", "2147483647", "maxrecordsforexporttoexcel", 2147483647)]
     public async Task ApplyingChangesOneColumnAndVerifiesItsReadback(string key, string value, string column, object expected)
     {
         using var probe = new Probe();
         if (key == "is_user_access_audit_enabled")
             probe.Values["isauditenabled"] = true;
+        if (key == "duplicate_detection_on_create_update")
+            probe.Values["isduplicatedetectionenabled"] = true;
         if (key == "is_audit_enabled" && value == "false")
             probe.Values[column] = true;
         if (key == "plugin_trace_log" && value == "\"off\"")
@@ -113,6 +125,10 @@ public sealed class OrganizationSettingsTests
     [DataRow("max_upload_file_size_bytes", "131072001")]
     [DataRow("max_upload_file_size_bytes", "3.5")]
     [DataRow("max_upload_file_size_bytes", "\"5242880\"")]
+    [DataRow("max_records_for_export_to_excel", "-1")]
+    [DataRow("max_records_for_export_to_excel", "2147483648")]
+    [DataRow("max_records_for_export_to_excel", "2.5")]
+    [DataRow("is_auto_save_enabled", "\"true\"")]
     [DataRow("orgdborgsettings", "\"ignored\"")]
     public async Task InvalidValuesAndUnlistedColumnsCannotReachDataverse(string key, string value)
     {
@@ -144,6 +160,16 @@ public sealed class OrganizationSettingsTests
         Assert.IsTrue(result.IsError);
         StringAssert.Contains(result.StructuredContent!.Value.GetProperty("error").GetString(), "System Administrator");
         Assert.HasCount(0, probe.Updates);
+    }
+
+    [TestMethod]
+    public async Task OnlineDuplicateDetectionRequiresGlobalSwitchWhenEnabling()
+    {
+        using var probe = new Probe();
+        Result(await probe.Set("duplicate_detection_on_create_update", "true", false), "prerequisite_disabled", error: true);
+        Assert.HasCount(0, probe.Updates);
+        probe.Values["isduplicatedetectionenabledforonlinecreateupdate"] = true;
+        Result(await probe.Set("duplicate_detection_on_create_update", "false", false), "updated");
     }
 
     [TestMethod]
@@ -203,6 +229,12 @@ public sealed class OrganizationSettingsTests
             ["isauditenabled"] = false,
             ["isuseraccessauditenabled"] = false,
             ["quickfindrecordlimitenabled"] = true,
+            ["isautosaveenabled"] = false,
+            ["modernadvancedfindfiltering"] = false,
+            ["allowusershidingsystemviews"] = false,
+            ["isduplicatedetectionenabled"] = false,
+            ["isduplicatedetectionenabledforonlinecreateupdate"] = false,
+            ["maxrecordsforexporttoexcel"] = 100000,
             ["plugintracelogsetting"] = new OptionSetValue(0),
             ["maxuploadfilesize"] = 5_242_880,
             ["name"] = "Test only"
