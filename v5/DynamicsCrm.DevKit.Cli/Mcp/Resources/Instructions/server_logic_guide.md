@@ -187,6 +187,16 @@ The definition uses `displayName` and `formula` strings, optional `description`,
 2. Supply `id` with the default action to read flow detail and the last five runs.
 3. Supply `id` and `options.action='runs'` for extended run history.
 
+### Read a Cloud Flow definition
+
+```json
+{"resource":"flows","id":"11111111-1111-1111-1111-111111111111","options":{"include_definition":true}}
+```
+
+This opt-in detail reads `workflow.clientdata` for one definition GUID and adds `flows[0].definitionStatus` and, when available, `flows[0].definition`. The definition includes named triggers and actions, nested branches, `runAfter` dependencies, connector operations, connection references, parameters, and environment variable schema names declared in parameter metadata. It omits raw inputs, connection instance identifiers, and parameter values.
+
+`definitionStatus` is `available`, `missing_clientdata`, `missing_definition`, `invalid_json`, or `unsupported_compression`. Definition status is independent from the flow state and recent runs.
+
 ### Filter Parameters
 | Parameter | List Mode | Runs Mode |
 |-----------|-----------|-----------|

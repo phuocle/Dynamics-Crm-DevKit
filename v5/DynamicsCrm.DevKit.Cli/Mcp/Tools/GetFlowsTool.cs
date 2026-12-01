@@ -10,6 +10,7 @@ using System.Linq;
 using System.Text;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -85,7 +86,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'active' / 'draft' / 'suspended' / 'all'.")] string status = "active",
             [Description("runs only: succeeded/failed/running/cancelled/waiting/paused/skipped/suspended.")] string status_filter = "",
             [Description("runs only. Default 1440 (last 24h). Max 43200.")] int minutes_ago = 1440,
-            [Description("1–250.")] int max_records = 50)
+            [Description("1–250.")] int max_records = 50,
+            bool include_definition = false)
         {
             try
             {
@@ -97,6 +99,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedAction == "runs" && string.IsNullOrWhiteSpace(flow_id))
                 return Error("action='runs' requires flow_id.",
                     "Provide a valid flow GUID as flow_id.");
+
+            if (include_definition && (normalizedAction != "list" || !Guid.TryParse(flow_id, out var definitionId) || definitionId == Guid.Empty))
+                return Error("options.include_definition=true requires a Cloud Flow definition GUID in id and the default action ('list').");
 
             if (!string.IsNullOrWhiteSpace(status))
             {
@@ -126,7 +131,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         return GetRuns(flow_id.Trim(), status_filter, minutes_ago, max_records);
                     }
                     else
-                        return GetDetail(flow_id.Trim());
+                        return GetDetail(flow_id.Trim(), include_definition);
                 }
                 else
                 {
@@ -237,14 +242,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success($"{entities.Count}{statusLabel} {countWord} found.", structured);
         }
 
-        private CallToolResult GetDetail(string flowId)
+        private CallToolResult GetDetail(string flowId, bool includeDefinition)
         {
+            var definitionColumns = includeDefinition ? "<attribute name='clientdata'/><attribute name='clientdataiscompressed'/>" : "";
+            var definitionFilter = includeDefinition ? "<condition attribute='type' operator='eq' value='1'/>" : "";
             var fetchXml = $@"<fetch>
   <entity name='workflow'>
-    <all-attributes/>
+    <attribute name='workflowid'/>
+    <attribute name='name'/>
+    <attribute name='statecode'/>
+    <attribute name='ownerid'/>
+    <attribute name='ismanaged'/>
+    <attribute name='modifiedon'/>
+    <attribute name='description'/>
+    <attribute name='createdon'/>
+    <attribute name='uniquename'/>
+    <attribute name='modifiedby'/>
+    {definitionColumns}
     <filter>
       <condition attribute='workflowid' operator='eq' value='{EscapeXml(flowId)}'/>
       <condition attribute='category' operator='eq' value='5'/>
+      {definitionFilter}
     </filter>
   </entity>
 </fetch>";
@@ -259,6 +277,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entry.CreatedOn = entity.GetAttributeValue<DateTime?>("createdon")?.ToString("yyyy-MM-dd");
             entry.UniqueName = NullIfEmpty(entity.GetAttributeValue<string>("uniquename"));
             entry.ModifiedBy = entity.GetAttributeValue<EntityReference>("modifiedby")?.Name;
+            if (includeDefinition)
+            {
+                (entry.DefinitionStatus, entry.Definition) = CloudFlowDefinition.Read(
+                    entity.GetAttributeValue<string>("clientdata"), entity.GetAttributeValue<bool>("clientdataiscompressed"));
+            }
 
             // Get last 5 runs
             var runs = GetRecentRuns(flowId, 5);

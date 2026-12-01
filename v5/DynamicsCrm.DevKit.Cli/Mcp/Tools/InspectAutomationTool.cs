@@ -4,6 +4,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
 using System.ComponentModel;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "include_images", "include_config", "download", "assembly_id", "package_id", "package_name"
         ];
         private static readonly string[] WorkflowOptionKeys = ["mode", "trigger_field"];
-        private static readonly string[] FlowOptionKeys = ["action", "owner_filter", "status_filter", "minutes_ago"];
+        private static readonly string[] FlowOptionKeys = ["action", "owner_filter", "status_filter", "minutes_ago", "include_definition"];
         private static readonly string[] BpfOptionKeys = ["include_stages"];
         private static readonly string[] BusinessRuleOptionKeys = [];
         private static readonly string[] MessageOptionKeys = ["include_custom_actions"];
@@ -37,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES:\n" +
             "- 'plugins': assemblies, types, steps, images, or download DLL/.nupkg (options.download=true)\n" +
             "- 'workflows': classic background/realtime workflows (id set = detail with decompiled XAML)\n" +
-            "- 'flows': Power Automate cloud flows and run history (options.action='runs' with id)\n" +
+            "- 'flows': Power Automate cloud flows, definition (options.include_definition=true with id), and run history (options.action='runs' with id)\n" +
             "- 'bpfs': Business Process Flows and stages\n" +
             "- 'business_rules': client-side business rules for entity_name (decompiled DSL steps in detail)\n" +
             "- 'messages': SDK messages and legacy workflow Custom Actions (MIGRATION RULE: inspect/convert ONE custom action at a time in detail mode)")]
@@ -49,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Name filter/selector (plugins: assembly_name; workflows/flows: name_filter; bpfs: bpf_name; messages: message_name → detail).")] string? name = null,
             [Description("State filter. Defaults: workflows='active', flows='active', bpfs='all', business_rules='' (all).")] string? status = null,
             [Description("List cap. Defaults: plugins/messages=100, others=50.")] int? max_records = null,
-            [Description("Resource-specific options. plugins: {message_name, type_name, stage, mode, active_only, include_images, include_config, download, assembly_id, package_id, package_name}. workflows: {mode, trigger_field}. flows: {action ('list'|'runs'), owner_filter, status_filter, minutes_ago}. bpfs: {include_stages}. messages: {include_custom_actions}.")] JsonObject? options = null,
+            [Description("Resource-specific options. plugins: {message_name, type_name, stage, mode, active_only, include_images, include_config, download, assembly_id, package_id, package_name}. workflows: {mode, trigger_field}. flows: {action ('list'|'runs'), owner_filter, status_filter, minutes_ago, include_definition (Boolean, detail by id only, default false)}. bpfs: {include_stages}. messages: {include_custom_actions}.")] JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -77,6 +78,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_automation({normalizedResource})", "docs://server_logic_guide");
             if (keyError != null)
                 return Task.FromResult(keyError);
+
+            var includeFlowDefinition = false;
+            if (normalizedResource == "flows" && payload.HasKey("include_definition"))
+            {
+                var includeDefinition = payload.GetJsonElement("include_definition");
+                if (includeDefinition?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Task.FromResult(Error("options.include_definition must be a JSON Boolean."));
+                includeFlowDefinition = includeDefinition.Value.GetBoolean();
+            }
 
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {
@@ -118,7 +128,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             status ?? "active",
                             payload.GetString("status_filter", ""),
                             payload.GetInt("minutes_ago", 1440),
-                            max_records ?? 50),
+                            max_records ?? 50,
+                            includeFlowDefinition),
 
                         "bpfs" => new GetBusinessProcessFlowsTool(conn.OrgService).get_business_process_flows(
                             id,

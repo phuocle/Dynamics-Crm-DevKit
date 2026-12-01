@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 
@@ -58,6 +59,7 @@ public class McpResultModelCoverageTests
         if (type == typeof(decimal)) return 1.5m;
         if (type == typeof(DateTime)) return new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         if (type == typeof(Guid)) return Guid.Parse("11111111-1111-1111-1111-111111111111");
+        if (type == typeof(JsonObject)) return new JsonObject { ["name"] = "value" };
         if (type.IsEnum) return Enum.GetValues(type).GetValue(0)!;
 
         if (type.IsArray)
