@@ -88,6 +88,16 @@ Set permission tuples for 1–100 distinct secured columns by profile GUID. All 
 
 Mutations default to dry-run and show previous/requested values. Live calls require `dry_run:false` and System Administrator. Managed profiles and the System Administrator profile are protected. The tool validates secured-column capabilities before submitting a transaction, uses row versions for updates, and reads back the affected rows. Existing User/Team assignments are preserved.
 
+Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` and exactly one of `user_id` or `team_id` in payload. Dry-run defaults to true and shows the current and requested direct membership. Repeating an already matching assignment returns `no_changes`. Live changes require System Administrator and are verified by reading the direct relationship again.
+
+```json
+{"resource":"field_security","action":"assign","target":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222","dry_run":true}}
+```
+
+```json
+{"resource":"field_security","action":"unassign","target":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"22222222-2222-2222-2222-222222222222","dry_run":true}}
+```
+
 ## Organization settings
 
 Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.

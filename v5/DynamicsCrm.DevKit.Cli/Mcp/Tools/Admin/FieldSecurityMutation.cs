@@ -90,8 +90,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 if (action != "create")
                 {
                     profile = orgService.Retrieve("fieldsecurityprofile", profileId, new ColumnSet("name", "description", "ismanaged", "versionnumber"));
-                    if (profile.GetAttributeValue<bool>("ismanaged") ||
-                        string.Equals(profile.GetAttributeValue<string>("name"), "System Administrator", StringComparison.OrdinalIgnoreCase))
+                    if (IsProtected(profile))
                         return McpToolResults.Error("The Field Security Profile is managed or protected.", details: Details("blocked_protected"));
                 }
                 var transaction = new ExecuteTransactionRequest { Requests = new OrganizationRequestCollection(), ReturnResponses = false };
@@ -172,6 +171,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         }
 
         private static int? Code(Entity row, string name) => row.GetAttributeValue<OptionSetValue>(name)?.Value;
+        internal static bool IsProtected(Entity profile) => profile.GetAttributeValue<bool>("ismanaged") ||
+            string.Equals(profile.GetAttributeValue<string>("name"), "System Administrator", StringComparison.OrdinalIgnoreCase);
         private static bool Matches(string name, object expected, object? actual) =>
             name == "description" ? string.Equals((string)expected, (string?)actual ?? "", StringComparison.Ordinal) : Equals(expected, actual);
         private static UpdateRequest Update(Entity target, Entity previous)
