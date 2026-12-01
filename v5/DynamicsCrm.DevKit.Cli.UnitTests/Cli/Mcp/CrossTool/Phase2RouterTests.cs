@@ -57,6 +57,27 @@ public sealed class Phase2RouterTests
     }
 
     [TestMethod]
+    public async Task ManageData_BulkDeleteJobRoutesAndValidatesPayload()
+    {
+        var tool = new ManageDataTool(new FakeResolver(NewFakeService(), false, new StubWebApiExecutor()));
+
+        var wrongPreviewType = await tool.InvokeAsync(resource: "bulk", action: "delete_job", entity_name: "account",
+            payload: new JsonObject { ["preview"] = "false" });
+        Assert.IsTrue(wrongPreviewType.IsError == true);
+        StringAssert.Contains(Text(wrongPreviewType), "payload.preview must be a JSON Boolean");
+
+        var wrongPayloadKeys = await tool.InvokeAsync(resource: "bulk", action: "async_delete", entity_name: "account",
+            payload: new JsonObject { ["record_ids"] = new JsonArray() });
+        Assert.IsTrue(wrongPayloadKeys.IsError == true);
+        StringAssert.Contains(Text(wrongPayloadKeys), "Unknown option/payload key(s)");
+
+        var invalidStatusId = await tool.InvokeAsync(resource: "bulk", action: "delete_job_status",
+            payload: new JsonObject { ["job_id"] = "not-a-guid" });
+        Assert.IsTrue(invalidStatusId.IsError == true);
+        StringAssert.Contains(Text(invalidStatusId), "non-empty asyncoperation GUID");
+    }
+
+    [TestMethod]
     public async Task ManageUi_AppRolesRoutesPayloadAndDryRunAndRejectsWrongTypes()
     {
         using var fake = new Infrastructure.FakeSdkClient();

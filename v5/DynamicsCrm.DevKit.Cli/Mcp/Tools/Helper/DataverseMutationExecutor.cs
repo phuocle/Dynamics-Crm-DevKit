@@ -158,6 +158,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 request is not RetrieveAllEntitiesRequest &&
                 request is not RetrieveAllOptionSetsRequest &&
                 request is not RetrieveOptionSetRequest &&
+                request is not Microsoft.Crm.Sdk.Messages.FetchXmlToQueryExpressionRequest &&
+                request is not Microsoft.Crm.Sdk.Messages.RetrieveTotalRecordCountRequest &&
                 request is not Microsoft.Crm.Sdk.Messages.WhoAmIRequest &&
                 request is not Microsoft.Crm.Sdk.Messages.InitializeFileBlocksDownloadRequest &&
                 request is not Microsoft.Crm.Sdk.Messages.DownloadBlockRequest)
