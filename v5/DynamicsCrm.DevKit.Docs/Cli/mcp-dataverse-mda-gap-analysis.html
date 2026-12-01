@@ -349,7 +349,7 @@
               <tr><td>6. Tạo App, thêm component và dựng SiteMap</td><td><span class="pill status" data-status="complete">Đã hỗ trợ</span> <code>manage_ui(resource="app")</code> tạo app, thêm component và sửa navigation.</td><td>—</td></tr>
               <tr><td>7. Gán Security Roles và cập nhật App Settings</td><td><span data-gap-ref="1"></span> Có <code>get_roles</code>/<code>set_roles</code> và <code>get_settings</code>/<code>set_setting</code>.</td><td>#1</td></tr>
               <tr><td>8. Gắn Custom Page / Dialog vào App và Command Bar</td><td><span data-gap-ref="3"></span> Custom Page và Dialog nằm ngoài phạm vi roadmap.</td><td>#3</td></tr>
-              <tr><td>9. Bật Column Security và gán quyền</td><td><ul class="status-list"><li><span class="pill status" data-status="complete">Đã triển khai</span> Bật <code>is_secured</code>, xem Field Security Profiles, quyền từng cột và User/Team được gán.</li><li><span data-gap-ref="9"></span> Cấu hình profile, quyền và gán/gỡ User/Team.</li></ul></td><td>#9</td></tr>
+              <tr><td>9. Bật Column Security và gán quyền</td><td><ul class="status-list"><li><span class="pill status" data-status="complete">Đã triển khai</span> Bật <code>is_secured</code>, xem/tạo/sửa Field Security Profiles, đặt quyền từng cột và xem User/Team được gán.</li><li><span data-gap-ref="9"></span> Gán/gỡ User/Team vào profile.</li></ul></td><td>#9</td></tr>
               <tr><td>10. Kiểm tra kết nối, automation và Trace Log</td><td><ul class="status-list">
                 <li><span data-gap-ref="8"></span> Quản lý Connection References.</li>
                 <li><span data-gap-ref="12"></span> Đọc định nghĩa Cloud Flow và bật/tắt Cloud Flow, Classic Workflow, Business Rule, BPF.</li>
@@ -428,8 +428,8 @@
                   <li><span data-gap-ref="7"></span> #7 <code>remove_active_layer</code></li>
                   <li><span data-gap-ref="5"></span> #5 Solution và Publisher Lifecycle</li>
                   <li><span data-gap-ref="8"></span> #8 <code>connection_reference</code></li>
-                  <li><span class="pill status" data-status="complete">Đã triển khai</span> #9 <code>field_security</code> với <code>list</code>/<code>detail</code> chỉ đọc.</li>
-                  <li><span data-gap-ref="9"></span> #9 Cấu hình Field Security Profiles và quyền.</li>
+                  <li><span class="pill status" data-status="complete">Đã triển khai</span> #9 <code>field_security</code> với <code>list</code>/<code>detail</code>/<code>create</code>/<code>update</code>/<code>set_permissions</code>.</li>
+                  <li><span data-gap-ref="9"></span> #9 Gán/gỡ User/Team vào profile.</li>
                   <li><span data-gap-ref="11"></span> #11 <code>team</code>, <code>business_unit</code>, <code>user</code></li>
                   <li><span class="pill status" data-status="complete">Đã triển khai</span> #17 <code>org_setting</code> với <code>list</code>, <code>detail</code> và <code>set</code></li>
                   <li><span data-gap-ref="18"></span> #18 <code>duplicate_rule</code>, <code>queue</code></li>
@@ -572,9 +572,9 @@ const GAPS = [
   {
     id: 9, prio: "P0", pillar: "SEC", pillarName: "Security & Access",
     title: "Column / Field Security Profiles (fieldsecurityprofile & fieldpermission)",
-    checked: true, tier: "T2", targetTool: "manage_admin", route: 'resource="field_security", action="list|detail", target=GUID cho detail | create/update/set_permissions/assign/unassign (đang chờ)',
-    why: "Đã có list/detail chỉ đọc theo GUID, xem quyền Read/Create/Update từng cột và User/Team được gán trực tiếp, phân trang đầy đủ. Trên mcp-dev đã đối chiếu MCP và SDK cho 3 profile, 44 dòng quyền và 46 lượt gán User. Chưa có Team được gán trong mẫu live; unit test bao phủ Team và phân trang. Còn cấu hình profile, quyền và gán/gỡ User/Team.",
-    apis: "CRUD fieldsecurityprofile, fieldpermission (canread/cancreate/canupdate), systemuserprofiles / teamprofiles."
+    checked: true, tier: "T2", targetTool: "manage_admin", route: 'resource="field_security", action="list|detail|create|update|set_permissions", target=GUID cho detail/update/set_permissions | assign/unassign (đang chờ)',
+    why: "Đã có list/detail phân trang, tạo/sửa profile và đặt quyền Read/Create/Update từng cột. Mutation mặc định dry-run, hiển thị quyền cũ/mới, chặn profile managed/System Administrator và kiểm tra cột được bảo mật. Đã verify mcp-dev bằng MCP và SDK trên profile thử, cấp rồi thu hồi quyền hai cột, kiểm tra no-op và dọn profile thử. Còn gán/gỡ User/Team vào profile.",
+    apis: "fieldsecurityprofile và fieldpermission; RetrieveAttributeRequest để kiểm tra cột; ExecuteTransactionRequest với row version cho update, đọc lại sau khi ghi. Membership qua systemuserprofiles/teamprofiles."
   },
   {
     id: 10, prio: "P0", pillar: "SEC", pillarName: "Security & Access",
