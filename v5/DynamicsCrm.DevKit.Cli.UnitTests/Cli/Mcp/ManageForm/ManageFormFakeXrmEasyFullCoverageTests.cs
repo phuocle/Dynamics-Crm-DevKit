@@ -18,6 +18,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using System.Xml.Schema;
@@ -75,7 +77,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
 
     private static JsonElement Structured(CallToolResult r) => r.StructuredContent!.Value;
 
-    private string BackupDir(string entity) => Path.Combine(_tempDir, ".devkit", "manage_form", entity);
+    private string BackupDir(string entity) => Path.Combine(_tempDir, ".devkit", "default", "form", entity);
 
     // ──────────────────────────────────────────────
     // seed / metadata helpers
@@ -217,7 +219,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var result = await NewTool().manage_form(null!, action: "list", entity_name: " ", form_type: 2);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "[Error] entity_name is required.");
-        StringAssert.Contains(Text(result), "Use get_tables to find the entity logical name.");
+        StringAssert.Contains(Text(result), "Use inspect_metadata(resource='tables') to find the entity logical name.");
     }
 
     [TestMethod]
@@ -235,7 +237,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var result = await NewTool().manage_form(null!, action: "list", entity_name: "nosuchentity");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "'nosuchentity' was not found by Display Name");
-        StringAssert.Contains(Text(result), "Hint: Use get_tables to list entities before calling manage_form.");
+        StringAssert.Contains(Text(result), "Hint: Use inspect_metadata(resource='tables') to list entities before calling manage_ui(resource='form').");
     }
 
     [TestMethod]
@@ -353,6 +355,35 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
+    public async Task Detail_IncludeFormXmlCanBeDisabledAndDefaultsToTrue()
+    {
+        var id = SeedForm("Detail Form");
+        var tool = NewTool();
+
+        var omitted = await tool.manage_form(null!, "detail", "account", form_id: id.ToString());
+        var included = await tool.manage_form(null!, "detail", "account", form_id: id.ToString(), include_formxml: true);
+        var excluded = await tool.manage_form(null!, "detail", "account", form_id: id.ToString(), include_formxml: false);
+        var uiDefault = await NewUiTool().InvokeAsync(resource: "form", action: "detail", entity_name: "account", id: id.ToString());
+        var uiExcluded = await NewUiTool().InvokeAsync(resource: "form", action: "detail", entity_name: "account", id: id.ToString(),
+            payload: new JsonObject { ["include_formxml"] = false });
+
+        Assert.IsFalse(omitted.IsError == true);
+        Assert.IsFalse(included.IsError == true);
+        Assert.IsFalse(excluded.IsError == true);
+        Assert.IsFalse(uiDefault.IsError == true);
+        Assert.IsFalse(uiExcluded.IsError == true);
+        Assert.IsNotNull(Structured(omitted).GetProperty("formXml").GetString());
+        Assert.IsNotNull(Structured(included).GetProperty("formXml").GetString());
+        var excludedContent = Structured(excluded);
+        Assert.IsFalse(excludedContent.TryGetProperty("formXml", out var excludedXml) && excludedXml.ValueKind != JsonValueKind.Null);
+        Assert.IsFalse(Text(excluded).Contains("formxml in structuredContent", StringComparison.OrdinalIgnoreCase));
+        Assert.IsNotNull(Structured(uiDefault).GetProperty("formXml").GetString());
+        var uiExcludedContent = Structured(uiExcluded);
+        Assert.IsFalse(uiExcludedContent.TryGetProperty("formXml", out var uiExcludedXml) && uiExcludedXml.ValueKind != JsonValueKind.Null);
+        Assert.IsFalse(Text(uiExcluded).Contains("formxml in structuredContent", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
     public async Task List_NoForms_WithTypeHint()
     {
         var result = await NewTool().manage_form(null!, "list", "contact", form_type: 7);
@@ -439,7 +470,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var result = await NewTool().manage_form(null!, "list", "account", form_name: "ghost");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "No form found matching 'ghost' for entity 'account'.");
-        StringAssert.Contains(Text(result), "Use manage_form with action='list' and entity_name='account' to list all available forms.");
+        StringAssert.Contains(Text(result), "Use manage_ui(resource='form') with action='list' and entity_name='account' to list all available forms.");
     }
 
     [TestMethod]
@@ -527,10 +558,45 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     public async Task Detail_ByName_Found()
     {
         SeedForm("Account Main");
-        var result = await NewTool().manage_form(null!, "detail", "account", form_name: "Account Main");
+        var result = await NewTool().manage_form(null!, "detail", "account", form_name: "Main");
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "'Account Main'");
         StringAssert.Contains(Text(result), "formxml in structuredContent.");
+    }
+
+    [TestMethod]
+    [DataRow("Notification Template")]
+    [DataRow("  notification template  ")]
+    public async Task Detail_ByName_ExactMatchWinsOverSubstringMatches(string name)
+    {
+        SeedForm("Notification Template Card", type: 11);
+        SeedForm("Notification Template Quick View", type: 6);
+        var main = SeedForm("Notification Template");
+
+        var result = await NewTool().manage_form(null!, "detail", "account", form_name: name);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "'Notification Template'");
+        Assert.AreEqual(main.ToString(), Structured(result).GetProperty("formId").GetString());
+        Assert.AreEqual("Main", Structured(result).GetProperty("formTypeName").GetString());
+    }
+
+    [TestMethod]
+    public async Task Detail_ByName_MultipleExactMatches_ReturnsOnlyExactCandidates()
+    {
+        var main = SeedForm("Notification Template");
+        var quickView = SeedForm("notification template", type: 6);
+        SeedForm("Notification Template Card", type: 11);
+
+        var result = await NewTool().manage_form(null!, "detail", "account", form_name: "Notification Template");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "Multiple forms match 'Notification Template'");
+        var details = Structured(result).GetProperty("details");
+        Assert.AreEqual("ambiguous", details.GetProperty("status").GetString());
+        var candidates = details.GetProperty("forms").EnumerateArray()
+            .Select(form => form.GetProperty("formId").GetString()).ToArray();
+        CollectionAssert.AreEquivalent(new[] { main.ToString(), quickView.ToString() }, candidates);
     }
 
     [TestMethod]
@@ -560,12 +626,13 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Multiple forms match 'Account' for 'account'");
         StringAssert.Contains(Text(result), "provide form_id for detail.");
-        StringAssert.Contains(Text(result), "Multiple forms match 'Account' for 'account'");
-        StringAssert.Contains(Text(result), "provide form_id for detail.");
+        var details = Structured(result).GetProperty("details");
+        Assert.AreEqual("ambiguous", details.GetProperty("status").GetString());
+        Assert.AreEqual(2, details.GetProperty("forms").GetArrayLength());
     }
 
     // ──────────────────────────────────────────────
-    // create — Quick Create forms
+    // create — entity forms and dashboards
     // ──────────────────────────────────────────────
 
     [TestMethod]
@@ -601,7 +668,10 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
-    [DataRow(2, "<form />", "requires form_type=7")]
+    [DataRow(5, "<form />", "requires form_type=2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card)")]
+    [DataRow(2, "<not-form />", "FormXML for a Main form must have a <form> root element")]
+    [DataRow(6, "<form><tabs /></form>", "incomplete content")]
+    [DataRow(11, "<not-form />", "FormXML for a Card form must have a <form> root element")]
     [DataRow(7, "<not-form />", "must have a <form> root element")]
     [DataRow(7, "<form>", "XML Parsing Error")]
     public async Task Create_InvalidTypeOrXml_DoesNotWrite(int formType, string xml, string expectedError)
@@ -613,6 +683,101 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         StringAssert.Contains(Text(result), expectedError);
         Assert.AreEqual(0, _service.Creates);
         Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    [DataRow(2, "Main")]
+    [DataRow(6, "QuickView")]
+    [DataRow(11, "Card")]
+    public async Task Create_NewFormTypesDefaultToPreviewThenCreateAndPublish(int formType, string typeName)
+    {
+        SeedDashboardSolution();
+        SeedForm("New Form", type: 7);
+        var tool = NewUiTool();
+        var payload = new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml };
+        var preview = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account",
+            name: " New Form ", solution_name: "Dashboard Solution", payload: payload);
+        Assert.IsFalse(preview.IsError == true, Text(preview));
+        Assert.AreEqual("not_executed", Structured(preview).GetProperty("status").GetString());
+        Assert.IsTrue(Structured(preview).GetProperty("validated").GetBoolean());
+        Assert.AreEqual(0, _service.Creates);
+        Assert.IsEmpty(_service.PublishRequests);
+        Assert.IsEmpty(_service.SolutionRequests);
+
+        payload["dry_run"] = false;
+        var result = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "Account",
+            name: " New Form ", solution_name: "Dashboard Solution", payload: payload);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var data = Structured(result);
+        Assert.AreEqual("created", data.GetProperty("status").GetString());
+        Assert.AreEqual(typeName, data.GetProperty("formTypeName").GetString());
+        Assert.IsTrue(data.GetProperty("published").GetBoolean());
+        var id = Guid.Parse(data.GetProperty("formId").GetString()!);
+        var form = _service.Retrieve("systemform", id, new ColumnSet(true));
+        Assert.AreEqual("account", form.GetAttributeValue<string>("objecttypecode"));
+        Assert.AreEqual("New Form", form.GetAttributeValue<string>("name"));
+        Assert.AreEqual(formType, form.GetAttributeValue<OptionSetValue>("type").Value);
+        Assert.AreEqual(1, form.GetAttributeValue<OptionSetValue>("formactivationstate").Value);
+        Assert.AreEqual(ValidFormXml, form.GetAttributeValue<string>("formxml"));
+        Assert.AreEqual(1, _service.Creates);
+        StringAssert.Contains(_service.PublishRequests.Single(), "<entity>account</entity>");
+        Assert.AreEqual(id, _service.SolutionRequests.Single().ComponentId);
+    }
+
+    [TestMethod]
+    [DataRow(0, true, false)]
+    [DataRow(7, true, false)]
+    [DataRow(2, false, true)]
+    [DataRow(6, false, true)]
+    [DataRow(11, false, true)]
+    public async Task Create_PayloadAndServerDryRunPreventAllWrites(int formType, bool payloadDryRun, bool serverDryRun)
+    {
+        var result = await NewUiTool(serverDryRun).InvokeAsync(resource: "form", action: "create",
+            entity_name: formType == 0 ? null : "account", name: "Test Form",
+            payload: new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml, ["dry_run"] = payloadDryRun });
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual("not_executed", Structured(result).GetProperty("status").GetString());
+        Assert.AreEqual(0, _service.Creates);
+        Assert.IsEmpty(_service.PublishRequests);
+        Assert.IsEmpty(_service.SolutionRequests);
+    }
+
+    [TestMethod]
+    [DataRow(true, "created_publish_failed")]
+    [DataRow(false, "created_readback_mismatch")]
+    public async Task Create_PartialResultsReturnIdAndRetryDetectsUnpublishedDuplicate(bool failPublish, string status)
+    {
+        _service.HideCreatedFormsFromPublishedLookup = true;
+        _service.FailPublish = failPublish;
+        var tool = NewUiTool();
+        var payload = new JsonObject { ["form_type"] = 6, ["formxml"] = ValidFormXml, ["dry_run"] = false };
+        var first = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account", name: "Retry Form", payload: payload);
+        Assert.IsTrue(first.IsError == true);
+        Assert.AreEqual(status, Structured(first).GetProperty("status").GetString());
+        Assert.AreEqual(!failPublish, Structured(first).GetProperty("published").GetBoolean());
+
+        var retry = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account", name: "Retry Form", payload: payload);
+        Assert.IsTrue(retry.IsError == true);
+        var duplicate = Structured(retry).GetProperty("details");
+        Assert.AreEqual("already_exists", duplicate.GetProperty("status").GetString());
+        Assert.AreEqual(Structured(first).GetProperty("formId").GetString(), duplicate.GetProperty("formId").GetString());
+        Assert.AreEqual(1, _service.Creates);
+        Assert.HasCount(1, _service.PublishRequests);
+    }
+
+    [TestMethod]
+    [DataRow("""{"form_type":2,"dry_run":"false"}""")]
+    [DataRow("""{"form_type":2,"dry_run":null}""")]
+    [DataRow("""{"form_type":4294967298,"dry_run":false}""")]
+    public async Task Create_RejectsMalformedPayload(string payload)
+    {
+        var args = JsonNode.Parse(payload)!.AsObject();
+        args["formxml"] = ValidFormXml;
+        var result = await NewUiTool().InvokeAsync(resource: "form", action: "create", entity_name: "account",
+            name: "Test Form", payload: args);
+        Assert.IsTrue(result.IsError == true, Text(result));
+        Assert.AreEqual(0, _service.Creates);
+        Assert.IsEmpty(_service.PublishRequests);
     }
 
     [TestMethod]
@@ -2137,6 +2302,8 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         /// <summary>When true, PublishXmlRequest throws so PublishHelper returns false.</summary>
         public bool FailPublish;
         public bool FailSolution;
+        public bool HideCreatedFormsFromPublishedLookup;
+        private readonly HashSet<Guid> _createdFormIds = [];
         public readonly List<string> PublishRequests = new();
         public readonly List<AddSolutionComponentRequest> SolutionRequests = new();
 
@@ -2149,7 +2316,15 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         public Guid Create(Entity entity)
         {
             Creates++;
-            return _inner.Create(entity);
+            if (entity.LogicalName == "systemform" && entity.Id == Guid.Empty)
+            {
+                entity.Id = Guid.NewGuid();
+                entity["formid"] = entity.Id;
+            }
+            var id = _inner.Create(entity);
+            if (HideCreatedFormsFromPublishedLookup && entity.LogicalName == "systemform")
+                _createdFormIds.Add(id);
+            return id;
         }
 
         public Entity Retrieve(string entityName, Guid id, ColumnSet columnSet) =>
@@ -2191,6 +2366,11 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
                 resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
                 return resp;
             }
+            if (request is RetrieveUnpublishedMultipleRequest unpublished)
+                return new RetrieveUnpublishedMultipleResponse
+                {
+                    Results = { ["EntityCollection"] = _inner.RetrieveMultiple(unpublished.Query) }
+                };
             if (request is WhoAmIRequest)
             {
                 var resp = new WhoAmIResponse();
@@ -2209,7 +2389,10 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
                     rows.Entities.Add(new Entity("role", Guid.NewGuid()) { ["name"] = role });
                 return rows;
             }
-            return _inner.RetrieveMultiple(query);
+            var response = _inner.RetrieveMultiple(query);
+            if (HideCreatedFormsFromPublishedLookup && query is QueryExpression { EntityName: "systemform" })
+                return new EntityCollection(response.Entities.Where(form => !_createdFormIds.Contains(form.Id)).ToArray());
+            return response;
         }
 
         public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
@@ -2217,5 +2400,18 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
 
         public void Disassociate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
             _inner.Disassociate(entityName, entityId, relationship, relatedEntities);
+    }
+
+    private ManageUiTool NewUiTool(bool dryRun = false) =>
+        new(new FormConnectionResolver(new ConnectionBundle("default", null!, dryRun, null!, _service,
+            null!, null!, null!, null!)));
+
+    private sealed class FormConnectionResolver(ConnectionBundle connection) : IMcpConnectionResolver
+    {
+        public string StartupEnvId => connection.EnvId;
+        public Task<ConnectionBundle> ResolveAsync(string env, CancellationToken cancellationToken) => Task.FromResult(connection);
+        public IReadOnlyList<ConnectionGroupInfo> ListGroups() => [];
+        public IDisposable BeginInvocation() => new Lease();
+        private sealed class Lease : IDisposable { public void Dispose() { } }
     }
 }

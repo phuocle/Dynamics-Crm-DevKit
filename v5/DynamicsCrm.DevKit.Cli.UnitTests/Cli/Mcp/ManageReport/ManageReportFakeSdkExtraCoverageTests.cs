@@ -166,7 +166,7 @@ public sealed class ManageReportFakeSdkExtraCoverageTests
         StringAssert.Contains(result.GetText(), "Extra Report");
         var saved = (result.StructuredContent?.GetRawText() ?? result.GetText());
         StringAssert.Contains(saved, ".rdl");
-        var files = Directory.GetFiles(Path.Combine(_tempDir, ".devkit", "manage_report"), "*.rdl", SearchOption.AllDirectories);
+        var files = Directory.GetFiles(Path.Combine(_tempDir, ".devkit", "default", "report"), "*.rdl", SearchOption.AllDirectories);
         Assert.AreEqual(1, files.Length);
         var written = File.ReadAllText(files[0]);
         StringAssert.Contains(written, "https://fakeorg.crm.dynamics.com/;fakeorg");

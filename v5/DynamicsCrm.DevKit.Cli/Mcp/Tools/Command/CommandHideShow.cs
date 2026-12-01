@@ -63,7 +63,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 if (!Guid.TryParse(commandId.Trim(), out var cmdGuid))
                     return Error($"'{commandId.Trim()}' is not a valid GUID.",
-                        "Pass an appaction GUID. Use manage_command(action='list') to find command IDs.");
+                        "Pass an appaction GUID. Use manage_commanding(resource='command', action='list') to find command IDs.");
 
                 var existing = RetrieveAppActionOrNull(cmdGuid,
                     "name", "buttonlabeltext", "hidden", "context", "contextvalue",
@@ -72,7 +72,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "onclickeventjavascriptwebresourceid", "visibilitytype");
                 if (existing == null)
                     return Error($"Command '{commandId.Trim()}' not found.",
-                        "Use manage_command(action='list') to find valid command IDs.");
+                        "Use manage_commanding(resource='command', action='list') to find valid command IDs.");
 
                 var existingContext = existing.GetAttributeValue<OptionSetValue>("context")?.Value;
                 var existingContextVal = existing.GetAttributeValue<string>("contextvalue");
@@ -103,7 +103,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 "Table-scoped commands apply across all apps.");
                         if (string.IsNullOrWhiteSpace(entityName))
                             return Error($"entity_name is required when hiding or showing a global command at scope='{effectiveScope}'.",
-                                "Pass the entity Display Name or logical name. Use get_tables to list available tables.");
+                                "Pass the entity Display Name or logical name. Use inspect_metadata(resource='tables') to list available tables.");
                         if (effectiveScope == "app" && wantHidden && string.IsNullOrWhiteSpace(appId) && string.IsNullOrWhiteSpace(appName))
                             return Error("app_id or app_name is required for action='hide'.",
                                 "Multiple apps may exist — specify which app to apply the hide override to, or pass scope='table' to hide across all apps.");
@@ -123,7 +123,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         var (targetEntityLogical, targetEntityErr) = ResolveEntityLogicalName(entityName);
                         if (targetEntityErr != null)
                             return Error(targetEntityErr.Split("\r\n")[0],
-                                "Use get_tables to list available tables.");
+                                "Use inspect_metadata(resource='tables') to list available tables.");
 
                         var existingLabel = existing.GetAttributeValue<string>("buttonlabeltext");
                         var effectiveLabel = !string.IsNullOrWhiteSpace(label)
@@ -224,7 +224,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var globalFound = FindCommandByLabelScoped(label.Trim(), null, globalLocValue, "global");
                 if (globalFound == null)
                     return Error($"Global command '{label.Trim()}' not found at location '{LocationMap[globalLocValue]}'.",
-                        "Use manage_command(action='list', scope='global') to find existing global commands.");
+                        "Use manage_commanding(resource='command', action='list', scope='global') to find existing global commands.");
 
                 var globalAlreadyHidden = globalFound.GetAttributeValue<bool?>("hidden") ?? false;
                 if (globalAlreadyHidden == wantHidden)
@@ -275,7 +275,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Table-scoped commands apply across all apps.");
                 if (string.IsNullOrWhiteSpace(entityName))
                     return Error($"entity_name is required when using label lookup for action='{verb}'.",
-                        "Pass the entity Display Name or logical name. Use get_tables to list available tables.");
+                        "Pass the entity Display Name or logical name. Use inspect_metadata(resource='tables') to list available tables.");
                 if (string.IsNullOrWhiteSpace(location))
                     return Error($"location is required when using label lookup for action='{verb}'.",
                         "Pass one of: 'form', 'main_grid', 'sub_grid', 'associated_grid', 'quick_form', 'global_header', 'dashboard'.");
@@ -286,7 +286,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var (tableEntityLogical, tableEntityErr) = ResolveEntityLogicalName(entityName);
                 if (tableEntityErr != null)
                     return Error(tableEntityErr.Split("\r\n")[0],
-                        "Use get_tables to list available tables.");
+                        "Use inspect_metadata(resource='tables') to list available tables.");
 
                 return ExecuteEntityScopedHideShow(label.Trim(), tableEntityLogical, tableLocValue, "table", appId, appName, wantHidden, solutionName: solutionName);
             }
@@ -297,13 +297,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Pass command_id (appaction GUID), or label together with entity_name and location for fuzzy lookup.");
             if (string.IsNullOrWhiteSpace(entityName))
                 return Error($"entity_name is required when using label lookup for action='{verb}'.",
-                    "Pass the entity Display Name or logical name. Use get_tables to list available tables.");
+                    "Pass the entity Display Name or logical name. Use inspect_metadata(resource='tables') to list available tables.");
             if (string.IsNullOrWhiteSpace(location))
                 return Error($"location is required when using label lookup for action='{verb}'.",
                     "Pass one of: 'form', 'main_grid', 'sub_grid', 'associated_grid', 'quick_form', 'global_header', 'dashboard'.");
             if (wantHidden && string.IsNullOrWhiteSpace(appId) && string.IsNullOrWhiteSpace(appName))
                 return Error("app_id or app_name is required for action='hide'.",
-                    "Multiple apps may exist — specify which app to apply the hide override to. Use manage_app(action='list') to discover apps.");
+                    "Multiple apps may exist — specify which app to apply the hide override to. Use manage_ui(resource='app', action='list') to discover apps.");
 
             if (!LocationFilterMap.TryGetValue(location.Trim(), out var locationValue))
                 return Error($"Invalid location '{location.Trim()}'.",
@@ -312,7 +312,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var (resolvedEntityName, entityError) = ResolveEntityLogicalName(entityName);
             if (entityError != null)
                 return Error(entityError.Split("\r\n")[0],
-                    "Use get_tables to list available tables.");
+                    "Use inspect_metadata(resource='tables') to list available tables.");
 
             return ExecuteEntityScopedHideShow(label.Trim(), resolvedEntityName, locationValue, "app", appId, appName, wantHidden, solutionName: solutionName);
         }
@@ -409,8 +409,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // Block if this label belongs to a custom classic ribbon button
             if (IsClassicRibbonButton(trimmedLabel, entityLogical))
-                return Error($"'{trimmedLabel}' is a classic ribbon button defined via manage_ribbon and cannot be hidden using manage_command.",
-                    "Use manage_ribbon to hide it instead.");
+                return Error($"'{trimmedLabel}' is a classic ribbon button defined via manage_commanding(resource='ribbon') and cannot be hidden using manage_commanding(resource='command').",
+                    "Use manage_commanding(resource='ribbon') to hide it instead.");
 
             Guid? resolvedAppId = null;
             if (normalizedScope == "app")
@@ -418,7 +418,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 resolvedAppId = ResolveAppId(appId, appName, out var appResolveError2);
                 if (resolvedAppId == null)
                     return Error((appResolveError2 ?? "Could not resolve app.").Split("\r\n")[0],
-                        "Pass app_id (app module GUID) or app_name. Use manage_app(action='list') to discover apps.");
+                        "Pass app_id (app module GUID) or app_name. Use manage_ui(resource='app', action='list') to discover apps.");
             }
 
             var oobNamePrefix = LocationOobNamePrefix(locationValue);
@@ -674,7 +674,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(entityName))
                 return (null, "entity_name is required.");
 
-            var result = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName.Trim(), "manage_command");
+            var result = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName.Trim(), "manage_commanding(resource='command')");
             return result.IsSuccess
                 ? (result.Value.LogicalName, null)
                 : (null, $"entity_name '{entityName.Trim()}': {result.Error}");

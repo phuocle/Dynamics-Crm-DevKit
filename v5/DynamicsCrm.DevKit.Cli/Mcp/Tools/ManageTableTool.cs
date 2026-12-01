@@ -15,7 +15,6 @@ using DynamicsCrm.DevKit.Shared;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
     public class ManageTableTool : McpToolBase
     {
         private const int TableComponentType = 1;
@@ -52,11 +51,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- Create a new custom table, or update mutable metadata of an existing one\n" +
             "\n" +
             "RELATED TOOLS:\n" +
-            "- get_tables → discover entities\n" +
-            "- manage_column → add columns\n" +
-            "- manage_relationship → 1:N / N:N\n" +
-            "- manage_form → forms\n" +
-            "- publish_customizations → batch publish after multiple metadata changes")]
+            "- inspect_metadata(resource='tables') → discover entities\n" +
+            "- manage_schema(resource='column') → add columns\n" +
+            "- manage_schema(resource='relationship') → 1:N / N:N\n" +
+            "- manage_ui(resource='form') → forms\n" +
+            "- manage_admin(resource='publish') → batch publish after multiple metadata changes")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("Singular display name (e.g. 'Project'). Required for CREATE.")] string display_name = "",
             [Description("Plural (e.g. 'Projects'). Required: create.")] string display_collection_name = "",
@@ -171,7 +170,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var solResult = SolutionResolverHelper.Resolve(_orgService, solution_name, requireUnmanaged: true);
                     if (!solResult.IsSuccess)
-                        return Error(solResult.Error.Split("\r\n")[0], "Use get_solution_components to find valid solution names.");
+                        return Error(solResult.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid solution names.");
                     resolvedPrefix = solResult.Prefix;
                     resolvedSolutionUniqueName = solResult.UniqueName;
                 }
@@ -180,7 +179,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var hasCreateParameters = display_name.Length > 0 && display_collection_name.Length > 0 && solution_name.Length > 0;
                     EntityMetadata existingEntity = null;
-                    var entityResolve = DisplayNameFirstResolver.ResolveEntity(_orgService, logical_name, "manage_table",
+                    var entityResolve = DisplayNameFirstResolver.ResolveEntity(_orgService, logical_name, "manage_schema(resource='table')",
                         matchMode: hasCreateParameters ? EntityNameMatchMode.ExactLogicalNameOnly : EntityNameMatchMode.ExactLogicalNameFirst);
                     if (entityResolve.IsSuccess)
                     {
@@ -188,7 +187,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
                     else if (entityResolve.Status != ResolveStatus.NotFound)
                     {
-                        return Error(entityResolve.Error.Split("\r\n")[0], "Use get_tables to list entities.");
+                        return Error(entityResolve.Error.Split("\r\n")[0], "Use inspect_metadata(resource='tables') to list entities.");
                     }
 
                     if (existingEntity != null)
@@ -205,7 +204,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         return Error(
                             $"No existing entity found for logical_name '{logical_name}'. To CREATE a new table, also provide display_name + display_collection_name + solution_name. To UPDATE an existing table, double-check the logical name.",
-                            "Use get_tables to list entities.");
+                            "Use inspect_metadata(resource='tables') to list entities.");
                     }
                 }
                 else if (string.IsNullOrWhiteSpace(display_name))
@@ -217,7 +216,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (icon_vector_name.Length > 0)
                     return Error("icon_vector_name can only be set on an existing table.",
-                        "Use get_tables to find the table's logical_name, then call manage_table to update it.");
+                        "Use inspect_metadata(resource='tables') to find the table's logical_name, then call manage_schema(resource='table') to update it.");
 
                 return CreateNewEntity(
                     display_name, display_collection_name, description,
@@ -305,14 +304,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (string.IsNullOrWhiteSpace(logical_name))
             {
-                var collisionResolve = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName, "manage_table",
+                var collisionResolve = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName, "manage_schema(resource='table')",
                     matchMode: EntityNameMatchMode.ExactLogicalNameOnly);
                 if (collisionResolve.IsSuccess)
                     return Error(
                         $"Cannot create table '{display_name}' because derived logical name '{entityName}' already exists.",
-                        "Re-call manage_table with an explicit logical_name to update the existing entity, or choose a different display_name.");
+                        "Re-call manage_schema(resource='table') with an explicit logical_name to update the existing entity, or choose a different display_name.");
                 if (collisionResolve.Status == ResolveStatus.Ambiguous || collisionResolve.Status == ResolveStatus.Error)
-                    return Error(collisionResolve.Error.Split("\r\n")[0], "Use get_tables to list entities.");
+                    return Error(collisionResolve.Error.Split("\r\n")[0], "Use inspect_metadata(resource='tables') to list entities.");
             }
 
             if (primary_attribute_max_length < 1) primary_attribute_max_length = 100;

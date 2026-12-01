@@ -36,11 +36,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public List<JsonElement> Values { get; set; }
     }
 
-    [McpServerToolType]
     public class GenerateDemoDataTool : McpToolBase
     {
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -64,14 +64,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = false, ReadOnly = false, Idempotent = true,
             UseStructuredContent = true, OutputSchemaType = typeof(GenerateDemoDataResult)),
         Description(
-            "Bogus-generated demo data for an entity → JSON file at {workspace}/.devkit/generate_demo_data/{entity}/ (workspace auto-resolved from MCP roots or server cwd) → pipe to upsert_records. from_date/to_date REQUIRED (ISO 8601, ask user, never infer). Auto-selects creatable fields with smart mapping (email→Email, telephone→Phone…) and overriddencreatedon. Lookups: real GUIDs auto-fetched; polymorphic uses 'field@entity'.\n\n" +
+            "Bogus-generated demo data for an entity → JSON file at {workspace}/.devkit/{envId}/demo_data/{entity}/ (workspace auto-resolved from MCP roots or server cwd) → pipe to manage_data(resource='bulk'). from_date/to_date REQUIRED (ISO 8601, ask user, never infer). Auto-selects creatable fields with smart mapping (email→Email, telephone→Phone…) and overriddencreatedon. Lookups: real GUIDs auto-fetched; polymorphic uses 'field@entity'.\n\n" +
             "WHEN TO USE:\n" +
-            "- Generate demo/test data for an entity → pipe to upsert_records\n" +
+            "- Generate demo/test data for an entity → pipe to manage_data(resource='bulk')\n" +
             "- Reproducible runs (fix seed); rotate lookups/enums via field_overrides 'in'\n" +
             "- Pin specific FK values across all rows via field_overrides 'eq'\n\n" +
             "RELATED TOOLS:\n" +
-            "- upsert_records → import generated JSON into Dataverse\n" +
-            "- get_tables → discover entity fields before generating")]
+            "- manage_data(resource='bulk') → import generated JSON into Dataverse\n" +
+            "- inspect_metadata(resource='tables') → discover entity fields before generating")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
             [Description("Entity logical name (e.g., 'account').")] string entity_name = "",
@@ -86,7 +86,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new GenerateDemoDataTool(conn.OrgService, conn.Options);
+                var worker = new GenerateDemoDataTool(conn.OrgService, conn.Options) { _envFolder = conn.EnvFolderName };
                 return worker.generate_demo_data(server, entity_name, from_date, to_date, count, fields, seed, field_overrides);
             }, cancellationToken);
         }
@@ -127,11 +127,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (count > MaxCount)
                     return Error($"count {count} exceeds maximum {MaxCount}.",
-                        $"Pass count between 1 and {MaxCount}. For larger batches, call multiple times and pipe each output file into upsert_records.");
+                        $"Pass count between 1 and {MaxCount}. For larger batches, call multiple times and pipe each output file into manage_data(resource='bulk').");
 
                 count = Math.Max(1, count);
 
-                var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entity_name.Trim(), "generate_demo_data");
+                var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entity_name.Trim(), "manage_data(resource='demo')");
                 if (!entityResult.IsSuccess)
                 {
                     if (entityResult.Status == ResolveStatus.Ambiguous)
@@ -149,7 +149,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
                     return Error(
                         entityResult.Error.Split("\r\n")[0],
-                        "Use get_tables to discover valid entity names.");
+                        "Use inspect_metadata(resource='tables') to discover valid entity names.");
                 }
                 var entityName = entityResult.Value.LogicalName;
 
@@ -255,8 +255,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         dryRunStructured);
                 }
 
-                // Save to {workspace}/.devkit/generate_demo_data/{entity}/
-                var outputDir = Path.Combine(workspaceFolder, ".devkit", "generate_demo_data", entityName);
+                // Save to {workspace}/.devkit/{envId}/demo_data/{entity}/
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "demo_data", entityName);
                 Directory.CreateDirectory(outputDir);
                 var timestamp = DateTime.Now.ToString("yyyyMMddHHmm");
 
@@ -382,7 +382,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     candidates,
                     "[AmbiguousField]",
                     "[NotFoundField]",
-                    $"Tip: Use get_tables(entity_name='{entityName}') to discover valid fields.",
+                    $"Tip: Use inspect_metadata(resource='tables', name='{entityName}') to discover valid fields.",
                     "fields");
 
                 if (resolved.IsSuccess)
@@ -417,7 +417,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     candidates,
                     "[AmbiguousField]",
                     "[NotFoundField]",
-                    $"Tip: Use get_tables(entity_name='{entityName}') to discover valid fields.",
+                    $"Tip: Use inspect_metadata(resource='tables', name='{entityName}') to discover valid fields.",
                     "field_overrides[].logicalname");
 
                 if (!resolved.IsSuccess)

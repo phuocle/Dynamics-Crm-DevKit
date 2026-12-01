@@ -321,7 +321,7 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "Created local report file");
         StringAssert.Contains(Text(result), "source: embedded_template");
-        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "manage_report")));
+        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "report")));
     }
 
     [TestMethod]
@@ -372,7 +372,7 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "[DryRun]");
         StringAssert.Contains(Text(result), "Would CREATE local report file");
-        Assert.IsFalse(Directory.Exists(Path.Combine(_tempDir, ".devkit", "manage_report")));
+        Assert.IsFalse(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "report")));
     }
 
     [TestMethod]
@@ -444,7 +444,7 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
         var result = await NewTool().manage_report(null!, "download", report_id: id.ToString());
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "saved to file");
-        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "manage_report", "downloads", "1033")));
+        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "report", "downloads", "1033")));
     }
 
     [TestMethod]
@@ -859,7 +859,7 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
             fetchxml: "Seeded View", entity_name: "account");
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "dataset action 'add_dataset' completed for 'New'");
-        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "manage_report", "backups")));
+        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "report")));
     }
 
     [TestMethod]

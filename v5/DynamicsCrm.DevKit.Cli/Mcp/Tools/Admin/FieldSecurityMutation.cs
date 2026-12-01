@@ -1,0 +1,186 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
+{
+    internal static class FieldSecurityMutation
+    {
+        internal sealed record Permission(string Entity, string Attribute, bool Read, bool Create, bool Update);
+        internal sealed record Request(string? Name, string? Description, bool DryRun, Permission[] Permissions);
+
+        internal static Request Parse(string action, JsonObject? payload)
+        {
+            payload ??= new JsonObject();
+            var dryRun = true;
+            if (payload.TryGetPropertyValue("dry_run", out var flag))
+            {
+                if (flag is not JsonValue value || !value.TryGetValue<bool>(out dryRun))
+                    throw new ArgumentException("payload.dry_run must be a JSON Boolean.");
+            }
+            string? Text(string key, int maxLength)
+            {
+                if (!payload.TryGetPropertyValue(key, out var node)) return null;
+                if (node is not JsonValue value || !value.TryGetValue<string>(out var text) || text.Length > maxLength)
+                    throw new ArgumentException($"payload.{key} must be a string of at most {maxLength} characters.");
+                return text;
+            }
+            var name = Text("name", 100)?.Trim();
+            var description = Text("description", 2000);
+            if ((action == "create" || name != null) && string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("payload.name must be a non-empty profile name.");
+            if (action == "update" && name == null && description == null)
+                throw new ArgumentException("Provide payload.name or payload.description for update.");
+            var permissions = new List<Permission>();
+            if (action == "set_permissions")
+            {
+                if (payload["permissions"] is not JsonArray items || items.Count is < 1 or > 100)
+                    throw new ArgumentException("payload.permissions must contain 1 to 100 column permission objects.");
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var node in items)
+                {
+                    if (node is not JsonObject item || item.Count != 5 ||
+                        item.Any(pair => pair.Key is not ("entity_name" or "attribute_name" or "can_read" or "can_create" or "can_update")))
+                        throw new ArgumentException("Each permission requires entity_name, attribute_name, can_read, can_create and can_update.");
+                    string LogicalName(string key)
+                    {
+                        if (item[key] is not JsonValue value || !value.TryGetValue<string>(out var text) ||
+                            string.IsNullOrWhiteSpace(text) || text.Length > 128 ||
+                            text.Trim().Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '_')))
+                            throw new ArgumentException($"permissions.{key} must be a table or column logical name.");
+                        return text.Trim().ToLowerInvariant();
+                    }
+                    bool Grant(string key)
+                    {
+                        if (item[key] is not JsonValue value || !value.TryGetValue<bool>(out var grant))
+                            throw new ArgumentException($"permissions.{key} must be a JSON Boolean.");
+                        return grant;
+                    }
+                    var permission = new Permission(LogicalName("entity_name"), LogicalName("attribute_name"),
+                        Grant("can_read"), Grant("can_create"), Grant("can_update"));
+                    if (!seen.Add(permission.Entity + "." + permission.Attribute))
+                        throw new ArgumentException("Each column may occur only once in payload.permissions.");
+                    permissions.Add(permission);
+                }
+            }
+            return new Request(name, description, dryRun, permissions.ToArray());
+        }
+
+        internal static CallToolResult Run(ConnectionBundle connection, string action, Guid profileId, Request request,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            var applied = false;
+            var changes = new List<object>();
+            object Details(string status) => new { resource = "field_security", action, status, profileId,
+                env = connection.EnvFolderName, changes = changes.ToArray() };
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Entity? profile = null;
+                if (action != "create")
+                {
+                    profile = orgService.Retrieve("fieldsecurityprofile", profileId, new ColumnSet("name", "description", "ismanaged", "versionnumber"));
+                    if (IsProtected(profile))
+                        return McpToolResults.Error("The Field Security Profile is managed or protected.", details: Details("blocked_protected"));
+                }
+                var transaction = new ExecuteTransactionRequest { Requests = new OrganizationRequestCollection(), ReturnResponses = false };
+                var expected = new List<Entity>();
+                if (action is "create" or "update")
+                {
+                    var target = new Entity("fieldsecurityprofile", action == "create" ? Guid.NewGuid() : profileId);
+                    if (request.Name != null && request.Name != profile?.GetAttributeValue<string>("name")) target["name"] = request.Name;
+                    if (request.Description != null && request.Description != (profile?.GetAttributeValue<string>("description") ?? "")) target["description"] = request.Description;
+                    changes.Add(new { previous = profile == null ? null : new { name = profile.GetAttributeValue<string>("name"), description = profile.GetAttributeValue<string>("description") },
+                        requested = new { name = request.Name ?? profile?.GetAttributeValue<string>("name"), description = request.Description ?? profile?.GetAttributeValue<string>("description") } });
+                    if (action == "create")
+                    {
+                        profileId = target.Id;
+                        transaction.Requests.Add(new CreateRequest { Target = target });
+                    }
+                    else if (target.Attributes.Count > 0) transaction.Requests.Add(Update(target, profile!));
+                    expected.Add(target);
+                }
+                else
+                {
+                    foreach (var permission in request.Permissions)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var metadata = ((RetrieveAttributeResponse)orgService.Execute(new RetrieveAttributeRequest
+                        { EntityLogicalName = permission.Entity, LogicalName = permission.Attribute, RetrieveAsIfPublished = false })).AttributeMetadata;
+                        if (metadata.IsSecured != true || (permission.Read && metadata.CanBeSecuredForRead != true) ||
+                            (permission.Create && metadata.CanBeSecuredForCreate != true) || (permission.Update && metadata.CanBeSecuredForUpdate != true))
+                            return McpToolResults.Error($"Column '{permission.Entity}.{permission.Attribute}' is not secured or does not support a requested permission.");
+                        var query = new QueryExpression("fieldpermission")
+                        { ColumnSet = new ColumnSet("canread", "cancreate", "canupdate", "versionnumber"), TopCount = 2 };
+                        query.Criteria.AddCondition("fieldsecurityprofileid", ConditionOperator.Equal, profileId);
+                        query.Criteria.AddCondition("entityname", ConditionOperator.Equal, permission.Entity);
+                        query.Criteria.AddCondition("attributelogicalname", ConditionOperator.Equal, permission.Attribute);
+                        var current = orgService.RetrieveMultiple(query).Entities.SingleOrDefault();
+                        var target = new Entity("fieldpermission", current?.Id ?? Guid.NewGuid())
+                        {
+                            ["canread"] = new OptionSetValue(permission.Read ? 4 : 0),
+                            ["cancreate"] = new OptionSetValue(permission.Create ? 4 : 0),
+                            ["canupdate"] = new OptionSetValue(permission.Update ? 4 : 0)
+                        };
+                        changes.Add(new { entityName = permission.Entity, attributeName = permission.Attribute,
+                            previous = current == null ? null : new { canRead = Code(current, "canread"), canCreate = Code(current, "cancreate"), canUpdate = Code(current, "canupdate") },
+                            requested = new { canRead = Code(target, "canread"), canCreate = Code(target, "cancreate"), canUpdate = Code(target, "canupdate") } });
+                        if (current == null)
+                        {
+                            target["fieldsecurityprofileid"] = new EntityReference("fieldsecurityprofile", profileId);
+                            target["entityname"] = permission.Entity;
+                            target["attributelogicalname"] = permission.Attribute;
+                            transaction.Requests.Add(new CreateRequest { Target = target });
+                        }
+                        else if (target.Attributes.Any(pair => Code(current, pair.Key) != Code(target, pair.Key)))
+                            transaction.Requests.Add(Update(target, current));
+                        expected.Add(target);
+                    }
+                }
+                if (transaction.Requests.Count == 0)
+                    return McpToolResults.Success("The profile already matches the requested configuration.", Details("no_changes"));
+                if (request.DryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun("Would apply the displayed profile changes.", Details("not_executed"));
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate) return gate;
+                cancellationToken.ThrowIfCancellationRequested();
+                DataverseMutationExecutor.Execute(connection.Context, orgService, transaction);
+                applied = true;
+                foreach (var target in expected)
+                {
+                    var after = orgService.Retrieve(target.LogicalName, target.Id, new ColumnSet(target.Attributes.Keys.ToArray()));
+                    if (target.Attributes.Any(pair => !Matches(pair.Key, pair.Value, after.GetAttributeValue<object>(pair.Key))))
+                        return McpToolResults.Partial("The transaction completed but readback differed from the requested configuration.", Details("updated_readback_mismatch"));
+                }
+                return McpToolResults.Success("Applied and verified the profile configuration.", Details(action == "create" ? "created" : "updated"));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return applied ? McpToolResults.Partial($"The transaction completed but readback failed: {ex.Message}", Details("updated_readback_failed"))
+                    : McpToolResults.Error($"Could not change the Field Security Profile: {ex.Message}");
+            }
+        }
+
+        private static int? Code(Entity row, string name) => row.GetAttributeValue<OptionSetValue>(name)?.Value;
+        internal static bool IsProtected(Entity profile) => profile.GetAttributeValue<bool>("ismanaged") ||
+            string.Equals(profile.GetAttributeValue<string>("name"), "System Administrator", StringComparison.OrdinalIgnoreCase);
+        private static bool Matches(string name, object expected, object? actual) =>
+            name == "description" ? string.Equals((string)expected, (string?)actual ?? "", StringComparison.Ordinal) : Equals(expected, actual);
+        private static UpdateRequest Update(Entity target, Entity previous)
+        {
+            target.RowVersion = previous.RowVersion ?? previous.GetAttributeValue<long?>("versionnumber")?.ToString(CultureInfo.InvariantCulture);
+            if (string.IsNullOrWhiteSpace(target.RowVersion))
+                throw new InvalidOperationException("Dataverse did not return a row version for the update.");
+            return new UpdateRequest { Target = target, ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches };
+        }
+    }
+}

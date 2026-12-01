@@ -38,11 +38,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         // Maps disabled tool type name → associated resource names (Name from [McpServerResource(Name=...)])
         internal static readonly Dictionary<string, string[]> ToolResourceMap = new()
         {
-            [nameof(Tools.ExecuteSqlTool)] = new[] { "instructions_for_sql" },
-            [nameof(Tools.ManageRibbonTool)] = new[] { "instructions_for_manage_ribbon" },
-            [nameof(Tools.ManageCommandTool)] = new[] { "instructions_for_manage_command" },
-            [nameof(Tools.ManageReportTool)] = new[] { "instructions_for_manage_report" },
-            [nameof(Tools.ManageFormTool)] = new[] { "instructions_for_formxml" },
+            [nameof(Tools.QueryDataTool)] = new[] { "instructions_for_sql" },
+            [nameof(Tools.ManageCommandingTool)] = new[] { "instructions_for_manage_ribbon", "instructions_for_manage_command" },
+            [nameof(Tools.ManageAssetsTool)] = new[] { "instructions_for_manage_report", "instructions_for_manage_webresource" },
+            [nameof(Tools.ManageAdminTool)] = new[] { "instructions_for_manage_admin" },
+            [nameof(Tools.ManageUiTool)] = new[] { "formxml_instructions", "layoutxml_instructions", "instructions_for_manage_app" },
+            [nameof(Tools.ManageSchemaTool)] = new[] { "schema_tools_guide" },
         };
 
         public async Task RunAsync(bool dryRun = false, string instanceName = null,
@@ -152,7 +153,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 (g.DryRun ? " (dry-run: mutations blocked)" : ""));
             return $" | Startup connection: {connections.StartupEnvId}. Connection groups: {string.Join(", ", labels)}. " +
                 "Omit env to use the startup connection; pass an ID, alias, or default for the unnumbered group. " +
-                "Call connection_list for details. Dataverse tools accept env; read_instruction and connection_list do not.";
+                "Call get_context(action='connections') for details. Dataverse tools accept env; read_instruction and get_context(action='connections') do not.";
         }
 
         /// <summary>

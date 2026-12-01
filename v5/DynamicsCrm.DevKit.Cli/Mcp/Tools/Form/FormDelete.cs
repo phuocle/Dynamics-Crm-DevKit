@@ -1,0 +1,164 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
+{
+    internal static class FormDelete
+    {
+        internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, Guid formId, bool dryRun,
+            Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var record = FindPublished(orgService, formId,
+                    "name", "type", "objecttypecode", "ismanaged", "isdefault", "canbedeleted");
+                if (record == null)
+                    return McpToolResults.Error($"No system form found with ID '{formId:D}'.");
+
+                var entity = record.GetAttributeValue<string>("objecttypecode");
+                var formName = record.GetAttributeValue<string>("name") ?? formId.ToString("D");
+                var label = $"Main Form '{formName}' ({formId:D})";
+                object Details(string status, string? backupPath = null, bool published = false, object? dependencyCheck = null) => new
+                {
+                    action = "delete", status, formId, formName, entity, backupPath, published, dependencyCheck
+                };
+                CallToolResult? CheckProtection(Entity candidate) => candidate.GetAttributeValue<bool?>("ismanaged") switch
+                {
+                    true => McpToolResults.Error($"Managed Main Form '{formId:D}' cannot be deleted.", details: Details("blocked_managed")),
+                    null => McpToolResults.Error($"Could not verify that form '{formId:D}' is unmanaged. Deletion blocked.",
+                        details: Details("managed_status_unknown")),
+                    _ when candidate.GetAttributeValue<OptionSetValue>("type")?.Value != (int)DynamicsCrm.DevKit.Shared.FormType.Main =>
+                        McpToolResults.Error($"Form '{formId:D}' is not a Main Form (type 2).", details: Details("blocked_form_type")),
+                    _ when candidate.GetAttributeValue<bool?>("isdefault") == true =>
+                        McpToolResults.Error($"The system default {label} cannot be deleted.", details: Details("blocked_default")),
+                    _ when candidate.GetAttributeValue<bool?>("isdefault") == null ||
+                        candidate.GetAttributeValue<BooleanManagedProperty>("canbedeleted")?.Value != true =>
+                        McpToolResults.Error($"{label} is protected or could not be verified as deletable.", details: Details("blocked_protected")),
+                    _ => null
+                };
+
+                if (CheckProtection(record) is { } blocked)
+                    return blocked;
+                if (string.IsNullOrWhiteSpace(entity) || !Regex.IsMatch(entity, @"\A[a-zA-Z0-9_]+\z"))
+                    return McpToolResults.Error($"Could not verify the table for {label}. Deletion blocked.");
+
+                var forms = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
+                if (!forms.TryGetValue(formId, out var form))
+                    return McpToolResults.Error($"No published {label} found for '{entity}'.");
+                var drafts = MainFormRecords.ReadTable(orgService, entity, unpublished: true, cancellationToken,
+                    "componentstate", "ismanaged", "isdefault", "canbedeleted");
+                if (MainFormRecords.HasUnpublishedChanges(forms, drafts) ||
+                    drafts.Values.Any(draft => draft.GetAttributeValue<OptionSetValue>("componentstate")?.Value is > 0))
+                    return McpToolResults.Error("The table has unpublished Main Form changes. Resolve them before deleting the form.",
+                        details: Details("blocked_unpublished"));
+                var target = drafts[formId];
+                if (CheckProtection(target) is { } blockedDraft)
+                    return blockedDraft;
+
+                var config = FormSecurityRoles.ReadConfiguration(form, formId);
+                var state = MainFormRecords.GetState(form);
+                if (state is not (MainFormRecords.Active or MainFormRecords.Inactive))
+                    return McpToolResults.Error($"Dataverse did not return a valid activation state for {label}.");
+                if (forms.Count == 1)
+                    return McpToolResults.Error($"Cannot delete the last Main Form for '{entity}'.", details: Details("blocked_last_form"));
+                var remaining = forms.Values.Where(peer => peer.Id != formId).ToArray();
+                if (state == MainFormRecords.Active && !remaining.Any(peer => MainFormRecords.GetState(peer) == MainFormRecords.Active))
+                    return McpToolResults.Error($"Cannot delete the last active Main Form for '{entity}'.", details: Details("blocked_last_active"));
+                if (config.IsFallback == true && !remaining.Any(peer =>
+                        (state != MainFormRecords.Active || MainFormRecords.GetState(peer) == MainFormRecords.Active) &&
+                        FormSecurityRoles.ReadConfiguration(peer, peer.Id).IsFallback == true))
+                    return McpToolResults.Error($"Cannot delete the last {(state == MainFormRecords.Active ? "active " : "")}fallback Main Form for '{entity}'.",
+                        details: Details("blocked_last_fallback"));
+
+                const int componentType = ManageFormTool.SystemFormComponentType;
+                cancellationToken.ThrowIfCancellationRequested();
+                var dependencies = DependencyInspector.RetrieveForDelete(orgService, componentType, formId);
+                var dependencyCheck = new
+                {
+                    componentType, count = dependencies.Entities.Count, hasMore = dependencies.MoreRecords,
+                    dependencies = dependencies.Entities.Select(DependencyInspector.Describe).ToArray()
+                };
+                if (dependencyCheck.count != 0 || dependencyCheck.hasMore)
+                    return McpToolResults.Error($"{label} has deletion dependencies or the dependency result is incomplete.",
+                        "Use inspect_metadata(resource='dependencies') with options.component_type=60, options.object_id set to the form GUID, and options.mode='for_delete'.",
+                        Details("blocked_dependencies", dependencyCheck: dependencyCheck));
+
+                var version = FormSecurityRoles.GetFormRowVersion(target);
+                if (version == null)
+                    return McpToolResults.Error($"Dataverse did not return a usable row version for {label}.",
+                        details: Details("row_version_missing"));
+                if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun($"Would back up and delete {label}, then publish table '{entity}'. No deletion blockers found.",
+                        Details("not_executed", dependencyCheck: dependencyCheck));
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                    return gate;
+
+                var workspace = await resolveWorkspace().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                var backupPath = ManageFormTool.WriteBackup(workspace, connection.EnvFolderName, entity,
+                    formId, form.GetAttributeValue<string>("name") ?? formName, form.GetAttributeValue<string>("formxml"), "delete");
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    DataverseMutationExecutor.Execute(connection.Context, orgService, new DeleteRequest
+                    {
+                        Target = new EntityReference("systemform", formId) { RowVersion = version },
+                        ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
+                    });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.Error($"Dataverse did not confirm deletion of {label}: {ex.Message}",
+                        "The backup was saved. Check whether the form still exists before retrying.",
+                        Details("delete_unconfirmed", backupPath, dependencyCheck: dependencyCheck));
+                }
+
+                if (!PublishHelper.PublishEntity(connection.Context, orgService, entity))
+                    return McpToolResults.Partial($"Dataverse accepted deletion of {label}. Publishing the table failed.",
+                        Details("deleted_publish_failed", backupPath, dependencyCheck: dependencyCheck));
+                try
+                {
+                    if (FindPublished(orgService, formId, "formid") != null)
+                        return McpToolResults.Partial($"Published table '{entity}', but {label} is still visible.",
+                            Details("delete_readback_mismatch", backupPath, published: true, dependencyCheck: dependencyCheck));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.Partial($"Published table '{entity}', but could not verify deletion of {label}: {ex.Message}",
+                        Details("delete_readback_failed", backupPath, published: true, dependencyCheck: dependencyCheck));
+                }
+
+                return McpToolResults.Success($"Deleted {label} and verified its absence after publishing '{entity}'. Backup saved to '{backupPath}'.",
+                    Details("deleted", backupPath, published: true, dependencyCheck: dependencyCheck));
+            }
+            catch (InvalidDataException ex)
+            {
+                return McpToolResults.Error(ex.Message);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static Entity? FindPublished(IOrganizationService orgService, Guid formId, params string[] columns)
+        {
+            var query = new QueryExpression("systemform") { ColumnSet = new ColumnSet(columns), TopCount = 1 };
+            query.Criteria.AddCondition("formid", ConditionOperator.Equal, formId);
+            return orgService.RetrieveMultiple(query).Entities.FirstOrDefault();
+        }
+    }
+}

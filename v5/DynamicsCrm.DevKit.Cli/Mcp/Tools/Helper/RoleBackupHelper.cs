@@ -16,26 +16,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         };
 
         public static string SaveBackup(Guid roleId, string roleName, Guid businessUnitId,
-            List<RoleBackupPrivilege> privileges, string workspaceFolder)
+            List<RoleBackupPrivilege> privileges, string workspaceFolder,
+            string envFolder = "default", string action = "update",
+            List<RoleBackupPrincipal> assignedUsers = null,
+            List<RoleBackupPrincipal> assignedTeams = null)
         {
-            var backupDir = Path.Combine(workspaceFolder, ".devkit", "manage_role");
-            Directory.CreateDirectory(backupDir);
-
-            var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-            var backupPath = Path.Combine(backupDir, $"{roleId:N}_{timestamp}.role.json");
+            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "role", roleId.ToString("N"));
+            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
 
             var snapshot = new RoleBackupSnapshot
             {
-                Note = "Backup of security role privileges. To restore: call manage_role with action='restore' and backup_path=<this file>. If the role was deleted it is re-created with a NEW role ID — re-assign users/teams yourself (assignments are not backed up).",
+                Note = "Backup of security role privileges. To restore: call manage_admin(resource='role') with action='restore' and backup_path=<this file>. If the role was deleted, restore attempts to re-create it with the original role ID (falling back to a new role ID if Dataverse rejects the original ID).",
                 RoleId = roleId.ToString(),
                 RoleName = roleName,
                 BusinessUnitId = businessUnitId.ToString(),
                 BackedUpOn = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                Privileges = privileges
+                TimestampUtc = DateTime.UtcNow.ToString("O"),
+                Privileges = privileges,
+                AssignedUsers = assignedUsers is { Count: > 0 } ? assignedUsers : null,
+                AssignedTeams = assignedTeams is { Count: > 0 } ? assignedTeams : null
             };
 
-            File.WriteAllText(backupPath, JsonSerializer.Serialize(snapshot, JsonOptions), Encoding.UTF8);
-            return backupPath;
+            return DevKitWorkspaceHelper.WriteUniqueBackupText(
+                backupDir,
+                roleId,
+                $"{safeAction}.role.json",
+                JsonSerializer.Serialize(snapshot, JsonOptions));
         }
 
         public static RoleBackupSnapshot LoadBackup(string backupPath)
@@ -63,8 +69,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         [JsonPropertyName("backedUpOn")]
         public string BackedUpOn { get; set; }
 
+        [JsonPropertyName("timestampUtc")]
+        public string TimestampUtc { get; set; }
+
         [JsonPropertyName("privileges")]
         public List<RoleBackupPrivilege> Privileges { get; set; } = new List<RoleBackupPrivilege>();
+
+        [JsonPropertyName("assignedUsers")]
+        public List<RoleBackupPrincipal> AssignedUsers { get; set; }
+
+        [JsonPropertyName("assignedTeams")]
+        public List<RoleBackupPrincipal> AssignedTeams { get; set; }
+    }
+
+    internal sealed class RoleBackupPrincipal
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; set; }
+
+        [JsonPropertyName("name")]
+        public string Name { get; set; }
     }
 
     internal sealed class RoleBackupPrivilege

@@ -491,6 +491,74 @@ public class ManageFormToolTests
     }
 
     [TestMethod]
+    public void FormXmlOperationsRunner_ManageTabColumns_AddsAndPlacesSectionsAndMovesBetweenColumns()
+    {
+        var added = XDocument.Parse(RunFormXmlOperations("<form><tabs /></form>", """
+[
+  { "action": "manage_tab", "manage_action": "add", "name": "tab_two", "label": "Two", "columns": 2,
+    "sections": [
+      { "name": "two_left", "label": "Left", "tab_column": 1 },
+      { "name": "two_right", "label": "Right", "tab_column": 2 }
+    ] }
+]
+"""));
+        var newTabColumns = added.Descendants("tab").Single().Element("columns")!.Elements("column").ToList();
+        Assert.AreEqual(2, newTabColumns.Count);
+        Assert.AreEqual("50%", (string?)newTabColumns[0].Attribute("width"));
+        Assert.AreEqual("50%", (string?)newTabColumns[1].Attribute("width"));
+        Assert.AreEqual("two_left", (string?)newTabColumns[0].Descendants("section").Single().Attribute("name"));
+        Assert.AreEqual("two_right", (string?)newTabColumns[1].Descendants("section").Single().Attribute("name"));
+
+        var moved = XDocument.Parse(RunFormXmlOperations("""
+<form><tabs><tab name="tab_general"><columns><column width="100%"><sections>
+  <section name="general_info" />
+</sections></column></columns></tab></tabs></form>
+""", """
+[
+  { "action": "manage_tab", "manage_action": "update", "tab": "tab_general", "columns": 2 },
+  { "action": "manage_section", "manage_action": "move", "tab": "tab_general", "section": "general_info", "tab_column": 2, "position": "last" }
+]
+"""));
+        var updatedColumns = moved.Descendants("tab").Single().Element("columns")!.Elements("column").ToList();
+        Assert.AreEqual(2, updatedColumns.Count);
+        Assert.AreEqual(0, updatedColumns[0].Descendants("section").Count());
+        Assert.AreEqual("general_info", (string?)updatedColumns[1].Descendants("section").Single().Attribute("name"));
+    }
+
+    [TestMethod]
+    public void FormXmlOperationsRunner_ManageTabColumns_RejectsInvalidPlacementAndOccupiedShrink()
+    {
+        var invalidColumn = RunFormXmlOperationsError("<form><tabs /></form>", """
+[{ "action": "manage_tab", "manage_action": "add", "label": "Two", "columns": 2,
+   "sections": [{ "name": "bad", "label": "Bad", "tab_column": 3 }] }]
+""");
+        StringAssert.Contains(invalidColumn, "tab_column must be between 1 and 2");
+
+        var invalidMoveColumn = RunFormXmlOperationsError("""
+<form><tabs><tab name="tab_x"><columns><column width="100%"><sections><section name="movable" /></sections></column></columns></tab></tabs></form>
+""", """
+[{ "action": "manage_section", "manage_action": "move", "tab": "tab_x", "section": "movable", "tab_column": 2, "position": "last" }]
+""");
+        StringAssert.Contains(invalidMoveColumn, "tab_column must be between 1 and 1");
+
+        var unknownProperty = RunFormXmlOperationsError("""
+<form><tabs><tab name="tab_x"><columns><column width="100%"><sections /></column></columns></tab></tabs></form>
+""", """
+[{ "action": "manage_tab", "manage_action": "update", "tab": "tab_x", "colums": 2 }]
+""");
+        StringAssert.Contains(unknownProperty, "unsupported properties: colums");
+
+        var occupiedShrink = RunFormXmlOperationsError("""
+<form><tabs><tab name="tab_x"><columns>
+  <column width="50%"><sections /> </column><column width="50%"><sections><section name="occupied" /></sections></column>
+</columns></tab></tabs></form>
+""", """
+[{ "action": "manage_tab", "manage_action": "update", "tab": "tab_x", "columns": 1 }]
+""");
+        StringAssert.Contains(occupiedShrink, "removed columns still contain sections");
+    }
+
+    [TestMethod]
     public void FormXmlOperationsRunner_ManageSectionAddUpdateMoveRemove_ManipulatesSections()
     {
         var formXml = RunFormXmlOperations("""

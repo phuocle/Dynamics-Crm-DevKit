@@ -216,7 +216,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         var result = NewTool().manage_webresource("list", solution_name: "nosuchsolution");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "nosuchsolution' was not found by Display Name");
-        StringAssert.Contains(Text(result), "Use get_solution_components to find valid solution names.");
+        StringAssert.Contains(Text(result), "Use inspect_metadata(resource='solution_components') to find valid solution names.");
     }
 
     [TestMethod]
@@ -299,7 +299,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         var detail = result.StructuredContent!.Value;
         var path = detail.GetProperty("contentPath").GetString()!;
         Assert.IsTrue(Path.IsPathFullyQualified(path));
-        Assert.AreEqual(Path.Combine(_tempDir, ".devkit", "manage_webresource", "default"), Path.GetDirectoryName(path));
+        Assert.AreEqual(Path.Combine(_tempDir, ".devkit", "default", "webresource"), Path.GetDirectoryName(path));
         Assert.AreEqual(".js", Path.GetExtension(path));
         CollectionAssert.AreEqual(bytes, File.ReadAllBytes(path));
         Assert.AreEqual(bytes.Length, detail.GetProperty("byteLength").GetInt32());
@@ -380,7 +380,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         var result = NewTool().manage_webresource("detail", web_resource_id: "Ghost Resource");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "'Ghost Resource' was not found by Display Name");
-        StringAssert.Contains(Text(result), "Use manage_webresource(action='list') to discover web resources.");
+        StringAssert.Contains(Text(result), "Use manage_assets(resource='webresource', action='list') to discover web resources.");
     }
 
     [TestMethod]
@@ -457,7 +457,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
             solution_name: "nosuchsolution");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "nosuchsolution' was not found by Display Name");
-        StringAssert.Contains(Text(result), "Use get_solution_components to find valid solution names.");
+        StringAssert.Contains(Text(result), "Use inspect_metadata(resource='solution_components') to find valid solution names.");
     }
 
     [TestMethod]

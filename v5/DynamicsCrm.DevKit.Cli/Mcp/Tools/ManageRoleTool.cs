@@ -16,7 +16,6 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
     public class ManageRoleTool : McpToolBase
     {
         private const int RoleComponentType = 20;
@@ -25,6 +24,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -45,17 +45,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true, OutputSchemaType = typeof(ManageRoleResult)),
         Description(
             "Manage Dataverse security roles: list/detail/user, assign/unassign, create/update/delete/copy and restore. Mutations require System Administrator. list shows root roles; user includes direct and team-inherited roles.\n\n" +
-            "update/delete save a pre-change backup; restore takes backupPath. Restoring a deleted role creates a new role ID and does not restore user/team assignments. Managed roles cannot be deleted; copy them instead. Ambiguous role-name matches return candidates.\n\n" +
-            "Use user with entity_name to inspect effective privileges; detail shows role privileges. Use whoami for the current user.\n\n" +
+            "update/delete save a pre-change backup; restore takes backupPath. Restoring a deleted role attempts to re-create it with its original role ID (falling back to a new role ID if rejected); delete backups also record assigned users/teams for manual re-assignment. Managed roles cannot be deleted; copy them instead. Ambiguous role-name matches return candidates.\n\n" +
+            "Use user with entity_name to inspect effective privileges; detail shows role privileges. Use get_context(action='whoami') for the current user.\n\n" +
             "WHEN TO USE:\n" +
             "- Debug 'access denied' (action='user' + entity_name)\n" +
             "- Audit role privileges (action='detail')\n" +
             "- Provision access (assign/unassign or create/copy)\n" +
             "- Roll back a bad privilege update or a mistaken delete (action='restore')\n\n" +
             "RELATED TOOLS:\n" +
-            "- whoami → verify the connected user and their direct roles\n" +
-            "- manage_record → read/create/update role and team records directly\n" +
-            "- execute_fetchxml → query roles and privileges with deterministic filters")]
+            "- get_context(action='whoami') → verify the connected user and their direct roles\n" +
+            "- manage_data(resource='record') → read/create/update role and team records directly\n" +
+            "- query_data(mode='fetchxml') → query roles and privileges with deterministic filters")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
             [Description("list, detail, user, assign, unassign, create, update, delete, copy, restore.")] string action = "",
@@ -66,7 +66,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("BU GUID. list: filter. create: target BU (empty = root).")] string business_unit_id = "",
             [Description("detail/user: filter privileges by entity Display Name or logical name.")] string entity_name = "",
             [Description("update only. JSON array: [{\"entity\":\"account\",\"right\":\"Read\",\"depth\":\"Organization\"},...]. entity = Display Name or logical name. activitypointer, activity, and email use shared activity privileges; right = Create|Read|Write|Delete|Append|AppendTo|Assign|Share, or '*' for available rights on the entity; depth = User|BusinessUnit|Parent:ChildBU|Organization (broadest coverage: User < BusinessUnit < Parent:ChildBU < Organization), or None to remove.")] string privileges = "",
-            [Description("restore only: .role.json backup file path written by update/delete (result's backupPath). Backups are at .devkit/manage_role/.")] string backup_path = "",
+            [Description("restore only: .role.json backup file path written by update/delete (result's backupPath). Backups are at .devkit/{envId}/role/{roleId}/.")] string backup_path = "",
             [Description("list only. Max 250.")] int max_records = 50,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default,
@@ -74,7 +74,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageRoleTool(conn.OrgService, conn.Options, conn.Context);
+                var worker = new ManageRoleTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
                 return worker.manage_role(server, action, user_id, team_id, role_id, role_name, business_unit_id, entity_name, privileges, backup_path, max_records, solution_name);
             }, cancellationToken);
         }
@@ -89,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("BU GUID. list: filter. create: target BU (empty = root).")] string business_unit_id = "",
             [Description("detail/user: filter privileges by entity Display Name or logical name.")] string entity_name = "",
             [Description("update only. JSON array: [{\"entity\":\"account\",\"right\":\"Read\",\"depth\":\"Organization\"},...]. entity = Display Name or logical name. activitypointer, activity, and email use shared activity privileges; right = Create|Read|Write|Delete|Append|AppendTo|Assign|Share, or '*' for available rights on the entity; depth = User|BusinessUnit|Parent:ChildBU|Organization (broadest coverage: User < BusinessUnit < Parent:ChildBU < Organization), or None to remove.")] string privileges = "",
-            [Description("restore only: .role.json backup file path written by update/delete (result's backupPath). Backups are at .devkit/manage_role/.")] string backup_path = "",
+            [Description("restore only: .role.json backup file path written by update/delete (result's backupPath). Backups are at .devkit/{envId}/role/{roleId}/.")] string backup_path = "",
             [Description("list only. Max 250.")] int max_records = 50,
             string solution_name = null)
         {
@@ -117,7 +117,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     var solution = SolutionResolverHelper.Resolve(_orgService, solution_name, requireUnmanaged: true);
                     if (!solution.IsSuccess)
-                        return Error(solution.Error, "Use get_solution_components to find an unmanaged solution.");
+                        return Error(solution.Error, "Use inspect_metadata(resource='solution_components') to find an unmanaged solution.");
 
                     solutionUniqueName = solution.UniqueName;
                 }
@@ -693,8 +693,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var entityInput = change.Entity?.Trim();
                     var isActivityAlias = string.Equals(entityInput, "activity", StringComparison.OrdinalIgnoreCase);
                     var resolvedEntity = isActivityAlias
-                        ? DisplayNameFirstResolver.ResolveEntity(_orgService, "activitypointer", "manage_role", matchMode: EntityNameMatchMode.ExactLogicalNameOnly)
-                        : DisplayNameFirstResolver.ResolveEntity(_orgService, entityInput, "manage_role");
+                        ? DisplayNameFirstResolver.ResolveEntity(_orgService, "activitypointer", "manage_admin(resource='role')", matchMode: EntityNameMatchMode.ExactLogicalNameOnly)
+                        : DisplayNameFirstResolver.ResolveEntity(_orgService, entityInput, "manage_admin(resource='role')");
                     if (!resolvedEntity.IsSuccess)
                     {
                         if (resolvedEntity.Status == ResolveStatus.Ambiguous)
@@ -712,7 +712,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         }
                         return Error(
                             $"privileges entity '{change.Entity}': {resolvedEntity.Error.Split("\r\n")[0]}",
-                            "Fix privileges[].entity: pass a valid entity Display Name or logical name (use get_tables to discover).");
+                            "Fix privileges[].entity: pass a valid entity Display Name or logical name (use inspect_metadata(resource='tables') to discover).");
                     }
                     var entityLogical = resolvedEntity.Value.LogicalName;
 
@@ -767,7 +767,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Backup runs only when actually mutating (after DryRun check above)
             var backupBuRef = existingRole.GetAttributeValue<EntityReference>("businessunitid");
             var backupPath = RoleBackupHelper.SaveBackup(id, oldName, backupBuRef?.Id ?? Guid.Empty,
-                GetRolePrivileges(id).Select(ToBackupPrivilege).ToList(), _workspaceFolder);
+                GetRolePrivileges(id).Select(ToBackupPrivilege).ToList(), _workspaceFolder, _envFolder, "update");
 
             if (hasRename)
             {
@@ -944,7 +944,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var roleName = existingRole.GetAttributeValue<string>("name") ?? "";
 
             if (_options.DryRun)
-                return DryRun($"Would DELETE role '{roleName}' ({id}). A backup would be saved first; restore re-creates the role with a new ID.", new ManageRoleResult
+                return DryRun($"Would DELETE role '{roleName}' ({id}). A backup would be saved first; restore attempts to reuse the original role ID (falling back to a new ID if needed).", new ManageRoleResult
                 {
                     Action = "delete",
                     RoleId = id.ToString(),
@@ -954,8 +954,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // Backup runs only when actually mutating (after DryRun check above)
             var deleteBuRef = existingRole.GetAttributeValue<EntityReference>("businessunitid");
+            var (assignedUsers, assignedTeams) = GetRoleAssignmentsForBackup(id);
             var backupPath = RoleBackupHelper.SaveBackup(id, roleName, deleteBuRef?.Id ?? Guid.Empty,
-                GetRolePrivileges(id).Select(ToBackupPrivilege).ToList(), _workspaceFolder);
+                GetRolePrivileges(id).Select(ToBackupPrivilege).ToList(), _workspaceFolder, _envFolder, "delete",
+                assignedUsers, assignedTeams);
 
             DataverseMutationExecutor.Delete(_context, _orgService, "role", id);
 
@@ -1071,14 +1073,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             if (string.IsNullOrWhiteSpace(backupPath))
                 return Error("backup_path is required for 'restore' action.",
-                    "Pass the backupPath from a previous update/delete result. Backup files are at: .devkit/manage_role/");
-            var path = backupPath.Trim();
+                    "Pass the backupPath from a previous update/delete result. Backup files are at: .devkit/{envId}/role/{roleId}/");
+            var path = DevKitWorkspaceHelper.ResolveBackupPath(backupPath, _workspaceFolder);
             if (!path.EndsWith(".role.json", StringComparison.OrdinalIgnoreCase))
-                return Error($"backup_path must be a .role.json backup file: '{path}'.",
-                    "A backup file is {roleId}_{timestamp}.role.json at: .devkit/manage_role/ — written by update/delete (result's backupPath).");
+                return Error($"backup_path must be a .role.json backup file: '{backupPath.Trim()}'.",
+                    "A backup file is {roleId:N}-{yyyyMMddHHmmss}-{action}.role.json at: .devkit/{envId}/role/{roleId}/ — written by update/delete (result's backupPath).");
             if (!File.Exists(path))
                 return Error($"Backup file not found: '{path}'.",
-                    "Check the file path. Backup files are at: .devkit/manage_role/");
+                    "Check the file path. Backup files are at: .devkit/{envId}/role/{roleId}/");
 
             RoleBackupSnapshot snapshot;
             try
@@ -1120,7 +1122,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // Backup pre-restore state only when actually mutating
                 var currentBuRef = existingRole.GetAttributeValue<EntityReference>("businessunitid");
                 var preRestoreBackupPath = RoleBackupHelper.SaveBackup(backupRoleId, currentName, currentBuRef?.Id ?? Guid.Empty,
-                    GetRolePrivileges(backupRoleId).Select(ToBackupPrivilege).ToList(), _workspaceFolder);
+                    GetRolePrivileges(backupRoleId).Select(ToBackupPrivilege).ToList(), _workspaceFolder, _envFolder, "pre_restore");
 
                 if (!string.Equals(currentName, restoreName, StringComparison.Ordinal))
                 {
@@ -1158,7 +1160,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (_options.DryRun)
-                return DryRun($"Would RESTORE (re-create) role '{snapshot.RoleName}' from backup — original role ({backupRoleId}) no longer exists; a new role ID will be assigned. {snapshotPrivileges.Count} privileges.", new ManageRoleResult
+                return DryRun($"Would RESTORE (re-create) role '{snapshot.RoleName}' from backup — original role ({backupRoleId}) no longer exists; will attempt to reuse original role ID ({backupRoleId}) or fall back to a new role ID. {snapshotPrivileges.Count} privileges.", new ManageRoleResult
                 {
                     Action = "restore",
                     RoleName = snapshot.RoleName,
@@ -1172,7 +1174,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             if (buId != Guid.Empty)
                 newRoleEntity["businessunitid"] = new EntityReference("businessunit", buId);
-            var newRoleId = DataverseMutationExecutor.Create(_context, _orgService, newRoleEntity);
+            var newRoleId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(_context, _orgService, newRoleEntity, backupRoleId,
+                out var reusedOriginalGuid, out var fallbackWarning);
 
             if (snapshotPrivileges.Count > 0)
             {
@@ -1192,7 +1195,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
             }
 
-            return Success($"Restored role '{snapshot.RoleName}' as NEW role ({newRoleId}) from backup — original ({backupRoleId}) was deleted. {snapshotPrivileges.Count} privileges restored. Re-assign users/teams yourself — assignments are not backed up.", new ManageRoleResult
+            var assignmentNote = (snapshot.AssignedUsers?.Count > 0 || snapshot.AssignedTeams?.Count > 0)
+                ? $" Backup recorded {snapshot.AssignedUsers?.Count ?? 0} user(s) and {snapshot.AssignedTeams?.Count ?? 0} team(s) — re-assign them manually or via action='assign'."
+                : " Re-assign users/teams yourself — assignments are not backed up.";
+
+            var message = reusedOriginalGuid
+                ? $"Restored role '{snapshot.RoleName}' ({newRoleId}) from backup — original role ID preserved. {snapshotPrivileges.Count} privileges restored.{assignmentNote}"
+                : $"Restored role '{snapshot.RoleName}' as NEW role ({newRoleId}) from backup — original ({backupRoleId}) was deleted ({fallbackWarning}). {snapshotPrivileges.Count} privileges restored.{assignmentNote}";
+
+            return Success(message, new ManageRoleResult
             {
                 Action = "restored",
                 RoleId = newRoleId.ToString(),
@@ -1201,6 +1212,51 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Status = "restored",
                 PrivilegesCopied = snapshotPrivileges.Count
             });
+        }
+
+        private (List<RoleBackupPrincipal> Users, List<RoleBackupPrincipal> Teams) GetRoleAssignmentsForBackup(Guid roleId)
+        {
+            var users = new List<RoleBackupPrincipal>();
+            var teams = new List<RoleBackupPrincipal>();
+            try
+            {
+                var userFetch = $@"<fetch>
+                    <entity name='systemuser'>
+                        <attribute name='systemuserid'/>
+                        <attribute name='fullname'/>
+                        <link-entity name='systemuserroles' from='systemuserid' to='systemuserid'>
+                            <filter><condition attribute='roleid' operator='eq' value='{roleId}'/></filter>
+                        </link-entity>
+                    </entity>
+                </fetch>";
+                foreach (var u in _orgService.RetrieveMultiple(new FetchExpression(userFetch)).Entities)
+                {
+                    var uid = u.Id != Guid.Empty ? u.Id : u.GetAttributeValue<Guid>("systemuserid");
+                    if (uid != Guid.Empty)
+                        users.Add(new RoleBackupPrincipal { Id = uid.ToString(), Name = u.GetAttributeValue<string>("fullname") });
+                }
+
+                var teamFetch = $@"<fetch>
+                    <entity name='team'>
+                        <attribute name='teamid'/>
+                        <attribute name='name'/>
+                        <link-entity name='teamroles' from='teamid' to='teamid'>
+                            <filter><condition attribute='roleid' operator='eq' value='{roleId}'/></filter>
+                        </link-entity>
+                    </entity>
+                </fetch>";
+                foreach (var t in _orgService.RetrieveMultiple(new FetchExpression(teamFetch)).Entities)
+                {
+                    var tid = t.Id != Guid.Empty ? t.Id : t.GetAttributeValue<Guid>("teamid");
+                    if (tid != Guid.Empty)
+                        teams.Add(new RoleBackupPrincipal { Id = tid.ToString(), Name = t.GetAttributeValue<string>("name") });
+                }
+            }
+            catch
+            {
+                // Best-effort assignment capture must not block role deletion backup.
+            }
+            return (users, teams);
         }
 
         private static RoleBackupPrivilege ToBackupPrivilege(PrivilegeInfo p) => new RoleBackupPrivilege
@@ -1521,7 +1577,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(entityFilter))
                 return null;
 
-            return DisplayNameFirstResolver.ResolveEntity(_orgService, entityFilter.Trim(), "manage_role");
+            return DisplayNameFirstResolver.ResolveEntity(_orgService, entityFilter.Trim(), "manage_admin(resource='role')");
         }
 
         private CallToolResult EntityFilterError(string entityFilter, string action, ResolveResult<EntityMetadata> resolved)
@@ -1541,7 +1597,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             return Error(
                 $"entity_name '{entityFilter.Trim()}': {resolved.Error.Split("\r\n")[0]}",
-                "Use get_tables to discover valid entity names.");
+                "Use inspect_metadata(resource='tables') to discover valid entity names.");
         }
 
         private static (string right, string entity) ParsePrivilegeName(string privilegeName)

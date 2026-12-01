@@ -83,7 +83,7 @@ public sealed class GetFlowsFakeSdkCoverageTests
         var fetch = ((query as FetchExpression)?.Query ?? string.Empty).Replace(Quote, Apostrophe);
         if (fetch.Contains("<entity name='workflow'"))
         {
-            if (fetch.Contains("all-attributes") && _flows.Count > 0)
+            if (fetch.Contains("<condition attribute='workflowid'") && _flows.Count > 0)
                 return new EntityCollection(new[] { _flows[0] });
             _listCalls++;
             return new EntityCollection(_flows.ToList());

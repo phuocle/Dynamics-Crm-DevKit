@@ -1,62 +1,105 @@
+> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'set_state'|'delete'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
+
 
 # FormXML Manipulation Rules
 
+## Read Main Form security roles and fallback
+
+```json
+{"resource":"form","action":"get_roles","id":"11111111-1111-1111-1111-111111111111"}
+```
+
+Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors and payload. The read-only action returns the published FormXML configuration. `accessMode` reflects the explicit `DisplayConditions` selector and is `everyone`, `specific_roles`, or `unspecified`. `isFallback` is `true` or `false` when set and `null` when `FallbackForm` is absent. Each assigned role has a `roleId` and a `name` when the role lookup returns one.
+
+## Set Main Form security roles
+
+```json
+{"resource":"form","action":"set_roles","id":"11111111-1111-1111-1111-111111111111","payload":{"role_ids":["22222222-2222-2222-2222-222222222222"],"dry_run":true}}
+```
+
+Pass the complete desired list of role GUIDs from `manage_admin(resource='role', action='list')`. An explicit empty array selects `Everyone`. Check `rolesAdded`, `rolesRemoved` and the desired access mode. `dry_run` defaults to `true`, and server-level dry-run also previews only. A live update requires System Administrator. The tool preserves the form's fallback and order, blocks existing unpublished FormXML changes, and returns `backupPath` after saving the original FormXML. It publishes the selected table and verifies the published role configuration. Table publishing can include other pending customizations on that table.
+
+## Set the Main Form order
+
+```json
+{"resource":"form","action":"set_order","entity_name":"account","payload":{"form_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"],"dry_run":true}}
+```
+
+Use the table logical name. Omit `form_ids` to discover `currentOrder`, including inactive Main Forms. A missing stored order is shown as `null`. Ties and missing orders are listed by GUID within their group. Pass every Main Form GUID on that table once in the desired sequence. Positions start at 1. Check `currentOrder`, `desiredOrder`, and `changedCount` before applying. `dry_run` defaults to `true` and the server dry-run still applies when set to `false`.
+
+A live update requires System Administrator. It blocks pre-existing unpublished Main Form XML or state changes and changes to protected forms. It preserves security roles and fallback, backs up each changed FormXML in `backups[].backupPath`, and saves the order in one transaction with row-version checks. It publishes and verifies the table. Table publishing can include other pending customizations on that table.
+
+## Activate or deactivate a Main Form
+
+```json
+{"resource":"form","action":"set_state","id":"11111111-1111-1111-1111-111111111111","payload":{"state":"inactive","dry_run":true}}
+```
+
+Use the Main Form GUID. To find an inactive form, call `set_order` with the table logical name and omit `form_ids`. Pass `state` as `active` or `inactive`. `dry_run` defaults to `true` and server dry-run always applies. The preview returns `previousState`, `requestedState`, and `isFallback`. Deactivation keeps at least one active Main Form and preserves the last active fallback.
+
+A live change requires System Administrator. The tool blocks protected forms and pre-existing unpublished Main Form XML or state changes on the table. It updates only `formactivationstate` with a row-version check, publishes the table, and verifies the published state and FormXML. Table publishing can include other pending customizations on that table.
+
+## Delete an unmanaged Main Form
+
+```json
+{"resource":"form","action":"delete","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+```
+
+Use the Main Form GUID as the sole selector. Dry-run is the default and shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last Main Forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Main Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
+
+To apply, set `dry_run:false` with System Administrator access and server dry-run disabled. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
+
 ## CRITICAL: Backup Before Modifying an Existing Form
-- ALWAYS retrieve the current FormXML using manage_form with action='detail' and the specific form_id FIRST
-- `manage_form` automatically saves the current FormXML before update or rename and returns `backupPath`. Keep that path for rollback.
-- Backup file naming (manage_form update/rename auto-backup): {form_id}_{yyyyMMddHHmmss}.formxml.json
-  Example: 8448b78f8f42e61180ff001dd8a1c3f9_20260329180000.formxml.json
-- Backup location: {working_directory}/.devkit/manage_form/{entity}/
+- Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
+- `manage_ui(resource='form')` automatically saves the current FormXML before update, rename, set_roles, or undo and returns `backupPath`. Keep that path for rollback.
+- Backup file naming (manage_ui(resource='form') update/rename/pre_undo auto-backup): {form_id:N}-{yyyyMMddHHmmss}-{action}.formxml.json
+  Example: 8448b78f8f42e61180ff001dd8a1c3f9-20260329180000-update.formxml.json
+- Backup location: {working_directory}/.devkit/{envId}/form/{entity}/
 - A corrupted FormXML can break the entire entity form -- without backup, you must restore the environment
 
 ## Rollback Procedure (If Form Breaks)
-1. Call `manage_form(action='undo', entity_name='...', form_id='...', formxml='<backupPath>')` using the backup path returned by the update or rename.
+1. Call `manage_ui(resource='form', action='undo', entity_name='...', id='...', payload={formxml:'<backupPath>'})` using the backup path returned by the update or rename.
 2. Check the result's publish status and verify the form loads correctly.
-- Undo restores FormXML; to restore a changed form name, use `manage_form(action='rename', ...)` separately.
+- Undo restores FormXML. Use `rename` with the form `id`, `entity_name`, and the desired top-level `name` to restore a previous name.
 
 ## CRITICAL: Verify Field Names Before Modifying Forms
-- Before adding ANY field to a form, you MUST call `get_tables` first to verify the field's logical name exists on the entity.
+- Before adding ANY field to a form, you MUST call `inspect_metadata(resource='tables')` first to verify the field's logical name exists on the entity.
 - Do NOT guess or assume field names. User-provided names may not match the actual logical name (e.g., "fpt site" could be "ftpsiteurl", "websiteurl", or a custom field with a publisher prefix).
-- After calling `get_tables`, search the attributes list for the field by display name or logical name to find the exact match.
+- After calling `inspect_metadata(resource='tables')`, search the attributes list for the field by display name or logical name to find the exact match.
 - If the field does not exist, inform the user and list similar fields as suggestions.
 
 ## Before Making Changes
-- When editing an existing form, read its FormXML using manage_form with action='detail' and the specific form_id
+- When editing an existing form, read its FormXML using `manage_ui(resource='form', action='detail', id=...)`.
 - Understand the existing structure before modifying
 - Validate changes against schema://formxml XSD before writing
 
-## Create a Quick Create Form
+## Create a table form
 
-1. Read the source Quick Create form with `manage_form(action='detail', entity_name=..., form_id=...)` in the source environment.
-2. In the target environment, call `manage_form(action='create', entity_name=..., form_type=7, form_name=..., formxml=...)`. Pass the source `formXml` or a path to a FormXML file.
-3. Use the returned `formId` to inspect the new form. If `status` is `created_publish_failed`, publish the target table with `publish_customizations`.
+`form_type` is 2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card). Supply `entity_name`, `name`, and the complete FormXML inline or as a file path. To reuse a layout, read `formXml` from a form of the same type with `action='detail'`. Use the Card layout for type 11. The target table and referenced fields and web resources must already exist.
 
-The target table and the fields and web resources referenced by the form must already exist. Enable Quick Create on the target table to use the form in the app.
+```json
+{"resource":"form","action":"create","entity_name":"account","name":"Account Main",
+ "payload":{"form_type":2,"formxml":"C:/customizations/account-main.formxml","dry_run":true}}
+```
+
+Main, Quick View, and Card default to dry-run. Set `dry_run:false` to create the form and publish the table. Server dry-run always takes precedence. Quick Create supports explicit dry-run and otherwise uses the server setting. Enable Quick Create on the table to use that form in the app.
+
+Supply `solution_name` to add the form to an unmanaged solution. Check `formId`, `published`, and `isAddToSolution` when a solution was supplied. For Main, Quick View, and Card, the tool checks for a duplicate name on the same table and type, including unpublished forms, and reads back the new form after publish. If publish failed after creation, use the returned `formId` to identify the existing form and retry publish with `manage_admin(resource='publish')`.
 
 ## System Dashboards
 
-Call `manage_form(action='list', form_type=0)` with `entity_name` omitted to discover system dashboard IDs. Use `form_name` to filter by a substring and `include_formxml=true` to include the XML in each matching entry.
+Call `manage_ui(resource='form', action='list', payload={form_type:0})` with `entity_name` omitted to discover system dashboard IDs. Filter by top-level `name` and set `payload.include_formxml=true` to include the XML in each entry.
 
-Call `manage_form(action='detail', form_type=0, form_id=...)` to inspect one dashboard. You can pass `form_name` instead when the substring identifies a single dashboard. If several match, use a candidate `formId` from the response.
+Call `manage_ui(resource='form', action='detail', id=..., payload={form_type:0})` to inspect one dashboard. Use top-level `name` when the substring identifies a single dashboard. If several match, use a candidate `formId` from the response.
 
-Create an organization-owned dashboard with `form_type=0` and omit `entity_name`. Supply a dashboard FormXML file or inline XML with a `<form>` root. For dashboard layout examples, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
+For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. Explicit `payload.dry_run:true` previews creation. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
 
-```json
-{
-  "action": "create",
-  "form_type": 0,
-  "form_name": "Sales Overview",
-  "formxml": "C:/customizations/sales-overview.xml",
-  "solution_name": "sales_customizations"
-}
-```
+To replace dashboard FormXML, call `update` with the dashboard `id`, `payload.form_type=0`, and the complete XML or file path in `payload.formxml`. Update saves a backup under `.devkit/{envId}/form/dashboard/`. Restore it with `action='undo'`, the same `id`, and the returned `backupPath` in `payload.formxml`.
 
-To replace the FormXML, call `manage_form(action='update', form_type=0, form_id=..., formxml=...)` with the complete XML or its file path. Update saves a backup under `.devkit/manage_form/dashboard/`. Restore it with `action='undo'`, the same `form_id`, and the returned `backupPath` as `formxml`.
-
-Create and update validate against `schema://formxml` and publish the dashboard by GUID. Optionally supply `solution_name` on either action to add the dashboard to that solution. Check `published` and `isAddToSolution` when a solution is supplied. If publish fails, call `publish_customizations(dashboards='<formId>')`.
+Create and update validate against `schema://formxml` and publish the dashboard by GUID. Optionally supply `solution_name` on either action to add the dashboard to that solution. Check `published` and `isAddToSolution` when a solution is supplied. If publish fails, call `manage_admin(resource='publish', payload={dashboards:'<formId>'})`.
 
 ## Operation JSON Contract
-Call `manage_form` with tool-level `action='update'`. Inside the `operations` JSON array, each operation object uses:
+Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the JSON array in `payload.operations`. Each operation object uses:
 
 | Field | Meaning | Example |
 |-------|---------|---------|
@@ -66,30 +109,10 @@ Call `manage_form` with tool-level `action='update'`. Inside the `operations` JS
 Do not put verbs like `"add"` or `"remove"` in operation `action`.
 
 ```json
-[
-  { "action": "manage_subgrid", "manage_action": "add", "label": "Invoice Lines" }
-]
+{"resource":"form","action":"update","entity_name":"account","id":"11111111-1111-1111-1111-111111111111",
+ "payload":{"operations":[{"action":"manage_tab","manage_action":"add","label":"Details",
+ "sections":[{"label":"Summary"}]}]}}
 ```
-
-## `operations` is a string containing a JSON array
-This tool declares `operations` as a string. Serialize the operation array once and pass the resulting text as that argument. When encoding the complete MCP arguments object as JSON, its serializer escapes inner quotes on the wire; do not add literal backslashes to the string value or serialize it twice. MCP can support array parameters, but this particular parameter is a string.
-
-How to build it:
-1. Write the operations as a normal JSON array first.
-2. Serialize it to a string (`JSON.stringify` in JavaScript, `JsonSerializer.Serialize` in C#, `json.dumps` in Python).
-3. Pass that string to the `operations` parameter.
-
-Example — the array you want:
-```json
-[
-  { "action": "manage_tab", "manage_action": "add", "label": "Main" }
-]
-```
-Example complete tool arguments as JSON (the backslashes are JSON syntax, not characters to add to the string value):
-```json
-{"action":"update","entity_name":"account","form_id":"<form GUID>","operations":"[{\"action\":\"manage_tab\",\"manage_action\":\"add\",\"label\":\"Main\"}]"}
-```
-The parsed `operations` value is the array text beginning with `[` and containing ordinary double quotes.
 
 ## Naming Conventions
 - Tab names: `tab_$label` (lowercase, no spaces/special chars)
@@ -138,6 +161,26 @@ Set these properties directly on the operation object. Both actions require `tab
 ]
 ```
 
+### manage_tab columns
+
+`manage_tab` with `manage_action="add"` accepts `columns` as an integer from `1` to `3` or an explicit array of percentage width strings. Omitted `columns` defaults to `1`. Integer defaults are `1` → `["100%"]`, `2` → `["50%", "50%"]`, and `3` → `["34%", "33%", "33%"]`; explicit arrays can set widths such as `["67%", "33%"]`. Each section in the tab's `sections` array accepts a one-based `tab_column` (defaults to `1`) and is placed inside that column. Values outside the available columns return a validation error.
+
+For `manage_tab` with `manage_action="update"`, `columns` changes the widths and count. Expanding adds empty columns. Shrinking fails if any removed column still contains a section.
+
+`manage_section` with `manage_action="move"` accepts an optional one-based `tab_column` to move a section to another column in the same tab. It must be between `1` and the target tab's column count.
+
+```json
+[
+  { "action": "manage_tab", "manage_action": "add", "name": "tab_administrator", "label": "Administrator", "columns": 2,
+    "sections": [
+      { "name": "administrator_sec_audit", "label": "Audit & Status", "tab_column": 1 },
+      { "name": "administrator_sec_system", "label": "System", "tab_column": 2 }
+    ] },
+  { "action": "manage_tab", "manage_action": "update", "tab": "tab_general", "columns": ["67%", "33%"] },
+  { "action": "manage_section", "manage_action": "move", "tab": "tab_general", "section": "general_sec_info", "tab_column": 2, "position": "last" }
+]
+```
+
 ## Tab & Section Positioning
 
 The `position` field controls where a tab or section is inserted/moved.
@@ -159,17 +202,7 @@ Both forms are equivalent. Use whichever is clearer in context.
 
 If the reference name is not found, the operation throws an error listing all available names — it never silently falls back to appending at the end.
 
-### Examples
-```json
-{ "action": "manage_tab", "manage_action": "add", "label": "Lines",
-  "position": "before:tab_administrator" }
-
-{ "action": "manage_tab", "manage_action": "add", "label": "Lines",
-  "position": "before", "reference_tab": "tab_administrator" }
-
-{ "action": "manage_tab", "manage_action": "move",
-  "tab": "tab_lines", "position": "before:tab_administrator" }
-```
+To add a tab before `tab_administrator`, set `position` to `before:tab_administrator` or set `position` to `before` and `reference_tab` to `tab_administrator`. To move an existing tab instead, set `manage_action` to `move` and supply its name in `tab`.
 
 ## Structure Reference
 ```
@@ -276,10 +309,10 @@ No `tab` or `section` required for header operations.
 ```
 
 ### Valid manage_action values for manage_fields
-`add`, `update`, `move`, `remove`, `delete` (body fields). Use `tab` and `section` to target a section. For `update`, either or both may be omitted to widen the search.
+`add`, `update`, `move`, `remove`, `delete` (body fields). Both `manage_action: "remove"` and `manage_action: "delete"` require `tab` and `section` to identify the section containing the fields to remove. For `update`, either or both may be omitted to widen the search.
 `add_header`, `update_header`, `remove_header` (header fields — no `tab`/`section` needed)
 
-`delete` is an alias of `remove`. For body field moves, use `target_tab` and/or `target_section` when moving to another location; omit them to move within the same section.
+`delete` is an alias of `remove`. For body field moves, use `target_tab` and/or `target_section` when moving to another location. Omit them to move within the same section.
 
 ---
 
@@ -415,9 +448,9 @@ Supply `target_tab` and `target_section` by name or label to move across tabs. O
 
 ## PCF custom controls on fields and subgrids
 
-1. Call `get_custom_controls` in the form's environment. Filter by `name` with `name_match` set to `contains`, `prefix`, or `exact`. Use `kind=field` with a compatible `data_type` such as `SingleLine.Text`, or `kind=dataset` to find subgrid controls. Read the properties, dataset name, and property sets returned from the manifest.
-2. Call `manage_form(action="detail")` to find the exact target `control_id` in the form. You may use `field` alone if it appears once. For a repeated field, supply the selected instance's `control_id`. A subgrid always requires `control_id`.
-3. Pass the operations as a serialized JSON array to `manage_form(action="update")` with the entity and form GUID. Use the registered `name` from discovery as `custom_control_name`.
+1. Call `inspect_metadata(resource='custom_controls')` in the form's environment. Filter by `name` with `name_match` set to `contains`, `prefix`, or `exact`. Use `kind=field` with a compatible `data_type` such as `SingleLine.Text`, or `kind=dataset` to find subgrid controls. Read the properties, dataset name, and property sets returned from the manifest.
+2. Call `manage_ui(resource='form', action="detail")` to find the exact target `control_id` in the form. You may use `field` alone if it appears once. For a repeated field, supply the selected instance's `control_id`. A subgrid always requires `control_id`.
+3. Call `manage_ui(resource='form', action='update')` with `entity_name`, the form GUID in `id`, and the array in `payload.operations`. Use the registered `name` from discovery as `custom_control_name`.
 
 FormXML uses `0` for Phone, `1` for Tablet, and `2` for Web. These numbers are specific to FormXML. When a binding is active, clients without a selected PCF use an explicit default control entry.
 
@@ -462,11 +495,11 @@ The usual backup, dry-run, publish, and undo flow applies to all three operation
 
 ## Related Navigation
 
-Call `manage_form(action='navigation_list', entity_name='account', form_id='<form GUID>')` and use the `navigation` array in `structuredContent` to show the current items for confirmation before making changes. Each entry has `id`, `type` (`relationship` or `system`), `relationshipName`, `label`, `area`, `sequence`, and `visible`. `relationshipName` is null for system entries. `area` and `sequence` can be null when neither metadata nor FormXML supplies a value.
+Call `manage_ui(resource='form', action='navigation_list', entity_name='account', id='<form GUID>')` and use the `navigation` array in `structuredContent` to show the current items for confirmation before making changes. Each entry has `id`, `type` (`relationship` or `system`), `relationshipName`, `label`, `area`, `sequence`, and `visible`. `relationshipName` is null for system entries. `area` and `sequence` can be null when neither metadata nor FormXML supplies a value.
 
 The list combines relationship menu settings, available built-in items, and the form's explicit `Navigation/NavBar` items. FormXML overrides take precedence. Inherited relationships use the table-side menu settings, with `Details` mapped to `Info` and the menu order used as the sequence. The `<entity>_connection1` relationship uses `navConnections`. Built-in entries include `navAudit`, `navAsyncOperations`, `navProcessSessions`, and `navSPDocuments` when supported by the entity metadata. Record access and app settings can also affect what users see in the app.
 
-Use `manage_navigation` with `manage_form(action='update')`. Put `relationship_name` or `nav_id` directly on a single-item operation, or supply a non-empty `items` array of selector objects. Use the exact relationship schema name or ID from `navigation_list`. Each item in a batch uses the same `manage_action`.
+Use `manage_navigation` with `manage_ui(resource='form', action='update')`. Put `relationship_name` or `nav_id` directly on a single-item operation, or supply a non-empty `items` array of selector objects. Use the exact relationship schema name or ID from `navigation_list`. Each item in a batch uses the same `manage_action`.
 
 | `manage_action` | Effect |
 |---|---|
@@ -555,6 +588,6 @@ Omit `function_name` to remove the entire event entry.
 ```
 
 ## After Making Changes
-- Use the dedicated manage_form tool to apply changes
-- manage_form auto-handles: backup > validate > update > publish
+- Use the dedicated manage_ui(resource='form') tool to apply changes
+- manage_ui(resource='form') auto-handles: backup > validate > update > publish
 - Verify the form loads correctly in the browser

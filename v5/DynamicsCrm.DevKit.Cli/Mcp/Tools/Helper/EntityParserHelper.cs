@@ -16,7 +16,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
     {
         // Weak service identity prevents metadata reuse across organizations/principals
         // without retaining registry-owned clients after shutdown.
-        private static ConditionalWeakTable<IOrganizationService, ConcurrentDictionary<string, AttributeMetadataIndex>> MetadataCache = new();
+        private static ConditionalWeakTable<IOrganizationService, ConcurrentDictionary<string, Lazy<AttributeMetadataIndex>>> MetadataCache = new();
 
         public static Entity ParseFieldsToEntity(
             IOrganizationService orgService,
@@ -45,7 +45,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 // would silently overwrite each other. Reject early.
                 if (!seenLogicalNames.Add(resolvedField))
                     throw new ArgumentException(
-                        $"fields_json key '{key}' resolves to field '{resolvedField}', but a previous key already resolved to the same field. Duplicate field mapping is not allowed. Tip: Use get_tables(entity_name='{entityLogicalName}') to find unique field names.");
+                        $"fields_json key '{key}' resolves to field '{resolvedField}', but a previous key already resolved to the same field. Duplicate field mapping is not allowed. Tip: Use inspect_metadata(resource='tables', name='{entityLogicalName}') to find unique field names.");
 
                 var targetEntity = ResolveTargetEntity(orgService, targetEntityInput);
 
@@ -66,10 +66,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             System.Threading.Interlocked.Exchange(ref MetadataCache, new());
         }
 
+        internal static void InvalidateAttributeMetadata(IOrganizationService orgService, string entityLogicalName)
+        {
+            if (MetadataCache.TryGetValue(orgService, out var cache))
+                cache.TryRemove(entityLogicalName, out _);
+        }
+
         internal static AttributeMetadata FindAttribute(IOrganizationService orgService, string entityName, string logicalName)
         {
-            return GetAttributeIndex(orgService, entityName).Candidates
-                .FirstOrDefault(candidate => candidate.LogicalName == logicalName)?.Value;
+            return FindAttribute(GetAttributeIndex(orgService, entityName), logicalName);
+        }
+
+        private static AttributeMetadata FindAttribute(AttributeMetadataIndex attrIndex, string logicalName)
+        {
+            return attrIndex.Candidates.FirstOrDefault(candidate =>
+                string.Equals(candidate.LogicalName, logicalName, StringComparison.OrdinalIgnoreCase))?.Value;
         }
 
         internal static AttributeMetadata ResolveAttribute(IOrganizationService orgService, string entityLogicalName, string fieldInput)
@@ -80,27 +91,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         private static AttributeMetadataIndex GetAttributeIndex(IOrganizationService orgService, string entityLogicalName)
         {
-            return MetadataCache.GetValue(orgService, _ => new(StringComparer.OrdinalIgnoreCase)).GetOrAdd(entityLogicalName, _ =>
+            var cache = MetadataCache.GetValue(orgService, _ => new(StringComparer.OrdinalIgnoreCase));
+            // Insert the entry before fetching so an evicted in-flight load cannot repopulate it.
+            var entry = cache.GetOrAdd(entityLogicalName, name => new Lazy<AttributeMetadataIndex>(() =>
             {
                 var request = new RetrieveEntityRequest
                 {
-                    LogicalName = entityLogicalName,
+                    LogicalName = name,
                     EntityFilters = EntityFilters.Attributes,
                     RetrieveAsIfPublished = true
                 };
                 var response = (RetrieveEntityResponse)orgService.Execute(request);
                 return AttributeMetadataIndex.From(response.EntityMetadata.Attributes);
-            });
+            }));
+            try
+            {
+                return entry.Value;
+            }
+            catch
+            {
+                cache.TryRemove(new KeyValuePair<string, Lazy<AttributeMetadataIndex>>(entityLogicalName, entry));
+                throw;
+            }
         }
 
         private static AttributeMetadata ResolveAttribute(AttributeMetadataIndex attrIndex, string entityLogicalName, string fieldInput)
         {
+            var exact = FindAttribute(attrIndex, fieldInput?.Trim());
+            if (exact != null)
+                return exact;
+
             var resolved = DisplayNameFirstResolver.Resolve(
                 fieldInput,
                 attrIndex.Candidates,
                 "[AmbiguousField]",
                 "[NotFoundField]",
-                $"Tip: Use get_tables(entity_name='{entityLogicalName}') to discover valid field names.",
+                $"Tip: Use inspect_metadata(resource='tables', name='{entityLogicalName}') to discover valid field names.",
                 "fields_json key");
 
             if (resolved.IsSuccess)
@@ -117,7 +143,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (string.IsNullOrWhiteSpace(targetEntityInput))
                 return null;
 
-            var resolved = DisplayNameFirstResolver.ResolveEntity(orgService, targetEntityInput, "manage_record/upsert_records");
+            var resolved = DisplayNameFirstResolver.ResolveEntity(orgService, targetEntityInput, "manage_data(resource='record')/manage_data(resource='bulk')");
             if (resolved.IsSuccess)
                 return resolved.Value.LogicalName;
 
@@ -137,7 +163,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 var targetEntity = key.Substring(atIndex + 1).Trim();
                 if (string.Equals(targetEntity, "odata.bind", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidFieldKeyException(
-                        $"Invalid field key '{key}': Web API '@odata.bind' syntax is unsupported in manage_record and upsert_records.",
+                        $"Invalid field key '{key}': Web API '@odata.bind' syntax is unsupported in manage_data(resource='record') and manage_data(resource='bulk').",
                         $"Use '\"{fieldName}\": \"<guid>\"' for a single-target lookup or '\"{fieldName}@<target_entity>\": \"<guid>\"' for a polymorphic lookup. Use the target table's logical name for <target_entity>.");
                 return (fieldName, targetEntity);
             }

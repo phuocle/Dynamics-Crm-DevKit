@@ -1,9 +1,45 @@
+> **Consolidated MCP Routing:** Single-record CRUD, associations, solution membership, and sharing → manage_data(resource='record', ...). Bulk upsert → manage_data(resource='bulk', entity_name=..., payload={records_json, max_parallelism, bypass_custom_logic, key_fields}). Files/images → manage_data(resource='file', ...). Deleted records → manage_data(resource='deleted', ...). Demo data → manage_data(resource='demo', ...). Read-only queries → query_data(mode='fetchxml'|'sql'|'search'|'search_status', ...).
+
 
 # Data Operations Guide
 
-Reference for `upsert_records`, `manage_record`, `execute_fetchxml`, and `search_records`.
+Reference for `manage_data`, `query_data`, and record access diagnostics.
 
-## upsert_records -- Batch create and upsert
+## inspect_diagnostics(resource='record_access')
+
+```json
+{"resource":"record_access","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","options":{"user_id":"22222222-2222-2222-2222-222222222222"}}
+```
+
+Pass the table display or logical name and the record GUID. Supply one Dataverse `options.user_id` (systemuserid) or `options.team_id` (teamid) for effective rights, or omit both to list direct shares only.
+
+`effectiveAccess` describes what the selected principal can do on this record. `directShares` lists principals explicitly granted access and their granted rights. Roles, ownership, or team membership can contribute effective access independently of a direct share. Each entry includes a numeric access mask and a list of named rights. `max_records` limits the number of shares returned (default 50, range 1–500). Use `directShareCount` and `sharesTruncated` to check the total and whether the list was capped.
+
+## manage_data(resource='record') -- Share or unshare
+
+```json
+{"resource":"record","action":"share","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222","access_rights":["Read","Write"]}}
+```
+
+```json
+{"resource":"record","action":"unshare","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"33333333-3333-3333-3333-333333333333"}}
+```
+
+For either action, pass a user- or team-owned table and exactly one recipient GUID in `payload.user_id` or `payload.team_id`. `share` adds rights to the recipient's existing direct share. `access_rights` defaults to `["Read"]`; allowed values are `Read`, `Write`, `Append`, `AppendTo`, `Delete`, `Assign`, and `Share`. `unshare` revokes the selected recipient's direct share in full. Dataverse can cascade the change to related records according to relationship settings. Use `inspect_diagnostics(resource='record_access')` to check direct shares and effective rights.
+
+Server dry-run returns the current and proposed direct rights with `status="not_executed"` when a change would be made. Repeating an already applied action returns `status="no_changes"`.
+
+## inspect_diagnostics(resource='poa_report')
+
+```json
+{"resource":"poa_report","entity_name":"email","record_id":"11111111-1111-1111-1111-111111111111"}
+```
+
+Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to count all records of the type. Omit `entity_name` for all Activity types with matching POA rows. The report includes POA rows stored under each concrete Activity type code and resolves code `4200` via `principalobjectaccess.objectid = activitypointer.activityid`. Code 4200 rows need a matching ActivityPointer.
+
+`poaRows` is the sum of four disjoint counts: `directOnlyRows`, `inheritedOnlyRows`, `bothRows`, and `noRightsRows`. A single activity can have several POA rows. The report uses aggregate counts and falls back to paged reads if the aggregate limit is reached. `max_records` applies to other diagnostics resources and does not cap this report.
+
+## manage_data(resource='bulk') -- Batch create and upsert
 - Input is an inline JSON array, a `.json` file, or a `.csv` file (max 5000 records). A batch can partially succeed; successful records are not rolled back.
 - Per-record execution mode:
   - Without primary key (`<entity>id`) and without `key_fields`: runs `CreateRequest` (Dataverse generates the GUID and stamps the shared `importSequenceNumber`).
@@ -16,7 +52,41 @@ Reference for `upsert_records`, `manage_record`, `execute_fetchxml`, and `search
 - `bypass_custom_logic=true` bypasses custom sync and async plugins/workflows (`CustomSync,CustomAsync`), requires System Administrator, and is false by default.
 - Structured result includes `created`, `updated` (from `UpsertResponse.RecordCreated`), `succeeded`, `failed`, `stateUpdated`, `durationSeconds`, and per-row `items`.
 
-## manage_record -- Field Type Formats
+## manage_data(resource='bulk', action='delete') — Confirmed batch deletion
+
+```json
+{"resource":"bulk","action":"delete","entity_name":"account","payload":{"importsequencenumber":999990,"preview":true}}
+```
+
+Use an exact table logical name and at least one selector. `importsequencenumber` is a positive integer, such as the `importSequenceNumber` from a completed pure-create upsert. `record_ids` is an array of distinct record GUIDs. When supplied together, every supplied GUID must match that import sequence. Import sequence values can be reused, so review the matched records. The limit is 100 directly selected records. This synchronous transactional action is intended for selections of up to 100 records. For larger sets, use `action='delete_job'` to create a native asynchronous job without passing GUIDs through the client.
+
+**AI must always obtain the user's explicit confirmation once per actual batch.** Preview defaults to `true`. Show the user the environment, table, matched count, records, and cascade risk. To request execution, pass the selectors with `preview:false`. The server opens one MCP form with the definitive list of GUIDs, environment, and table. Let the user respond to the form. A prior chat message, tool argument, or AI-generated reply cannot satisfy this gate. If form confirmation is unavailable, stop and report that the client can only preview. Do not use repeated single-record deletes, raw Web API actions, or another tool to bypass the gate.
+
+Preview and server dry-run submit zero deletes. Once approved, the tool splits the approved GUIDs into batches of up to `batch_size` records (default 25, range 1–100) and sends up to `max_parallelism` batches concurrently (default 4, range 1–4). Each batch is one Dataverse transaction of row-version-checked deletes. A rejected row rolls back its batch. Other batches commit independently. Use `batch_size:100` when all approved records must share one transaction.
+
+Tables without row-version checks are blocked. Cascade rules and plug-ins can affect related records outside the selected set. The returned `matched` and `deleted` counts cover direct targets. Check each entry in `batches` for status and record IDs. If an outcome is unknown, read the listed records before requesting another deletion.
+
+## manage_data(resource='bulk', action='delete_job') — Asynchronous Bulk Delete
+
+Use the native Dataverse `BulkDeleteRequest` for more than 100 records, including filtered selections and table-wide deletions (100,000+). The selection stays in Dataverse as a `QueryExpression`; record GUIDs are not returned to the MCP client. Use `delete` above for small, explicit GUID sets that need synchronous transaction and row-version guarantees.
+
+```json
+{"resource":"bulk","action":"delete_job","payload":{"entity_name":"account","preview":true}}
+```
+
+The table must be an exact lowercase logical name. It can be passed as the tool-level `entity_name` or `payload.entity_name`. Omit `fetchxml` to target every row in that table; provide a FetchXML query to filter the selection. `job_name` defaults to `MCP Bulk Delete - <entity> - <UTC yyyyMMdd-HHmmss>`. `send_email` defaults to false.
+
+Preview is the default. It validates the table/query, estimates matching rows, returns up to five sample IDs and primary names, and lists relationships configured to cascade deletes. For an unfiltered table, the estimate uses Dataverse's `RetrieveTotalRecordCountRequest`; this table statistic may be cached. For filtered FetchXML, the query's returned total count is capped at 5,000, with `countExceeded5000` indicating when the cap was exceeded. Preview and server dry-run submit no jobs and return `status="preview"` with `confirmationRequired=true`.
+
+To submit a job, pass `preview:false`. The server requests MCP Elicitation confirmation and shows the environment, host, entity, filter, estimated count, job name, and cascade risk. A client without elicitation returns `status="elicitation_unsupported"`; a declined form returns `status="declined"`. Neither submits a job. Chat approval, payload flags, and other delete routes cannot bypass this gate. Confirmed requests return `status="submitted"` and `jobId` (the asyncoperation ID).
+
+Check progress with `action='delete_job_status'` and `payload.job_id`, or pass the GUID through `record_id`. The response includes normalized `status`, `statusReason`, `successCount`, `failureCount`, `startedOn`, `completedOn`, and `errorMessage` when present.
+
+```json
+{"resource":"bulk","action":"delete_job_status","payload":{"job_id":"11111111-1111-1111-1111-111111111111"}}
+```
+
+## manage_data(resource='record') -- Field Type Formats
 
 With `action='create'`, set `solution_name` to the display or unique name of an unmanaged solution to include a supported component record. Examples include `connectionreference`, `workflow` (cloud flow), and `role`. Supply the record fields in `fields_json` as usual.
 
@@ -57,11 +127,11 @@ Common polymorphic lookups:
 ### Delete Considerations
 - Some records fail to delete due to dependencies (child records, required lookups)
 - Deleting a parent record may cascade-delete child records depending on relationship cascade config
-- Use get_tables with entity_name to check relationships before deleting parent records
+- Use inspect_metadata(resource='tables') with entity_name to check relationships before deleting parent records
 
 ---
 
-## execute_fetchxml -- Curated Reference
+## query_data(mode='fetchxml') -- Curated Reference
 
 ### Basic Structure
 ```xml
@@ -124,13 +194,13 @@ Functions: count, sum, avg, min, max. Use groupby='true' for grouping.
 
 ### Rules
 - Use lowercase logical names for everything
-- Use get_tables to discover entity/attribute names if unsure
+- Use inspect_metadata(resource='tables') to discover entity/attribute names if unsure
 - DO NOT use top/count/page/paging-cookie in <fetch> -- use the max_records parameter instead (the tool rejects these fetch attributes)
 - For advanced syntax, read schema://fetchxml
 
 ---
 
-## search_records -- Search Syntax
+## query_data(mode='search') -- Search Syntax
 
 ### Search Operators
 | Operator | Meaning | Example |
@@ -152,7 +222,7 @@ Relevance Search must be enabled in Power Platform admin center:
 
 ### Limitations
 - Max 100 results per query
-- For larger datasets or precise filtering, use execute_fetchxml
+- For larger datasets or precise filtering, use query_data(mode='fetchxml')
 - Only searches fields indexed by Relevance Search (use action='status' to check)
 
 ### OData Filter Syntax

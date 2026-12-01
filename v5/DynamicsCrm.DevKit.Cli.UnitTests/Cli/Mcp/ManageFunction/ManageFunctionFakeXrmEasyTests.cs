@@ -181,7 +181,7 @@ public sealed class ManageFunctionFakeXrmEasyTests
     {
         var result = NewTool().manage_function("list", solution_name: "Nope");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "get_solution_components");
+        StringAssert.Contains(Text(result), "inspect_metadata(resource='solution_components')");
     }
 
     [TestMethod]
@@ -454,7 +454,7 @@ public sealed class ManageFunctionFakeXrmEasyTests
         var result = NewTool().manage_function("invoke", function_name: apiId.ToString(),
             arguments_json: "{\"Payload\":5}");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "type 'Money', which manage_function cannot convert");
+        StringAssert.Contains(Text(result), "type 'Money', which manage_logic(resource='function') cannot convert");
     }
 
     [TestMethod]

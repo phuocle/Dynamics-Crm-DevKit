@@ -48,7 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
         Description(
             "Returns the XML schema defining the FetchXML query language. " +
             "Structure: fetch > entity > attribute, filter, link-entity, order. " +
-            "Note: The execute_fetchxml tool description already provides a curated guide. " +
+            "Note: The query_data(mode='fetchxml') tool description and docs://data_operations_guide provide a curated guide. " +
             "This schema is for advanced/edge cases.")]
         public async Task<string> FetchXmlSchema()
         {
@@ -70,8 +70,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
             sb.AppendLine();
             sb.AppendLine("## CRITICAL: Backup Before ANY Modification");
             sb.AppendLine("- ALWAYS retrieve the current SiteMap XML BEFORE making changes");
-            sb.AppendLine("- manage_app auto-saves a snapshot: {appModuleId}_{yyyyMMddHHmmss}.app.json");
-            sb.AppendLine("- Backup location: {working_directory}/.devkit/manage_app/{app}/");
+            sb.AppendLine("- manage_ui(resource='app') auto-saves a snapshot: {appModuleId:N}-{yyyyMMddHHmmss}-{action}.app.json");
+            sb.AppendLine("- Backup location: {working_directory}/.devkit/{envId}/app/{uniquename}/");
             sb.AppendLine("- A broken SiteMap makes the entire app UNNAVIGABLE");
             sb.AppendLine();
             sb.AppendLine("## Rules");

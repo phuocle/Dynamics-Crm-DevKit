@@ -28,7 +28,6 @@ using System.Xml.Schema;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
     public class ManageAppTool : McpToolBase
     {
         private const int EntityComponentType = 1;
@@ -39,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly object[] DashboardFormTypes = [0, 10, 13, 103];
         private const int SvgWebResourceType = 11;
         private const string NotPublishedNextStep =
-            "Not published. Run publish_customizations(appmodules='<AppModuleId>') when ready.";
+            "Not published. Run manage_admin(resource='publish', appmodules='<AppModuleId>') when ready.";
         private static readonly Guid DefaultAppIconWebResourceId = new("953b9fac-1e5e-e611-80d6-00155ded156f");
         private static XmlSchemaSet _cachedSiteMapSchemaSet;
         private static readonly object _schemaLock = new();
@@ -48,6 +47,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -74,12 +74,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- Read docs://instructions_for_manage_app before update_navigation for operation fields, positions, and examples.\n" +
             "- App is resolved by Display Name first, then unique name/GUID; ambiguous Display Names return the candidates\n\n" +
             "RELATED TOOLS:\n" +
-            "- get_solution_components → solution names for create\n" +
-            "- publish_customizations → publish other components (manage_app mutations auto-publish the app)\n" +
+            "- inspect_metadata(resource='solution_components') → solution names for create\n" +
+            "- manage_admin(resource='publish') → publish other components (manage_ui(resource='app') mutations auto-publish the app)\n" +
             "- execute_webapi → blocked for appmodule/sitemap/appmodulecomponent; use this tool instead")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', or 'undo'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -88,26 +88,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Optional for create/update.")] string description = "",
             [Description("Optional app icon web resource name or GUID.")] string icon_webresource = "",
             [Description("update_navigation: JSON array serialized as a string. add_item/update_item targets: entity, url, dashboard_id (alias default_dashboard), or webresource. Dashboard and WebResource items accept icon (SVG web resource name, $webresource: reference, or /WebResources/ path). See docs://instructions_for_manage_app for examples. undo: .app.json backup file path from result.backupPath.")] string operations = "",
-            [Description("list only. 1-500.")] int max_records = 100,
+            [Description("list/get_settings. 1-500.")] int max_records = 100,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default,
             [Description("add_components/remove_components. Table display or logical name. Required with view_ids, form_ids, or chart_ids. Add ensures the table is in the app when supplied. To remove the table itself, supply entity_name alone.")] string entity_name = "",
             [Description("add_components/remove_components. Array of system view GUIDs or exact names for entity_name.")] string[] view_ids = null,
             [Description("add_components/remove_components. Array of system form GUIDs or exact names for entity_name.")] string[] form_ids = null,
             [Description("add_components/remove_components. Array of system dashboard GUIDs or exact names.")] string[] dashboard_ids = null,
-            [Description("add_components/remove_components. Array of system chart GUIDs or exact names for entity_name. Removing default-visible charts explicitly selects the remaining charts. At least one chart must remain.")] string[] chart_ids = null)
+            [Description("add_components/remove_components. Array of system chart GUIDs or exact names for entity_name. Removing default-visible charts explicitly selects the remaining charts. At least one chart must remain.")] string[] chart_ids = null,
+            [Description("set_roles: desired security role GUID array. [] clears configurable associations. System Administrator and System Customizer are preserved.")] string[] role_ids = null,
+            [Description("get_settings/set_setting: exact setting definition unique name. Omit to list settings.")] string setting_name = null,
+            [Description("set_setting: JSON Boolean, Number, or String matching the definition data type.")] JsonElement? value = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageAppTool(conn.OrgService, conn.Options, conn.Context);
+                var worker = new ManageAppTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
                 return worker.manage_app(server, action, app, app_name, solution_name, display_name, unique_name, description, icon_webresource, operations, max_records,
-                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids);
+                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids, role_ids, setting_name, value);
             }, cancellationToken);
         }
 
         public async Task<CallToolResult> manage_app(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', or 'undo'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -116,12 +119,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Optional for create/update.")] string description = "",
             [Description("Optional app icon web resource name or GUID.")] string icon_webresource = "",
             [Description("update_navigation: JSON array serialized as a string. Dashboard and WebResource add_item/update_item operations accept icon (SVG web resource name, $webresource: reference, or /WebResources/ path). See docs://instructions_for_manage_app for examples. undo: .app.json backup file path from result.backupPath.")] string operations = "",
-            [Description("list only. 1-500.")] int max_records = 100,
+            [Description("list/get_settings. 1-500.")] int max_records = 100,
             string entity_name = "",
             string[] view_ids = null,
             string[] form_ids = null,
             string[] dashboard_ids = null,
-            string[] chart_ids = null)
+            string[] chart_ids = null,
+            string[] role_ids = null,
+            string setting_name = null,
+            JsonElement? value = null)
         {
             try
             {
@@ -134,6 +140,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(app_name, max_records),
                     "detail" => HandleDetail(app),
+                    "get_roles" or "set_roles" => HandleAppRoles(normalizedAction, app, role_ids),
+                    "get_settings" or "set_setting" => HandleAppSettings(normalizedAction, app, setting_name, value, max_records, solution_name),
                     "create" => HandleCreate(solution_name, display_name, unique_name, description, icon_webresource),
                     "update" => HandleUpdate(app, display_name, description, icon_webresource),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
@@ -141,7 +149,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, operations),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo'.")
                 };
             }
             catch (Exception ex)
@@ -192,6 +200,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 TotalCount = entries.Count,
                 Apps = entries.Count > 0 ? entries : null
             });
+        }
+
+        private CallToolResult HandleAppRoles(string action, string app, string[] roleIds)
+        {
+            if (string.IsNullOrWhiteSpace(app))
+                return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
+            var (appModule, resolveError) = ResolveApp(app.Trim());
+            return resolveError ?? AppSecurityRoles.Apply(_orgService, _options, _context, action, appModule, roleIds);
+        }
+
+        private CallToolResult HandleAppSettings(string action, string app, string settingName, JsonElement? value,
+            int maxRecords, string solutionName)
+        {
+            if (string.IsNullOrWhiteSpace(app))
+                return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
+            var (appModule, resolveError) = ResolveApp(app.Trim());
+            return resolveError ?? AppSettings.Apply(_orgService, _options, _context, action, appModule,
+                settingName, value, maxRecords, solutionName);
         }
 
         private CallToolResult HandleDetail(string app)
@@ -262,7 +288,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         }).ToList(),
                         Published = false
                     });
-                return Error(solResult.Error.Split("\r\n")[0], "Use get_solution_components to find valid solution names.");
+                return Error(solResult.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid solution names.");
             }
 
             var appUniqueName = string.IsNullOrWhiteSpace(uniqueName)
@@ -433,7 +459,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     });
 
             // Snapshot only when actually mutating
-            var backupPath = SaveAppSnapshot(appModule);
+            var backupPath = SaveAppSnapshot(appModule, action: "update");
 
             DataverseMutationExecutor.Update(_context, _orgService, update);
             var published = PublishAppModule(appModule.Id);
@@ -515,17 +541,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var appModuleIdUnique = appModule.GetAttributeValue<Guid?>("appmoduleidunique");
             if (!appModuleIdUnique.HasValue)
                 return Error($"App '{appModule.GetAttributeValue<string>("name")}' has no appmoduleidunique.",
-                    "The app record is incomplete; re-create it with manage_app(action='create') or fix it in the app designer.");
+                    "The app record is incomplete; re-create it with manage_ui(resource='app', action='create') or fix it in the app designer.");
 
             var siteMapId = ResolveSiteMapId(appModuleIdUnique.Value, appModule.GetAttributeValue<string>("uniquename"));
             if (!siteMapId.HasValue)
                 return Error($"App '{appModule.GetAttributeValue<string>("name")}' has no sitemap component.",
-                    "Create the app with manage_app(action='create') so a starter sitemap is generated.");
+                    "Create the app with manage_ui(resource='app', action='create') so a starter sitemap is generated.");
 
             var currentSiteMapXml = RetrieveSiteMapXml(siteMapId.Value);
             if (string.IsNullOrWhiteSpace(currentSiteMapXml))
                 return Error($"Sitemap '{siteMapId}' has no sitemapxml content.",
-                    "The sitemap record is empty; edit it in the app designer or re-create the app with manage_app(action='create').");
+                    "The sitemap record is empty; edit it in the app designer or re-create the app with manage_ui(resource='app', action='create').");
 
             var ops = JsonSerializer.Deserialize<List<JsonElement>>(operations);
             if (ops == null || ops.Count == 0)
@@ -673,9 +699,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
             }
 
-            // Snapshot only when actually mutating
-            var backupPath = SaveAppSnapshot(appModule);
-
             if (!navResult.HasChanges && pageComponents.Count == 0)
             {
                 var noOpText = $"No changes for app '{appModule.GetAttributeValue<string>("name")}': all {ops.Count} navigation operation(s) already satisfied — sitemap update and publish skipped.";
@@ -689,7 +712,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     AppName = appModule.GetAttributeValue<string>("name"),
                     UniqueName = appModule.GetAttributeValue<string>("uniquename"),
                     SiteMapId = siteMapId.Value.ToString(),
-                    BackupPath = backupPath,
+                    BackupPath = null,
                     Validated = true,
                     ValidationWarnings = xsdWarnings.Count > 0 ? xsdWarnings : null,
                     Published = false,
@@ -700,6 +723,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     OperationSummaries = navResult.OperationSummaries
                 });
             }
+
+            // Snapshot only when actually mutating
+            var backupPath = SaveAppSnapshot(appModule, action: "update_navigation");
 
             // Associate page components first so a retry never sees a new page pointing at a missing component.
             if (pageComponents.Count > 0)
@@ -778,9 +804,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             EntityMetadata entityMetadata = null;
             if (hasEntity)
             {
-                var resolved = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName.Trim(), "manage_app");
+                var resolved = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName.Trim(), "manage_ui(resource='app')");
                 if (!resolved.IsSuccess)
-                    return Error(resolved.Error, "Use get_tables to find the table's logical name.");
+                    return Error(resolved.Error, "Use inspect_metadata(resource='tables') to find the table's logical name.");
                 entityMetadata = resolved.Value;
             }
 
@@ -856,7 +882,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var name = app.GetAttributeValue<string>("name");
             if (!appIdUnique.HasValue)
                 return Error($"App '{name}' has no appmoduleidunique.",
-                    "The app record is incomplete; re-create it with manage_app(action='create') or fix it in the app designer.");
+                    "The app record is incomplete; re-create it with manage_ui(resource='app', action='create') or fix it in the app designer.");
 
             var existing = GetAppComponents(appIdUnique.Value);
             var membership = existing.Select(row => new AppComponent(row.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0,
@@ -897,7 +923,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             _context.AssertMutationAllowed(result.Action);
-            result.BackupPath = SaveAppSnapshot(app, existing, changes);
+            var snapshotAction = result.Action == "undo" ? "pre_undo" : (result.Action ?? "components");
+            result.BackupPath = SaveAppSnapshot(app, existing, changes, action: snapshotAction);
             try
             {
                 if (add.Count > 0)
@@ -921,7 +948,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var confirmedChanges = (result.AddedAppComponents?.Count ?? 0) + (result.RemovedAppComponents?.Count ?? 0);
                 result.ChangedOperations = confirmedChanges;
-                result.NextStep = "Inspect the app with manage_app(action='detail') before retrying, or pass backupPath to action='undo'.";
+                result.NextStep = "Inspect the app with manage_ui(resource='app', action='detail') before retrying, or pass backupPath to action='undo'.";
                 result.Status = confirmedChanges == 0 ? "component_update_failed" : "component_update_partial";
                 var message = $"Component update for app '{name}' failed: {ex.Message}";
                 return confirmedChanges == 0 ? Error(message, result.NextStep, details: result) : Partial(message, result);
@@ -975,7 +1002,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var scope = snapshot.ComponentScope.Select(entry => entry?.ToComponent()).ToList();
             if (snapshot.AppComponents == null || scope.Count == 0 || scope.Any(component => !component.HasValue))
                 return Error("Backup contains an invalid app component scope.",
-                    "Use an unmodified .app.json backup from backupPath of a previous manage_app mutation.");
+                    "Use an unmodified .app.json backup from backupPath of a previous manage_ui(resource='app') mutation.");
 
             var original = snapshot.AppComponents.Select(entry => entry?.ToComponent()).ToHashSet();
             return ApplyComponentMembership(app, scope.Select(component => component.Value).Distinct().ToList(), component => original.Contains(component),
@@ -989,15 +1016,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     DiscoverAppsHint);
             if (string.IsNullOrWhiteSpace(operations))
                 return Error("operations is required for action='undo'.",
-                    "Provide the .app.json backup file path from the backupPath of a previous manage_app mutation.");
+                    "Provide the .app.json backup file path from the backupPath of a previous manage_ui(resource='app') mutation.");
 
             var backupFile = operations.Trim();
             if (backupFile.StartsWith("<", StringComparison.Ordinal))
-                return Error("Raw sitemap XML is not supported by manage_app v1. Use operations or read schema://sitemapxml for reference.",
-                    "Pass the .app.json backup file path from the backupPath of a previous manage_app mutation.");
+                return Error("Raw sitemap XML is not supported by manage_ui(resource='app') v1. Use operations or read schema://sitemapxml for reference.",
+                    "Pass the .app.json backup file path from the backupPath of a previous manage_ui(resource='app') mutation.");
             if (backupFile.StartsWith("[", StringComparison.Ordinal))
                 return Error("undo expects a .app.json backup file path, not a navigation operations JSON array.",
-                    "Pass the .app.json backup file path from the backupPath of a previous manage_app mutation.");
+                    "Pass the .app.json backup file path from the backupPath of a previous manage_ui(resource='app') mutation.");
 
             var (appModule, resolveError) = ResolveApp(app.Trim());
             if (resolveError != null)
@@ -1006,26 +1033,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var appModuleIdUnique = appModule.GetAttributeValue<Guid?>("appmoduleidunique");
             if (!appModuleIdUnique.HasValue)
                 return Error($"App '{appModule.GetAttributeValue<string>("name")}' has no appmoduleidunique.",
-                    "The app record is incomplete; re-create it with manage_app(action='create') or fix it in the app designer.");
+                    "The app record is incomplete; re-create it with manage_ui(resource='app', action='create') or fix it in the app designer.");
 
-            var backupFullPath = Path.GetFullPath(backupFile);
+            var backupFullPath = DevKitWorkspaceHelper.ResolveBackupPath(backupFile, _workspaceFolder);
             var backupExists = File.Exists(backupFullPath);
             var siteMapId = ResolveSiteMapId(appModuleIdUnique.Value, appModule.GetAttributeValue<string>("uniquename"));
             CallToolResult MissingSiteMap() => Error($"App '{appModule.GetAttributeValue<string>("name")}' has no sitemap component.",
-                "Create the app with manage_app(action='create') so a starter sitemap is generated.");
+                "Create the app with manage_ui(resource='app', action='create') so a starter sitemap is generated.");
             if (!backupExists && !siteMapId.HasValue)
                 return MissingSiteMap();
             if (!backupExists)
                 return Error($"backup file '{backupFile}' was not found.",
-                    "Check the backupPath value returned by the manage_app call that created the backup.");
+                    "Check the backupPath value returned by the manage_ui(resource='app') call that created the backup.");
 
             var snapshot = JsonSerializer.Deserialize<ManageAppSnapshot>(
                 File.ReadAllText(backupFullPath, Encoding.UTF8),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
             if (snapshot == null || !string.Equals(snapshot.Kind, "manage_app.snapshot", StringComparison.Ordinal))
-                return Error("backup file is not a manage_app snapshot.",
-                    "Use a .app.json file written by manage_app (Kind='manage_app.snapshot').");
+                return Error("backup file is not a manage_ui(resource='app') snapshot.",
+                    "Use a .app.json file written by manage_ui(resource='app') (Kind='manage_app.snapshot').");
             if (!Guid.TryParse(snapshot.AppModuleId, out var backupAppModuleId) || backupAppModuleId != appModule.Id)
                 return Error(
                     $"backup app ID does not match current app. BackupAppModuleId: {snapshot.AppModuleId}. CurrentAppModuleId: {appModule.Id}.",
@@ -1033,80 +1060,134 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (snapshot.ComponentScope != null)
                 return RestoreComponentSnapshot(appModule, snapshot, backupFullPath);
 
-            if (!siteMapId.HasValue)
-                return MissingSiteMap();
-            if (string.IsNullOrWhiteSpace(snapshot.SiteMapXml))
-                return Error("backup does not contain sitemapxml.",
-                    "The backup file is incomplete; use a different .app.json backup from backupPath of a previous manage_app mutation.");
+            var currentName = appModule.GetAttributeValue<string>("name");
+            var currentDescription = appModule.GetAttributeValue<string>("description");
+            var currentIconId = GetGuidAttribute(appModule, "webresourceid");
+            var appUpdate = new Entity("appmodule", appModule.Id);
+            var restoredAppFields = new List<string>();
+            if (!string.IsNullOrWhiteSpace(snapshot.AppName) &&
+                !string.Equals(snapshot.AppName, currentName, StringComparison.Ordinal))
+            {
+                appUpdate["name"] = snapshot.AppName;
+                restoredAppFields.Add($"name='{snapshot.AppName}'");
+            }
+            if (snapshot.Description != null &&
+                !string.Equals(snapshot.Description, currentDescription ?? "", StringComparison.Ordinal))
+            {
+                appUpdate["description"] = snapshot.Description;
+                restoredAppFields.Add("description");
+            }
+            if (Guid.TryParse(snapshot.IconWebResourceId, out var snapshotIconId) &&
+                snapshotIconId != currentIconId)
+            {
+                appUpdate["webresourceid"] = snapshotIconId;
+                restoredAppFields.Add("icon");
+            }
 
-            var (xsdErrors, xsdWarnings) = ValidateSiteMapXml(snapshot.SiteMapXml);
-            if (xsdErrors.Count > 0)
-                return Error($"Backup sitemap XML failed XSD validation — undo not applied. {string.Join("; ", xsdErrors)}", "The backup's sitemap no longer passes schema validation; use a newer backup or fix the sitemap via update_navigation.", details: new ManageAppResult
-                {
-                    Action = "undo",
-                    Status = "blocked_validation",
-                    AppModuleId = appModule.Id.ToString(),
-                    AppModuleIdUnique = appModuleIdUnique.Value.ToString(),
-                    AppName = appModule.GetAttributeValue<string>("name"),
-                    UniqueName = appModule.GetAttributeValue<string>("uniquename"),
-                    SiteMapId = siteMapId.Value.ToString(),
-                    RestoredFromBackup = backupFullPath,
-                    Validated = true,
-                    ValidationErrors = xsdErrors,
-                    ValidationWarnings = xsdWarnings.Count > 0 ? xsdWarnings : null,
-                    Published = false,
-                    NextStep = NotPublishedNextStep
-                });
+            var hasSiteMapXml = !string.IsNullOrWhiteSpace(snapshot.SiteMapXml);
+            if (hasSiteMapXml && !siteMapId.HasValue)
+                return MissingSiteMap();
+            if (!hasSiteMapXml && restoredAppFields.Count == 0)
+            {
+                if (!siteMapId.HasValue)
+                    return MissingSiteMap();
+                return Error("backup does not contain sitemapxml.",
+                    "The backup file is incomplete; use a different .app.json backup from backupPath of a previous manage_ui(resource='app') mutation.");
+            }
+
+            var xsdWarnings = new List<string>();
+            if (hasSiteMapXml)
+            {
+                var (xsdErrors, warnings) = ValidateSiteMapXml(snapshot.SiteMapXml);
+                xsdWarnings = warnings;
+                if (xsdErrors.Count > 0)
+                    return Error($"Backup sitemap XML failed XSD validation — undo not applied. {string.Join("; ", xsdErrors)}", "The backup's sitemap no longer passes schema validation; use a newer backup or fix the sitemap via update_navigation.", details: new ManageAppResult
+                    {
+                        Action = "undo",
+                        Status = "blocked_validation",
+                        AppModuleId = appModule.Id.ToString(),
+                        AppModuleIdUnique = appModuleIdUnique.Value.ToString(),
+                        AppName = appModule.GetAttributeValue<string>("name"),
+                        UniqueName = appModule.GetAttributeValue<string>("uniquename"),
+                        SiteMapId = siteMapId?.ToString(),
+                        RestoredFromBackup = backupFullPath,
+                        Validated = true,
+                        ValidationErrors = xsdErrors,
+                        ValidationWarnings = xsdWarnings.Count > 0 ? xsdWarnings : null,
+                        Published = false,
+                        NextStep = NotPublishedNextStep
+                    });
+            }
 
             if (_options.DryRun)
             {
-                var previewText = $"Would restore app '{appModule.GetAttributeValue<string>("name")}' navigation from backup '{backupFullPath}'.";
+                var previewTarget = restoredAppFields.Count > 0 && hasSiteMapXml
+                    ? "metadata and navigation"
+                    : (restoredAppFields.Count > 0 ? $"metadata ({string.Join(", ", restoredAppFields)})" : "navigation");
+                var previewText = $"Would restore app '{currentName}' {previewTarget} from backup '{backupFullPath}'.";
                 return DryRun(previewText, new ManageAppResult
                 {
                     Action = "undo",
                     Status = "not_executed",
                     AppModuleId = appModule.Id.ToString(),
                     AppModuleIdUnique = appModuleIdUnique.Value.ToString(),
-                    AppName = appModule.GetAttributeValue<string>("name"),
+                    AppName = currentName,
                     UniqueName = appModule.GetAttributeValue<string>("uniquename"),
-                    SiteMapId = siteMapId.Value.ToString(),
+                    SiteMapId = siteMapId?.ToString(),
                     RestoredFromBackup = backupFullPath,
                     Published = false
                 });
             }
 
             // Snapshot current state only when actually restoring
-            var currentBackupPath = SaveAppSnapshot(appModule);
+            var currentBackupPath = SaveAppSnapshot(appModule, action: "pre_undo");
 
-            DataverseMutationExecutor.Update(_context, _orgService, new Entity("sitemap", siteMapId.Value)
+            if (restoredAppFields.Count > 0)
+                DataverseMutationExecutor.Update(_context, _orgService, appUpdate);
+            if (hasSiteMapXml)
             {
-                ["sitemapxml"] = snapshot.SiteMapXml
-            });
+                DataverseMutationExecutor.Update(_context, _orgService, new Entity("sitemap", siteMapId.Value)
+                {
+                    ["sitemapxml"] = snapshot.SiteMapXml
+                });
+            }
             var published = PublishAppModule(appModule.Id);
 
             var validation = ValidateApp(appModule.Id);
-            var text = $"Restored app '{appModule.GetAttributeValue<string>("name")}' navigation from backup '{backupFullPath}'{(published ? " and published." : ". Publishing failed.")}" +
+            var effectiveAppName = restoredAppFields.Count > 0 && !string.IsNullOrWhiteSpace(snapshot.AppName)
+                ? snapshot.AppName
+                : currentName;
+            var restoredScopeLabel = restoredAppFields.Count > 0 && hasSiteMapXml
+                ? $"metadata ({string.Join(", ", restoredAppFields)}) and navigation"
+                : (restoredAppFields.Count > 0 ? $"metadata ({string.Join(", ", restoredAppFields)})" : "navigation");
+            var text = $"Restored app '{effectiveAppName}' {restoredScopeLabel} from backup '{backupFullPath}'{(published ? " and published." : ". Publishing failed.")}" +
                 (validation.Errors?.Count > 0 ? " Validation failed." : "") +
                 (MergeWarnings(validation.Warnings, xsdWarnings)?.Count > 0 ? $" {MergeWarnings(validation.Warnings, xsdWarnings).Count} validation warning(s)." : "");
+
+            var summaries = new List<string>();
+            if (restoredAppFields.Count > 0)
+                summaries.Add($"Restored app metadata ({string.Join(", ", restoredAppFields)}) from manage_ui(resource='app') snapshot");
+            if (hasSiteMapXml)
+                summaries.Add("Restored sitemap XML from manage_ui(resource='app') snapshot");
 
             return CompleteMutation(text, "restored", published, validation, new ManageAppResult
             {
                 Action = "undo",
                 AppModuleId = appModule.Id.ToString(),
                 AppModuleIdUnique = appModuleIdUnique.Value.ToString(),
-                AppName = appModule.GetAttributeValue<string>("name"),
+                AppName = effectiveAppName,
                 UniqueName = appModule.GetAttributeValue<string>("uniquename"),
-                SiteMapId = siteMapId.Value.ToString(),
+                SiteMapId = siteMapId?.ToString(),
                 Validated = true,
                 ValidationErrors = validation.Errors,
                 ValidationWarnings = MergeWarnings(validation.Warnings, xsdWarnings),
                 BackupPath = currentBackupPath,
                 RestoredFromBackup = backupFullPath,
-                OperationSummaries = ["Restored sitemap XML from manage_app snapshot"]
+                OperationSummaries = summaries
             });
         }
 
-        private const string DiscoverAppsHint = "Use manage_app(action='list') to discover apps.";
+        private const string DiscoverAppsHint = "Use manage_ui(resource='app', action='list') to discover apps.";
 
         private (Entity AppModule, CallToolResult Error) ResolveApp(string app)
         {
@@ -1192,7 +1273,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var entity = GetJsonString(obj, "entity");
                     if (!string.IsNullOrWhiteSpace(entity))
                     {
-                        var result = DisplayNameFirstResolver.ResolveEntity(_orgService, entity, "manage_app");
+                        var result = DisplayNameFirstResolver.ResolveEntity(_orgService, entity, "manage_ui(resource='app')");
                         if (result.IsSuccess)
                         {
                             obj["entity"] = result.Value.LogicalName;
@@ -1256,7 +1337,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             catch (Exception ex)
             {
                 // Some environments or filters may not support unpublished reads; published results are still useful.
-                System.Diagnostics.Debug.WriteLine($"manage_app: unpublished read skipped: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"manage_ui(resource='app'): unpublished read skipped: {ex.Message}");
             }
 
             return byId.Values.ToList();
@@ -1465,7 +1546,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             catch (FaultException<OrganizationServiceFault> ex)
             {
-                System.Diagnostics.Debug.WriteLine($"manage_app: app component type metadata unavailable: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"manage_ui(resource='app'): app component type metadata unavailable: {ex.Message}");
                 return false;
             }
         }
@@ -1494,7 +1575,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }            }
             else
             {
-                var result = DisplayNameFirstResolver.ResolveWebResource(_orgService, trimmed, "manage_app");
+                var result = DisplayNameFirstResolver.ResolveWebResource(_orgService, trimmed, "manage_ui(resource='app')");
                 if (!result.IsSuccess)
                 {
                     error = $"icon_webresource '{trimmed}': {result.Error}";
@@ -1750,7 +1831,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private string SaveAppSnapshot(Entity appModule, List<Entity> existingComponents = null,
-            IReadOnlyList<AppComponent> componentScope = null)
+            IReadOnlyList<AppComponent> componentScope = null, string action = "snapshot")
         {
             var appModuleIdUnique = appModule.GetAttributeValue<Guid?>("appmoduleidunique");
             var siteMapId = appModuleIdUnique.HasValue
@@ -1759,9 +1840,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var siteMapXml = siteMapId.HasValue ? RetrieveSiteMapXml(siteMapId.Value) : null;
             var components = existingComponents ?? (appModuleIdUnique.HasValue ? GetAppComponents(appModuleIdUnique.Value) : []);
 
-            var safeName = SanitizeFileName(appModule.GetAttributeValue<string>("name") ?? appModule.GetAttributeValue<string>("uniquename") ?? "app");
-            var backupDir = Path.Combine(_workspaceFolder, ".devkit", "manage_app", safeName);
-            Directory.CreateDirectory(backupDir);
+            var uniqueName = appModule.GetAttributeValue<string>("uniquename");
+            var safeScope = SanitizeFileName(!string.IsNullOrWhiteSpace(uniqueName) ? uniqueName : appModule.Id.ToString("N"));
+            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "app", safeScope);
+            var safeAction = SanitizeFileName(string.IsNullOrWhiteSpace(action) ? "snapshot" : action.Trim().ToLowerInvariant());
 
             var snapshot = JsonSerializer.SerializeToNode(new
             {
@@ -1770,7 +1852,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 appModuleId = appModule.Id.ToString(),
                 appModuleIdUnique = appModuleIdUnique?.ToString(),
                 appName = appModule.GetAttributeValue<string>("name"),
-                uniqueName = appModule.GetAttributeValue<string>("uniquename"),
+                uniqueName,
                 description = appModule.GetAttributeValue<string>("description"),
                 iconWebResourceId = GetGuidAttribute(appModule, "webresourceid")?.ToString(),
                 siteMapId = siteMapId?.ToString(),
@@ -1793,24 +1875,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 WriteIndented = true,
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             });
-            var fileName = $"{appModule.Id:N}_{DateTime.Now:yyyyMMddHHmmss}";
-            for (var suffix = 1; ; suffix++)
-            {
-                var backupPath = Path.Combine(backupDir, suffix == 1 ? $"{fileName}.app.json" : $"{fileName}-{suffix}.app.json");
-                FileStream stream;
-                try
-                {
-                    stream = new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write);
-                }
-                catch (IOException) when (File.Exists(backupPath))
-                {
-                    continue;
-                }
-                using (stream)
-                using (var writer = new StreamWriter(stream, Encoding.UTF8))
-                    writer.Write(json);
-                return backupPath;
-            }
+            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, appModule.Id, $"{safeAction}.app.json", json);
         }
 
         private static Guid? GetGuidAttribute(Entity entity, string attributeName)
@@ -1904,7 +1969,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             List<string> xsdWarnings)
         {
             var sb = new StringBuilder($"[ManageApp] {status}\nApp: {appName}\nUniqueName: {uniqueName}\nAppId: {appId}\nAppModuleIdUnique: {appUniqueId}\nSiteMapId: {siteMapId}\nPublisherPrefix: {publisherPrefix}\nBackupSaved: yes");
-            sb.Append("\nNextStep: publish_customizations");
+            sb.Append("\nNextStep: manage_admin(resource='publish')");
             foreach (var error in validation?.Errors ?? []) sb.Append($"\nValidationError: {error}");
             foreach (var warning in validation?.Warnings ?? []) sb.Append($"\nValidationWarning: {warning}");
             foreach (var warning in xsdWarnings ?? []) sb.Append($"\nSiteMap XSD: {warning}");

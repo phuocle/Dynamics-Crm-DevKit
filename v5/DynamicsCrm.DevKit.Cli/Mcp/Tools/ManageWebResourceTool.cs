@@ -16,15 +16,14 @@ using DynamicsCrm.DevKit.Cli.Mcp;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
     public class ManageWebResourceTool : McpToolBase
     {
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
-        private string _workspaceFolder;
-        private string _envId = "default";
+        internal string _workspaceFolder;
+        internal string _envId = "default";
 
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -78,7 +77,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse web resources — list / detail / create / update / delete.\n" +
             "detail/update/delete need web_resource_id (GUID, Display Name, or unique name); " +
             "create needs name + file_path + type + solution_name.\n" +
-            "For detail, include_content=true saves the resource under the workspace's .devkit/manage_webresource/ folder. " +
+            "For detail, include_content=true saves the resource under the workspace's .devkit/{envId}/webresource/ folder. " +
             "Open the returned absolute contentPath to read the file. byteLength counts the saved bytes and encoding is utf-8 (BOM removed) or binary.\n" +
             "On create the prefix in name must match the solution's publisher prefix; on mismatch the tool errors " +
             "with the suggested name — re-call with it. Create adds the web resource to the solution and publishes; " +
@@ -87,13 +86,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Naming: {prefix}_/path/filename.ext (e.g. 'v4_/entities/Account.form.js').\n\n" +
             "WHEN TO USE:\n" +
             "- Upload/update/inspect a web resource\n" +
-            "- Find library_name for manage_form operations manage_event/manage_library (run list first)\n" +
-            "- Use manage_form to wire JS into a form or place an HTML or image web resource control in the form body\n" +
+            "- Find library_name for manage_ui(resource='form') manage_event/manage_library operations (run list first)\n" +
+            "- Use manage_ui(resource='form') to wire JS into a form or place an HTML or image web resource control in the form body\n" +
             "- Creating a JS web resource for view icons/tooltips → the function contract (rowData/{col}_Value, [imgName, tooltip] return) is in docs://instructions_for_views — read it first\n\n" +
             "RELATED TOOLS:\n" +
-            "- get_solution_components → find solution names for create\n" +
-            "- manage_form → wire JS libraries or place web resource controls on a form\n" +
-            "- publish_customizations → publish other components (create/update auto-publish)")]
+            "- inspect_metadata(resource='solution_components') → find solution names for create\n" +
+            "- manage_ui(resource='form') → wire JS libraries or place web resource controls on a form\n" +
+            "- manage_admin(resource='publish') → publish other components (create/update auto-publish)")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
             [Description("list / detail / create / update / delete.")] string action = "",
@@ -113,7 +112,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
             {
-                var worker = new ManageWebResourceTool(conn.OrgService, conn.Options, conn.Context) { _envId = conn.EnvId };
+                var worker = new ManageWebResourceTool(conn.OrgService, conn.Options, conn.Context) { _envId = conn.EnvFolderName };
                 if (include_content && string.Equals(action?.Trim(), "detail", StringComparison.OrdinalIgnoreCase))
                     worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken);
                 return worker.manage_webresource(action, web_resource_id, name, display_name, description, file_path, type, solution_name, type_filter, max_records, include_content);
@@ -183,7 +182,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var solResult = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim());
                 if (!solResult.IsSuccess)
-                    return Error(solResult.Error.Split("\r\n")[0], "Use get_solution_components to find valid solution names.");
+                    return Error(solResult.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid solution names.");
 
                 solutionName = solResult.UniqueName;
                 solutionJoin = $@"
@@ -304,8 +303,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var extension = TypeCodeMap.TryGetValue(typeCode, out var type) ? type.ToLowerInvariant() : "bin";
-            var folder = Path.GetFullPath(Path.Combine(_workspaceFolder ?? Environment.CurrentDirectory,
-                ".devkit", "manage_webresource", _envId));
+            var folder = Path.GetFullPath(DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envId, "webresource"));
             Directory.CreateDirectory(folder);
             // Keep each export so two calls can be compared even for the same resource ID.
             var path = Path.Combine(folder, $"{id:D}_{Guid.NewGuid():N}.{extension}");
@@ -341,15 +339,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (string.IsNullOrWhiteSpace(solutionName))
                 return Error("solution_name is required for 'create'.",
-                             "Provide the solution unique name or display name. Use get_solution_components to find available solutions.");
+                             "Provide the solution unique name or display name. Use inspect_metadata(resource='solution_components') to find available solutions.");
 
             var solResult = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim());
             if (!solResult.IsSuccess)
-                return Error(solResult.Error.Split("\r\n")[0], "Use get_solution_components to find valid solution names.");
+                return Error(solResult.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid solution names.");
 
             name = name.Trim();
 
-            var existingByInput = DisplayNameFirstResolver.ResolveWebResource(_orgService, name, "manage_webresource");
+            var existingByInput = DisplayNameFirstResolver.ResolveWebResource(_orgService, name, "manage_assets(resource='webresource')");
             if (existingByInput.IsSuccess)
             {
                 var existingName = existingByInput.Value.GetAttributeValue<string>("name") ?? existingByInput.CanonicalName ?? existingByInput.Value.Id.ToString();
@@ -360,7 +358,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (!string.IsNullOrWhiteSpace(displayName))
             {
-                var existingByDisplayName = DisplayNameFirstResolver.ResolveWebResource(_orgService, displayName.Trim(), "manage_webresource");
+                var existingByDisplayName = DisplayNameFirstResolver.ResolveWebResource(_orgService, displayName.Trim(), "manage_assets(resource='webresource')");
                 if (existingByDisplayName.IsSuccess)
                 {
                     var existingName = existingByDisplayName.Value.GetAttributeValue<string>("name") ?? existingByDisplayName.CanonicalName ?? existingByDisplayName.Value.Id.ToString();
@@ -648,7 +646,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return result.Entities.FirstOrDefault();
         }
 
-        private const string DiscoverWebResourcesHint = "Use manage_webresource(action='list') to discover web resources.";
+        private const string DiscoverWebResourcesHint = "Use manage_assets(resource='webresource', action='list') to discover web resources.";
 
         private static WebResourceEntry MapEntry(Entity e)
         {
@@ -687,7 +685,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (_orgService == null)
                 return (null, $"'{trimmed}' is not a valid GUID. Use action='list' to find valid web resource IDs.");
 
-            var resolved = DisplayNameFirstResolver.ResolveWebResource(_orgService, trimmed, "manage_webresource");
+            var resolved = DisplayNameFirstResolver.ResolveWebResource(_orgService, trimmed, "manage_assets(resource='webresource')");
             if (!resolved.IsSuccess)
                 return (null, resolved.Error);
 

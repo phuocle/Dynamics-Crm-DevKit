@@ -30,19 +30,19 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
-    public async Task Catalog_EmptyName_ReturnsTenInstructionsAndFourSchemas()
+    public async Task Catalog_EmptyName_ReturnsTwelveInstructionsAndFourSchemas()
     {
         var result = await CallAsync();
 
         Assert.IsFalse(result.IsError ?? false);
         var text = ((TextContentBlock)result.Content[0]).Text;
         StringAssert.StartsWith(text, "[Success]");
-        StringAssert.Contains(text, "10 instruction(s)");
+        StringAssert.Contains(text, "12 instruction(s)");
         StringAssert.Contains(text, "4 schema(s)");
 
         var payload = Structured(result);
         Assert.AreEqual("catalog", payload["kind"]?.GetValue<string>());
-        Assert.AreEqual(10, EntryArray(payload, "instructions").Count);
+        Assert.AreEqual(12, EntryArray(payload, "instructions").Count);
         Assert.AreEqual(4, EntryArray(payload, "schemas").Count);
     }
 
@@ -70,23 +70,28 @@ public sealed class ReadInstructionToolTests
         var ribbon = Entry(instructions, "docs://instructions_for_manage_ribbon");
         var ribbonRefs = ribbon["referencedBy"] as JsonArray;
         Assert.IsNotNull(ribbonRefs);
-        Assert.IsTrue(ribbonRefs.Any(n => n?.GetValue<string>() == "manage_ribbon"));
+        Assert.IsTrue(ribbonRefs.Any(n => n?.GetValue<string>() == "manage_commanding"));
 
         var command = Entry(instructions, "docs://instructions_for_manage_command");
         var commandRefs = command["referencedBy"] as JsonArray;
         Assert.IsNotNull(commandRefs);
-        Assert.IsTrue(commandRefs.Any(n => n?.GetValue<string>() == "manage_command"));
+        Assert.IsTrue(commandRefs.Any(n => n?.GetValue<string>() == "manage_commanding"));
 
         var views = Entry(instructions, "docs://instructions_for_views");
         var viewsRefs = views["referencedBy"] as JsonArray;
         Assert.IsNotNull(viewsRefs);
-        Assert.IsTrue(viewsRefs.Any(n => n?.GetValue<string>() == "manage_view"));
+        Assert.IsTrue(viewsRefs.Any(n => n?.GetValue<string>() == "manage_ui"));
+
+        var adminRefs = EntryArray(Entry(instructions, "docs://instructions_for_manage_admin"), "referencedBy");
+        Assert.IsTrue(adminRefs.Any(n => n?.GetValue<string>() == "manage_admin"));
+        var webResourceRefs = EntryArray(Entry(instructions, "docs://instructions_for_manage_webresource"), "referencedBy");
+        Assert.IsTrue(webResourceRefs.Any(n => n?.GetValue<string>() == "manage_assets"));
 
         var schemas = EntryArray(payload, "schemas");
         var fetchxml = Entry(schemas, "schema://fetchxml");
         var fetchRefs = fetchxml["referencedBy"] as JsonArray;
         Assert.IsNotNull(fetchRefs);
-        Assert.IsTrue(fetchRefs.Any(n => n?.GetValue<string>() == "execute_fetchxml"));
+        Assert.IsTrue(fetchRefs.Any(n => n?.GetValue<string>() == "query_data"));
     }
 
     [TestMethod]

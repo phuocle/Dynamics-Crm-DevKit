@@ -1,12 +1,50 @@
+> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'get_roles'|'set_roles'|'get_settings'|'set_setting'|'validate'|'undo', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}). For set_roles use payload={role_ids}. For get_roles omit payload. For get_settings use optional payload={setting_name,max_records}. For set_setting use payload={setting_name,value}.
 
-# Instructions for manage_app
 
-Use `manage_app` for model-driven app metadata, app navigation, and table, system view, form, chart, and dashboard membership.
+# Instructions for manage_ui(resource='app')
+
+Use `manage_ui(resource='app')` for model-driven app metadata, navigation, security roles, settings, and table, system view, form, chart, and dashboard membership.
+
+For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
+
+## App Security Roles
+
+```json
+{"resource":"app","action":"get_roles","id":"11111111-1111-1111-1111-111111111111"}
+```
+
+```json
+{"resource":"app","action":"set_roles","id":"11111111-1111-1111-1111-111111111111","payload":{"role_ids":["22222222-2222-2222-2222-222222222222"]}}
+```
+
+Both actions accept `id` or `name`. `get_roles` returns all explicit app role associations, including each role's GUID, name, and Business Unit GUID. `set_roles` replaces configurable associations with the `role_ids` array and preserves existing System Administrator and System Customizer associations, identified by their stable role template GUIDs. Discover role IDs with `manage_admin(resource='role', action='list')`. An explicit `[]` clears configurable associations while retaining those system roles. A missing array, invalid or duplicate GUID, or unknown role returns an error before any write.
+
+Results include `roles` (current assignments), `requestedRoles`, `rolesAdded`, `rolesRemoved`, `rolesKept`, and `systemRolesPreserved`. `requestedRoles` includes the preserved system roles. Server dry-run returns the proposed difference and `status="not_executed"` when changes are needed. Repeating an already applied list returns `status="no_changes"`. Writes use a single transaction through `appmoduleroles_association` and then read back the assignments. Failed post-write verification reports that changes were saved and directs the caller to `get_roles`.
+
+User and Team role assignments use `manage_admin(resource='role', action='assign'|'unassign', payload={user_id or team_id, role_id})`. App role associations govern App access alongside Dataverse's other access rules. [Microsoft app role documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/create-manage-model-driven-apps-using-code), [system role templates](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles).
+
+## App Settings
+
+```json
+{"resource":"app","action":"get_settings","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave","max_records":100}}
+```
+
+```json
+{"resource":"app","action":"set_setting","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave","value":true}}
+```
+
+Use the App GUID in `id` or its display/unique name in `name`. Omit `setting_name` from `get_settings` to discover definitions. The response includes `defaultValue`, `environmentValue`, `appValue`, `effectiveValue`, `source` (app, environment, or default), `dataType`, and `canOverrideForApp`. App overrides take precedence over environment overrides when permitted by the definition's override level. Lists default to 100 entries, with a maximum of 500. Check `totalCount` and `truncated`; backend reads use paging.
+
+`set_setting` requires an exact definition unique name and a JSON value matching `dataType`. Use `true` or `false` for Boolean, a JSON 32-bit integer for Number, and a JSON string for String. Decimal numbers, quoted Boolean/Number values, null, arrays, and objects are rejected. Settings that prohibit App overrides are rejected. Optional `solution_name` must resolve to an unmanaged solution.
+
+Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppValue`, and the requested `value` without writing or publishing. An existing equal App override returns `no_changes`. Writes use `SaveSettingValue` with the selected App's unique name, then publish that App and verify the stored override. Check `published` and `nextStep` if publication fails. Failed post-write verification reports that the setting was saved.
+
+[Microsoft setting precedence and API documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/get-update-setting-value-using-code), [SaveSettingValue](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue?view=dataverse-latest).
 
 ## Golden Rules
 
-- Always read the app first with `manage_app(action='detail', app='...')` before changing metadata, navigation, or components.
-- Create requires `solution_name` and `display_name`.
+- Read the app with `manage_ui(resource='app', action='detail', name='...')` before changing metadata, navigation, or components.
+- Create requires `solution_name` and `payload.display_name`.
 - Create automatically creates a starter sitemap with an Account item so Dataverse app validation can pass.
 - After saving changes, `create`, `update`, `update_navigation`, `add_components`, `remove_components`, and `undo` attempt to publish the app automatically. `published: true` confirms success. If publishing fails after saving, the result includes `published: false`, a status ending in `_publish_failed`, and a `nextStep` for retrying publish. `no_changes` results skip publish.
 - `list`, `detail`, and `validate` omit `published` because they do not check the app's publication state.
@@ -22,37 +60,28 @@ Use `manage_app` for model-driven app metadata, app navigation, and table, syste
 
 ## App component membership
 
-Use `add_components` or `remove_components` with the app's display name, unique name, or GUID. Pass one or more of `view_ids`, `form_ids`, `chart_ids`, and `dashboard_ids` as JSON arrays of GUID strings or exact names. View, form, and chart selectors require `entity_name`, which accepts the table's display or logical name. Chart selectors resolve system charts (`savedqueryvisualization`, component type `59`) for that table. Use `manage_chart(action='list', entity_name=...)` to discover them. Dashboard-only calls can omit `entity_name`. When supplied, dashboard lookup includes dashboards for that table and global dashboards.
+Use `add_components` or `remove_components` with the app's display name, unique name, or GUID. Pass one or more of `view_ids`, `form_ids`, `chart_ids`, and `dashboard_ids` as JSON arrays of GUID strings or exact names. View, form, and chart selectors require `entity_name`, which accepts the table's display or logical name. Chart selectors resolve system charts (`savedqueryvisualization`, component type `59`) for that table. Use `manage_ui(resource='chart', action='list', entity_name=...)` to discover them. Dashboard-only calls can omit `entity_name`. When supplied, dashboard lookup includes dashboards for that table and global dashboards.
 
 `add_components` adds the table to the app if `entity_name` is supplied and the table is missing, including for tables outside the sitemap. Pass `entity_name` alone to add or remove the table component. With view, form, chart, or dashboard selectors, `remove_components` targets only the selected components.
 
 ```json
-{
-  "action": "add_components",
-  "app": "Sales Hub",
-  "entity_name": "account",
-  "view_ids": ["Active Accounts"],
-  "form_ids": ["Account"],
-  "chart_ids": ["Accounts by Industry"],
-  "dashboard_ids": ["Sales Activity Dashboard"]
-}
+{"resource":"app","action":"add_components","name":"Sales Hub","entity_name":"account",
+ "payload":{"view_ids":["Active Accounts"],"form_ids":["Account"],
+ "chart_ids":["Accounts by Industry"],"dashboard_ids":["Sales Activity Dashboard"]}}
 ```
 
 Use a GUID when a name is ambiguous. The actions use Dataverse's AddAppComponents and RemoveAppComponents messages to change explicit app membership. When a table has no explicit view or form selections, Dataverse can expose all of them by default.
 
 When a table in the app displays all its system charts by default, `remove_components` with `chart_ids` explicitly selects the remaining charts. The result lists the charts kept as explicit selections in `addedAppComponents` and the charts removed from display in `removedAppComponents`. New system charts for that table then need to be added to the app explicitly. Keep at least one chart selected, since an empty selection displays all the charts again.
 
-The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` as `operations` to `manage_app(action='undo', app='...')` to restore the memberships changed by that call. Earlier navigation backups still restore the sitemap.
+The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` in `payload.operations` with `action='undo'` to restore memberships changed by that call. Earlier navigation backups still restore the sitemap.
 
 ## Read Before Write Workflow
 
 1. Inspect the app:
 
 ```json
-{
-  "action": "detail",
-  "app": "Sales App"
-}
+{"resource":"app","action":"detail","name":"Sales App"}
 ```
 
 2. Apply metadata updates, component changes, or navigation operations.
@@ -62,23 +91,15 @@ The mutation reports `addedAppComponents`, `removedAppComponents`, and `publishe
 ## Create App
 
 ```json
-{
-  "action": "create",
-  "solution_name": "TESTMCP",
-  "display_name": "TEST MCP App",
-  "description": "Model-driven app for MCP testing"
-}
+{"resource":"app","action":"create","solution_name":"MySolution",
+ "payload":{"display_name":"Sales App","unique_name":"SalesApp","description":"Sales workspace"}}
 ```
 
 ## Update App Metadata
 
 ```json
-{
-  "action": "update",
-  "app": "TEST MCP App",
-  "description": "Updated description",
-  "icon_webresource": "v5_/icons/app.svg"
-}
+{"resource":"app","action":"update","name":"Sales App",
+ "payload":{"description":"Updated description","icon_webresource":"prefix_/icons/app.svg"}}
 ```
 
 ## Navigation Position Values
@@ -87,34 +108,15 @@ The mutation reports `addedAppComponents`, `removedAppComponents`, and `publishe
 
 ## Navigation Examples
 
-For `action='update_navigation'`, the `operations` argument is a string containing a non-empty JSON array. Serialize the example array once and pass the resulting text as `operations`; do not pass an array directly or double-serialize it. The MCP argument serializer escapes quotes when encoding the whole request.
+For `action='update_navigation'`, pass a non-empty array in `payload.operations`.
 
 ```json
-[
-  {
-    "action": "add_area",
-    "label": "Invoicing",
-    "id": "area_invoicing",
-    "show_groups": true,
-    "position": "last"
-  },
-  {
-    "action": "add_group",
-    "area": "Invoicing",
-    "label": "Transactions",
-    "id": "group_transactions",
-    "position": "last"
-  },
-  {
-    "action": "add_item",
-    "area": "Invoicing",
-    "group": "Transactions",
-    "entity": "v5_invoice",
-    "label": "Invoices",
-    "id": "sa_v5_invoice",
-    "position": "last"
-  }
-]
+{"resource":"app","action":"update_navigation","name":"Sales App",
+ "payload":{"operations":[
+   {"action":"add_area","label":"Invoicing","id":"area_invoicing","show_groups":true},
+   {"action":"add_group","area":"area_invoicing","label":"Transactions","id":"group_transactions"},
+   {"action":"add_item","area":"area_invoicing","group":"group_transactions","entity":"v5_invoice","label":"Invoices","id":"sa_v5_invoice"}
+ ]}}
 ```
 
 Add a URL, a system dashboard, and a web resource to an existing group:
@@ -151,7 +153,7 @@ Add a URL, a system dashboard, and a web resource to an existing group:
 ```
 
 - A URL item writes the supplied path or URL to the SiteMap and requires no app component. The tool accepts legacy paths such as `/workplace/home_dashboards.aspx`. Microsoft documents a limitation for generic [SiteMap links to .aspx pages](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/create-site-map-app).
-- Use the `formId` returned by `manage_form` or the GUID of an existing system dashboard. The operation writes `Url="/workplace/home_dashboards.aspx"` and `DefaultDashboard` with the GUID without braces. To repair an existing Dashboard SubArea, pass its `item` ID and the same `dashboard_id` in `update_item`. The system form is associated with the app if needed.
+- Use the `formId` returned by `manage_ui(resource='form')` or the GUID of an existing system dashboard. The operation writes `Url="/workplace/home_dashboards.aspx"` and `DefaultDashboard` with the GUID without braces. To repair an existing Dashboard SubArea, pass its `item` ID and the same `dashboard_id` in `update_item`. The system form is associated with the app if needed.
 - Pass an existing web resource's exact name. The `$webresource:` prefix is optional in input and always appears in the SiteMap URL, which establishes a Dataverse dependency. When the environment exposes app component type `61`, the tool also adds the web resource directly to the app if needed.
 
 Set or replace the icon on an existing Dashboard or WebResource item with `update_item`, `area`, `group`, and `item`. For example, set the icon on the WebResource item above.
@@ -189,9 +191,6 @@ Move item:
 Undo:
 
 ```json
-{
-  "action": "undo",
-  "app": "TEST MCP App",
-  "operations": ".devkit/manage_app/test_mcp_app/...app.json"
-}
+{"resource":"app","action":"undo","name":"Sales App",
+ "payload":{"operations":".devkit/{envId}/app/sales_app/...app.json"}}
 ```

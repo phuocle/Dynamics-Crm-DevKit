@@ -274,7 +274,8 @@ public class ReportDatasetServiceFakeSdkCoverageTests
 
         Assert.IsNotNull(backup);
         Assert.IsTrue(File.Exists(backup));
-        StringAssert.Contains(backup, Path.Combine(".devkit", "manage_report", "backups"));
+        StringAssert.Contains(backup, Path.Combine(".devkit", "default", "report"));
+        StringAssert.Matches(Path.GetFileName(backup), new System.Text.RegularExpressions.Regex(@"^[0-9a-f]{32}-\d{14}-.+\.rdl$"));
         Assert.AreEqual(DirectoryOf(file), Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(backup)))));
 
         var datasets = service.List();

@@ -1,0 +1,150 @@
+# Roles, environment variables, organization settings, solution layers, and publishing with `manage_admin`
+
+## Role
+
+For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `payload.user_id` and optionally filter by `entity_name`. The router uses `payload.role_id` as a fallback when `target` is empty.
+
+Create
+
+```json
+{"resource":"role","action":"create","solution_name":"MySolution","payload":{"role_name":"Ticket Reviewer"}}
+```
+
+Optional `payload.business_unit_id` is a GUID string and defaults to the root business unit.
+
+Update
+
+```json
+{"resource":"role","action":"update","target":"11111111-1111-1111-1111-111111111111",
+ "payload":{"privileges":[{"entity":"account","right":"Read","depth":"User"}]}}
+```
+
+`right`: `Create`, `Read`, `Write`, `Delete`, `Append`, `AppendTo`, `Assign`, `Share`, or `*`. `depth`: `User`, `BusinessUnit`, `Parent:ChildBU`, `Organization`, or `None` to remove the privilege. Use `payload.role_name` to rename.
+
+Delete
+
+```json
+{"resource":"role","action":"delete","target":"11111111-1111-1111-1111-111111111111"}
+```
+
+Role mutations require System Administrator. For `assign` or `unassign`, pass the role GUID in `target` and select the user or team in `payload.user_id` or `payload.team_id`. For `copy`, use the source role GUID as `target` and the new name in `payload.role_name`. For `restore`, pass the update or delete result's `backupPath` in `payload.backup_path`.
+
+## Environment variable
+
+For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target` or `payload.variable_name`. `clear` removes the current value so the default can take effect. Optional `payload.description` is a string on create or update.
+
+Create
+
+```json
+{"resource":"env_var","action":"create","solution_name":"MySolution",
+ "payload":{"variable_name":"ReviewEnabled","display_name":"Review Feature Enabled","type":"boolean","default_value":"false","value":"true"}}
+```
+
+`type` accepts `string`, `number`, `boolean`, `json`, `datasource`, and `secret`. Use strings for `default_value` and `value`.
+
+On `create`, `payload.variable_name` overrides the schema name derived from `display_name`. You can also supply the name in top-level `target`, which takes precedence when both are set. The tool adds the solution publisher prefix followed by `_` when missing, checks for an existing prefix case-insensitively, and preserves the exact casing of the name after the prefix. Schema names may contain only ASCII letters, digits, and underscores. When both inputs are omitted or blank, the tool derives the schema name from the publisher prefix and `display_name` with spaces removed. `display_name` remains required.
+
+Update
+
+```json
+{"resource":"env_var","action":"update","target":"prefix_ReviewEnabled","payload":{"value":"false"}}
+```
+
+Delete
+
+```json
+{"resource":"env_var","action":"delete","target":"prefix_ReviewEnabled"}
+```
+
+## Field Security Profiles
+
+```json
+{"resource":"field_security","action":"list"}
+```
+
+```json
+{"resource":"field_security","action":"detail","target":"11111111-1111-1111-1111-111111111111"}
+```
+
+Both actions are read-only. Omit payload, entity_name and solution_name. List returns profile GUIDs, names, descriptions and managed flags. Detail uses a profile GUID and returns column permissions plus directly assigned users and teams, with full paging. Permission values are 0 (Not Allowed) or 4 (Allowed). Missing or unfamiliar values have label Unknown and retain their raw value. These are profile grants. Effective access also depends on other profiles, team membership and administrator privileges.
+
+Create a profile with a name of up to 100 characters and optional description of up to 2000 characters.
+
+```json
+{"resource":"field_security","action":"create","payload":{"name":"Finance","description":"Finance column grants","dry_run":true}}
+```
+
+Update by profile GUID. Omitted fields keep their current values. An empty description clears it.
+
+```json
+{"resource":"field_security","action":"update","target":"11111111-1111-1111-1111-111111111111","payload":{"description":"Reviewed grants","dry_run":true}}
+```
+
+Set permission tuples for 1–100 distinct secured columns by profile GUID. All three flags are required JSON Booleans. Each tuple replaces the selected column's Read/Create/Update grants. Columns omitted from the list keep their grants. Use table and column logical names.
+
+```json
+{"resource":"field_security","action":"set_permissions","target":"11111111-1111-1111-1111-111111111111","payload":{"permissions":[{"entity_name":"account","attribute_name":"prefix_secret","can_read":true,"can_create":false,"can_update":false}],"dry_run":true}}
+```
+
+Mutations default to dry-run and show previous/requested values. Live calls require `dry_run:false` and System Administrator. Managed profiles and the System Administrator profile are protected. The tool validates secured-column capabilities before submitting a transaction, uses row versions for updates, and reads back the affected rows. Existing User/Team assignments are preserved.
+
+Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` and exactly one of `user_id` or `team_id` in payload. Dry-run defaults to true and shows the current and requested direct membership. Repeating an already matching assignment returns `no_changes`. Live changes require System Administrator and are verified by reading the direct relationship again.
+
+```json
+{"resource":"field_security","action":"assign","target":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222","dry_run":true}}
+```
+
+```json
+{"resource":"field_security","action":"unassign","target":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"22222222-2222-2222-2222-222222222222","dry_run":true}}
+```
+
+## Organization settings
+
+Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
+
+```json
+{"resource":"org_setting","action":"set","target":"is_audit_enabled","payload":{"value":true,"dry_run":true}}
+```
+
+| Setting key | JSON value |
+|---|---|
+| `is_audit_enabled` | Boolean. Controls environment auditing. |
+| `is_user_access_audit_enabled` | Boolean. Enabling requires environment auditing to be enabled. |
+| `quick_find_record_limit_enabled` | Boolean. Controls the Quick Find record limit. |
+| `is_auto_save_enabled` | Boolean. AutoSave for model-driven forms. |
+| `modern_advanced_find_enabled` | Boolean. Modern Advanced Find experience. |
+| `allow_users_hiding_system_views` | Boolean. Allow users to hide System Views in their view selector. |
+| `is_duplicate_detection_enabled` | Boolean. Environment duplicate detection switch. |
+| `duplicate_detection_on_create_update` | Boolean. Online create/update duplicate detection. Enabling requires environment duplicate detection. Published rules and table-level configuration also apply. |
+| `max_records_for_export_to_excel` | Integer from 0 to 2147483647, matching Organization metadata. Other export service limits also apply. |
+| `plugin_trace_log` | String. `"off"`, `"exception"`, or `"all"`. |
+| `max_upload_file_size_bytes` | Integer from 1 to 131072000, in bytes. Applies to attachment and note uploads. |
+| `form_fill_assistance` | String. `"on"`, `"off"`, or `"default"`. Environment overrides for automatic suggestions, smart paste, file upload and toolbar. |
+
+`set` defaults to dry-run and shows the previous and requested values. Live updates require System Administrator and `dry_run:false`. Server dry-run still takes precedence. Organization-column targets update one column and read the organization row again. Setting the same value returns `no_changes`.
+
+Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), On (1) and Off (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
+
+```json
+{"resource":"org_setting","action":"set","target":"form_fill_assistance","payload":{"value":"off","dry_run":true}}
+```
+
+Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Form fill assistance uses the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respects [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
+
+## Remove an unmanaged Active layer
+
+```json
+{"resource":"solution","action":"remove_active_layer","target":"11111111-1111-1111-1111-111111111111","payload":{"component_type":1,"dry_run":true}}
+```
+
+Pass the component's `objectId` in `target` and its integer type in `payload.component_type`. Use `inspect_metadata(resource='component_layers')` to inspect the stack. Dry-run defaults to `true` and shows the Active layer and the next layer. A server-level dry-run also allows preview only. The only-layer/base case is blocked.
+
+Set `dry_run:false` to request removal as a System Administrator. The server opens one interactive MCP form showing the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
+
+## Publish
+
+Use `resource='publish'` with `action='publish'` or omit the action. Payload target lists (`entities`, `optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll.
+
+```json
+{"resource":"publish","target":"account,contact","payload":{"webresources":"prefix_/review.js"}}
+```

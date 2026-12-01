@@ -22,6 +22,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
     public sealed class ConnectionBundle : IDisposable
     {
         public string EnvId { get; }
+        public string EnvAlias { get; internal set; }
+        public string EnvFolderName => !string.IsNullOrWhiteSpace(EnvAlias)
+            ? EnvAlias.Trim()
+            : (!string.IsNullOrWhiteSpace(EnvId) ? EnvId.Trim() : "default");
         public ServiceClient Client { get; }
         public IOrganizationService OrgService { get; }
         public IOrganizationServiceAsync2 OrgServiceAsync { get; }
@@ -94,6 +98,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             Func<string, McpCommandArgs, CancellationToken, Task<ConnectionBundle>> factory = null)
         {
             _snapshot = snapshot;
+            if (startup != null)
+                startup.EnvAlias ??= _snapshot.Alias(StartupEnvId);
             _settings = snapshot.GroupIds.ToDictionary(id => id, id => id == StartupEnvId ? startupArgs : snapshot.CreateGroupArgs(id, dryRunFlag));
             _factory = factory ?? McpConnectionFactory.ConnectBundleAsync;
             _entries.Add(StartupEnvId, new Lazy<Task<ConnectionBundle>>(() => Task.FromResult(startup)));
@@ -122,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             var id = _snapshot.ResolveId(env);
             if (id == null) throw new McpConnectionSelectionException(
                 $"Unknown connection group '{SafeSelector(env)}'.",
-                "Use connection_list to list available groups, or omit env to use the startup connection.",
+                "Use get_context(action='connections') to list available groups, or omit env to use the startup connection.",
                 new { requested = SafeSelector(env), availableGroups = _snapshot.GroupIds, startupEnv = StartupEnvId });
             Task<ConnectionBundle> attempt;
             lock (_gate)
@@ -133,7 +139,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     Lazy<Task<ConnectionBundle>> created = null;
                     created = new Lazy<Task<ConnectionBundle>>(() => Task.Run(async () =>
                     {
-                        try { return await _factory(id, _settings[id], _shutdown.Token).ConfigureAwait(false); }
+                        try
+                        {
+                            var bundle = await _factory(id, _settings[id], _shutdown.Token).ConfigureAwait(false);
+                            if (bundle != null)
+                                bundle.EnvAlias ??= _snapshot.Alias(id);
+                            return bundle;
+                        }
                         catch
                         {
                             lock (_gate)
@@ -161,7 +173,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 throw new McpConnectionSelectionException(missing
                     ? $"Environment group '{id}': {McpConnectionSnapshot.Key(id, "AUTH_TYPE")} or {McpConnectionSnapshot.Key(id, "CONNECTION")} is required for MCP server."
                     : $"Connection failed for group '{id}': authentication, authorization or connection validation failed.",
-                    missing ? "Add the required connection keys to the project .env and restart the MCP server; use connection_list to inspect groups."
+                    missing ? "Add the required connection keys to the project .env and restart the MCP server; use get_context(action='connections') to inspect groups."
                     : "Retry for a transient connection failure. If you change the project .env, restart the MCP server before retrying.",
                     new { requested = SafeSelector(env), env = id, authType = args.AuthType, url = SafeUrl(args.Url) });
             }

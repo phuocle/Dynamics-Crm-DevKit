@@ -1,18 +1,22 @@
+> **Consolidated MCP Routing:** Read-only inspection → inspect_automation(resource='plugins'|'workflows'|'flows'|'bpfs'|'business_rules'|'messages', entity_name=..., id=..., name=..., status=..., max_records=..., options={...}). Mutations → manage_logic(resource='custom_api'|'function'|'flow'|'workflow'|'business_rule'|'bpf', action=..., name=..., id=..., entity_name=..., solution_name=..., payload={...}).
+
 
 # Server-Side Logic Guide
 
-Reference for all 6 server-logic inspection tools.
+Reference for automation inspection and activation, Custom APIs, and Power Fx functions.
 
 ## Tool Overview
 
 | Tool | What It Inspects | Dataverse Entity | Category Filter |
 |------|-----------------|------------------|-----------------|
-| get_plugins | Plugin assemblies, types, steps, images | pluginassembly, plugintype, sdkmessageprocessingstep | N/A |
-| get_workflows | Classic workflows (background + realtime) | workflow | category=0 |
-| manage_custom_api | Custom API definitions, request parameters, response properties (list/detail/create/update/delete) | customapi | N/A |
-| get_flows | Power Automate cloud flows + run history | workflow + flowsession | category=5 |
-| get_business_process_flows | BPF definitions + stages | workflow | category=4 |
-| get_business_rules | Business rules | workflow | category=2 |
+| inspect_automation(resource='plugins') | Plugin assemblies, types, steps, images | pluginassembly, plugintype, sdkmessageprocessingstep | N/A |
+| inspect_automation(resource='workflows') | Classic workflows (background + realtime) | workflow | category=0 |
+| manage_logic(resource='custom_api') | Custom API definitions, request parameters, response properties (list/detail/create/update/delete) | customapi | N/A |
+| manage_logic(resource='function') | Power Fx functions (list/detail/validate/invoke) | customapi + fxexpression | N/A |
+| inspect_automation(resource='flows') | Power Automate cloud flows + run history | workflow + flowsession | category=5 |
+| inspect_automation(resource='bpfs') | BPF definitions + stages | workflow | category=4 |
+| inspect_automation(resource='business_rules') | Business rules | workflow | category=2 |
+| inspect_automation(resource='messages') | SDK messages and legacy Custom Actions | sdkmessage + workflow | category=3 for Custom Actions |
 
 ## Common Pattern: List vs Detail
 
@@ -23,41 +27,57 @@ These tools support list and detail modes, but their identifiers differ:
 | List | Omit the tool's detail identifier | Summary of matching items |
 | Detail | Supply the tool's identifier or a supported name match | Details of one item |
 
-For get_plugins: detail mode triggers when assembly_name matches exactly 1 assembly.
-For get_workflows: detail mode also triggers when name_filter matches exactly 1 workflow.
-For manage_custom_api use action='list' or action='detail' with api_name (plus create/update/delete); get_business_process_flows also supports bpf_name matching one result. get_business_rules requires entity_name for both modes.
+An unambiguous top-level `name` can select one result for plugins, workflows, or BPFs. Business rules require `entity_name` in both modes.
 
-## get_plugins
+## Activate or deactivate automation
+
+Use `manage_logic` with `flow` (solution-aware Cloud Flow), `workflow` (Classic Workflow), `business_rule`, or `bpf`. Pass the definition `workflowid` from `inspect_automation` in top-level `id`. Each call targets one GUID in the selected `env`.
+
+```json
+{"resource":"flow","action":"activate","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+```
+
+```json
+{"resource":"business_rule","action":"deactivate","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+```
+
+`dry_run` defaults to `true`. Preview shows the current and requested state and status reason. Set `dry_run:false` to apply the change, subject to server dry-run and Dataverse permissions. The tool checks the definition's category, rejects suspended processes, and verifies the state and status reason after applying. An already matching state returns `no_changes`.
+
+Activation can enable triggers and can provision the instance table for a BPF. Deactivation changes the definition state. It does not cancel runs already in progress or update existing BPF instances.
+
+## inspect_automation(resource='plugins')
 
 ### Three Modes
 1. No filters: List all plugin assemblies with type counts
-2. assembly_name: Assembly detail with all types + steps + images
+2. `name` matching one assembly: Assembly detail with all types + steps + images
 3. entity_name: All plugin steps on that entity across all assemblies
 
 ### Filter Parameters
 | Parameter | Description | List Mode | Detail Mode |
 |-----------|------------|-----------|-------------|
-| assembly_name | Assembly name (contains) | Yes | Yes |
+| name | Assembly name (contains) | Yes | Yes |
 | entity_name | Entity logical name | No | Yes (shows all steps) |
-| message_name | SDK message (Create, Update, Delete) | No | Yes |
-| type_name | Plugin type name (contains) | No | Yes |
-| stage | prevalidation, preoperation, postoperation, mainoperation | No | Yes |
-| mode | sync or async | No | Yes |
-| active_only | Only active steps (default: true) | No | Yes |
+| options.message_name | SDK message (Create, Update, Delete) | No | Yes |
+| options.type_name | Plugin type name (contains) | No | Yes |
+| options.stage | prevalidation, preoperation, postoperation, mainoperation | No | Yes |
+| options.mode | sync or async | No | Yes |
+| options.active_only | Only active steps (default true) | No | Yes |
+| options.include_images | Include pre/post images (default true) | No | Yes |
+| options.include_config | Include step configuration (default false) | No | Yes |
 
 ### Download a Plugin DLL
 
-Call `get_plugins` with `download=true` and either `assembly_name` (must match exactly one assembly) or `assembly_id` (the GUID from list mode). Do not combine these selectors or supply entity/step filters. `max_records` does not bypass download disambiguation.
+Call `inspect_automation(resource='plugins')` with `options.download=true` and either top-level `name` (must match exactly one assembly) or `id` (the assembly GUID from list mode). `options.assembly_id` is an alternate GUID selector. Choose one selector and omit entity/step filters. `max_records` does not bypass download disambiguation.
 
-The DLL is saved to `{workspace}/.devkit/get_plugins/{assemblyId:N}/{assemblyName}_{timestamp}.dll`. Workspace resolves from MCP roots, then the server working directory. Names are sanitized and previous downloads are never overwritten. The result has `mode="download"`, assembly metadata, `savedPath`, `fileName`, `sizeBytes`, and `sha256`; binary/Base64 content is not returned in the response.
+The DLL is saved to `{workspace}/.devkit/{envId}/plugin/{assemblyId:N}/{assemblyName}_{timestamp}.dll`. Workspace resolves from MCP roots, then the server working directory. Names are sanitized and previous downloads are never overwritten. The result has `mode="download"`, assembly metadata, `savedPath`, `fileName`, `sizeBytes`, and `sha256`; binary/Base64 content is not returned in the response.
 
 Database assembly content is decoded directly. For package assemblies without direct content, the tool reads the related NuGet package (content or file storage) and copies only the matching DLL. Missing/inaccessible content or ambiguous package DLLs return an error. Disk/external/system assemblies may not expose a downloadable DLL. The tool remains read-only in Dataverse.
 
 ### Download the Original Plugin Package (.nupkg)
 
-Use `download=true` with `package_name` (contains; exactly one match) or `package_id` (the `packageId` from `packages` in list mode). Choose exactly one selector; do not combine package and assembly selectors or supply entity/step filters. `max_records=1` cannot bypass disambiguation.
+Use `options.download=true` with `options.package_name` (contains, exactly one match) or `options.package_id` (the `packageId` from `packages` in list mode). Choose one selector and omit entity/step filters. `max_records=1` cannot bypass disambiguation.
 
-This downloads the original NuGet package bytes, including all DLLs, dependencies and NuGet metadata. It does not extract or repack the archive. Files are saved to `{workspace}/.devkit/get_plugins/packages/{packageId:N}/{packageName}_{timestamp}.nupkg`. The result has `mode="download"`, `packages`, `savedPath`, `fileName`, `sizeBytes`, and `sha256`. Missing content or an invalid archive returns an error before writing a file. For just one DLL, use an assembly selector instead.
+This downloads the original NuGet package bytes, including all DLLs, dependencies and NuGet metadata. It does not extract or repack the archive. Files are saved to `{workspace}/.devkit/{envId}/plugin/packages/{packageId:N}/{packageName}_{timestamp}.nupkg`. The result has `mode="download"`, `packages`, `savedPath`, `fileName`, `sizeBytes`, and `sha256`. Missing content or an invalid archive returns an error before writing a file. For just one DLL, use an assembly selector instead.
 
 ### Stage Values
 | Stage | Value | When |
@@ -74,17 +94,17 @@ This downloads the original NuGet package bytes, including all DLLs, dependencie
 | PostImage | 1 | Record state AFTER the operation |
 | Both | 2 | Both pre and post states |
 
-## get_workflows
+## inspect_automation(resource='workflows')
 
 ### Filter Parameters
 | Parameter | Description |
 |-----------|------------|
 | entity_name | Entity logical name (e.g., 'account') |
-| mode | 'background' (async) or 'realtime' (sync) |
-| workflow_id | GUID for detail mode |
+| options.mode | 'background' (async) or 'realtime' (sync) |
+| id | GUID for detail mode |
 | status | active (default), draft, or all |
-| trigger_field | Filter by update trigger field (contains, e.g., 'statecode') |
-| name_filter | Filter by workflow name (contains). 1 match -> auto-detail |
+| options.trigger_field | Filter by update trigger field (contains, e.g., 'statecode') |
+| name | Filter by workflow name (contains). One match triggers detail. |
 
 ### Key Concepts
 - mode: Background=async (always PostOperation), Realtime=sync (Pre or Post)
@@ -92,16 +112,48 @@ This downloads the original NuGet package bytes, including all DLLs, dependencie
 - runas: 0=Owner (of workflow), 1=Caller (triggering user)
 - triggeronupdateattributelist: comma-separated field names that trigger on Update
 
-## manage_custom_api
+## manage_logic(resource='custom_api')
 
 ### Actions
-- `list`: Filter by `entity_name`, `status` (active/inactive/all), `include_microsoft` (default: false), `max_records` (1-500).
-- `detail`: Pass `api_name` (Display Name, unique name, or GUID) to inspect metadata, plugin binding, request parameters, and response properties.
-- `create`: Requires `solution_name` (unmanaged) and `display_name`; optional `api_name` (validated against publisher prefix or auto-derived), `binding_type`, `entity_name`, `is_function`, `is_private`, `allowed_custom_processing_step_type`, `workflow_sdk_step_enabled`, `execute_privilege_name`, `request_parameters` JSON array, `response_properties` JSON array.
-- `update`: Pass `api_name` plus `display_name`, `description`, `is_private`, or `execute_privilege_name`, or change `request_parameters`/`response_properties` (`action`: add/update/remove). Optional `solution_name` applies to newly added parameters and properties.
-- `delete`: Delete an unmanaged Custom API by `api_name`.
+- `list`: Filter by top-level `entity_name` and payload keys `status` (active/inactive/all), `include_microsoft` (default: false), and `max_records` (1-500).
+- `detail`: Pass top-level `name` (Display Name, unique name, or GUID) to inspect metadata, plugin binding, request parameters, and response properties.
 
-`update` and `delete` are blocked for managed APIs and APIs backing Power Fx functions. Set `allowed_custom_processing_step_type` and `workflow_sdk_step_enabled` when creating the API. Existing request parameters and response properties support updates to `display_name` and `description`. Set `type`, `logical_entity_name`, and request parameter `is_optional` when creating each item.
+### Create
+
+Supply an unmanaged `solution_name` and `payload.display_name`. Omit `name` to derive it, or use the solution's publisher prefix. Omit `entity_name` for `Global`; supply the bound table for `Entity` or `EntityCollection`.
+
+```json
+{"resource":"custom_api","action":"create","name":"prefix_MyApi","solution_name":"MySolution",
+ "payload":{"display_name":"My API","description":"Example API","binding_type":"Global",
+ "is_function":false,"is_private":false,"allowed_custom_processing_step_type":"None","workflow_sdk_step_enabled":true,
+ "request_parameters":[{"name":"prefix_Input","display_name":"Input","type":"String","is_optional":true}],
+ "response_properties":[{"name":"prefix_Output","display_name":"Output","type":"String"}]}}
+```
+
+- `binding_type`: `Global`, `Entity`, `EntityCollection`.
+- `allowed_custom_processing_step_type`: `None`, `AsyncOnly`, `SyncAndAsync`.
+- Item `type`: `String`, `Boolean`, `Integer`, `Decimal`, `Float`, `DateTime`, `Guid`, `Entity`, `EntityReference`, `EntityCollection`, `Picklist`, `Money`, `StringArray`.
+
+Both item arrays accept optional string fields `description` and `logical_entity_name`. Only request parameters use boolean `is_optional`. The API payload also accepts the optional string `execute_privilege_name`.
+
+### Update
+
+```json
+{"resource":"custom_api","action":"update","name":"prefix_MyApi",
+ "payload":{"description":"Revised API","is_private":true,
+ "request_parameters":[{"action":"update","name":"prefix_Input","display_name":"New input"}],
+ "response_properties":[{"action":"add","name":"prefix_Succeeded","type":"Boolean"}]}}
+```
+
+Mutable API fields are `display_name`, `description`, `is_private`, and `execute_privilege_name`. Item actions are `add`, `update`, and `remove`. For `add`, include `type` and optionally top-level `solution_name`. For `update`, change `display_name` or `description`. For `remove`, supply the item's `name`.
+
+### Delete
+
+```json
+{"resource":"custom_api","action":"delete","name":"prefix_MyApi"}
+```
+
+`update` and `delete` are blocked for managed APIs and APIs backing Power Fx functions. Power Fx function authoring through `resource='function'` is gated for all three actions.
 
 Changes involving multiple records run in one Dataverse transaction. Dry-run returns `status: "not_executed"` for the planned mutation.
 
@@ -111,50 +163,81 @@ Changes involving multiple records run in one Dataverse transaction. Dry-run ret
 - requestParameters, responseProperties (with type, isOptional)
 - pluginType (backing implementation)
 
-## get_flows
+## manage_logic(resource='function')
+
+| Action | Arguments |
+| --- | --- |
+| `list` | Optional top-level `solution_name`, integer `payload.max_records` (default 50, max 500), boolean `payload.include_managed` (default false). |
+| `detail` | Top-level `name` (display name, unique name, or GUID). |
+| `validate` | Top-level `name` and optional `payload.definition_json` object. Checks structure and metadata. It does not compile the formula. |
+| `invoke` | Top-level `name` and `payload.arguments_json` object keyed by input name when passing arguments. For an entity-bound function, also pass `payload.record_id` as a GUID string. |
+
+```json
+{"resource":"function","action":"validate","name":"prefix_Total",
+ "payload":{"definition_json":{"displayName":"Total","formula":"{ Total: 1 }",
+ "outputs":[{"name":"Total","type":"integer"}]}}}
+```
+
+The definition uses `displayName` and `formula` strings, optional `description`, `inputs` and `outputs` arrays of `{name,type,description}` objects, and `tableReferences` with up to five table logical names. Definition types are `boolean`, `datetime`, `decimal`, `float`, `integer`, and `string`. Invoke uses the existing function's signature. Author functions in the maker portal or through solution ALM.
+
+## inspect_automation(resource='flows')
 
 ### Three Modes
-1. flow_id EMPTY + action='list': List all cloud flows
-2. flow_id PROVIDED + action='list': Flow detail + last 5 runs
-3. flow_id PROVIDED + action='runs': Extended run history
+1. Omit `id` and set `options.action='list'` (default) to list cloud flows.
+2. Supply `id` with the default action to read flow detail and the last five runs.
+3. Supply `id` and `options.action='runs'` for extended run history.
+
+### Read a Cloud Flow definition
+
+```json
+{"resource":"flows","id":"11111111-1111-1111-1111-111111111111","options":{"include_definition":true}}
+```
+
+This opt-in detail reads `workflow.clientdata` for one definition GUID and adds `flows[0].definitionStatus` and, when available, `flows[0].definition`. The definition includes named triggers and actions, nested branches, `runAfter` dependencies, connector operations, connection references, parameters, and environment variable schema names declared in parameter metadata. It omits raw inputs, connection instance identifiers, and parameter values.
+
+`definitionStatus` is `available`, `missing_clientdata`, `missing_definition`, `invalid_json`, or `unsupported_compression`. Definition status is independent from the flow state and recent runs.
 
 ### Filter Parameters
 | Parameter | List Mode | Runs Mode |
 |-----------|-----------|-----------|
-| name_filter | Yes (contains) | No |
-| owner_filter | Yes (contains) | No |
+| name | Yes (contains) | No |
+| options.owner_filter | Yes (contains) | No |
 | status | active/draft/suspended/all | No |
-| status_filter | No | succeeded/failed/running/cancelled/waiting/paused/skipped/suspended |
-| minutes_ago | No | Last N minutes (default 1440 = 24h) |
+| options.status_filter | No | succeeded/failed/running/cancelled/waiting/paused/skipped/suspended |
+| options.minutes_ago | No | Last N minutes (default 1440 = 24h) |
 
 ### Run Status Values
 NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Suspended(6), Cancelled(7), Failed(8)
 
-## get_business_process_flows
+## inspect_automation(resource='bpfs')
 
 ### Filter Parameters
 | Parameter | Description |
 |-----------|------------|
-| bpf_id | GUID for detail mode |
-| bpf_name | Name contains; one match triggers detail |
+| id | GUID for detail mode |
+| name | Name contains. One match triggers detail. |
 | entity_name | Primary entity logical name |
 | status | active, draft, or all (default) |
-| include_stages | Include stages in list mode; detail always includes them |
+| options.include_stages | Include stages in list mode. Detail always includes them. |
 
 ### Detail Includes
 - Ordered stage IDs, names, categories, and primary entities
 - Definition metadata, including status and primary entity
 
-## get_business_rules
+## inspect_automation(resource='business_rules')
 
 ### Filter Parameters
 | Parameter | Description |
 |-----------|------------|
 | entity_name | Entity logical name (REQUIRED) |
-| rule_id | GUID for detail (shows parsed conditions and actions) |
+| id | GUID for detail (shows parsed conditions and actions) |
 | status | active, draft, inactivedraft, or canceled; empty returns all |
 
 ### Notes
 - Business rules are entity-specific (no global list without entity_name)
-- Detail mode reports parsed conditions, actions, and XAML parse status; read the workflow record's `xaml` field with `manage_record` when the raw definition is needed.
+- Detail mode reports parsed conditions, actions, and XAML parse status; read the workflow record's `xaml` field with `manage_data(resource='record')` when the raw definition is needed.
 - Business rules execute client-side (form) or server-side depending on scope
+
+## inspect_automation(resource='messages')
+
+For list mode, omit `name`. Use optional `entity_name` (omitted or `none` for global), integer `max_records` (default 100), and `options.include_custom_actions=false` for SDK messages only. Pass top-level `name` for detail. Inspect and convert one legacy Custom Action at a time.

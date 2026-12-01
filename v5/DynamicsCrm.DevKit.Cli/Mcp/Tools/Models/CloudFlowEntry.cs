@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
@@ -40,5 +40,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("modifiedBy")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string ModifiedBy { get; set; }
+
+        [JsonPropertyName("definitionStatus")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string DefinitionStatus { get; set; }
+
+        [JsonPropertyName("definition")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public JsonObject Definition { get; set; }
     }
 }

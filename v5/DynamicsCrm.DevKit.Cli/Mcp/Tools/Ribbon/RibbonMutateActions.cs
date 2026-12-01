@@ -52,7 +52,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             // Backup current ribbon only when actually mutating (a genuine fetch failure bubbles to the entry-point catch)
-            var backupPath = BackupCurrentRibbon(entityName);
+            var backupPath = BackupCurrentRibbon(entityName, "update");
 
             // Step 5: Import solution. Execute returns only after Dataverse finishes the import request.
             var solutionZip = BuildSolutionZip(entityName, targetDoc.Root);
@@ -75,7 +75,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var validation = new RibbonValidation(_orgService);
             var entityError = validation.ValidateEntityExists(entityName);
             if (entityError != null)
-                return Error(entityError, "Use get_tables to find valid entity names.");
+                return Error(entityError, "Use inspect_metadata(resource='tables') to find valid entity names.");
 
             // Step 2: Parse operations JSON (invalid JSON returns a friendly error instead of an exception)
             List<JsonElement> ops;
@@ -192,7 +192,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"{opsCount.Value} operation{(opsCount.Value == 1 ? "" : "s")} ({string.Join("; ", summaries)})"
                 : "ribbonxml patch applied";
             return Success(
-                $"manage_ribbon update — {entityName}: {opsText}, PublishAll started asynchronously ({asyncJobId}).",
+                $"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, PublishAll started asynchronously ({asyncJobId}).",
                 new ManageRibbonResult
                 {
                 Action = "update",
@@ -203,13 +203,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FunctionSignatures = functionSignatures.Count > 0 ? functionSignatures : null,
                 AsyncOperationId = asyncJobId.ToString(),
                 NeedsWait = true,
-                WaitTool = "get_system_jobs",
+                WaitTool = "inspect_diagnostics",
                 PollAfterSeconds = 30,
                 PollScheduleSeconds = NewPublishPollScheduleSeconds(),
                 MaxPollAttempts = PublishMaxPollAttempts,
                 MaxWaitSeconds = PublishMaxWaitSeconds,
                 ReadbackAllowed = false,
-                NextAllowedActions = new List<string> { "get_system_jobs" },
+                NextAllowedActions = new List<string> { "inspect_diagnostics" },
                 WaitReason = "PublishAll started asynchronously; wait for the system job before ribbon readback or the next prompt.",
                 WaitTimeoutAction = PublishWaitTimeoutAction,
                 WaitTimeoutInstruction = PublishWaitTimeoutInstruction
@@ -220,17 +220,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult UndoRibbon(string entityName, string backupFilePath)
         {
-            if (!File.Exists(backupFilePath))
+            var resolvedBackupPath = DevKitWorkspaceHelper.ResolveBackupPath(backupFilePath, _workspaceFolder);
+            if (!File.Exists(resolvedBackupPath))
                 return Error(
                     "Backup file not found.",
-                    $"Path: {backupFilePath}. Backups are at: .devkit/manage_ribbon/{{entity}}/");
+                    $"Path: {resolvedBackupPath}. Backups are at: .devkit/{{envId}}/ribbon/{{entity}}/");
 
-            var json = File.ReadAllText(backupFilePath, Encoding.UTF8);
+            var json = File.ReadAllText(resolvedBackupPath, Encoding.UTF8);
             var backupData = JsonSerializer.Deserialize<RibbonBackup>(json);
             if (backupData == null || string.IsNullOrWhiteSpace(backupData.RibbonDiffXml))
                 return Error(
                     "Backup file is empty or invalid.",
-                    $"Path: {backupFilePath}. The backup must be a JSON file with a 'ribbonDiffXml' field.");
+                    $"Path: {resolvedBackupPath}. The backup must be a JSON file with a 'ribbonDiffXml' field.");
+            if (!string.IsNullOrWhiteSpace(backupData.Entity) &&
+                !string.Equals(backupData.Entity.Trim(), entityName, StringComparison.OrdinalIgnoreCase))
+                return Error(
+                    $"Backup file belongs to entity '{backupData.Entity}', not '{entityName}'.",
+                    "Pass a .ribbon.json backup file created for the target entity.");
             var restoredXml = ParseRibbonDiffXml(backupData.RibbonDiffXml);
 
             if (_options.DryRun)
@@ -239,9 +245,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Action = "undo",
                     EntityName = entityName,
                     Status = "not_executed",
-                    RestoredFromBackup = backupFilePath,
+                    RestoredFromBackup = resolvedBackupPath,
                     Published = false
                 });
+
+            var preUndoBackupPath = BackupCurrentRibbon(entityName, "pre_undo");
 
             // Build and import. Execute returns only after Dataverse finishes the import request.
             var solutionZip = BuildSolutionZip(entityName, restoredXml.Root);
@@ -251,23 +259,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
 
             return Success(
-                $"manage_ribbon undo — {entityName}: restored from {backupFilePath}, PublishAll started asynchronously ({asyncJobId}).",
+                $"manage_commanding(resource='ribbon') undo — {entityName}: restored from {resolvedBackupPath}, PublishAll started asynchronously ({asyncJobId}).",
                 new ManageRibbonResult
                 {
                 Action = "undo",
                 EntityName = entityName,
                 Status = "publish_in_progress",
-                RestoredFromBackup = backupFilePath,
+                BackupPath = preUndoBackupPath,
+                RestoredFromBackup = resolvedBackupPath,
                 Published = true,
                 AsyncOperationId = asyncJobId.ToString(),
                 NeedsWait = true,
-                WaitTool = "get_system_jobs",
+                WaitTool = "inspect_diagnostics",
                 PollAfterSeconds = 30,
                 PollScheduleSeconds = NewPublishPollScheduleSeconds(),
                 MaxPollAttempts = PublishMaxPollAttempts,
                 MaxWaitSeconds = PublishMaxWaitSeconds,
                 ReadbackAllowed = false,
-                NextAllowedActions = new List<string> { "get_system_jobs" },
+                NextAllowedActions = new List<string> { "inspect_diagnostics" },
                 WaitReason = "PublishAll started asynchronously; wait for the system job before ribbon readback or the next prompt.",
                 WaitTimeoutAction = PublishWaitTimeoutAction,
                 WaitTimeoutInstruction = PublishWaitTimeoutInstruction
@@ -406,7 +415,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Backup ───────────────────────────────────────────────────────
 
-        private string BackupCurrentRibbon(string entityName)
+        private string BackupCurrentRibbon(string entityName, string action = "update")
         {
             // FetchExistingRibbonDiffXml returns an empty RibbonDiffXml when the devkit_ribbon
             // solution does not exist yet, so no swallow-catch is needed here. A genuine fetch
@@ -417,17 +426,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(currentXml))
                 return null; // Nothing to backup
 
-            var backupDir = Path.Combine(_workspaceFolder, ".devkit", "manage_ribbon", entityName);
-            Directory.CreateDirectory(backupDir);
-
-            var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-            var backupFile = $"{timestamp}.ribbon.json";
-            var backupPath = Path.Combine(backupDir, backupFile);
+            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "ribbon", entityName);
+            var backupId = Guid.NewGuid();
+            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
 
             var backupData = new RibbonBackup
             {
+                BackupId = backupId.ToString(),
                 Entity = entityName,
                 Timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                TimestampUtc = DateTime.UtcNow.ToString("O"),
                 RibbonDiffXml = currentXml
             };
 
@@ -437,8 +445,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
             });
 
-            File.WriteAllText(backupPath, json, Encoding.UTF8);
-            return backupPath;
+            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, backupId, $"{safeAction}.ribbon.json", json);
         }
 
         // ── Solution lookup ──────────────────────────────────────────────

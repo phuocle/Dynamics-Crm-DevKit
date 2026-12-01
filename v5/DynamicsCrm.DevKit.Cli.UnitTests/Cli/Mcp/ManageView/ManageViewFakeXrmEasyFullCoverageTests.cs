@@ -136,10 +136,11 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
     private const string SimpleLayout = "<grid name='resultset' object='1' jump='name' select='1' icon='1' preview='1'><row name='result' id='accountid'><cell name='name' width='300'/><cell name='emailaddress1' width='200'/></row></grid>";
 
     private Guid SeedView(string name, string fetchXml = SimpleFetch, string layoutXml = SimpleLayout,
-        int queryType = 0, bool isDefault = false, string returnedTypeCode = "account")
+        int queryType = 0, bool isDefault = false, string returnedTypeCode = "account", int stateCode = 0,
+        bool isCustomizable = true, bool? isManaged = false, bool? canBeDeleted = true)
     {
         var id = Guid.NewGuid();
-        _ctx.GetOrganizationService().Create(new Entity("savedquery", id)
+        var view = new Entity("savedquery", id)
         {
             ["savedqueryid"] = id,
             ["name"] = name,
@@ -147,11 +148,26 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
             ["querytype"] = queryType,
             ["isdefault"] = isDefault,
             ["statecode"] = new OptionSetValue(0),
-            ["ismanaged"] = false,
+            ["statuscode"] = new OptionSetValue(1),
+            ["iscustomizable"] = new BooleanManagedProperty(isCustomizable),
             ["description"] = "seeded view",
             ["fetchxml"] = fetchXml,
             ["layoutxml"] = layoutXml
-        });
+        };
+        if (isManaged.HasValue)
+            view["ismanaged"] = isManaged.Value;
+        if (canBeDeleted.HasValue)
+            view["canbedeleted"] = new BooleanManagedProperty(canBeDeleted.Value);
+        _ctx.GetOrganizationService().Create(view);
+        if (stateCode != 0)
+        {
+            // FakeXrmEasy applies the active defaults on Create.
+            _ctx.GetOrganizationService().Update(new Entity("savedquery", id)
+            {
+                ["statecode"] = new OptionSetValue(stateCode),
+                ["statuscode"] = new OptionSetValue(stateCode + 1)
+            });
+        }
         return id;
     }
 
@@ -172,7 +188,183 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         return id;
     }
 
+    private Guid SeedSharingPrincipal(string logicalName)
+    {
+        var id = Guid.NewGuid();
+        var principal = new Entity(logicalName, id);
+        principal[logicalName == "team" ? "name" : "fullname"] = "Share Recipient";
+        return _ctx.GetOrganizationService().Create(principal);
+    }
+
+    private Task<CallToolResult> ChangePersonalShare(string action, Guid viewId, string principalType, Guid principalId,
+        bool dryRun = false, string table = "") =>
+        NewTool(dryRun).manage_view(null!, action, table, view_id: viewId.ToString(),
+            user_id: principalType == "systemuser" ? principalId.ToString() : null,
+            team_id: principalType == "team" ? principalId.ToString() : null);
+
     private static string Text(CallToolResult r) => r.GetText();
+
+    [TestMethod]
+    [DataRow("systemuser", "user")]
+    [DataRow("team", "team")]
+    public async Task Share_PersonalViewGrantsReadAndRetryIsANoOp(string principalType, string expectedType)
+    {
+        var viewId = SeedPersonalView("Shared Accounts");
+        var principalId = SeedSharingPrincipal(principalType);
+        var result = await ChangePersonalShare("share", viewId, principalType, principalId, table: "Account");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("shared", output.GetProperty("status").GetString());
+        Assert.AreEqual("personal", output.GetProperty("source").GetString());
+        Assert.AreEqual(principalId, output.GetProperty("principalId").GetGuid());
+        Assert.AreEqual(expectedType, output.GetProperty("principalType").GetString());
+        Assert.AreEqual("None", output.GetProperty("previousAccessRights").GetString());
+        Assert.AreEqual("ReadAccess", output.GetProperty("requestedAccessRights").GetString());
+        var request = (GrantAccessRequest)_service.SharingWrites.Single();
+        Assert.AreEqual(new EntityReference("userquery", viewId), request.Target);
+        Assert.AreEqual(new EntityReference(principalType, principalId), request.PrincipalAccess.Principal);
+        Assert.AreEqual(AccessRights.ReadAccess, request.PrincipalAccess.AccessMask);
+
+        var retry = await ChangePersonalShare("share", viewId, principalType, principalId);
+        Assert.IsFalse(retry.IsError == true, Text(retry));
+        Assert.AreEqual("no_changes", retry.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual(1, _service.SharingWrites.Count);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    public async Task Share_AddsReadToExistingRightsWithoutRemovingThem()
+    {
+        var viewId = SeedPersonalView("Shared Accounts");
+        var principalId = SeedSharingPrincipal("team");
+        var key = (viewId, "team", principalId);
+        _service.DirectShares.Add(key, AccessRights.WriteAccess | AccessRights.ShareAccess);
+
+        var result = await ChangePersonalShare("share", viewId, "team", principalId);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var request = (ModifyAccessRequest)_service.SharingWrites.Single();
+        Assert.AreEqual(new EntityReference("userquery", viewId), request.Target);
+        Assert.AreEqual(new EntityReference("team", principalId), request.PrincipalAccess.Principal);
+        Assert.AreEqual(AccessRights.ReadAccess | AccessRights.WriteAccess | AccessRights.ShareAccess, _service.DirectShares[key]);
+    }
+
+    [TestMethod]
+    [DataRow("systemuser")]
+    [DataRow("team")]
+    public async Task Unshare_RemovesOnlyTheDesignatedDirectShare(string principalType)
+    {
+        var viewId = SeedPersonalView("Shared Accounts");
+        var principalId = SeedSharingPrincipal(principalType);
+        var targetKey = (viewId, principalType, principalId);
+        var otherKey = (viewId, principalType == "team" ? "systemuser" : "team", principalId);
+        _service.DirectShares.Add(targetKey, AccessRights.ReadAccess | AccessRights.WriteAccess);
+        _service.DirectShares.Add(otherKey, AccessRights.ReadAccess);
+
+        var result = await ChangePersonalShare("unshare", viewId, principalType, principalId);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual("unshared", result.StructuredContent!.Value.GetProperty("status").GetString());
+        var request = (RevokeAccessRequest)_service.SharingWrites.Single();
+        Assert.AreEqual(new EntityReference("userquery", viewId), request.Target);
+        Assert.AreEqual(new EntityReference(principalType, principalId), request.Revokee);
+        Assert.IsFalse(_service.DirectShares.ContainsKey(targetKey));
+        Assert.IsTrue(_service.DirectShares.ContainsKey(otherKey));
+
+        var retry = await ChangePersonalShare("unshare", viewId, principalType, principalId);
+        Assert.IsFalse(retry.IsError == true, Text(retry));
+        Assert.AreEqual("no_changes", retry.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual(1, _service.SharingWrites.Count);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    [DataRow("share", "systemuser", "None", "ReadAccess")]
+    [DataRow("unshare", "team", "ReadAccess", "None")]
+    public async Task Share_DryRunReadsActualShareAndDoesNotWrite(string action, string principalType, string previous, string requested)
+    {
+        var viewId = SeedPersonalView("Shared Accounts");
+        var principalId = SeedSharingPrincipal(principalType);
+        if (action == "unshare")
+            _service.DirectShares.Add((viewId, principalType, principalId), AccessRights.ReadAccess);
+
+        var result = await ChangePersonalShare(action, viewId, principalType, principalId, dryRun: true);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "[DryRun]");
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("not_executed", output.GetProperty("status").GetString());
+        Assert.AreEqual(previous, output.GetProperty("previousAccessRights").GetString());
+        Assert.AreEqual(requested, output.GetProperty("requestedAccessRights").GetString());
+        Assert.AreEqual(new EntityReference("userquery", viewId), _service.SharingReads.Single().Target);
+        Assert.AreEqual(0, _service.SharingWrites.Count);
+        Assert.AreEqual(0, _service.Publishes);
+        Assert.IsFalse(Directory.Exists(Path.Combine(_tempDir, ".devkit")));
+    }
+
+    [TestMethod]
+    [DataRow("", "", "exactly one")]
+    [DataRow("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "exactly one")]
+    [DataRow("someone@example.invalid", "", "payload.user_id must be a non-empty GUID")]
+    [DataRow("", "00000000-0000-0000-0000-000000000000", "payload.team_id must be a non-empty GUID")]
+    public async Task Share_ValidatesExactlyOneTypedRecipientGuid(string userId, string teamId, string reason)
+    {
+        var result = await NewTool().manage_view(null!, "share", view_id: Guid.NewGuid().ToString(), user_id: userId, team_id: teamId);
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), reason);
+        Assert.AreEqual(0, _service.SharingReads.Count);
+        Assert.AreEqual(0, _service.SharingWrites.Count);
+    }
+
+    [TestMethod]
+    public async Task Share_RejectsMissingGuidPublicViewAndWrongTable()
+    {
+        var principalId = SeedSharingPrincipal("systemuser");
+        var missingId = await NewTool().manage_view(null!, "share", view_name: "Named View", user_id: principalId.ToString());
+        StringAssert.Contains(Text(missingId), "A valid Personal View GUID is required");
+
+        var publicView = await ChangePersonalShare("unshare", SeedView("Public"), "systemuser", principalId);
+        StringAssert.Contains(Text(publicView), "was not found");
+
+        var wrongTable = await ChangePersonalShare("share", SeedPersonalView("Personal"), "systemuser", principalId, table: "contact");
+        StringAssert.Contains(Text(wrongTable), "belongs to table 'account'");
+        Assert.AreEqual(0, _service.SharingReads.Count);
+        Assert.AreEqual(0, _service.SharingWrites.Count);
+    }
+
+    [TestMethod]
+    public async Task Share_RejectsUnknownRecipientAndOwner()
+    {
+        var viewId = SeedPersonalView("Personal");
+        var ownerId = SeedSharingPrincipal("team");
+        _ctx.GetOrganizationService().Update(new Entity("userquery", viewId) { ["ownerid"] = new EntityReference("team", ownerId) });
+
+        var wrongType = await ChangePersonalShare("share", viewId, "systemuser", ownerId);
+        Assert.IsTrue(wrongType.IsError == true);
+        StringAssert.Contains(Text(wrongType), $"User '{ownerId:D}' was not found");
+
+        var owner = await ChangePersonalShare("unshare", viewId, "team", ownerId);
+        Assert.IsTrue(owner.IsError == true);
+        StringAssert.Contains(Text(owner), "owns Personal View");
+        Assert.AreEqual(0, _service.SharingReads.Count);
+        Assert.AreEqual(0, _service.SharingWrites.Count);
+    }
+
+    [TestMethod]
+    public async Task Share_DoesNotWriteWhenExistingSharesCannotBeRead()
+    {
+        var viewId = SeedPersonalView("Personal");
+        var principalId = SeedSharingPrincipal("team");
+        _service.SharingReadError = "Access unavailable in test.";
+
+        var result = await ChangePersonalShare("share", viewId, "team", principalId);
+
+        Assert.IsTrue(result.IsError == true);
+        Assert.AreEqual(1, _service.SharingReads.Count);
+        Assert.AreEqual(0, _service.SharingWrites.Count);
+    }
 
     private void SeedSolution(string uniqueName = "view_customizations", bool isManaged = false)
     {
@@ -182,6 +374,348 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
             ["friendlyname"] = "View Customizations",
             ["ismanaged"] = isManaged
         });
+    }
+
+    [TestMethod]
+    [DataRow("inactive", 0, 1, 2)]
+    [DataRow(" ACTIVE ", 1, 0, 1)]
+    public async Task SetState_SavesStateAndStatusThenPublishes(string state, int previous, int expectedState, int expectedStatus)
+    {
+        var id = SeedView("Review Accounts", stateCode: previous);
+        SeedSolution();
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(),
+            solution_name: "View Customizations", state: state);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(1, _service.Updates);
+        Assert.AreEqual(1, _service.Publishes);
+        Assert.AreEqual(id, _service.LastUpdateRequest!.Target.Id);
+        Assert.AreEqual("savedquery", _service.LastUpdateRequest.Target.LogicalName);
+        Assert.AreEqual("view_customizations", _service.LastUpdateRequest["SolutionUniqueName"]);
+        Assert.AreEqual(2, _service.LastUpdateRequest.Target.Attributes.Count);
+        StringAssert.Contains(_service.LastPublishXml, "<entity>account</entity>");
+        var stored = _service.Retrieve("savedquery", id, new ColumnSet("statecode", "statuscode", "fetchxml", "layoutxml"));
+        Assert.AreEqual(expectedState, stored.GetAttributeValue<OptionSetValue>("statecode").Value);
+        Assert.AreEqual(expectedStatus, stored.GetAttributeValue<OptionSetValue>("statuscode").Value);
+        Assert.AreEqual(SimpleFetch, stored.GetAttributeValue<string>("fetchxml"));
+        Assert.AreEqual(SimpleLayout, stored.GetAttributeValue<string>("layoutxml"));
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("state_changed", output.GetProperty("status").GetString());
+        Assert.AreEqual(expectedState == 0, output.GetProperty("isActive").GetBoolean());
+        Assert.IsTrue(output.GetProperty("published").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task SetState_DryRunShowsCurrentAndRequestedStateWithoutWriting()
+    {
+        var id = SeedView("Preview");
+        var result = await NewTool(dryRun: true).manage_view(null!, "set_state", "account",
+            view_id: id.ToString(), state: "inactive");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "[DryRun]");
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("not_executed", output.GetProperty("status").GetString());
+        Assert.IsTrue(output.GetProperty("isActive").GetBoolean());
+        Assert.AreEqual("inactive", output.GetProperty("requestedState").GetString());
+        Assert.IsFalse(output.GetProperty("published").GetBoolean());
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SetState_RefusesToDeactivateDefaultView(bool dryRun)
+    {
+        var id = SeedView("Default Accounts", isDefault: true);
+        var result = await NewTool(dryRun: dryRun).manage_view(null!, "set_state", "account",
+            view_id: id.ToString(), state: "inactive");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "default Public View cannot be deactivated");
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    [DataRow(4, "account", false, true, "querytype=0")]
+    [DataRow(0, "contact", false, true, "not found for table")]
+    [DataRow(0, "account", true, true, "only for Public Views")]
+    [DataRow(0, "account", false, false, "protected by a managed property")]
+    public async Task SetState_RejectsUnsupportedTargets(int queryType, string table, bool personal, bool customizable, string expected)
+    {
+        var id = personal ? SeedPersonalView("Personal") : SeedView("Target", queryType: queryType, returnedTypeCode: table, isCustomizable: customizable);
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(),
+            is_personal_view: personal, state: "inactive");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), expected);
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    public async Task SetState_AlreadyMatchesWithoutUpdatingOrPublishing()
+    {
+        var id = SeedView("Inactive Accounts", stateCode: 1);
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(), state: "inactive");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual("no_changes", result.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual(0, _service.Updates);
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
+    [TestMethod]
+    public async Task SetState_PublishFailureReportsThatStateWasSaved()
+    {
+        var id = SeedView("Review Accounts");
+        _service.PublishError = "Publish failed in test.";
+        var result = await NewTool().manage_view(null!, "set_state", "account", view_id: id.ToString(), state: "inactive");
+
+        StringAssert.StartsWith(Text(result), "[Partial]");
+        StringAssert.Contains(Text(result), "manage_admin(resource='publish', target='account')");
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("state_changed_publish_failed", output.GetProperty("status").GetString());
+        Assert.IsFalse(output.GetProperty("published").GetBoolean());
+        Assert.IsFalse(output.GetProperty("isActive").GetBoolean());
+        Assert.AreEqual(1, _service.Retrieve("savedquery", id, new ColumnSet("statecode")).GetAttributeValue<OptionSetValue>("statecode").Value);
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("Review Accounts")]
+    [DataRow("00000000-0000-0000-0000-000000000000")]
+    public async Task Delete_RequiresNonEmptyGuid(string id)
+    {
+        var result = await NewTool().manage_view(null!, "delete", view_id: id, view_name: "Review Accounts");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "A valid Public View GUID is required");
+        Assert.AreEqual(0, _service.SystemViewReads);
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Delete_ManagedFailsBeforeTableTypeProtectionAndDependencyChecks(bool dryRun)
+    {
+        var id = SeedView("Managed View", queryType: 4, isDefault: true, isManaged: true, canBeDeleted: false);
+        var result = await NewTool(dryRun).manage_view(null!, "delete", "contact", id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), $"Managed Public View '{id:D}' cannot be deleted");
+        Assert.AreEqual(1, _service.SystemViewReads);
+        Assert.AreEqual(0, _service.EntityMetadataReads);
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    [DataRow(4, false, false, true, "querytype=0")]
+    [DataRow(64, false, false, true, "querytype=0")]
+    [DataRow(0, true, false, true, "default Public View")]
+    [DataRow(0, false, false, false, "protected")]
+    [DataRow(0, false, false, null, "could not be verified as deletable")]
+    [DataRow(0, false, null, true, "Could not verify that Public View")]
+    public async Task Delete_RejectsNonPublicDefaultProtectedAndUnverifiedViews(int queryType, bool isDefault,
+        bool? isManaged, bool? canBeDeleted, string reason)
+    {
+        var id = SeedView("Blocked", queryType: queryType, isDefault: isDefault, isManaged: isManaged, canBeDeleted: canBeDeleted);
+        var result = await NewTool().manage_view(null!, "delete", view_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), reason);
+        AssertNoDeleteSideEffects();
+        Assert.IsTrue(SystemViewExists(id));
+    }
+
+    [TestMethod]
+    [DataRow(true, "only for Public Views")]
+    [DataRow(false, "was not found")]
+    public async Task Delete_DoesNotTouchPersonalViews(bool isPersonalView, string reason)
+    {
+        var id = SeedPersonalView("Personal");
+        var result = await NewTool().manage_view(null!, "delete", view_id: id.ToString(), is_personal_view: isPersonalView);
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), reason);
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    public async Task Delete_RejectsMismatchedTable()
+    {
+        var id = SeedView("Account View");
+        var result = await NewTool().manage_view(null!, "delete", "contact", id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "belongs to table 'account'");
+        AssertNoDeleteSideEffects();
+    }
+
+    [TestMethod]
+    public async Task Delete_DryRunChecksDependenciesWithoutBackupOrWrites()
+    {
+        var id = SeedView("Preview");
+        var result = await NewTool(dryRun: true).manage_view(null!, "delete", "Account", id.ToString());
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "Would back up and delete");
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("not_executed", output.GetProperty("status").GetString());
+        Assert.IsFalse(output.TryGetProperty("backupPath", out _));
+        var request = _service.DependencyRequests.Single();
+        Assert.AreEqual(26, request.ComponentType);
+        Assert.AreEqual(id, request.ObjectId);
+        AssertNoDeleteSideEffects(dependencyChecks: 1);
+        Assert.IsTrue(SystemViewExists(id));
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    public async Task Delete_BlocksDependenciesAndIncompleteResults(bool moreRecords, bool dryRun)
+    {
+        var id = SeedView("Dependent View");
+        var blockerId = Guid.NewGuid();
+        _service.DeletionDependencies.MoreRecords = moreRecords;
+        if (!moreRecords)
+            _service.DeletionDependencies.Entities.Add(new Entity("dependency", Guid.NewGuid())
+            {
+                ["dependentcomponentobjectid"] = blockerId,
+                ["dependentcomponenttype"] = new OptionSetValue(80),
+                ["requiredcomponentobjectid"] = id,
+                ["requiredcomponenttype"] = new OptionSetValue(26)
+            });
+
+        var result = await NewTool(dryRun).manage_view(null!, "delete", view_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "component_type=26 and mode='for_delete'");
+        var details = result.StructuredContent!.Value.GetProperty("details");
+        Assert.AreEqual(moreRecords, details.GetProperty("hasMore").GetBoolean());
+        Assert.AreEqual(moreRecords ? 0 : 1, details.GetProperty("count").GetInt32());
+        if (!moreRecords)
+            Assert.AreEqual(blockerId, details.GetProperty("dependencies")[0].GetProperty("dependent").GetProperty("objectId").GetGuid());
+        AssertNoDeleteSideEffects(dependencyChecks: 1);
+        Assert.IsTrue(SystemViewExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_DependencyFailureStopsBeforeBackupAndDelete()
+    {
+        var id = SeedView("Dependency failure");
+        _service.DependencyError = "Dependency service unavailable.";
+        var result = await NewTool().manage_view(null!, "delete", view_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        AssertNoDeleteSideEffects(dependencyChecks: 1);
+        Assert.IsTrue(SystemViewExists(id));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Delete_BackupContainsViewDefinitionBeforeDeleteAndHonorsPublish(bool publish)
+    {
+        var id = SeedView("Backup View", stateCode: 1);
+        _ctx.GetOrganizationService().Update(new Entity("savedquery", id)
+        {
+            ["layoutjson"] = "{\"grid\":{}}",
+            ["roledisplayconditionsxml"] = "<roles/>"
+        });
+        string? backupAtDelete = null;
+        _service.BeforeDelete = () => backupAtDelete = File.ReadAllText(Directory.GetFiles(_tempDir, "*.view.json", SearchOption.AllDirectories).Single());
+
+        var result = await NewTool().manage_view(null!, "delete", view_id: id.ToString(), publish: publish);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("deleted", output.GetProperty("status").GetString());
+        Assert.AreEqual(publish, output.GetProperty("published").GetBoolean());
+        var backupPath = output.GetProperty("backupPath").GetString()!;
+        StringAssert.EndsWith(backupPath, ".view.json");
+        Assert.AreEqual(backupAtDelete, File.ReadAllText(backupPath));
+        using var backup = JsonDocument.Parse(backupAtDelete!);
+        var snapshot = backup.RootElement;
+        Assert.AreEqual(id, snapshot.GetProperty("viewId").GetGuid());
+        Assert.AreEqual("account", snapshot.GetProperty("entity").GetString());
+        Assert.AreEqual("Backup View", snapshot.GetProperty("viewName").GetString());
+        Assert.AreEqual("seeded view", snapshot.GetProperty("description").GetString());
+        Assert.AreEqual(1, snapshot.GetProperty("stateCode").GetInt32());
+        Assert.AreEqual(2, snapshot.GetProperty("statusCode").GetInt32());
+        Assert.AreEqual(SimpleFetch, snapshot.GetProperty("fetchXml").GetString());
+        Assert.AreEqual(SimpleLayout, snapshot.GetProperty("layoutXml").GetString());
+        Assert.AreEqual("{\"grid\":{}}", snapshot.GetProperty("layoutJson").GetString());
+        Assert.AreEqual("<roles/>", snapshot.GetProperty("roleDisplayConditionsXml").GetString());
+        Assert.AreEqual(("savedquery", id), _service.DeleteRequests.Single());
+        Assert.AreEqual(publish ? 1 : 0, _service.Publishes);
+        if (publish)
+            StringAssert.Contains(_service.LastPublishXml, "<entity>account</entity>");
+        Assert.IsFalse(SystemViewExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_BackupFailureKeepsView()
+    {
+        var id = SeedView("Backup failure");
+        File.WriteAllText(Path.Combine(_tempDir, ".devkit"), "Blocks backup directory creation");
+        var result = await NewTool().manage_view(null!, "delete", view_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        AssertNoDeleteSideEffects(dependencyChecks: 1);
+        Assert.IsTrue(SystemViewExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_UnconfirmedDeletionKeepsBackupAndSkipsPublish()
+    {
+        var id = SeedView("Delete failure");
+        _service.DeleteError = "Dataverse did not confirm the request.";
+        var result = await NewTool().manage_view(null!, "delete", view_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        var details = result.StructuredContent!.Value.GetProperty("details");
+        Assert.AreEqual("delete_unconfirmed", details.GetProperty("status").GetString());
+        Assert.IsTrue(File.Exists(details.GetProperty("backupPath").GetString()));
+        Assert.AreEqual(1, _service.DeleteRequests.Count);
+        Assert.AreEqual(0, _service.Publishes);
+        Assert.IsTrue(SystemViewExists(id));
+    }
+
+    [TestMethod]
+    public async Task Delete_PublishFailureReportsCompletedDeletion()
+    {
+        var id = SeedView("Publish failure");
+        _service.PublishError = "Publish failed in test.";
+        var result = await NewTool().manage_view(null!, "delete", view_id: id.ToString());
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "manage_admin(resource='publish', target='account')");
+        var output = result.StructuredContent!.Value;
+        Assert.AreEqual("deleted_publish_failed", output.GetProperty("status").GetString());
+        Assert.IsTrue(File.Exists(output.GetProperty("backupPath").GetString()));
+        Assert.AreEqual(1, _service.Publishes);
+        Assert.IsFalse(SystemViewExists(id));
+    }
+
+    private void AssertNoDeleteSideEffects(int dependencyChecks = 0)
+    {
+        Assert.AreEqual(dependencyChecks, _service.DependencyRequests.Count);
+        Assert.AreEqual(0, _service.DeleteRequests.Count);
+        Assert.AreEqual(0, _service.Publishes);
+        Assert.AreEqual(0, _service.Updates);
+        Assert.IsFalse(Directory.Exists(Path.Combine(_tempDir, ".devkit")));
+    }
+
+    private bool SystemViewExists(Guid id)
+    {
+        var query = new QueryExpression("savedquery");
+        query.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, id);
+        return _ctx.GetOrganizationService().RetrieveMultiple(query).Entities.Count == 1;
     }
 
     [TestMethod]
@@ -1122,7 +1656,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         Assert.AreEqual(1, _service.Updates);
         Assert.IsTrue(_service.Publishes >= 1);
         StringAssert.Contains(Text(result), "Backup saved");
-        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "manage_view", "account")));
+        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "view", "account")));
     }
 
     // ──────────────────────────────────────────────
@@ -1442,10 +1976,25 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         public int Creates;
         public int Updates;
         public int Publishes;
+        public int SystemViewReads;
+        public int EntityMetadataReads;
+        public string? LastPublishXml;
+        public string? PublishError;
+        public UpdateRequest? LastUpdateRequest;
         public readonly List<AddSolutionComponentRequest> SolutionAdds = new();
         public string? SolutionAddError;
         public Entity? LastCreatedEntity;
         public Entity? LastUpdatedEntity;
+        public readonly List<(string EntityName, Guid Id)> DeleteRequests = new();
+        public readonly List<RetrieveDependenciesForDeleteRequest> DependencyRequests = new();
+        public EntityCollection DeletionDependencies { get; } = new();
+        public string? DeleteError { get; set; }
+        public string? DependencyError { get; set; }
+        public Action? BeforeDelete { get; set; }
+        public readonly Dictionary<(Guid ViewId, string PrincipalType, Guid PrincipalId), AccessRights> DirectShares = new();
+        public readonly List<RetrieveSharedPrincipalsAndAccessRequest> SharingReads = new();
+        public readonly List<OrganizationRequest> SharingWrites = new();
+        public string? SharingReadError { get; set; }
 
         public ViewOrgService(IOrganizationService inner) => _inner = inner;
 
@@ -1465,11 +2014,63 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
             _inner.Update(entity);
         }
 
-        public void Delete(string entityName, Guid id) => _inner.Delete(entityName, id);
+        public void Delete(string entityName, Guid id)
+        {
+            DeleteRequests.Add((entityName, id));
+            BeforeDelete?.Invoke();
+            if (DeleteError != null)
+                throw new InvalidOperationException(DeleteError);
+            _inner.Delete(entityName, id);
+        }
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
-            if (request is PublishXmlRequest) { Publishes++; return new OrganizationResponse(); }
+            if (request is RetrieveSharedPrincipalsAndAccessRequest retrieveShares)
+            {
+                SharingReads.Add(retrieveShares);
+                if (SharingReadError != null)
+                    throw new InvalidOperationException(SharingReadError);
+                var access = DirectShares.Where(entry => entry.Key.ViewId == retrieveShares.Target.Id)
+                    .Select(entry => new PrincipalAccess
+                    {
+                        Principal = new EntityReference(entry.Key.PrincipalType, entry.Key.PrincipalId),
+                        AccessMask = entry.Value
+                    }).ToArray();
+                return new RetrieveSharedPrincipalsAndAccessResponse { Results = { ["PrincipalAccesses"] = access } };
+            }
+            if (request is GrantAccessRequest grant)
+            {
+                SharingWrites.Add(grant);
+                DirectShares.Add((grant.Target.Id, grant.PrincipalAccess.Principal.LogicalName, grant.PrincipalAccess.Principal.Id),
+                    grant.PrincipalAccess.AccessMask);
+                return new GrantAccessResponse();
+            }
+            if (request is ModifyAccessRequest modify)
+            {
+                SharingWrites.Add(modify);
+                DirectShares[(modify.Target.Id, modify.PrincipalAccess.Principal.LogicalName, modify.PrincipalAccess.Principal.Id)] = modify.PrincipalAccess.AccessMask;
+                return new ModifyAccessResponse();
+            }
+            if (request is RevokeAccessRequest revoke)
+            {
+                SharingWrites.Add(revoke);
+                DirectShares.Remove((revoke.Target.Id, revoke.Revokee.LogicalName, revoke.Revokee.Id));
+                return new RevokeAccessResponse();
+            }
+            if (request is PublishXmlRequest publish)
+            {
+                Publishes++;
+                LastPublishXml = publish.ParameterXml;
+                if (PublishError != null)
+                    throw new InvalidOperationException(PublishError);
+                return new OrganizationResponse();
+            }
+            if (request is UpdateRequest update)
+            {
+                LastUpdateRequest = update;
+                Update(update.Target);
+                return new UpdateResponse();
+            }
             if (request is AddSolutionComponentRequest add)
             {
                 SolutionAdds.Add(add);
@@ -1477,14 +2078,23 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
                     throw new InvalidOperationException(SolutionAddError);
                 return new AddSolutionComponentResponse();
             }
+            if (request is RetrieveDependenciesForDeleteRequest dependencyRequest)
+            {
+                DependencyRequests.Add(dependencyRequest);
+                if (DependencyError != null)
+                    throw new InvalidOperationException(DependencyError);
+                return new RetrieveDependenciesForDeleteResponse { Results = { ["EntityCollection"] = DeletionDependencies } };
+            }
             if (request is RetrieveAllEntitiesRequest)
             {
+                EntityMetadataReads++;
                 var resp = new RetrieveAllEntitiesResponse();
                 resp.Results["EntityMetadata"] = Entities.ToArray();
                 return resp;
             }
             if (request is RetrieveEntityRequest retrieveEntity)
             {
+                EntityMetadataReads++;
                 var meta = Entities.FirstOrDefault(e => string.Equals(e.LogicalName, retrieveEntity.LogicalName, StringComparison.OrdinalIgnoreCase));
                 var resp = new RetrieveEntityResponse();
                 resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
@@ -1493,7 +2103,12 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
             return _inner.Execute(request);
         }
 
-        public EntityCollection RetrieveMultiple(QueryBase query) => _inner.RetrieveMultiple(query);
+        public EntityCollection RetrieveMultiple(QueryBase query)
+        {
+            if (query is QueryExpression { EntityName: "savedquery" })
+                SystemViewReads++;
+            return _inner.RetrieveMultiple(query);
+        }
 
         public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
             _inner.Associate(entityName, entityId, relationship, relatedEntities);

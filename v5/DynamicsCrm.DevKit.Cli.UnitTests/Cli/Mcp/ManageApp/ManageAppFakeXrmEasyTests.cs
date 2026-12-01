@@ -433,7 +433,7 @@ public sealed class ManageAppFakeXrmEasyTests
         Assert.IsFalse(structured.GetProperty("navigationChanged").GetBoolean());
         Assert.AreEqual(1, structured.GetProperty("noOpOperations").GetInt32());
         Assert.IsFalse(structured.GetProperty("published").GetBoolean());
-        Assert.IsTrue(File.Exists(structured.GetProperty("backupPath").GetString()));
+        Assert.IsFalse(structured.TryGetProperty("backupPath", out _));
     }
 
     [TestMethod]
@@ -1286,7 +1286,7 @@ public sealed class ManageAppFakeXrmEasyTests
         File.WriteAllText(wrongKindPath, "{\"kind\":\"other.snapshot\"}");
         var wrongKind = await tool.manage_app(null!, action: "undo", app: "Sales Hub", operations: wrongKindPath);
         Assert.IsTrue(wrongKind.IsError == true);
-        StringAssert.Contains(wrongKind.GetText(), "not a manage_app snapshot");
+        StringAssert.Contains(wrongKind.GetText(), "not a manage_ui(resource='app') snapshot");
 
         var mismatchPath = Path.Combine(_workspace, "mismatch.app.json");
         File.WriteAllText(mismatchPath, JsonSerializer.Serialize(new

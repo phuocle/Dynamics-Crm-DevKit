@@ -20,12 +20,12 @@ using DynamicsCrm.DevKit.Cli.Mcp;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
     public class ManageRecordFileTool : McpToolBase
     {
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
+        internal string _envFolder = "default";
         private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromMinutes(5) };
 
         private const long MaxBase64UploadBytes = 1L * 1024 * 1024; // 1 MB
@@ -55,12 +55,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "WHEN TO USE:\n" +
             "- Inspect a file/image column value (file id, name, size, column limits)\n" +
             "- Upload a file from a local path, an http(s) URL (auto-downloaded), or base64 (< 1 MB)\n" +
-            "- Download a file or image to local disk (.devkit/manage_record_file/{entity}/{record}/)\n" +
+            "- Download a file or image to local disk (.devkit/{envId}/record/{entity}/{record}/)\n" +
             "- Clear a file/image column value without deleting the record\n\n" +
             "RELATED TOOLS:\n" +
-            "- get_tables → find File/Image columns of a table\n" +
-            "- manage_record / search_records → find record_id\n" +
-            "- manage_column → create file/image columns or raise MaxSizeInKB")]
+            "- inspect_metadata(resource='tables') → find File/Image columns of a table\n" +
+            "- manage_data(resource='record') / query_data(mode='search') → find record_id\n" +
+            "- manage_schema(resource='column') → create file/image columns or raise MaxSizeInKB")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
             [Description("'info', 'upload', 'download', 'delete'.")] string action = "",
@@ -76,7 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context);
+                var worker = new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
                 return worker.manage_record_file(server, action, entity_name, column_name, record_id, file_path, content_base64, file_name, full_size);
             }, cancellationToken);
         }
@@ -99,26 +99,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Provide one of: 'info', 'upload', 'download', 'delete'.");
                 if (string.IsNullOrWhiteSpace(entity_name))
                     return Error("entity_name is required.",
-                        "Use get_tables to discover table names.");
+                        "Use inspect_metadata(resource='tables') to discover table names.");
                 if (string.IsNullOrWhiteSpace(column_name))
                     return Error("column_name is required.",
-                        "Use get_tables(entity_name=..., detail_level='full') to list File/Image columns.");
+                        "Use inspect_metadata(resource='tables', name=..., detail_level='full') to list File/Image columns.");
                 if (!Guid.TryParse(record_id?.Trim(), out var recordId))
-                    return Error("record_id must be a valid GUID.", "Use search_records or parse_record_url to find the record id.");
+                    return Error("record_id must be a valid GUID.", "Use query_data(mode='search') or get_context(action='parse_url') to find the record id.");
 
-                var entityResolved = DisplayNameFirstResolver.ResolveEntity(_orgService, entity_name.Trim(), "manage_record_file");
+                var entityResolved = DisplayNameFirstResolver.ResolveEntity(_orgService, entity_name.Trim(), "manage_data(resource='file')");
                 if (!entityResolved.IsSuccess)
                     return entityResolved.Status == ResolveStatus.NotFound
                         ? Error(entityResolved.Error.Split("\r\n")[0],
-                            "Use get_tables to list entities before calling manage_record_file.")
+                            "Use inspect_metadata(resource='tables') to list entities before calling manage_data(resource='file').")
                         : Error(entityResolved.Error);
                 var entityLogical = entityResolved.Value.LogicalName;
 
-                var attrResolved = DisplayNameFirstResolver.ResolveAttribute(_orgService, entityLogical, column_name.Trim(), "manage_record_file");
+                var attrResolved = DisplayNameFirstResolver.ResolveAttribute(_orgService, entityLogical, column_name.Trim(), "manage_data(resource='file')");
                 if (!attrResolved.IsSuccess)
                     return attrResolved.Status == ResolveStatus.NotFound
                         ? Error(attrResolved.Error.Split("\r\n")[0],
-                            $"Use get_tables(entity_name='{entityLogical}') to list fields before calling manage_record_file.")
+                            $"Use inspect_metadata(resource='tables', name='{entityLogical}') to list fields before calling manage_data(resource='file').")
                         : Error(attrResolved.Error);
                 var attribute = attrResolved.Value;
                 var fileAttr = attribute as FileAttributeMetadata;
@@ -126,7 +126,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (fileAttr == null && imageAttr == null)
                     return Error(
                         $"Column '{attribute.LogicalName}' on table '{entityLogical}' is of type '{attribute.AttributeType}' — not a file/image column.",
-                        "Use get_tables to list columns; file columns have type 'File', image columns have type 'Image'.");
+                        "Use inspect_metadata(resource='tables') to list columns; file columns have type 'File', image columns have type 'Image'.");
 
                 var workspaceFolder = action.Trim() is "upload" or "download"
                     ? await WorkspaceFolderHelper.GetAsync(server)
@@ -273,7 +273,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     return Error(
                         $"File size {data.LongLength:N0} bytes exceeds the column limit MaxSizeInKB={maxSizeKb.Value} ({(long)maxSizeKb.Value * 1024:N0} bytes) on '{columnLogical}'.",
-                        "Raise MaxSizeInKB via manage_column (file columns max 131072 KB) or upload a smaller file. For image columns without CanStoreFullImage the platform rejects oversized uploads with ProcessImageFailure 0x80072553.");
+                        "Raise MaxSizeInKB via manage_schema(resource='column') (file columns max 131072 KB) or upload a smaller file. For image columns without CanStoreFullImage the platform rejects oversized uploads with ProcessImageFailure 0x80072553.");
                 }
             }
 
@@ -324,7 +324,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (imageAttr.CanStoreFullImage != true)
                     return Error(
                         $"Image column '{columnLogical}' does not store the full-sized image (CanStoreFullImage=false).",
-                        "Call again with full_size=false to download the thumbnail, or enable full-size storage on the column via manage_column.");
+                        "Call again with full_size=false to download the thumbnail, or enable full-size storage on the column via manage_schema(resource='column').");
                 if (record.GetAttributeValue<byte[]>(columnLogical) == null &&
                     record.GetAttributeValue<long?>(columnLogical + "_timestamp") == null)
                     return Error($"Image column '{columnLogical}' on {entityLogical}({recordId}) is empty — nothing to download.",
@@ -342,7 +342,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 downloadFileName = columnLogical + DetectImageExtension(data);
             }
 
-            var folder = Path.Combine(workspaceFolder, ".devkit", "manage_record_file", entityLogical,
+            var folder = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "record", entityLogical,
                 FileColumnTransferHelper.SanitizeFolderName(primaryName ?? recordId.ToString()));
 
             Directory.CreateDirectory(folder);

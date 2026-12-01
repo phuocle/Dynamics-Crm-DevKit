@@ -1,0 +1,228 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Data;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using System;
+using System.ComponentModel;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
+{
+    [McpServerToolType]
+    public sealed class ManageDataTool(IMcpConnectionResolver connections) : McpToolBase
+    {
+        private static readonly string[] RecordKeys =
+        [
+            "fields_json", "columns", "related_entity_name", "related_record_id", "relationship_name", "component_type"
+        ];
+
+        private static readonly string[] RecordShareKeys = ["user_id", "team_id", "access_rights"];
+        private static readonly string[] RecordUnshareKeys = ["user_id", "team_id"];
+
+        private static readonly string[] BulkKeys =
+        [
+            "records_json", "max_parallelism", "bypass_custom_logic", "key_fields"
+        ];
+
+        private static readonly string[] BulkDeleteKeys = ["record_ids", "importsequencenumber", "preview", "batch_size", "max_parallelism"];
+        private static readonly string[] BulkDeleteJobKeys = ["entity_name", "fetchxml", "job_name", "preview", "send_email"];
+        private static readonly string[] BulkDeleteJobStatusKeys = ["job_id", "record_id"];
+
+        private static readonly string[] FileKeys =
+        [
+            "column_name", "file_path", "content_base64", "file_name", "full_size"
+        ];
+
+        private static readonly string[] DeletedKeys =
+        [
+            "record_ids", "name_filter", "max_records", "turn", "retention_days", "name_prefix"
+        ];
+
+        private static readonly string[] DemoKeys =
+        [
+            "from_date", "to_date", "count", "fields", "seed", "field_overrides"
+        ];
+
+        [McpServerTool(
+            Name = "manage_data",
+            Title = "Manage Dataverse records, bulk upserts and deletes, record files, deleted records, and demo data",
+            ReadOnly = false,
+            Idempotent = false,
+            Destructive = true,
+            UseStructuredContent = true,
+            OutputSchemaType = typeof(JsonObject)),
+        Description(
+            "Manage Dataverse runtime data: single-record CRUD/associations/solutions/sharing, parallel bulk upsert, synchronous bulk delete (up to 100 explicit GUIDs), asynchronous BulkDelete jobs for large or filtered sets, file/image columns, soft-deleted records (Recycle Bin), and realistic demo data.\n\n" +
+            "RESOURCES & ACTIONS:\n" +
+            "- 'record': create | read | update | delete | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare\n" +
+            "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 1000 rows). delete — synchronous row-version checked transactions for up to 100 explicit GUIDs. delete_job (alias async_delete) — preview or submit a confirmed native asynchronous BulkDeleteRequest for large or filtered sets without sending record GUID arrays. delete_job_status — read job progress and counts.\n" +
+            "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
+            "- 'deleted': list (default) | detail | restore | status | turn — Recycle Bin / soft-deleted records\n" +
+            "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
+            "Read docs://data_operations_guide for full payload keys and JSON syntax. For read-only queries, use query_data.")]
+        public Task<CallToolResult> InvokeAsync(
+            McpServer? server = null,
+            [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
+            [Description("Action for the selected resource (e.g. 'create', 'update', 'delete', 'upsert', 'delete_job', 'delete_job_status', 'upload', 'list', 'restore', 'generate').")] string? action = null,
+            [Description("Entity Display Name or logical name (e.g. 'Account' or 'account'). Bulk delete_job requires an exact table logical name; it may be supplied here or in payload.entity_name.")] string? entity_name = null,
+            [Description("Record GUID (required for record read/update/delete/associate/disassociate/share/unshare, file actions, deleted detail/restore; also accepts an async bulk delete job GUID for bulk delete_job_status).")]
+            string? record_id = null,
+            [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
+            [Description("Resource-specific JSON object. record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type}. For record share/unshare, use exactly one of {user_id, team_id}; share also accepts access_rights (array, defaults to Read). bulk upsert: {records_json, max_parallelism, bypass_custom_logic, key_fields}. bulk delete: {record_ids (GUID array), importsequencenumber (positive integer), preview (default true), batch_size (default 25), max_parallelism (default 4)}. bulk delete_job/async_delete: {entity_name (exact logical name), fetchxml, job_name, preview (default true), send_email (default false)}. bulk delete_job_status: {job_id} or {record_id}. Use delete for at most 100 explicit GUIDs; use delete_job for large or filtered server-side deletion. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
+            [Description(McpToolInvocation.EnvDescription)] string? env = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(resource))
+                return Task.FromResult(Error("resource is required.", "Valid values: 'record', 'bulk', 'file', 'deleted', 'demo'."));
+
+            var normalizedResource = resource.Trim().ToLowerInvariant();
+            if (normalizedResource is not ("record" or "bulk" or "file" or "deleted" or "demo"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'record', 'bulk', 'file', 'deleted', 'demo'."));
+
+            var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
+            var p = McpPayload.From(payload);
+            var allowedKeys = normalizedResource switch
+            {
+                "record" when normalizedAction == "share" => RecordShareKeys,
+                "record" when normalizedAction == "unshare" => RecordUnshareKeys,
+                "record" => RecordKeys,
+                "bulk" when normalizedAction == "delete" => BulkDeleteKeys,
+                "bulk" when normalizedAction is "delete_job" or "async_delete" => BulkDeleteJobKeys,
+                "bulk" when normalizedAction == "delete_job_status" => BulkDeleteJobStatusKeys,
+                "bulk" => BulkKeys,
+                "file" => FileKeys,
+                "deleted" => DeletedKeys,
+                _ => DemoKeys
+            };
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_data({normalizedResource})", "docs://data_operations_guide");
+            if (keyError != null)
+                return Task.FromResult(keyError);
+
+            if (normalizedResource == "record" && normalizedAction is ("share" or "unshare") && !string.IsNullOrWhiteSpace(solution_name))
+                return Task.FromResult(Error("solution_name is not supported for record share or unshare."));
+            if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete" or "delete_job" or "async_delete" or "delete_job_status"))
+                return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default), 'delete', 'delete_job' (alias 'async_delete'), or 'delete_job_status'."));
+            if (normalizedResource == "bulk" && normalizedAction == "delete" &&
+                (!string.IsNullOrWhiteSpace(record_id) || !string.IsNullOrWhiteSpace(solution_name)))
+                return Task.FromResult(Error("Bulk delete accepts selectors only in payload.record_ids or payload.importsequencenumber."));
+            if (normalizedResource == "bulk" && normalizedAction == "delete" &&
+                Array.Exists(BulkDeleteKeys, key => p.HasKey(key) && p.GetJsonElement(key) == null))
+                return Task.FromResult(Error("Bulk delete payload values cannot be null. Omit unused selectors."));
+            if (normalizedResource == "bulk" && normalizedAction is ("delete_job" or "async_delete"))
+            {
+                if (!string.IsNullOrWhiteSpace(record_id) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Bulk delete_job accepts its table and query only through entity_name and payload."));
+                if (entity_name != null && p.HasKey("entity_name") &&
+                    !string.Equals(entity_name.Trim(), p.GetString("entity_name").Trim(), StringComparison.Ordinal))
+                    return Task.FromResult(Error("Top-level entity_name and payload.entity_name must match exactly."));
+                if (p.HasKey("entity_name") && p.GetJsonElement("entity_name") is not { ValueKind: System.Text.Json.JsonValueKind.String })
+                    return Task.FromResult(Error("payload.entity_name must be a string table logical name."));
+                if (p.HasKey("fetchxml") && p.GetJsonElement("fetchxml") is not { ValueKind: System.Text.Json.JsonValueKind.String })
+                    return Task.FromResult(Error("payload.fetchxml must be a string."));
+                if (p.HasKey("job_name") && p.GetJsonElement("job_name") is not { ValueKind: System.Text.Json.JsonValueKind.String })
+                    return Task.FromResult(Error("payload.job_name must be a string."));
+                if (p.HasKey("preview") && p.GetJsonElement("preview") is not { ValueKind: System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False })
+                    return Task.FromResult(Error("payload.preview must be a JSON Boolean."));
+                if (p.HasKey("send_email") && p.GetJsonElement("send_email") is not { ValueKind: System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False })
+                    return Task.FromResult(Error("payload.send_email must be a JSON Boolean."));
+            }
+            if (normalizedResource == "bulk" && normalizedAction == "delete_job_status")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Bulk delete_job_status accepts only job_id or record_id."));
+                if (p.HasKey("job_id") && p.HasKey("record_id") && !string.Equals(p.GetString("job_id"), p.GetString("record_id"), StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(Error("payload.job_id and payload.record_id must match when both are supplied."));
+                var selectedPayloadId = p.GetString("job_id", p.GetString("record_id"));
+                if (!string.IsNullOrWhiteSpace(record_id) && !string.IsNullOrWhiteSpace(selectedPayloadId) &&
+                    !string.Equals(record_id.Trim(), selectedPayloadId.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return Task.FromResult(Error("Top-level record_id and payload job ID must match when both are supplied."));
+            }
+            if (normalizedResource == "demo" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "generate")
+                return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'demo'.", "Valid action: 'generate' (or omit action)."));
+
+            return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+            {
+                try
+                {
+                    return normalizedResource switch
+                    {
+                        "record" when normalizedAction is "share" or "unshare" => RecordSharing.Apply(
+                            conn.OrgService, conn.Options, conn.Context, normalizedAction, entity_name, record_id,
+                            p.GetNullableString("user_id"), p.GetNullableString("team_id"), p.GetStringArray("access_rights")),
+
+                        "record" => new ManageRecordTool(conn.OrgService, conn.Options, conn.Context).manage_record(
+                            action ?? "",
+                            entity_name ?? "",
+                            record_id ?? "",
+                            p.GetJsonString("fields_json"),
+                            p.GetString("columns"),
+                            p.GetString("related_entity_name"),
+                            p.GetString("related_record_id"),
+                            p.GetString("relationship_name"),
+                            solution_name,
+                            p.GetJsonElement("component_type")),
+
+                        "bulk" when normalizedAction == "delete" => await BulkRecordDelete.RunAsync(
+                            conn, server, entity_name, p.GetJsonElement("record_ids"), p.GetJsonElement("importsequencenumber"),
+                            p.GetJsonElement("preview"), cancellationToken,
+                            p.GetInt("batch_size", BulkRecordDelete.DefaultBatchSize),
+                            p.GetInt("max_parallelism", BulkRecordDelete.MaxParallelism)).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction is "delete_job" or "async_delete" => await BulkDeleteJob.SubmitAsync(
+                            conn, server, p.GetString("entity_name", entity_name ?? ""), p.GetString("fetchxml"),
+                            p.GetString("job_name"), p.GetBool("preview", true), p.GetBool("send_email", false), cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "delete_job_status" => BulkDeleteJob.GetStatus(conn.OrgService,
+                            p.GetString("job_id", p.GetString("record_id", record_id ?? ""))),
+
+                        "bulk" => await new UpsertRecordsTool(conn.Client, conn.Options, conn.Context).upsert_records(
+                            entity_name ?? "",
+                            p.GetJsonString("records_json"),
+                            p.GetInt("max_parallelism", 0),
+                            p.GetBool("bypass_custom_logic", false),
+                            p.GetJsonString("key_fields")).ConfigureAwait(false),
+
+                        "file" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_record_file(
+                            server,
+                            action ?? "",
+                            entity_name ?? "",
+                            p.GetString("column_name"),
+                            record_id ?? "",
+                            p.GetString("file_path"),
+                            p.GetString("content_base64"),
+                            p.GetString("file_name"),
+                            p.GetBool("full_size", false)).ConfigureAwait(false),
+
+                        "deleted" => new ManageDeletedRecordsTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi).manage_deleted_records(
+                            string.IsNullOrWhiteSpace(action) ? "list" : action,
+                            entity_name ?? "",
+                            record_id ?? "",
+                            p.GetStringArray("record_ids"),
+                            p.GetString("name_filter"),
+                            p.GetInt("max_records", 100),
+                            p.GetString("turn"),
+                            p.GetInt("retention_days", 30),
+                            p.GetString("name_prefix", "[RESTORE] ")),
+
+                        _ => await new GenerateDemoDataTool(conn.OrgService, conn.Options) { _envFolder = conn.EnvFolderName }.generate_demo_data(
+                            server,
+                            entity_name ?? "",
+                            p.GetString("from_date"),
+                            p.GetString("to_date"),
+                            p.GetInt("count", 10),
+                            p.GetString("fields"),
+                            p.GetInt("seed", 0),
+                            p.GetJsonString("field_overrides")).ConfigureAwait(false)
+                    };
+                }
+                catch (ArgumentException ex)
+                {
+                    return Error(ex.Message, "Check payload types and retry. Read docs://data_operations_guide for details.");
+                }
+            }, cancellationToken);
+        }
+    }
+}

@@ -1,0 +1,248 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using System;
+using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
+{
+    [McpServerToolType]
+    public sealed class ManageAdminTool(IMcpConnectionResolver connections) : McpToolBase
+    {
+        private static readonly string[] RoleKeys =
+        [
+            "user_id", "team_id", "role_id", "role_name", "business_unit_id",
+            "privileges", "backup_path", "max_records"
+        ];
+
+        private static readonly string[] EnvVarKeys =
+        [
+            "variable_name", "display_name", "type", "default_value", "value", "description", "max_records"
+        ];
+
+        private static readonly string[] PublishKeys =
+        [
+            "entities", "optionset_names", "include_ribbons", "dashboards", "webresources",
+            "include_global_optionset", "include_sitemap", "appmodules"
+        ];
+
+        private static readonly string[] RemoveActiveLayerKeys = ["component_type", "dry_run"];
+        private static readonly string[] OrganizationSettingKeys = ["value", "dry_run"];
+        private static readonly string[] FieldSecurityProfileKeys = ["name", "description", "dry_run"];
+        private static readonly string[] FieldSecurityPermissionKeys = ["permissions", "dry_run"];
+        private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id", "dry_run"];
+
+        [McpServerTool(
+            Name = "manage_admin",
+            Title = "Manage Dataverse security roles, environment variables, organization settings, solution layers, and publishing",
+            ReadOnly = false,
+            Idempotent = false,
+            Destructive = true,
+            UseStructuredContent = true,
+            OutputSchemaType = typeof(JsonObject)),
+        Description(
+            "Manage Dataverse administration, security, and deployment operations: security roles & privileges, environment variables, organization settings, and PublishXml / PublishAll.\n\n" +
+            "RESOURCES & ACTIONS:\n" +
+            "- 'role': list | detail | user | assign | unassign | create | update | delete | copy | restore\n" +
+            "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign (dry-run by default)\n" +
+            "- 'env_var': list | detail | create | update | delete | clear\n" +
+            "- 'org_setting': list (default) | detail (setting key as target) | set (typed value, dry-run by default)\n" +
+            "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n" +
+            "- 'solution': remove_active_layer — preview the unmanaged Active layer by component GUID and type, and require one interactive MCP confirmation to remove it\n\n" +
+            "Read docs://instructions_for_manage_admin for payload examples. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
+        public Task<CallToolResult> InvokeAsync(
+            McpServer? server = null,
+            [Description("Required: 'role', 'field_security', 'env_var', 'org_setting', 'publish', or 'solution'.")] string? resource = null,
+            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'; role='list'|'detail'|'user'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; org_setting='list' (default)|'detail'|'set'; publish='publish' (default); solution='remove_active_layer'.")] string? action = null,
+            [Description("Primary target: field_security profile GUID for detail/update/set_permissions/assign/unassign (omit for list/create), role GUID (or name for role detail), variable_name for env_var, org_setting key for detail/set, comma-separated entities for publish (empty with no payload targets = PublishAll), or component object GUID for solution remove_active_layer.")] string? target = null,
+            [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
+            [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
+            [Description("Resource-specific JSON object. field_security list/detail: omit payload. create/update: {name, description, dry_run (Boolean, default true)}. set_permissions: {permissions:[{entity_name, attribute_name, can_read, can_create, can_update}], dry_run (Boolean, default true)}. All three permission flags must be Boolean. field_security assign/unassign: exactly one of {user_id, team_id}, plus dry_run (Boolean, default true). role: {user_id, team_id, role_id, role_name, business_unit_id, privileges, backup_path, max_records}. env_var: {variable_name, display_name, type, default_value, value, description, max_records}. org_setting set: {value (Boolean, choice string, or integer from list), dry_run (Boolean, default true)}. org_setting list/detail: omit payload. publish: {entities, optionset_names, include_ribbons, dashboards, webresources, include_global_optionset, include_sitemap, appmodules}. solution remove_active_layer: {component_type (positive integer), dry_run (boolean, default true)}.")] JsonObject? payload = null,
+            [Description(McpToolInvocation.EnvDescription)] string? env = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(resource))
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publish', 'solution'."));
+
+            var normalizedResource = resource.Trim().ToLowerInvariant();
+            if (normalizedResource is not ("role" or "field_security" or "env_var" or "org_setting" or "publish" or "solution"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publish', 'solution'."));
+
+            var p = McpPayload.From(payload);
+            var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
+            var allowedKeys = normalizedResource switch
+            {
+                "role" => RoleKeys,
+                "field_security" => normalizedAction switch
+                {
+                    "create" or "update" => FieldSecurityProfileKeys,
+                    "set_permissions" => FieldSecurityPermissionKeys,
+                    "assign" or "unassign" => FieldSecurityMembershipKeys,
+                    _ => Array.Empty<string>()
+                },
+                "env_var" => EnvVarKeys,
+                "org_setting" => normalizedAction == "set" ? OrganizationSettingKeys : Array.Empty<string>(),
+                "solution" => RemoveActiveLayerKeys,
+                _ => PublishKeys
+            };
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})",
+                normalizedResource is "solution" or "org_setting" ? "docs://instructions_for_manage_admin" : null);
+            if (keyError != null)
+                return Task.FromResult(keyError);
+
+            if (normalizedResource == "field_security")
+            {
+                var readAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
+                if (readAction is not ("list" or "detail" or "create" or "update" or "set_permissions" or "assign" or "unassign"))
+                    return Task.FromResult(Error("field_security supports 'list', 'detail', 'create', 'update', 'set_permissions', 'assign', and 'unassign'."));
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Field security inspection uses target only. Omit entity_name and solution_name."));
+                var profileId = Guid.Empty;
+                if (readAction is "detail" or "update" or "set_permissions" or "assign" or "unassign" && (!Guid.TryParse(target?.Trim(), out profileId) || profileId == Guid.Empty))
+                    return Task.FromResult(Error("target must be a non-empty Field Security Profile GUID for detail, update, set_permissions, assign or unassign."));
+                if (readAction is "list" or "create" && !string.IsNullOrWhiteSpace(target))
+                    return Task.FromResult(Error("Omit target for field_security list or create."));
+                if (readAction is "assign" or "unassign")
+                {
+                    if (p.HasKey("user_id") == p.HasKey("team_id"))
+                        return Task.FromResult(Error("Provide exactly one of payload.user_id or payload.team_id."));
+                    var key = p.HasKey("user_id") ? "user_id" : "team_id";
+                    var principal = p.GetJsonElement(key);
+                    if (principal?.ValueKind != JsonValueKind.String ||
+                        !Guid.TryParse(principal.Value.GetString(), out var principalId) || principalId == Guid.Empty)
+                        return Task.FromResult(Error($"payload.{key} must be a non-empty GUID string."));
+                    var dryRun = p.GetJsonElement("dry_run");
+                    if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
+                    return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                        FieldSecurityMembership.Set(conn, profileId, key == "user_id" ? "systemuser" : "team",
+                            principalId, readAction == "assign", dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+                }
+                if (readAction is "create" or "update" or "set_permissions")
+                {
+                    try
+                    {
+                        var request = FieldSecurityMutation.Parse(readAction, payload);
+                        return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                            FieldSecurityMutation.Run(conn, readAction, profileId, request, cancellationToken)), cancellationToken);
+                    }
+                    catch (ArgumentException ex) { return Task.FromResult(Error(ex.Message)); }
+                }
+                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    FieldSecurityInspection.Read(conn, readAction, profileId, cancellationToken)), cancellationToken);
+            }
+
+            if (normalizedResource == "org_setting")
+            {
+                var settingAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
+                if (settingAction is not ("list" or "detail" or "set"))
+                    return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'org_setting'.", "Valid actions: 'list', 'detail', 'set'."));
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Organization settings apply to the selected environment. Omit entity_name and solution_name."));
+                if (settingAction == "list" && !string.IsNullOrWhiteSpace(target))
+                    return Task.FromResult(Error("Omit target for org_setting list. Use detail to read one setting."));
+                var dryRun = p.GetJsonElement("dry_run");
+                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
+
+                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    OrganizationSettings.Run(conn, settingAction, target, p.GetJsonElement("value"),
+                        dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+            }
+
+            if (normalizedResource == "solution")
+            {
+                if (normalizedAction != "remove_active_layer")
+                    return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
+                        "Valid action: 'remove_active_layer'."));
+                if (!string.IsNullOrWhiteSpace(solution_name) || !string.IsNullOrWhiteSpace(entity_name))
+                    return Task.FromResult(Error("Select the component with target and payload.component_type for remove_active_layer."));
+                if (!Guid.TryParse(target, out var objectId) || objectId == Guid.Empty)
+                    return Task.FromResult(Error("target must be a non-empty component object GUID for remove_active_layer.",
+                        "Use the objectId from inspect_metadata(resource='component_layers' or 'solution_components')."));
+                if (p.GetJsonElement("component_type") is not { ValueKind: JsonValueKind.Number } type ||
+                    !type.TryGetInt32(out var componentType) || componentType <= 0)
+                    return Task.FromResult(Error("payload.component_type must be a positive 32-bit integer."));
+                var dryRun = p.GetJsonElement("dry_run");
+                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
+
+                return McpToolInvocation.InvokeAsync(connections, env, conn => ActiveLayerRemoval.RunAsync(conn, componentType, objectId,
+                    dryRun?.ValueKind != JsonValueKind.False, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "publish" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "publish")
+                return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'publish'.", "Valid action: 'publish' (or omit action)."));
+
+            return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+            {
+                try
+                {
+                    switch (normalizedResource)
+                    {
+                        case "role":
+                        {
+                            var roleId = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("role_id");
+                            return await new ManageRoleTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_role(
+                                server,
+                                action ?? "",
+                                p.GetString("user_id"),
+                                p.GetString("team_id"),
+                                roleId,
+                                p.GetString("role_name"),
+                                p.GetString("business_unit_id"),
+                                entity_name ?? "",
+                                p.GetJsonString("privileges"),
+                                p.GetString("backup_path"),
+                                p.GetInt("max_records", 50),
+                                solution_name).ConfigureAwait(false);
+                        }
+
+                        case "env_var":
+                        {
+                            var varName = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("variable_name");
+                            return new ManageEnvironmentVariableTool(conn.OrgService, conn.Options, conn.Context).manage_environment_variable(
+                                action ?? "",
+                                varName,
+                                solution_name ?? "",
+                                p.GetInt("max_records", 50),
+                                p.GetString("display_name"),
+                                p.GetString("type"),
+                                p.GetString("default_value"),
+                                p.GetString("value"),
+                                p.GetString("description"));
+                        }
+
+                        default:
+                        {
+                            var entities = !string.IsNullOrWhiteSpace(target)
+                                ? target
+                                : (!string.IsNullOrWhiteSpace(entity_name) ? entity_name : p.GetString("entities"));
+                            return new PublishCustomizationsTool(conn.OrgService, conn.Options, conn.Context).publish_customizations(
+                                entities,
+                                p.GetString("optionset_names"),
+                                p.GetBool("include_ribbons", false),
+                                p.GetString("dashboards"),
+                                p.GetString("webresources"),
+                                p.GetBool("include_global_optionset", false),
+                                p.GetBool("include_sitemap", false),
+                                p.GetString("appmodules"));
+                        }
+                    }
+                }
+                catch (ArgumentException ex)
+                {
+                    return Error(ex.Message, "Check payload types and retry.");
+                }
+            }, cancellationToken);
+        }
+    }
+}

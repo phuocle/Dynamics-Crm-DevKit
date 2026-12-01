@@ -20,6 +20,7 @@ public class ReportBackupHelperCoverageTests
 
             var backup = ReportBackupHelper.SaveBackup(rdl, "MyDataset", tempDir);
             Assert.IsTrue(File.Exists(backup));
+            StringAssert.Contains(backup, Path.Combine(".devkit", "default", "report"));
             StringAssert.Contains(backup, "myreport");
             StringAssert.Contains(backup, "MyDataset");
             StringAssert.Contains(backup, ".rdl");

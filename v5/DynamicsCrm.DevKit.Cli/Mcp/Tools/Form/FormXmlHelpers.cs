@@ -349,7 +349,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         internal static string[] GetTabColumnWidths(int tabColumns) => tabColumns switch
         {
             2 => ["50%", "50%"],
-            3 => ["33%", "34%", "33%"],
+            3 => ["34%", "33%", "33%"],
             _ => ["100%"]
         };
 
