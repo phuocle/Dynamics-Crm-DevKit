@@ -68,6 +68,26 @@ Delete
 
 Both actions are read-only. Omit payload, entity_name and solution_name. List returns profile GUIDs, names, descriptions and managed flags. Detail uses a profile GUID and returns column permissions plus directly assigned users and teams, with full paging. Permission values are 0 (Not Allowed) or 4 (Allowed). Missing or unfamiliar values have label Unknown and retain their raw value. These are profile grants. Effective access also depends on other profiles, team membership and administrator privileges.
 
+Create a profile with a name of up to 100 characters and optional description of up to 2000 characters.
+
+```json
+{"resource":"field_security","action":"create","payload":{"name":"Finance","description":"Finance column grants","dry_run":true}}
+```
+
+Update by profile GUID. Omitted fields keep their current values. An empty description clears it.
+
+```json
+{"resource":"field_security","action":"update","target":"11111111-1111-1111-1111-111111111111","payload":{"description":"Reviewed grants","dry_run":true}}
+```
+
+Set permission tuples for 1–100 distinct secured columns by profile GUID. All three flags are required JSON Booleans. Each tuple replaces the selected column's Read/Create/Update grants. Columns omitted from the list keep their grants. Use table and column logical names.
+
+```json
+{"resource":"field_security","action":"set_permissions","target":"11111111-1111-1111-1111-111111111111","payload":{"permissions":[{"entity_name":"account","attribute_name":"prefix_secret","can_read":true,"can_create":false,"can_update":false}],"dry_run":true}}
+```
+
+Mutations default to dry-run and show previous/requested values. Live calls require `dry_run:false` and System Administrator. Managed profiles and the System Administrator profile are protected. The tool validates secured-column capabilities before submitting a transaction, uses row versions for updates, and reads back the affected rows. Existing User/Team assignments are preserved.
+
 ## Organization settings
 
 Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
