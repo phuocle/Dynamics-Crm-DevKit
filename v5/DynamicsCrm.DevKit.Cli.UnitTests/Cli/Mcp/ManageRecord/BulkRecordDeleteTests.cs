@@ -35,6 +35,7 @@ public sealed class BulkRecordDeleteTests
         var data = Success(await probe.Invoke(sequence: "999990", preview: preview, ask: UnexpectedConfirmation), expected);
         Assert.AreEqual(2, data.GetProperty("matched").GetInt32());
         Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
+        Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
         Assert.AreEqual("cascade_children", data.GetProperty("cascadeRelationships")[0].GetString());
         Assert.AreEqual("example.crm.dynamics.com", data.GetProperty("environmentHost").GetString());
         Assert.AreEqual(ConditionOperator.Equal, probe.Query!.Criteria.Conditions.Single().Operator);
@@ -65,6 +66,7 @@ public sealed class BulkRecordDeleteTests
             });
         var data = Success(result, "deleted");
         Assert.AreEqual(2, data.GetProperty("deleted").GetInt32());
+        Assert.IsFalse(data.GetProperty("confirmationRequired").GetBoolean());
         Assert.AreEqual(1, calls);
         Assert.AreEqual(LogicalOperator.And, probe.Query!.Criteria.FilterOperator);
         Assert.AreEqual(2, probe.Query.Criteria.Conditions.Count);
@@ -124,6 +126,46 @@ public sealed class BulkRecordDeleteTests
     }
 
     [TestMethod]
+    public async Task McpSessionWithoutElicitationReturnsUnsupportedStatusAndDoesNotDelete()
+    {
+        using var probe = new Probe();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var pipeName = Guid.NewGuid().ToString("N");
+        using var serverPipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var clientPipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(serverPipe.WaitForConnectionAsync(timeout.Token), clientPipe.ConnectAsync(timeout.Token));
+        await using var server = McpServer.Create(new StreamServerTransport(serverPipe, serverPipe), new McpServerOptions
+        {
+            Capabilities = new ServerCapabilities { Tools = new ToolsCapability() },
+            Handlers = new McpServerHandlers
+            {
+                CallToolHandler = async (context, token) => await BulkRecordDelete.RunAsync(probe.Connection, context.Server,
+                    "account", null, JsonSerializer.SerializeToElement(999990), JsonSerializer.SerializeToElement(false), token)
+            }
+        });
+        var serverRun = server.RunAsync(timeout.Token);
+        try
+        {
+            await using var client = await McpClient.CreateAsync(new StreamClientTransport(clientPipe, clientPipe), new McpClientOptions
+            {
+                Capabilities = new ClientCapabilities()
+            }, cancellationToken: timeout.Token);
+
+            var result = await client.CallToolAsync("manage_data", cancellationToken: timeout.Token);
+            var data = Success(result, "elicitation_unsupported");
+            Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
+            Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
+            StringAssert.Contains(Text(result), "not supported by the current MCP client");
+            Assert.IsNull(probe.Transaction);
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await serverRun; } catch (OperationCanceledException) { }
+        }
+    }
+
+    [TestMethod]
     [DataRow("decline", "true")]
     [DataRow("cancel", "true")]
     [DataRow("accept", "false")]
@@ -132,7 +174,9 @@ public sealed class BulkRecordDeleteTests
     public async Task DeclineCancelAndUnapprovedResponsesNeverWrite(string decision, string? approved)
     {
         using var probe = new Probe();
-        Success(await probe.Invoke(sequence: "1", preview: "false", ask: (_, _) => Respond(decision, approved)), "not_confirmed");
+        var data = Success(await probe.Invoke(sequence: "1", preview: "false", ask: (_, _) => Respond(decision, approved)), "declined");
+        Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
+        Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
         Assert.IsNull(probe.Transaction);
     }
 
@@ -140,8 +184,13 @@ public sealed class BulkRecordDeleteTests
     public async Task MissingOrBrokenConfirmationNeverWrites()
     {
         using var probe = new Probe();
-        Error(await probe.Invoke(sequence: "1", preview: "false"), "interactive MCP form");
-        Error(await probe.Invoke(sequence: "1", preview: "false", ask: (_, _) => throw new OperationCanceledException()), "did not complete");
+        var unsupported = Success(await probe.Invoke(sequence: "1", preview: "false"), "elicitation_unsupported");
+        Assert.IsTrue(unsupported.GetProperty("confirmationRequired").GetBoolean());
+        Assert.AreEqual(0, unsupported.GetProperty("deleted").GetInt32());
+        var unavailable = Success(await probe.Invoke(sequence: "1", preview: "false",
+            ask: (_, _) => throw new OperationCanceledException()), "elicitation_unavailable");
+        Assert.IsTrue(unavailable.GetProperty("confirmationRequired").GetBoolean());
+        Assert.AreEqual(0, unavailable.GetProperty("deleted").GetInt32());
         Assert.IsNull(probe.Transaction);
     }
 

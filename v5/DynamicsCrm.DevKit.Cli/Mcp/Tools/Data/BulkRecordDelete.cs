@@ -128,13 +128,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
 
                 var batches = rows.Chunk(batchSize).ToArray();
                 var parallelism = Math.Min(maxParallelism, batches.Length);
+                var confirmationGranted = false;
                 CallToolResult Report(string status, int deleted, string summary, BatchResult[]? batchResults = null)
                 {
                     var details = new
                     {
                         status, environment, environmentHost, entityName = logicalName, importSequenceNumber = sequence,
                         matched = rows.Length, deleted, records = rows.Select(row => new { id = row.Id, name = row.Name }).ToArray(),
-                        cascadeRelationships, confirmationRequired = rows.Length != 0 && status is ("preview" or "not_executed"),
+                        cascadeRelationships, confirmationRequired = rows.Length != 0 && !confirmationGranted,
                         batchSize, batchCount = batches.Length, parallelism, batches = batchResults
                     };
                     if (status == "partial")
@@ -149,7 +150,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 if (previewOnly)
                     return Report(isDryRun ? "not_executed" : "preview", 0,
                         $"Bulk delete matched {rows.Length} record(s) in '{logicalName}'. Dataverse cascade rules and delete plugins can affect related records. Execution requires interactive user confirmation.");
-                if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
+                if (askUser == null)
+                    return Report("elicitation_unsupported", 0,
+                        "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. Preview only; no records were deleted.");
+                if (string.IsNullOrWhiteSpace(environmentHost))
                     return McpToolResults.Error("Bulk delete requires an identifiable environment and interactive MCP form confirmation.", ConfirmationHint);
 
                 var filter = sequence is int batch ? $" Import sequence: {batch}." : "";
@@ -160,10 +164,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
                     "Confirm deletion of the listed records", cancellationToken).ConfigureAwait(false);
                 if (confirmation == ConfirmationDecision.Unavailable)
-                    return McpToolResults.Error("Interactive confirmation did not complete. No deletion was sent.", ConfirmationHint);
+                    return Report("elicitation_unavailable", 0,
+                        "MCP Elicitation confirmation could not be completed. Preview only; no records were deleted.");
                 if (confirmation != ConfirmationDecision.Accepted)
-                    return Report("not_confirmed", 0, "Bulk delete was not confirmed. No deletion was sent.");
+                    return Report("declined", 0, "The user declined or cancelled the bulk delete confirmation. No records were deleted.");
 
+                confirmationGranted = true;
                 cancellationToken.ThrowIfCancellationRequested();
                 var results = new BatchResult[batches.Length];
                 // Retain the result of requests already sent if this invocation is cancelled.
