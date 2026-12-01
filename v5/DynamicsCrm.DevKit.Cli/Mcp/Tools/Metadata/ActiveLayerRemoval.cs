@@ -59,10 +59,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
                     $"Permanently {removal}\nUnmanaged customizations will be discarded. Dataverse may merge layers for some component types.",
                     "confirmRemoveActiveLayer", "Confirm removal of the displayed unmanaged Active layer", cancellationToken).ConfigureAwait(false);
-                if (confirmation == ConfirmationDecision.Unavailable)
+                if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                     return McpToolResults.Error("Interactive confirmation did not complete. No removal request was sent.",
                         ConfirmationHint, Details("confirmation_unavailable"));
-                if (confirmation != ConfirmationDecision.Accepted)
+                if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return McpToolResults.Success("Active layer removal was not confirmed. No removal request was sent.", Details("not_confirmed"));
 
                 var currentRows = SolutionLayerInspector.ReadLayers(orgService, layerComponentName, objectId, cancellationToken, includeDetails: true);

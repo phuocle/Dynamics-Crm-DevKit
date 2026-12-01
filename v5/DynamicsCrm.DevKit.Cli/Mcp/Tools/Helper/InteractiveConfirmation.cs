@@ -1,6 +1,7 @@
 #nullable enable
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using ModelContextProtocol;
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
@@ -9,23 +10,34 @@ using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
-    internal enum ConfirmationDecision { Accepted, Declined, Unavailable }
+    internal enum ConfirmationDecision { Accepted, Declined, Cancelled, Unsupported, Unavailable }
+
+    internal sealed record ConfirmationOutcome(ConfirmationDecision Decision, object Diagnostic);
 
     internal static class InteractiveConfirmation
     {
         internal static Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? FormHandler(McpServer? server)
         {
             var capability = server?.ClientCapabilities?.Elicitation;
-            // Empty capability objects represent form-only clients in the original protocol.
-            return capability != null && (capability.Form != null || capability.Url == null)
+            return capability?.Form != null
                 ? async (request, token) => await server!.ElicitAsync(request, token).ConfigureAwait(false)
                 : null;
         }
 
-        internal static async Task<ConfirmationDecision> RequestAsync(
-            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> askUser, string message, string field,
+        internal static object UnsupportedDiagnostic(string capability = "form_missing") => new
+        {
+            clientCapability = capability,
+            rawOutcome = "not_called",
+            errorCode = (int?)null
+        };
+
+        internal static async Task<ConfirmationOutcome> RequestAsync(
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, string message, string field,
             string title, CancellationToken cancellationToken)
         {
+            if (askUser == null)
+                return new ConfirmationOutcome(ConfirmationDecision.Unsupported, UnsupportedDiagnostic());
+
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(2));
             var form = new ElicitRequestParams
@@ -43,14 +55,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             try
             {
                 var confirmation = await askUser(form, timeout.Token).ConfigureAwait(false);
-                return !timeout.IsCancellationRequested && confirmation?.Action == "accept" &&
-                    confirmation.Content?.TryGetValue(field, out var approved) == true && approved.ValueKind == JsonValueKind.True
-                    ? ConfirmationDecision.Accepted
-                    : ConfirmationDecision.Declined;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (timeout.IsCancellationRequested)
+                    return new ConfirmationOutcome(ConfirmationDecision.Unavailable, new
+                    {
+                        clientCapability = "form_advertised",
+                        rawOutcome = "timeout",
+                        errorCode = (int?)null
+                    });
+
+                var action = confirmation?.Action;
+                if (string.Equals(action, "accept", StringComparison.OrdinalIgnoreCase) &&
+                    confirmation?.Content?.TryGetValue(field, out var approved) == true && approved.ValueKind == JsonValueKind.True)
+                    return new ConfirmationOutcome(ConfirmationDecision.Accepted, new
+                    {
+                        clientCapability = "form_advertised", rawOutcome = "accept", errorCode = (int?)null
+                    });
+
+                if (string.Equals(action, "decline", StringComparison.OrdinalIgnoreCase))
+                    return new ConfirmationOutcome(ConfirmationDecision.Declined, new
+                    {
+                        clientCapability = "form_advertised", rawOutcome = action, errorCode = (int?)null
+                    });
+
+                if (string.Equals(action, "cancel", StringComparison.OrdinalIgnoreCase))
+                    return new ConfirmationOutcome(ConfirmationDecision.Cancelled, new
+                    {
+                        clientCapability = "form_advertised", rawOutcome = action, errorCode = (int?)null
+                    });
+
+                return new ConfirmationOutcome(ConfirmationDecision.Unavailable, new
+                {
+                    clientCapability = "form_advertised",
+                    rawOutcome = action ?? "empty_response",
+                    errorCode = (int?)null
+                });
             }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                return ConfirmationDecision.Unavailable;
+                var errorCode = ex is McpProtocolException protocolException ? Convert.ToInt32(protocolException.ErrorCode) : (int?)null;
+                var unsupported = ex is McpException or NotSupportedException or InvalidOperationException ||
+                    errorCode == -32601 || errorCode == -32600;
+                return new ConfirmationOutcome(unsupported ? ConfirmationDecision.Unsupported : ConfirmationDecision.Unavailable,
+                    new
+                    {
+                        clientCapability = "form_advertised",
+                        rawOutcome = "exception",
+                        errorType = ex.GetType().Name,
+                        errorCode,
+                        errorMessage = ex.Message
+                    });
             }
         }
     }

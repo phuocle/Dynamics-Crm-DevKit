@@ -8,6 +8,7 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
@@ -61,12 +62,35 @@ public sealed class BulkDeleteJobTests
         using var unsupportedProbe = new Probe();
         var unsupported = Success(await unsupportedProbe.Submit(), "elicitation_unsupported");
         Assert.IsTrue(unsupported.GetProperty("confirmationRequired").GetBoolean());
+        Assert.AreEqual("form_missing", unsupported.GetProperty("elicitationDetail").GetProperty("clientCapability").GetString());
         Assert.IsNull(unsupportedProbe.BulkRequest);
 
         using var declinedProbe = new Probe();
         var declined = Success(await declinedProbe.Submit(ask: (_, _) => Respond("decline", null)), "declined");
         Assert.IsTrue(declined.GetProperty("confirmationRequired").GetBoolean());
         Assert.IsNull(declinedProbe.BulkRequest);
+
+        using var cancelledProbe = new Probe();
+        var cancelled = Success(await cancelledProbe.Submit(ask: (_, _) => Respond("cancel", null)), "cancelled");
+        Assert.IsTrue(cancelled.GetProperty("confirmationRequired").GetBoolean());
+        Assert.AreEqual("cancel", cancelled.GetProperty("elicitationDetail").GetProperty("rawOutcome").GetString());
+        Assert.IsNull(cancelledProbe.BulkRequest);
+
+        using var missingMethodProbe = new Probe();
+        var missingMethod = Success(await missingMethodProbe.Submit(ask: (_, _) =>
+            throw new McpProtocolException("Elicitation method not found.", McpErrorCode.MethodNotFound)), "elicitation_unsupported");
+        Assert.AreEqual(-32601, missingMethod.GetProperty("elicitationDetail").GetProperty("errorCode").GetInt32());
+        Assert.IsNull(missingMethodProbe.BulkRequest);
+
+        using var notSupportedProbe = new Probe();
+        var notSupported = Success(await notSupportedProbe.Submit(ask: (_, _) => throw new NotSupportedException("Forms are unsupported.")), "elicitation_unsupported");
+        Assert.AreEqual(nameof(NotSupportedException), notSupported.GetProperty("elicitationDetail").GetProperty("errorType").GetString());
+        Assert.IsNull(notSupportedProbe.BulkRequest);
+
+        using var mcpExceptionProbe = new Probe();
+        var mcpException = Success(await mcpExceptionProbe.Submit(ask: (_, _) => throw new McpException("Elicitation is unavailable.")), "elicitation_unsupported");
+        Assert.AreEqual(nameof(McpException), mcpException.GetProperty("elicitationDetail").GetProperty("errorType").GetString());
+        Assert.IsNull(mcpExceptionProbe.BulkRequest);
 
         using var acceptedProbe = new Probe();
         var submitted = Success(await acceptedProbe.Submit(jobName: "Confirmed account cleanup", sendEmail: true,

@@ -82,7 +82,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 var (estimate, exceeded5000) = EstimateCount(orgService, logicalName, fetchXml);
                 if (askUser == null)
                     return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
-                        "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.");
+                        "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",
+                        InteractiveConfirmation.UnsupportedDiagnostic());
                 if (string.IsNullOrWhiteSpace(environmentHost))
                     return ConfirmationResult("confirmation_unavailable", logicalName, estimate, exceeded5000,
                         "The Dataverse environment host could not be identified for the confirmation request. No job was submitted.");
@@ -95,12 +96,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "Dataverse cascade rules and delete plug-ins may affect related records outside the table. This starts a server-side job; confirm only if you intend this deletion.";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, "confirmDeleteJob",
                     "Submit asynchronous bulk delete job", cancellationToken).ConfigureAwait(false);
-                if (confirmation == ConfirmationDecision.Unavailable)
+                if (confirmation.Decision == ConfirmationDecision.Unsupported)
+                    return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
+                        "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",
+                        confirmation.Diagnostic);
+                if (confirmation.Decision == ConfirmationDecision.Unavailable)
                     return ConfirmationResult("elicitation_unavailable", logicalName, estimate, exceeded5000,
-                        "MCP Elicitation confirmation could not be completed. No job was submitted.");
-                if (confirmation != ConfirmationDecision.Accepted)
+                        "MCP Elicitation confirmation could not be completed. No job was submitted.", confirmation.Diagnostic);
+                if (confirmation.Decision == ConfirmationDecision.Cancelled)
+                    return ConfirmationResult("cancelled", logicalName, estimate, exceeded5000,
+                        "The user cancelled the asynchronous bulk delete confirmation. No job was submitted.", confirmation.Diagnostic);
+                if (confirmation.Decision == ConfirmationDecision.Declined)
                     return ConfirmationResult("declined", logicalName, estimate, exceeded5000,
-                        "The user declined or cancelled the asynchronous bulk delete confirmation. No job was submitted.");
+                        "The user declined the asynchronous bulk delete confirmation. No job was submitted.", confirmation.Diagnostic);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var response = (BulkDeleteResponse)DataverseMutationExecutor.Execute(connection.Context, orgService, new BulkDeleteRequest
@@ -212,11 +220,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
         }
 
         private static CallToolResult ConfirmationResult(string status, string entityName, long? estimate,
-            bool exceeded5000, string message)
+            bool exceeded5000, string message, object? elicitationDetail = null)
             => McpToolResults.Success(message, new
             {
                 status, entityName, estimatedCount = estimate, countExceeded5000 = exceeded5000,
-                confirmationRequired = true, jobId = (Guid?)null
+                confirmationRequired = true, jobId = (Guid?)null, elicitationDetail
             });
 
         private static string ResolveJobName(string entityName, string? jobName)

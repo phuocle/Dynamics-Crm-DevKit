@@ -7,6 +7,7 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -101,7 +102,7 @@ public sealed class BulkRecordDeleteTests
             var received = 0;
             await using var client = await McpClient.CreateAsync(new StreamClientTransport(clientPipe, clientPipe), new McpClientOptions
             {
-                Capabilities = new ClientCapabilities { Elicitation = new ElicitationCapability() },
+                Capabilities = new ClientCapabilities { Elicitation = new ElicitationCapability { Form = new() } },
                 Handlers = new McpClientHandlers
                 {
                     ElicitationHandler = async (request, _) =>
@@ -155,6 +156,8 @@ public sealed class BulkRecordDeleteTests
             var data = Success(result, "elicitation_unsupported");
             Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
             Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
+            Assert.AreEqual("form_missing", data.GetProperty("elicitationDetail").GetProperty("clientCapability").GetString());
+            Assert.AreEqual("not_called", data.GetProperty("elicitationDetail").GetProperty("rawOutcome").GetString());
             StringAssert.Contains(Text(result), "not supported by the current MCP client");
             Assert.IsNull(probe.Transaction);
         }
@@ -166,17 +169,35 @@ public sealed class BulkRecordDeleteTests
     }
 
     [TestMethod]
-    [DataRow("decline", "true")]
-    [DataRow("cancel", "true")]
-    [DataRow("accept", "false")]
-    [DataRow("accept", "\"true\"")]
-    [DataRow("accept", null)]
-    public async Task DeclineCancelAndUnapprovedResponsesNeverWrite(string decision, string? approved)
+    [DataRow("decline", "true", "declined")]
+    [DataRow("cancel", "true", "cancelled")]
+    [DataRow("accept", "false", "elicitation_unavailable")]
+    [DataRow("accept", "\"true\"", "elicitation_unavailable")]
+    [DataRow("accept", null, "elicitation_unavailable")]
+    public async Task DeclineCancelAndUnapprovedResponsesNeverWrite(string decision, string? approved, string expectedStatus)
     {
         using var probe = new Probe();
-        var data = Success(await probe.Invoke(sequence: "1", preview: "false", ask: (_, _) => Respond(decision, approved)), "declined");
+        var result = await probe.Invoke(sequence: "1", preview: "false", ask: (_, _) => Respond(decision, approved));
+        var data = Success(result, expectedStatus);
         Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
         Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
+        Assert.AreEqual(decision, data.GetProperty("elicitationDetail").GetProperty("rawOutcome").GetString());
+        Assert.IsNull(probe.Transaction);
+    }
+
+    [TestMethod]
+    public async Task MethodNotFoundElicitationErrorIsUnsupportedAndRetainsDiagnostic()
+    {
+        using var probe = new Probe();
+        var result = await probe.Invoke(sequence: "1", preview: "false",
+            ask: (_, _) => throw new McpProtocolException("Elicitation method not found.", McpErrorCode.MethodNotFound));
+        var data = Success(result, "elicitation_unsupported");
+
+        Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
+        Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
+        Assert.AreEqual("form_advertised", data.GetProperty("elicitationDetail").GetProperty("clientCapability").GetString());
+        Assert.AreEqual("exception", data.GetProperty("elicitationDetail").GetProperty("rawOutcome").GetString());
+        Assert.AreEqual(-32601, data.GetProperty("elicitationDetail").GetProperty("errorCode").GetInt32());
         Assert.IsNull(probe.Transaction);
     }
 
