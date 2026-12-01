@@ -14,12 +14,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
     internal static class OrganizationSettings
     {
         private static readonly Setting Audit = new("is_audit_enabled", "isauditenabled", "Organization auditing");
+        private static readonly Setting DuplicateDetection = new("is_duplicate_detection_enabled", "isduplicatedetectionenabled", "Duplicate detection");
 
         private static readonly Setting[] Settings =
         [
             Audit,
             new("is_user_access_audit_enabled", "isuseraccessauditenabled", "User access auditing", RequiresEnabled: Audit),
             new("quick_find_record_limit_enabled", "quickfindrecordlimitenabled", "Quick Find record limit"),
+            new("is_auto_save_enabled", "isautosaveenabled", "AutoSave for model-driven forms"),
+            new("modern_advanced_find_enabled", "modernadvancedfindfiltering", "Modern Advanced Find"),
+            new("allow_users_hiding_system_views", "allowusershidingsystemviews", "Allow users to hide System Views"),
+            DuplicateDetection,
+            new("duplicate_detection_on_create_update", "isduplicatedetectionenabledforonlinecreateupdate",
+                "Duplicate detection during online create/update", RequiresEnabled: DuplicateDetection),
+            new("max_records_for_export_to_excel", "maxrecordsforexporttoexcel", "Maximum rows for Excel export",
+                SettingType.Integer, Min: 0, Max: int.MaxValue, Unit: "rows"),
             new("plugin_trace_log", "plugintracelogsetting", "Plug-in Trace Log", SettingType.Choice,
                 Choices: [new("off", 0), new("exception", 1), new("all", 2)]),
             new("max_upload_file_size_bytes", "maxuploadfilesize", "Maximum attachment upload size", SettingType.Integer,
@@ -29,6 +38,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
             JsonElement? value, bool dryRun, CancellationToken cancellationToken)
         {
+            if (string.Equals(target?.Trim(), "form_fill_assistance", StringComparison.OrdinalIgnoreCase))
+                return FormFillAssistance.Run(connection, action, value, dryRun, cancellationToken);
             var setting = Settings.FirstOrDefault(item => string.Equals(item.Name, target?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (action != "list" && setting == null)
                 return McpToolResults.Error(string.IsNullOrWhiteSpace(target) ? "target is required for org_setting detail or set."
@@ -57,15 +68,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 if (action != "set")
                 {
                     var selected = action == "list" ? Settings : [setting!];
-                    return McpToolResults.Success($"Read {selected.Length} organization setting(s).", new
+                    return McpToolResults.Success($"Read {selected.Length + (action == "list" ? 1 : 0)} organization setting(s).", new
                     {
                         action, status = "success", organizationId, env = connection.EnvFolderName,
-                        settings = selected.Select(item => new
+                        settings = selected.Select(item => (object)new
                         {
                             name = item.Name, label = item.Label, type = item.Type.ToString().ToLowerInvariant(),
                             value = ReadValue(item, organization), allowedValues = item.Choices?.Select(choice => choice.Name).ToArray(),
                             min = item.Min, max = item.Max, unit = item.Unit, requiresEnabled = item.RequiresEnabled?.Name
-                        }).ToArray()
+                        }).Concat(action == "list" ? new[] { FormFillAssistance.CatalogEntry } : Array.Empty<object>()).ToArray()
                     });
                 }
 

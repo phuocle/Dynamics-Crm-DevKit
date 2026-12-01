@@ -111,10 +111,25 @@ Use `resource='org_setting'`. Call `list` without a target to read the supported
 | `is_audit_enabled` | Boolean. Controls environment auditing. |
 | `is_user_access_audit_enabled` | Boolean. Enabling requires environment auditing to be enabled. |
 | `quick_find_record_limit_enabled` | Boolean. Controls the Quick Find record limit. |
+| `is_auto_save_enabled` | Boolean. AutoSave for model-driven forms. |
+| `modern_advanced_find_enabled` | Boolean. Modern Advanced Find experience. |
+| `allow_users_hiding_system_views` | Boolean. Allow users to hide System Views in their view selector. |
+| `is_duplicate_detection_enabled` | Boolean. Environment duplicate detection switch. |
+| `duplicate_detection_on_create_update` | Boolean. Online create/update duplicate detection. Enabling requires environment duplicate detection. Published rules and table-level configuration also apply. |
+| `max_records_for_export_to_excel` | Integer from 0 to 2147483647, matching Organization metadata. Other export service limits also apply. |
 | `plugin_trace_log` | String. `"off"`, `"exception"`, or `"all"`. |
 | `max_upload_file_size_bytes` | Integer from 1 to 131072000, in bytes. Applies to attachment and note uploads. |
+| `form_fill_assistance` | String. `"on"`, `"off"`, or `"default"`. Environment overrides for automatic suggestions, smart paste, file upload and toolbar. |
 
-`set` defaults to dry-run and shows the previous and requested values. Live updates require System Administrator and `dry_run:false`. Server dry-run still takes precedence. Each call updates one setting and verifies it by reading the organization row again. Setting the same value returns `no_changes`.
+`set` defaults to dry-run and shows the previous and requested values. Live updates require System Administrator and `dry_run:false`. Server dry-run still takes precedence. Organization-column targets update one column and read the organization row again. Setting the same value returns `no_changes`.
+
+Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), On (1) and Off (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
+
+```json
+{"resource":"org_setting","action":"set","target":"form_fill_assistance","payload":{"value":"off","dry_run":true}}
+```
+
+Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Form fill assistance uses the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respects [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
 
 ## Remove an unmanaged Active layer
 
