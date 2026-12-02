@@ -36,7 +36,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'component_layers': list the solution layers for one component from top to base and identify the unmanaged Active layer\n" +
             "- 'custom_controls': discover installed field or dataset PCF controls and manifest properties\n" +
             "- 'dependencies': inspect solution component dependencies (for_delete, dependent, required)\n\n" +
-            "Read docs://schema_tools_guide for schema rules before modifying metadata.")]
+            "Read docs://schema_tools_guide (sections: dependencies, component_layers, table, column) for schema rules before modifying metadata.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("'tables' (default), 'solution_components', 'component_layers', 'custom_controls', or 'dependencies'.")] string? resource = "tables",
             [Description("tables: entity logical/display name (empty = list). solution_components: required solution unique/display name. custom_controls: optional PCF name filter.")] string? name = null,
