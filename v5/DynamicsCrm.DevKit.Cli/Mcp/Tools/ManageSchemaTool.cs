@@ -1,6 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
@@ -55,61 +56,90 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "add_options", "update_options", "remove_options", "option_colors"
         ];
 
+        private static readonly string[] TableCapabilityKeys =
+        [
+            "has_notes", "has_activities", "has_feedback", "change_tracking",
+            "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled", "dry_run"
+        ];
+
+        private static readonly string[] KeyPayloadKeys =
+        [
+            "display_name", "schema_name", "logical_name", "key_attributes", "dry_run"
+        ];
+
         [McpServerTool(
             Name = "manage_schema",
-            Title = "Manage Dataverse tables, columns, relationships, and global choices",
+            Title = "Manage Dataverse tables, columns, relationships, alternate keys, and global choices",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Create or update Dataverse schema metadata: tables, columns (including lookups, choices, autonumbers, alternate keys, Power Fx/Calculated/Rollup formulas), 1:N/N:N/polymorphic relationships, and global choices.\n\n" +
+            "Create or update Dataverse schema metadata: tables, columns (including lookups, choices, autonumbers, alternate keys, Power Fx/Calculated/Rollup formulas), 1:N/N:N/polymorphic relationships, composite alternate keys, and global choices.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'table': upsert (default — auto-detects create vs update by logical_name), create, or update\n" +
+            "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; dry_run default true + MCP Elicitation)\n" +
             "- 'column': upsert (default — auto-detects create vs update), create, or update\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
+            "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete (dry_run default true) | reactivate\n" +
             "- 'choice': list | detail | create | update\n\n" +
             "(Table and column deletion are intentionally unsupported — remove dependencies first and delete in Power Apps Maker Portal.)\n\n" +
             "Read docs://schema_tools_guide for full payload properties. Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'table', 'column', 'relationship', or 'choice'.")] string? resource = null,
-            [Description("Action: table/column='upsert' (default)|'create'|'update'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; choice='list'|'detail'|'create'|'update'.")] string? action = null,
-            [Description("Table Display or logical name (required for column; optional for table/relationship polymorphic).")] string? entity_name = null,
-            [Description("Target name: table logical_name, column logical_name, relationship_name, or global choice optionset_name. (For column/table update only; for create, pass payload.schema_name / payload.logical_name.)")] string? name = null,
+            [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
+            [Description("Action: table='upsert' (default)|'create'|'update'|'enable_capabilities'; column='upsert' (default)|'create'|'update'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'reactivate'; choice='list'|'detail'|'create'|'update'.")] string? action = null,
+            [Description("Table Display or logical name (required for column and key; optional for table/relationship polymorphic).")] string? entity_name = null,
+            [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
             [Description("Resource-specific metadata properties JSON object. Read docs://schema_tools_guide for all keys.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'table', 'column', 'relationship', 'choice'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("table" or "column" or "relationship" or "choice"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'table', 'column', 'relationship', 'choice'."));
+            if (normalizedResource is not ("table" or "column" or "relationship" or "key" or "choice"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'."));
 
+            var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
             var p = McpPayload.From(payload);
             var allowedKeys = normalizedResource switch
             {
+                "table" when normalizedAction == "enable_capabilities" => TableCapabilityKeys,
                 "table" => TableKeys,
                 "column" => ColumnKeys,
                 "relationship" => RelationshipKeys,
+                "key" => KeyPayloadKeys,
                 _ => ChoiceKeys
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide");
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
+            if (normalizedResource == "table" && normalizedAction == "enable_capabilities")
+            {
+                var tableName = !string.IsNullOrWhiteSpace(entity_name) ? entity_name : name;
+                return McpToolInvocation.InvokeAsync(connections, env, conn => TableCapabilitiesOperation.RunAsync(
+                    conn, tableName, solution_name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "key")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    ManageEntityKeyTool.Run(conn, normalizedAction, entity_name, name, solution_name, p, cancellationToken)), cancellationToken);
+            }
+
             if (normalizedResource is "table" or "column" &&
                 !string.IsNullOrEmpty(normalizedAction) &&
                 normalizedAction is not ("upsert" or "create" or "update"))
             {
                 return Task.FromResult(Error(
                     $"Invalid action '{action?.Trim()}' for resource '{normalizedResource}'.",
-                    "Valid values: 'upsert' (default), 'create', or 'update'."));
+                    normalizedResource == "table"
+                        ? "Valid values: 'upsert' (default), 'create', 'update', or 'enable_capabilities'."
+                        : "Valid values: 'upsert' (default), 'create', or 'update'."));
             }
 
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
