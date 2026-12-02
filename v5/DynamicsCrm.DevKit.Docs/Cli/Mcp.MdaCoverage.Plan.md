@@ -24,9 +24,9 @@
 - **Baseline ban đầu (trước Đợt 1):** `72.8%` trên 60 hạng mục (`43.70/60`), `76.7%` bề mặt API (`43.70/57`), `~90.5%` Core MDA.
 - **Sau Đợt 1 (`WU-01` → `WU-03` + Form A&B + `read_instruction` 1B) [DONE ✅]:** `76.4%` (`45.85/60`), `80.4%` bề mặt API, `~95.5%` Core MDA.
 - **Hiện tại — Sau Đợt 2 (`WU-04` → `WU-06`) [DONE ✅ · Pending: 0]:**
-  - **83.8%** trên toàn bộ 60 hạng mục (`50.30/60`, **42/60** hạng mục đạt 100%, tăng từ 32).
-  - **88.2%** trên bề mặt API Microsoft hỗ trợ (`50.30/57`).
-  - **~98.5%** Core MDA truyền thống (riêng Trụ cột Forms/Views/Charts/Dashboards đạt **99.6% — 12.95/13**!).
+  - **85.5%** trên toàn bộ 60 hạng mục (`51.30/60`, **43/60** hạng mục đạt 100%, tăng từ 32).
+  - **90.0%** trên bề mặt API Microsoft hỗ trợ (`51.30/57` — chính thức chạm mốc **90%**!).
+  - **~98.5%** Core MDA truyền thống (riêng Trụ cột Forms/Views/Charts/Dashboards đạt **99.6% — 12.95/13**, Trụ cột App/SiteMap/Pages đạt **91.9%**!).
   - **~97%+** trên phạm vi thực dụng đã chốt qua `/grill-me` (giữ nguyên đúng **14 Router Tools**!).
 
 ---
@@ -217,6 +217,16 @@ Khám phá Custom Pages / Generative Pages (`canvasapp`) và gắn chúng cùng 
 3. Validate FormXML bằng `FormXml.xsd`, backup vào `.devkit/{envId}/dashboard/`, publish qua `PublishXmlRequest` (`<dashboards>`).
 4. Cập nhật `ManageUiTool.cs`, `instructions_for_formxml.md` (gỡ phần System Dashboards, trỏ sang hướng dẫn mới/mục Dashboard trong `schema_tools_guide.md` hoặc `instructions_for_manage_dashboard.md` — nếu thêm resource mới thì cập nhật `InstructionResources.cs`, `ReadInstructionTool.cs`, `McpServerHost.ToolResourceMap`).
 5. Unit Tests: `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDashboard/ManageDashboardToolTests.cs` + cập nhật các test `form_type=0` cũ.
+
+---
+
+## 3B. ĐỢT 3 (Themes & Personal View 100%) — **[DONE ✅]**
+
+### WU-07 — MDA Themes & Modern App Header Branding (Mục `#17`) — **[DONE ✅]**
+- `manage_ui(resource='theme')`: Modern Theme (`apply_modern` → `<CustomTheme>` / `<AppHeaderColors>` XML WebResource + `SaveSettingValueRequest` + Publish) và Classic Theme (`list|detail|clone|update|publish|delete` với MCP Elicitation).
+
+### WU-08 — Personal View `create`/`delete` (MCP Elicitation) & View `copy` (Mục `#25`) — **[DONE ✅]**
+- `manage_ui(resource='view')`: hỗ trợ `is_personal_view=true` cho `create` và `delete` (bắt buộc MCP Elicitation), và `action='copy'` (Save As cho cả System & Personal Views) → đưa **Trụ cột C đạt tròn 100% (13/13)**, **Bề mặt API đạt 91.0%**, **7,554/7,554 CLI UnitTests PASS**!
 
 ---
 
