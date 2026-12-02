@@ -714,4 +714,85 @@ public sealed class ManageRecordExtraCoverageTests
         Assert.IsTrue(tool.manage_record(action: "associate", entity_name: "account", record_id: accountId, related_entity_name: "contact", related_record_id: "", relationship_name: "rel").GetText().Contains("related_record_id is required"));
         Assert.IsTrue(tool.manage_record(action: "associate", entity_name: "account", record_id: accountId, related_entity_name: "contact", related_record_id: accountId, relationship_name: "").GetText().Contains("relationship_name is required"));
     }
+
+    [TestMethod]
+    public void ManageRecord_BypassCustomLogic_LiveMutations_AttachBypassParameter()
+    {
+        StubSystemAdministrator(isAdmin: true);
+        var tool = CreateTool(dryRun: false);
+        var recordId = Guid.NewGuid().ToString("D");
+        var relatedId = Guid.NewGuid().ToString("D");
+
+        var create = tool.manage_record(action: "create", entity_name: "account", fields_json: "{\"name\":\"Bypassed\"}", bypass_custom_logic: true);
+        Assert.IsFalse(create.IsError == true, create.GetText());
+        Assert.IsTrue(create.StructuredContent!.Value.GetProperty("bypassCustomLogic").GetBoolean());
+        var createReq = _requests.OfType<CreateRequest>().Single();
+        Assert.AreEqual("CustomSync,CustomAsync", createReq.Parameters["BypassBusinessLogicExecution"]);
+
+        var update = tool.manage_record(action: "update", entity_name: "account", record_id: recordId, fields_json: "{\"name\":\"Updated\"}", bypass_custom_logic: true);
+        Assert.IsFalse(update.IsError == true, update.GetText());
+        Assert.IsTrue(update.StructuredContent!.Value.GetProperty("bypassCustomLogic").GetBoolean());
+        var updateReq = _requests.OfType<UpdateRequest>().Single();
+        Assert.AreEqual("CustomSync,CustomAsync", updateReq.Parameters["BypassBusinessLogicExecution"]);
+
+        var delete = tool.manage_record(action: "delete", entity_name: "account", record_id: recordId, bypass_custom_logic: true);
+        Assert.IsFalse(delete.IsError == true, delete.GetText());
+        Assert.IsTrue(delete.StructuredContent!.Value.GetProperty("bypassCustomLogic").GetBoolean());
+        var deleteReq = _requests.OfType<DeleteRequest>().Single();
+        Assert.AreEqual("CustomSync,CustomAsync", deleteReq.Parameters["BypassBusinessLogicExecution"]);
+        Assert.AreEqual(Guid.Parse(recordId), deleteReq.Target.Id);
+
+        var assoc = tool.manage_record(action: "associate", entity_name: "account", record_id: recordId,
+            related_entity_name: "contact", related_record_id: relatedId, relationship_name: "account_contacts", bypass_custom_logic: true);
+        Assert.IsFalse(assoc.IsError == true, assoc.GetText());
+        var assocReq = _requests.OfType<AssociateRequest>().Single();
+        Assert.AreEqual("CustomSync,CustomAsync", assocReq.Parameters["BypassBusinessLogicExecution"]);
+
+        var disassoc = tool.manage_record(action: "disassociate", entity_name: "account", record_id: recordId,
+            related_entity_name: "contact", related_record_id: relatedId, relationship_name: "account_contacts", bypass_custom_logic: true);
+        Assert.IsFalse(disassoc.IsError == true, disassoc.GetText());
+        var disassocReq = _requests.OfType<DisassociateRequest>().Single();
+        Assert.AreEqual("CustomSync,CustomAsync", disassocReq.Parameters["BypassBusinessLogicExecution"]);
+    }
+
+    [TestMethod]
+    public void ManageRecord_BypassCustomLogic_RejectsNonAdminAndUnsupportedActions_AndPreviewsDryRun()
+    {
+        var tool = CreateTool(dryRun: true);
+        var recordId = Guid.NewGuid().ToString("D");
+
+        var readRejected = tool.manage_record(action: "read", entity_name: "account", record_id: recordId, bypass_custom_logic: true);
+        Assert.IsTrue(readRejected.IsError == true);
+        StringAssert.Contains(readRejected.GetText(), "supported only for record mutations");
+
+        StubSystemAdministrator(isAdmin: false);
+        var nonAdmin = tool.manage_record(action: "delete", entity_name: "account", record_id: recordId, bypass_custom_logic: true);
+        Assert.IsTrue(nonAdmin.IsError == true);
+        StringAssert.Contains(nonAdmin.GetText(), "System Administrator");
+
+        StubSystemAdministrator(isAdmin: true);
+        var dryDelete = tool.manage_record(action: "delete", entity_name: "account", record_id: recordId, bypass_custom_logic: true);
+        Assert.IsFalse(dryDelete.IsError == true, dryDelete.GetText());
+        StringAssert.Contains(dryDelete.GetText(), "bypassCustomLogic=true");
+        Assert.IsTrue(dryDelete.StructuredContent!.Value.GetProperty("bypassCustomLogic").GetBoolean());
+        Assert.IsEmpty(_requests.OfType<DeleteRequest>().ToList());
+    }
+
+    private void StubSystemAdministrator(bool isAdmin)
+    {
+        var baseExecute = _fake.OnExecute!;
+        _fake.OnExecute = request => request is WhoAmIRequest
+            ? new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } }
+            : baseExecute(request);
+        _fake.OnRetrieveMultiple = query =>
+        {
+            if (query is FetchExpression)
+            {
+                return isAdmin
+                    ? new EntityCollection(new[] { new Entity("role") { ["name"] = "System Administrator" } })
+                    : new EntityCollection();
+            }
+            return new EntityCollection();
+        };
+    }
 }

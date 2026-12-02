@@ -173,17 +173,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // Administrator role by default. Re-query role membership (no cache)
                 // and reject early so we never build the request only to have the
                 // server reject it. bypass=false needs no check.
-                if (bypass_custom_logic && !RoleGateHelper.IsSystemAdministrator(_serviceClient))
-                {
-                    var haveRoles = RoleGateHelper.GetCurrentRoleNames(_serviceClient);
-                    var haveList = haveRoles.Count > 0
-                        ? string.Join(", ", haveRoles)
-                        : "(no roles assigned)";
-                    var requiredRoleName = DynamicsCrm.DevKit.Shared.Const.SystemAdministratorRoleName;
-                    return Error(
-                        $"bypass_custom_logic=true requires the '{requiredRoleName}' role (prvBypassCustomBusinessLogic privilege). The calling user does not have it.",
-                        $"Ask a System Administrator to assign the '{requiredRoleName}' role to your user, then retry with bypass_custom_logic=true. Current roles on the calling user: {haveList}.");
-                }
+                if (bypass_custom_logic && RoleGateHelper.EnsureBypassCustomLogicAllowed(_serviceClient) is { } gateError)
+                    return gateError;
 
                 var entityResult = DisplayNameFirstResolver.ResolveEntity(_serviceClient, entity_name.Trim(), toolName);
                 if (!entityResult.IsSuccess)

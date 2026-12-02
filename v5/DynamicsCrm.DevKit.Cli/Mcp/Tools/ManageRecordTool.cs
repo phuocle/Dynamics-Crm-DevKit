@@ -19,6 +19,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class ManageRecordTool : McpToolBase
     {
         private const string SupportedActions = "'create', 'read', 'update', 'delete', 'associate', 'disassociate', 'add_to_solution', 'remove_from_solution', 'list_solutions', 'add_solution_component'";
+        private const string BypassBusinessLogicValue = "CustomSync,CustomAsync";
 
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
@@ -69,12 +70,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default,
             [Description("Unmanaged solution display or unique name. Required for add_to_solution, remove_from_solution, and add_solution_component. Optional when creating a supported component record.")] string solution_name = null,
-            [Description("Required for add_solution_component only. Component type name (e.g., 'workflow', 'connectionreference', or 'role') or integer ID as returned by inspect_metadata(resource='solution_components').")] JsonElement? component_type = null)
+            [Description("Required for add_solution_component only. Component type name (e.g., 'workflow', 'connectionreference', or 'role') or integer ID as returned by inspect_metadata(resource='solution_components').")] JsonElement? component_type = null,
+            [Description("Bypass custom sync+async plugins/workflows (BypassBusinessLogicExecution=CustomSync,CustomAsync) for create, update, delete, associate, and disassociate. Default false. Requires System Administrator role.")] bool bypass_custom_logic = false)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageRecordTool(conn.OrgService, conn.Options, conn.Context);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_record(action, entity_name, record_id, fields_json, columns, related_entity_name, related_record_id, relationship_name, solution_name, component_type));
+                return System.Threading.Tasks.Task.FromResult(worker.manage_record(action, entity_name, record_id, fields_json, columns, related_entity_name, related_record_id, relationship_name, solution_name, component_type, bypass_custom_logic));
             }, cancellationToken);
         }
 
@@ -88,7 +90,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Related Record GUID for associate/disassociate.")] string related_record_id = "",
             [Description("N:N Relationship Name for associate/disassociate.")] string relationship_name = "",
             string solution_name = null,
-            JsonElement? component_type = null)
+            JsonElement? component_type = null,
+            bool bypass_custom_logic = false)
         {
             try
             {
@@ -96,6 +99,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"action is required. Valid values: {SupportedActions}.", $"Provide one of: {SupportedActions}.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
+                if (bypass_custom_logic && normalizedAction is not ("create" or "update" or "delete" or "associate" or "disassociate"))
+                    return Error("bypass_custom_logic is supported only for record mutations: 'create', 'update', 'delete', 'associate', and 'disassociate'.");
                 if (normalizedAction == "add_solution_component")
                     return HandleAddSolutionComponent(record_id, solution_name, component_type);
 
@@ -139,6 +144,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (normalizedAction == "create" && !string.IsNullOrWhiteSpace(record_id))
                     return Error("record_id must be empty for 'create'. Use 'update' to modify an existing record.", "Omit record_id when creating a new record.");
 
+                if (bypass_custom_logic && RoleGateHelper.EnsureBypassCustomLogicAllowed(_orgService) is { } gateError)
+                    return gateError;
+
                 var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entity_name.Trim(), "manage_data(resource='record')");
                 if (!entityResult.IsSuccess)
                     return Error(entityResult.Error, "Use inspect_metadata(resource='tables') to discover valid entity logical/display names.");
@@ -147,12 +155,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 return normalizedAction switch
                 {
-                    "create" => HandleCreate(entityName, fields_json, solution_name),
+                    "create" => HandleCreate(entityName, fields_json, solution_name, bypass_custom_logic),
                     "read" => HandleRead(entityName, record_id, columns),
-                    "update" => HandleUpdate(entityName, record_id, fields_json),
-                    "delete" => HandleDelete(entityName, record_id),
-                    "associate" => HandleAssociate(entityName, record_id, related_entity_name, related_record_id, relationship_name),
-                    "disassociate" => HandleDisassociate(entityName, record_id, related_entity_name, related_record_id, relationship_name),
+                    "update" => HandleUpdate(entityName, record_id, fields_json, bypass_custom_logic),
+                    "delete" => HandleDelete(entityName, record_id, bypass_custom_logic),
+                    "associate" => HandleAssociate(entityName, record_id, related_entity_name, related_record_id, relationship_name, bypass_custom_logic),
+                    "disassociate" => HandleDisassociate(entityName, record_id, related_entity_name, related_record_id, relationship_name, bypass_custom_logic),
                     "add_to_solution" or "remove_from_solution" or "list_solutions" => HandleSolutionMembership(normalizedAction, entityName, Guid.Parse(record_id.Trim()), solution_name),
                     _ => Error($"Invalid action '{action}'. Valid values: {SupportedActions}.", $"Provide one of: {SupportedActions}.")
                 };
@@ -181,7 +189,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private CallToolResult HandleCreate(string entityName, string fieldsJson, string solutionName)
+        private CallToolResult HandleCreate(string entityName, string fieldsJson, string solutionName, bool bypassCustomLogic = false)
         {
             var fieldCount = CountFields(fieldsJson);
             string solutionUniqueName = null;
@@ -195,26 +203,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var solutionText = solutionUniqueName == null ? "" : $" in solution '{solutionUniqueName}'";
+            var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)
-                return DryRun($"Would CREATE a '{entityName}' record with {fieldCount} field(s){solutionText}.", new CrudResult
+                return DryRun($"Would CREATE a '{entityName}' record with {fieldCount} field(s){solutionText}{bypassText}.", new CrudResult
                 {
                     Action = "create",
                     Entity = entityName,
                     Status = "not_executed",
-                    FieldsUpdated = fieldCount
+                    FieldsUpdated = fieldCount,
+                    BypassCustomLogic = bypassCustomLogic ? true : null
                 });
 
             var entity = EntityParserHelper.ParseFieldsToEntity(_orgService, entityName, fieldsJson);
             Guid newId;
-            if (solutionUniqueName == null)
+            if (solutionUniqueName == null && !bypassCustomLogic)
             {
                 newId = DataverseMutationExecutor.Create(_context, _orgService, entity);
             }
             else
             {
                 var request = new CreateRequest { Target = entity };
-                SolutionComponentCreateHelper.ApplySolutionUniqueName(request, solutionUniqueName);
+                if (solutionUniqueName != null)
+                    SolutionComponentCreateHelper.ApplySolutionUniqueName(request, solutionUniqueName);
+                ApplyBypass(request, bypassCustomLogic);
                 newId = ((CreateResponse)DataverseMutationExecutor.Execute(_context, _orgService, request)).id;
             }
 
@@ -225,9 +237,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Entity = entityName,
                 Id = newId.ToString(),
                 Status = "created",
-                FieldsUpdated = fieldCount
+                FieldsUpdated = fieldCount,
+                BypassCustomLogic = bypassCustomLogic ? true : null
             };
-            return Success($"Created {entityName} {newId} ({fieldCount} field(s)){solutionText}", structured);
+            return Success($"Created {entityName} {newId} ({fieldCount} field(s)){solutionText}{bypassText}", structured);
         }
 
         private CallToolResult HandleAddSolutionComponent(string recordId, string solutionName, JsonElement? typeInput)
@@ -455,23 +468,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success(text, structured);
         }
 
-        private CallToolResult HandleUpdate(string entityName, string recordId, string fieldsJson)
+        private CallToolResult HandleUpdate(string entityName, string recordId, string fieldsJson, bool bypassCustomLogic = false)
         {
             var id = Guid.Parse(recordId.Trim());
             var fieldCount = CountFields(fieldsJson);
+            var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)
-                return DryRun($"Would UPDATE '{entityName}' record {id} with {fieldCount} field(s).", new CrudResult
+                return DryRun($"Would UPDATE '{entityName}' record {id} with {fieldCount} field(s){bypassText}.", new CrudResult
                 {
                     Action = "update",
                     Entity = entityName,
                     Id = id.ToString(),
                     Status = "not_executed",
-                    FieldsUpdated = fieldCount
+                    FieldsUpdated = fieldCount,
+                    BypassCustomLogic = bypassCustomLogic ? true : null
                 });
 
             var entity = EntityParserHelper.ParseFieldsToEntity(_orgService, entityName, fieldsJson, id);
-            DataverseMutationExecutor.Update(_context, _orgService, entity);
+            if (!bypassCustomLogic)
+            {
+                DataverseMutationExecutor.Update(_context, _orgService, entity);
+            }
+            else
+            {
+                var request = new UpdateRequest { Target = entity };
+                ApplyBypass(request, true);
+                DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
 
             var structured = new CrudResult
             {
@@ -479,31 +503,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Entity = entityName,
                 Id = id.ToString(),
                 Status = "updated",
-                FieldsUpdated = fieldCount
+                FieldsUpdated = fieldCount,
+                BypassCustomLogic = bypassCustomLogic ? true : null
             };
-            return Success($"Updated {entityName} {id} ({fieldCount} field(s))", structured);
+            return Success($"Updated {entityName} {id} ({fieldCount} field(s)){bypassText}", structured);
         }
 
-        private CallToolResult HandleDelete(string entityName, string recordId)
+        private CallToolResult HandleDelete(string entityName, string recordId, bool bypassCustomLogic = false)
         {
             var id = Guid.Parse(recordId.Trim());
+            var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)
-                return DryRun($"Would DELETE '{entityName}' record {id}.", new CrudResult
+                return DryRun($"Would DELETE '{entityName}' record {id}{bypassText}.", new CrudResult
                 {
                     Action = "delete",
                     Entity = entityName,
                     Id = id.ToString(),
-                    Status = "not_executed"
+                    Status = "not_executed",
+                    BypassCustomLogic = bypassCustomLogic ? true : null
                 });
 
-            DataverseMutationExecutor.Delete(_context, _orgService, entityName, id);
+            if (!bypassCustomLogic)
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, entityName, id);
+            }
+            else
+            {
+                var request = new DeleteRequest { Target = new EntityReference(entityName, id) };
+                ApplyBypass(request, true);
+                DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
 
-            var structured = new CrudResult { Action = "delete", Entity = entityName, Id = id.ToString(), Status = "deleted" };
-            return Success($"Deleted {entityName} {id}", structured);
+            var structured = new CrudResult
+            {
+                Action = "delete",
+                Entity = entityName,
+                Id = id.ToString(),
+                Status = "deleted",
+                BypassCustomLogic = bypassCustomLogic ? true : null
+            };
+            return Success($"Deleted {entityName} {id}{bypassText}", structured);
         }
 
-        private CallToolResult HandleAssociate(string entityName, string recordId, string relatedEntityName, string relatedRecordId, string relationshipName)
+        private CallToolResult HandleAssociate(string entityName, string recordId, string relatedEntityName, string relatedRecordId, string relationshipName, bool bypassCustomLogic = false)
         {
             var id1 = Guid.Parse(recordId.Trim());
             var id2 = Guid.Parse(relatedRecordId.Trim());
@@ -512,25 +555,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!relatedEntityResult.IsSuccess)
                 return Error(relatedEntityResult.Error, "Use inspect_metadata(resource='tables') to discover valid related entity names.");
             var resolvedRelatedEntity = relatedEntityResult.Value.LogicalName;
+            var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)
-                return DryRun($"Would ASSOCIATE {entityName}({id1}) with {resolvedRelatedEntity}({id2}) via {relationshipName}.", new CrudResult
+                return DryRun($"Would ASSOCIATE {entityName}({id1}) with {resolvedRelatedEntity}({id2}) via {relationshipName}{bypassText}.", new CrudResult
                 {
                     Action = "associate",
                     Entity = entityName,
                     Id = id1.ToString(),
-                    Status = "not_executed"
+                    Status = "not_executed",
+                    BypassCustomLogic = bypassCustomLogic ? true : null
                 });
 
             var relationship = new Relationship(relationshipName.Trim());
             var relatedEntities = new EntityReferenceCollection { new EntityReference(resolvedRelatedEntity, id2) };
-            DataverseMutationExecutor.Associate(_context, _orgService, entityName, id1, relationship, relatedEntities);
+            if (!bypassCustomLogic)
+            {
+                DataverseMutationExecutor.Associate(_context, _orgService, entityName, id1, relationship, relatedEntities);
+            }
+            else
+            {
+                var request = new AssociateRequest
+                {
+                    Target = new EntityReference(entityName, id1),
+                    Relationship = relationship,
+                    RelatedEntities = relatedEntities
+                };
+                ApplyBypass(request, true);
+                DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
 
-            var structured = new CrudResult { Action = "associate", Entity = entityName, Id = id1.ToString(), Status = "associated" };
-            return Success($"Associated {entityName} {id1} with {resolvedRelatedEntity} {id2}", structured);
+            var structured = new CrudResult
+            {
+                Action = "associate",
+                Entity = entityName,
+                Id = id1.ToString(),
+                Status = "associated",
+                BypassCustomLogic = bypassCustomLogic ? true : null
+            };
+            return Success($"Associated {entityName} {id1} with {resolvedRelatedEntity} {id2}{bypassText}", structured);
         }
 
-        private CallToolResult HandleDisassociate(string entityName, string recordId, string relatedEntityName, string relatedRecordId, string relationshipName)
+        private CallToolResult HandleDisassociate(string entityName, string recordId, string relatedEntityName, string relatedRecordId, string relationshipName, bool bypassCustomLogic = false)
         {
             var id1 = Guid.Parse(recordId.Trim());
             var id2 = Guid.Parse(relatedRecordId.Trim());
@@ -539,23 +605,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!relatedEntityResult.IsSuccess)
                 return Error(relatedEntityResult.Error, "Use inspect_metadata(resource='tables') to discover valid related entity names.");
             var resolvedRelatedEntity = relatedEntityResult.Value.LogicalName;
+            var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)
-                return DryRun($"Would DISASSOCIATE {entityName}({id1}) from {resolvedRelatedEntity}({id2}) via {relationshipName}.", new CrudResult
+                return DryRun($"Would DISASSOCIATE {entityName}({id1}) from {resolvedRelatedEntity}({id2}) via {relationshipName}{bypassText}.", new CrudResult
                 {
                     Action = "disassociate",
                     Entity = entityName,
                     Id = id1.ToString(),
-                    Status = "not_executed"
+                    Status = "not_executed",
+                    BypassCustomLogic = bypassCustomLogic ? true : null
                 });
 
             var relationship = new Relationship(relationshipName.Trim());
             var relatedEntities = new EntityReferenceCollection { new EntityReference(resolvedRelatedEntity, id2) };
-            DataverseMutationExecutor.Disassociate(_context, _orgService, entityName, id1, relationship, relatedEntities);
+            if (!bypassCustomLogic)
+            {
+                DataverseMutationExecutor.Disassociate(_context, _orgService, entityName, id1, relationship, relatedEntities);
+            }
+            else
+            {
+                var request = new DisassociateRequest
+                {
+                    Target = new EntityReference(entityName, id1),
+                    Relationship = relationship,
+                    RelatedEntities = relatedEntities
+                };
+                ApplyBypass(request, true);
+                DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
 
-            var structured = new CrudResult { Action = "disassociate", Entity = entityName, Id = id1.ToString(), Status = "disassociated" };
-            return Success($"Disassociated {entityName} {id1} from {resolvedRelatedEntity} {id2}", structured);
+            var structured = new CrudResult
+            {
+                Action = "disassociate",
+                Entity = entityName,
+                Id = id1.ToString(),
+                Status = "disassociated",
+                BypassCustomLogic = bypassCustomLogic ? true : null
+            };
+            return Success($"Disassociated {entityName} {id1} from {resolvedRelatedEntity} {id2}{bypassText}", structured);
         }
+
+        private static void ApplyBypass(OrganizationRequest request, bool bypassCustomLogic)
+        {
+            if (bypassCustomLogic)
+                request.Parameters["BypassBusinessLogicExecution"] = BypassBusinessLogicValue;
+        }
+
+        private static string FormatBypassText(bool bypassCustomLogic) =>
+            bypassCustomLogic ? " (bypassCustomLogic=true)" : "";
 
         private static ColumnSet BuildColumnSet(IOrganizationService orgService, string entityName, string columns)
         {

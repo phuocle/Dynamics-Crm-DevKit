@@ -16,7 +16,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] RecordKeys =
         [
-            "fields_json", "columns", "related_entity_name", "related_record_id", "relationship_name", "component_type"
+            "fields_json", "columns", "related_entity_name", "related_record_id", "relationship_name", "component_type", "bypass_custom_logic"
         ];
 
         private static readonly string[] RecordShareKeys = ["user_id", "team_id", "access_rights"];
@@ -27,7 +27,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "records_json", "max_parallelism", "bypass_custom_logic", "key_fields"
         ];
 
-        private static readonly string[] BulkDeleteKeys = ["record_ids", "importsequencenumber", "preview", "batch_size", "max_parallelism"];
+        private static readonly string[] BulkDeleteKeys = ["record_ids", "importsequencenumber", "preview", "batch_size", "max_parallelism", "bypass_custom_logic"];
         private static readonly string[] BulkDeleteJobKeys = ["entity_name", "fetchxml", "job_name", "preview", "send_email"];
         private static readonly string[] BulkDeleteJobStatusKeys = ["job_id", "record_id"];
 
@@ -71,7 +71,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Record GUID (required for record read/update/delete/associate/disassociate/share/unshare, file actions, deleted detail/restore; also accepts an async bulk delete job GUID for bulk delete_job_status).")]
             string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type}. For record share/unshare, use exactly one of {user_id, team_id}; share also accepts access_rights (array, defaults to Read). bulk upsert: {records_json, max_parallelism, bypass_custom_logic, key_fields}. bulk delete: {record_ids (GUID array), importsequencenumber (positive integer), preview (default true), batch_size (default 25), max_parallelism (default 4)}. bulk delete_job/async_delete: {entity_name (exact logical name), fetchxml, job_name, preview (default true), send_email (default false)}. bulk delete_job_status: {job_id} or {record_id}. Use delete for at most 100 explicit GUIDs; use delete_job for large or filtered server-side deletion. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type, bypass_custom_logic}. For record share/unshare, use exactly one of {user_id, team_id}; share also accepts access_rights (array, defaults to Read). bulk upsert: {records_json, max_parallelism, bypass_custom_logic, key_fields}. bulk delete: {record_ids (GUID array), importsequencenumber (positive integer), preview (default true), batch_size (default 25), max_parallelism (default 4), bypass_custom_logic (default false)}. bulk delete_job/async_delete: {entity_name (exact logical name), fetchxml, job_name, preview (default true), send_email (default false)}. bulk delete_job_status: {job_id} or {record_id}. Use delete for at most 100 explicit GUIDs; use delete_job for large or filtered server-side deletion. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -163,13 +163,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("related_record_id"),
                             p.GetString("relationship_name"),
                             solution_name,
-                            p.GetJsonElement("component_type")),
+                            p.GetJsonElement("component_type"),
+                            p.GetBool("bypass_custom_logic", false)),
 
                         "bulk" when normalizedAction == "delete" => await BulkRecordDelete.RunAsync(
                             conn, server, entity_name, p.GetJsonElement("record_ids"), p.GetJsonElement("importsequencenumber"),
                             p.GetJsonElement("preview"), cancellationToken,
                             p.GetInt("batch_size", BulkRecordDelete.DefaultBatchSize),
-                            p.GetInt("max_parallelism", BulkRecordDelete.MaxParallelism)).ConfigureAwait(false),
+                            p.GetInt("max_parallelism", BulkRecordDelete.MaxParallelism),
+                            p.GetJsonElement("bypass_custom_logic")).ConfigureAwait(false),
 
                         "bulk" when normalizedAction is "delete_job" or "async_delete" => await BulkDeleteJob.SubmitAsync(
                             conn, server, p.GetString("entity_name", entity_name ?? ""), p.GetString("fetchxml"),

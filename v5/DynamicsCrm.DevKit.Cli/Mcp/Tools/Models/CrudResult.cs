@@ -33,6 +33,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? FieldsUpdated { get; set; }
 
+        [JsonPropertyName("bypassCustomLogic")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? BypassCustomLogic { get; set; }
+
         [JsonPropertyName("fields")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, string> Fields { get; set; }

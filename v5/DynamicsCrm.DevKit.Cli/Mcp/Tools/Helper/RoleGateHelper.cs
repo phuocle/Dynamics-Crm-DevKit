@@ -115,5 +115,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 $"This action requires the '{requiredRoleName}' role. The calling user does not have it.",
                 $"Ask a System Administrator to assign the '{requiredRoleName}' role to your user, then retry. Current roles on the calling user: {haveList}.");
         }
+
+        /// <summary>
+        /// Bypass privilege gate: <c>BypassBusinessLogicExecution</c> requires the
+        /// <c>prvBypassCustomBusinessLogic</c> privilege, granted to the System
+        /// Administrator role by default. Re-queries role membership without caching.
+        /// </summary>
+        internal static CallToolResult EnsureBypassCustomLogicAllowed(IOrganizationService orgService)
+        {
+            if (IsSystemAdministrator(orgService))
+                return null;
+
+            const string requiredRoleName = DynamicsCrm.DevKit.Shared.Const.SystemAdministratorRoleName;
+            var haveRoles = GetCurrentRoleNames(orgService);
+            var haveList = haveRoles.Count > 0
+                ? string.Join(", ", haveRoles)
+                : "(no roles assigned)";
+
+            return McpToolResults.Error(
+                $"bypass_custom_logic=true requires the '{requiredRoleName}' role (prvBypassCustomBusinessLogic privilege). The calling user does not have it.",
+                $"Ask a System Administrator to assign the '{requiredRoleName}' role to your user, then retry with bypass_custom_logic=true. Current roles on the calling user: {haveList}.");
+        }
     }
 }

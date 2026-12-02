@@ -28,25 +28,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
 
         internal static Task<CallToolResult> RunAsync(ConnectionBundle connection, McpServer? server, string? entityName,
             JsonElement? recordIds, JsonElement? importSequenceNumber, JsonElement? preview, CancellationToken cancellationToken,
-            int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism)
+            int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism, JsonElement? bypassCustomLogic = null)
         {
             return RunAsync(connection, entityName, recordIds, importSequenceNumber, preview,
                 InteractiveConfirmation.FormHandler(server),
-                cancellationToken, batchSize, maxParallelism);
+                cancellationToken, batchSize, maxParallelism, bypassCustomLogic);
         }
 
         internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, string? entityName, JsonElement? recordIds,
             JsonElement? importSequenceNumber, JsonElement? preview, Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken, int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism)
+            CancellationToken cancellationToken, int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism, JsonElement? bypassCustomLogic = null)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error("entity_name must be an explicit table logical name for bulk delete.");
             if (preview is { ValueKind: not (JsonValueKind.True or JsonValueKind.False) })
                 return McpToolResults.Error("payload.preview must be a JSON Boolean.");
+            if (bypassCustomLogic is { ValueKind: not (JsonValueKind.True or JsonValueKind.False) })
+                return McpToolResults.Error("payload.bypass_custom_logic must be a JSON Boolean.");
             if (batchSize is < 1 or > MaxRecords)
                 return McpToolResults.Error($"payload.batch_size must be between 1 and {MaxRecords}.");
             if (maxParallelism is < 1 or > MaxParallelism)
                 return McpToolResults.Error($"payload.max_parallelism must be between 1 and {MaxParallelism}.");
+
+            var bypass = bypassCustomLogic?.ValueKind == JsonValueKind.True;
 
             var ids = new HashSet<Guid>();
             if (recordIds is { } idsJson)
@@ -79,6 +83,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (bypass && RoleGateHelper.EnsureBypassCustomLogicAllowed(orgService) is { } gateError)
+                    return gateError;
                 var table = ((RetrieveEntityResponse)DataverseMutationExecutor.ExecuteReadOnly(orgService, new RetrieveEntityRequest
                 {
                     LogicalName = logicalName,
@@ -137,7 +143,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         status, environment, environmentHost, entityName = logicalName, importSequenceNumber = sequence,
                         matched = rows.Length, deleted, records = rows.Select(row => new { id = row.Id, name = row.Name }).ToArray(),
                         cascadeRelationships, confirmationRequired = rows.Length != 0 && !confirmationGranted,
-                        batchSize, batchCount = batches.Length, parallelism, batches = batchResults, elicitationDetail
+                        batchSize, batchCount = batches.Length, parallelism,
+                        bypassCustomLogic = bypass ? (bool?)true : null,
+                        batches = batchResults, elicitationDetail
                     };
                     if (status == "partial")
                         return McpToolResults.Partial(summary, details);
@@ -159,9 +167,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     return McpToolResults.Error("Bulk delete requires an identifiable environment and interactive MCP form confirmation.", ConfirmationHint);
 
                 var filter = sequence is int batch ? $" Import sequence: {batch}." : "";
+                var bypassNote = bypass
+                    ? " Custom sync+async plugins/workflows will be bypassed (BypassBusinessLogicExecution=CustomSync,CustomAsync)."
+                    : "";
                 var message = $"Permanently delete {rows.Length} record(s) from '{logicalName}' in '{environment}' ({environmentHost})?{filter}\n" +
                     $"Execution uses {batches.Length} transaction batch(es), up to {parallelism} concurrently. A failed batch cannot roll back other batches.\n" +
-                    "Dataverse cascade rules and delete plugins can delete or change related records outside this list. Confirm only if you intend this deletion.\n" +
+                    $"Dataverse cascade rules and delete plugins can delete or change related records outside this list.{bypassNote} Confirm only if you intend this deletion.\n" +
                     $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
                     "Confirm deletion of the listed records", cancellationToken).ConfigureAwait(false);
@@ -188,7 +199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     new ParallelOptions { MaxDegreeOfParallelism = parallelism }, async (index, _) =>
                     {
                         results[index] = await ExecuteBatchAsync(connection, logicalName, batches[index], index + 1,
-                            parallelism > 1, cancellationToken).ConfigureAwait(false);
+                            parallelism > 1, bypass, cancellationToken).ConfigureAwait(false);
                     }).ConfigureAwait(false);
                 var deleted = results.Sum(batchResult => batchResult.deleted);
                 var summary = $"Dataverse confirmed deletion of {deleted} of {rows.Length} direct record(s) from '{logicalName}'.";
@@ -204,7 +215,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
         }
 
         private static async Task<BatchResult> ExecuteBatchAsync(ConnectionBundle connection, string logicalName, DeleteTarget[] rows,
-            int batchNumber, bool cloneClient, CancellationToken cancellationToken)
+            int batchNumber, bool cloneClient, bool bypassCustomLogic, CancellationToken cancellationToken)
         {
             var ids = rows.Select(row => row.Id).ToArray();
             DateTimeOffset? startedAt = null;
@@ -215,11 +226,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
 
             var requests = new OrganizationRequestCollection();
             foreach (var row in rows)
-                requests.Add(new DeleteRequest
+            {
+                var deleteRequest = new DeleteRequest
                 {
                     Target = new EntityReference(logicalName, row.Id) { RowVersion = row.Version },
                     ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
-                });
+                };
+                if (bypassCustomLogic)
+                    deleteRequest.Parameters["BypassBusinessLogicExecution"] = "CustomSync,CustomAsync";
+                requests.Add(deleteRequest);
+            }
             var request = new ExecuteTransactionRequest { Requests = requests, ReturnResponses = false };
             try
             {

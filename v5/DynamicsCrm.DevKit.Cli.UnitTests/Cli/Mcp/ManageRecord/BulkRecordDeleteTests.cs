@@ -317,6 +317,32 @@ public sealed class BulkRecordDeleteTests
         Assert.AreEqual("rolled_back", data.GetProperty("batches")[1].GetProperty("status").GetString());
     }
 
+    [TestMethod]
+    public async Task BypassCustomLogic_AttachesParameterAndChecksAdminAndType()
+    {
+        using var invalidProbe = new Probe();
+        Error(await invalidProbe.Invoke(sequence: "1", preview: "false", bypassCustomLogic: "\"true\"", ask: UnexpectedConfirmation),
+            "payload.bypass_custom_logic must be a JSON Boolean");
+
+        using var nonAdminProbe = new Probe();
+        nonAdminProbe.SetAdmin(false);
+        Error(await nonAdminProbe.Invoke(sequence: "1", preview: "false", bypassCustomLogic: "true", ask: UnexpectedConfirmation),
+            "System Administrator");
+
+        using var adminProbe = new Probe();
+        adminProbe.SetAdmin(true);
+        var result = await adminProbe.Invoke(sequence: "1", preview: "false", bypassCustomLogic: "true",
+            ask: (request, _) =>
+            {
+                StringAssert.Contains(request.Message, "BypassBusinessLogicExecution=CustomSync,CustomAsync");
+                return Respond("accept", "true");
+            });
+        var data = Success(result, "deleted");
+        Assert.IsTrue(data.GetProperty("bypassCustomLogic").GetBoolean());
+        var deletes = adminProbe.Transaction!.Requests.Cast<DeleteRequest>().ToArray();
+        Assert.IsTrue(deletes.All(d => (string)d.Parameters["BypassBusinessLogicExecution"] == "CustomSync,CustomAsync"));
+    }
+
     private static Task<ElicitResult> Respond(string decision, string? approved)
     {
         var result = new ElicitResult { Action = decision };
@@ -369,6 +395,8 @@ public sealed class BulkRecordDeleteTests
             });
             _fake.OnExecute = request =>
             {
+                if (request is Microsoft.Crm.Sdk.Messages.WhoAmIRequest)
+                    return new Microsoft.Crm.Sdk.Messages.WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
                 if (request is RetrieveEntityRequest lookup)
                 {
                     Assert.AreEqual("account", lookup.LogicalName);
@@ -383,20 +411,28 @@ public sealed class BulkRecordDeleteTests
             };
             _fake.OnRetrieveMultiple = query =>
             {
+                if (query is FetchExpression)
+                    return _isAdmin
+                        ? new EntityCollection([new Entity("role") { ["name"] = "System Administrator" }])
+                        : new EntityCollection();
                 Query = (QueryExpression)query;
                 ReadCalls++;
                 return new EntityCollection(Rows);
             };
         }
 
+        private bool _isAdmin = true;
+        internal void SetAdmin(bool isAdmin) => _isAdmin = isAdmin;
+
         internal static Entity MakeRow() => new("account", Guid.NewGuid()) { ["name"] = "Sample", ["versionnumber"] = 321L };
 
         internal void SetMetadata(string name, object value) => typeof(EntityMetadata).GetProperty(name)!.SetValue(_table, value);
 
         internal Task<CallToolResult> Invoke(string? ids = null, string? sequence = null, string? preview = null,
-            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? ask = null, int batchSize = 25, int maxParallelism = 4) =>
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? ask = null, int batchSize = 25, int maxParallelism = 4,
+            string? bypassCustomLogic = null) =>
             BulkRecordDelete.RunAsync(Connection, "account", Parse(ids), Parse(sequence), Parse(preview), ask, CancellationToken.None,
-                batchSize, maxParallelism);
+                batchSize, maxParallelism, Parse(bypassCustomLogic));
 
         private static JsonElement? Parse(string? value) => value == null ? null : JsonSerializer.Deserialize<JsonElement>(value);
 

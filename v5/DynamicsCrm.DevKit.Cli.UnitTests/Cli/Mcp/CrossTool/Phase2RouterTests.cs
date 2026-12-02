@@ -54,6 +54,16 @@ public sealed class Phase2RouterTests
             payload: new JsonObject { ["importsequencenumber"] = 999990, ["confirmed"] = true });
         Assert.IsTrue(bypass.IsError == true);
         StringAssert.Contains(Text(bypass), "docs://data_operations_guide");
+
+        var wrongBypassType = await tool.InvokeAsync(resource: "bulk", action: "delete", entity_name: "account",
+            payload: new JsonObject { ["importsequencenumber"] = 999990, ["bypass_custom_logic"] = "true" });
+        Assert.IsTrue(wrongBypassType.IsError == true);
+        StringAssert.Contains(Text(wrongBypassType), "payload.bypass_custom_logic must be a JSON Boolean");
+
+        var readBypass = await tool.InvokeAsync(resource: "record", action: "read", entity_name: "account",
+            record_id: Guid.NewGuid().ToString(), payload: new JsonObject { ["bypass_custom_logic"] = true });
+        Assert.IsTrue(readBypass.IsError == true);
+        StringAssert.Contains(Text(readBypass), "supported only for record mutations");
     }
 
     [TestMethod]

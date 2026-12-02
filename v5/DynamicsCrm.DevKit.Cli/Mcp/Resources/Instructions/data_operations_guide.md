@@ -62,13 +62,13 @@ Use an exact table logical name and at least one selector. `importsequencenumber
 
 **AI must always obtain the user's explicit confirmation once per actual batch.** Preview defaults to `true`. Show the user the environment, table, matched count, records, and cascade risk. To request execution, pass the selectors with `preview:false`. The server opens one MCP form with the definitive list of GUIDs, environment, and table. Let the user respond to the form. A prior chat message, tool argument, or AI-generated reply cannot satisfy this gate. If form confirmation is unavailable, stop and report that the client can only preview. Do not use repeated single-record deletes, raw Web API actions, or another tool to bypass the gate.
 
-Preview and server dry-run submit zero deletes. Once approved, the tool splits the approved GUIDs into batches of up to `batch_size` records (default 25, range 1–100) and sends up to `max_parallelism` batches concurrently (default 4, range 1–4). Each batch is one Dataverse transaction of row-version-checked deletes. A rejected row rolls back its batch. Other batches commit independently. Use `batch_size:100` when all approved records must share one transaction.
+Preview and server dry-run submit zero deletes. Once approved, the tool splits the approved GUIDs into batches of up to `batch_size` records (default 25, range 1–100) and sends up to `max_parallelism` batches concurrently (default 4, range 1–4). Each batch is one Dataverse transaction of row-version-checked deletes. A rejected row rolls back its batch. Other batches commit independently. Use `batch_size:100` when all approved records must share one transaction. Pass `bypass_custom_logic:true` (JSON Boolean, default `false`; requires System Administrator / `prvBypassCustomBusinessLogic`) to attach `BypassBusinessLogicExecution=CustomSync,CustomAsync` to every `DeleteRequest` in the batch.
 
 Tables without row-version checks are blocked. Cascade rules and plug-ins can affect related records outside the selected set. The returned `matched` and `deleted` counts cover direct targets. Check each entry in `batches` for status and record IDs. If an outcome is unknown, read the listed records before requesting another deletion.
 
 ## manage_data(resource='bulk', action='delete_job') — Asynchronous Bulk Delete
 
-Use the native Dataverse `BulkDeleteRequest` for more than 100 records, including filtered selections and table-wide deletions (100,000+). The selection stays in Dataverse as a `QueryExpression`; record GUIDs are not returned to the MCP client. Use `delete` above for small, explicit GUID sets that need synchronous transaction and row-version guarantees.
+Use the native Dataverse `BulkDeleteRequest` for more than 100 records, including filtered selections and table-wide deletions (100,000+). The selection stays in Dataverse as a `QueryExpression`; record GUIDs are not returned to the MCP client. Use `delete` above for small, explicit GUID sets that need synchronous transaction and row-version guarantees. Note: `BulkDeleteRequest` queues an asynchronous server job and does not accept `bypass_custom_logic`.
 
 ```json
 {"resource":"bulk","action":"delete_job","payload":{"entity_name":"account","preview":true}}
@@ -89,6 +89,8 @@ Check progress with `action='delete_job_status'` and `payload.job_id`, or pass t
 ## manage_data(resource='record') -- Field Type Formats
 
 With `action='create'`, set `solution_name` to the display or unique name of an unmanaged solution to include a supported component record. Examples include `connectionreference`, `workflow` (cloud flow), and `role`. Supply the record fields in `fields_json` as usual.
+
+For single-record mutations (`create`, `update`, `delete`, `associate`, `disassociate`), set `payload.bypass_custom_logic:true` (default `false`) to attach `BypassBusinessLogicExecution=CustomSync,CustomAsync` and bypass custom synchronous and asynchronous plugins/workflows (requires the System Administrator role / `prvBypassCustomBusinessLogic`).
 
 With `action='add_to_solution'`, pass `entity_name` (`connectionreference`, `workflow`, or `role`), the existing `record_id`, and the unmanaged `solution_name`. Dry run previews the component and destination. The action adds the specified record with automatic dependency inclusion disabled.
 
