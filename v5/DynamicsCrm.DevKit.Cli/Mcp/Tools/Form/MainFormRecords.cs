@@ -17,7 +17,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         internal static int? GetState(Entity form) => form.GetAttributeValue<OptionSetValue>(ActivationState)?.Value;
 
         internal static Dictionary<Guid, Entity> ReadTable(IOrganizationService orgService, string entity,
-            bool unpublished, CancellationToken cancellationToken, params string[] additionalColumns)
+            bool unpublished, CancellationToken cancellationToken, params string[] additionalColumns) =>
+            ReadTable(orgService, entity, unpublished, (int)DynamicsCrm.DevKit.Shared.FormType.Main, cancellationToken, additionalColumns);
+
+        internal static Dictionary<Guid, Entity> ReadTable(IOrganizationService orgService, string entity,
+            bool unpublished, int formType, CancellationToken cancellationToken, params string[] additionalColumns)
         {
             var query = new QueryExpression("systemform")
             {
@@ -26,7 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             };
             query.ColumnSet.AddColumns(additionalColumns);
             query.Criteria.AddCondition("objecttypecode", ConditionOperator.Equal, entity);
-            query.Criteria.AddCondition("type", ConditionOperator.Equal, (int)DynamicsCrm.DevKit.Shared.FormType.Main);
+            query.Criteria.AddCondition("type", ConditionOperator.Equal, formType);
             query.AddOrder("formid", OrderType.Ascending);
             var forms = new Dictionary<Guid, Entity>();
             EntityCollection page;

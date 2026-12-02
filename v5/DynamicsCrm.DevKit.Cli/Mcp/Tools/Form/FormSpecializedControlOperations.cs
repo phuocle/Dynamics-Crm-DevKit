@@ -1,0 +1,1029 @@
+#nullable enable
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
+{
+    internal sealed class FormSpecializedControlOperations(IOrganizationService orgService)
+    {
+        private const string QuickViewClassId = "{5C5600E0-1D6E-4205-A272-BE80DA87FD42}";
+        private const string TimelineClassId = "{06375649-C143-495E-A496-C962E5B4488E}";
+        private const string IFrameClassId = "{FD2A7985-3187-444e-908D-6624B21F69C0}";
+        private const string CustomControlHostClassId = "{F9A8A302-114E-466A-B582-6771B2AE0D92}";
+        private const string FormComponentControlName = "MscrmControls.Form.FormControl";
+        private const string StandardLookupClassId = "{270BD3DB-D9AF-4782-9025-509E298DEC0A}";
+        private const string TimerClassId = "{9C5CA0A1-AB4D-4781-BE7E-89DF86AF5F51}";
+        private const string KbSearchClassId = "{F093D5E1-76C1-43D9-82A1-493860514454}";
+
+        public string ApplyQuickView(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_quick_view",
+                addKeys: ["tab", "section", "control_id", "lookup_field", "related_entity", "quick_form_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "position"],
+                updateKeys: ["control_id", "related_entity", "quick_form_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible"],
+                removeKeys: ["control_id"],
+                moveKeys: ["control_id", "target_tab", "target_section", "position"]);
+
+            if (verb == "add")
+            {
+                var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                var lookupField = RequireString(op, "lookup_field").ToLowerInvariant();
+                var relatedEntity = RequireString(op, "related_entity").ToLowerInvariant();
+                var quickFormInput = RequireString(op, "quick_form_id");
+                var quickFormId = ResolveFormId(relatedEntity, quickFormInput, formType: 6, "Quick View");
+
+                var existingIds = FormXmlHelpers.CollectExistingControlIds(formDoc);
+                var controlId = GetOptionalString(op, "control_id") ?? MakeUniqueId($"qv_{lookupField}", existingIds);
+                if (existingIds.Contains(controlId))
+                    throw new InvalidOperationException($"Quick View control_id '{controlId}' already exists on the form.");
+
+                var label = GetOptionalString(op, "label") ?? controlId;
+                var quickFormsXml = $"<QuickFormIds><QuickFormId entityname=\"{relatedEntity}\">{quickFormId:B}</QuickFormId></QuickFormIds>";
+                var control = new XElement("control",
+                    new XAttribute("id", controlId),
+                    new XAttribute("classid", QuickViewClassId),
+                    new XAttribute("datafieldname", lookupField),
+                    new XAttribute("disabled", "false"),
+                    new XElement("parameters",
+                        new XElement("QuickForms", quickFormsXml)));
+
+                var cell = BuildCell(control, label, op, defaultShowLabel: false, defaultRowSpan: 4);
+                PlaceCell(section, cell, GetOptionalString(op, "position") ?? "last");
+                return $"manage_quick_view: add '{controlId}' ({relatedEntity} {quickFormId:D})";
+            }
+
+            var controlIdTarget = RequireString(op, "control_id");
+            var existingControl = FindControlById(formDoc, controlIdTarget, QuickViewClassId, "Quick View");
+            var existingCell = existingControl.Parent!;
+
+            switch (verb)
+            {
+                case "update":
+                    if (op.TryGetProperty("quick_form_id", out _))
+                    {
+                        var relatedEntity = GetOptionalString(op, "related_entity")?.ToLowerInvariant()
+                            ?? ExtractQuickFormEntity(existingControl)
+                            ?? throw new InvalidOperationException("Provide 'related_entity' when updating 'quick_form_id'.");
+                        var quickFormId = ResolveFormId(relatedEntity, RequireString(op, "quick_form_id"), formType: 6, "Quick View");
+                        var parameters = EnsureElement(existingControl, "parameters");
+                        SetChildElement(parameters, "QuickForms",
+                            $"<QuickFormIds><QuickFormId entityname=\"{relatedEntity}\">{quickFormId:B}</QuickFormId></QuickFormIds>");
+                    }
+                    PatchCellAttributes(existingCell, op);
+                    return $"manage_quick_view: update '{controlIdTarget}'";
+
+                case "move":
+                    MoveCell(formDoc, existingCell, op);
+                    return $"manage_quick_view: move '{controlIdTarget}'";
+
+                default:
+                    DetachCell(existingCell);
+                    return $"manage_quick_view: remove '{controlIdTarget}'";
+            }
+        }
+
+        public string ApplyFormComponent(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_form_component",
+                addKeys: ["tab", "section", "control_id", "lookup_field", "related_entity", "related_form_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "form_factors", "position"],
+                updateKeys: ["control_id", "related_entity", "related_form_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "form_factors"],
+                removeKeys: ["control_id"],
+                moveKeys: null);
+
+            if (verb == "add")
+            {
+                var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                var lookupField = RequireString(op, "lookup_field").ToLowerInvariant();
+                var relatedEntity = RequireString(op, "related_entity").ToLowerInvariant();
+                var relatedFormId = ResolveFormId(relatedEntity, RequireString(op, "related_form_id"), formType: 2, "Main");
+
+                var existingIds = FormXmlHelpers.CollectExistingControlIds(formDoc);
+                var controlId = GetOptionalString(op, "control_id") ?? MakeUniqueId($"fc_{lookupField}", existingIds);
+                if (existingIds.Contains(controlId))
+                    throw new InvalidOperationException($"Form Component control_id '{controlId}' already exists on the form.");
+
+                var uniqueId = Guid.NewGuid().ToString("B");
+                var label = GetOptionalString(op, "label") ?? controlId;
+                var formFactors = ReadFormFactors(op);
+
+                var control = new XElement("control",
+                    new XAttribute("id", controlId),
+                    new XAttribute("classid", CustomControlHostClassId),
+                    new XAttribute("uniqueid", uniqueId),
+                    new XAttribute("datafieldname", lookupField),
+                    new XAttribute("disabled", "false"));
+
+                var cell = BuildCell(control, label, op, defaultShowLabel: false, defaultRowSpan: 10);
+                PlaceCell(section, cell, GetOptionalString(op, "position") ?? "last");
+
+                UpsertFormComponentDescription(formDoc, uniqueId, lookupField, relatedEntity, relatedFormId, formFactors);
+                return $"manage_form_component: add '{controlId}' ({relatedEntity} {relatedFormId:D})";
+            }
+
+            var controlIdTarget = RequireString(op, "control_id");
+            var existingControl = FindControlById(formDoc, controlIdTarget, CustomControlHostClassId, "Form Component");
+            var existingCell = existingControl.Parent!;
+
+            if (verb == "remove")
+            {
+                DetachCell(existingCell);
+                return $"manage_form_component: remove '{controlIdTarget}'";
+            }
+
+            PatchCellAttributes(existingCell, op);
+            var existingUniqueId = (string?)existingControl.Attribute("uniqueid")
+                ?? throw new InvalidOperationException($"Form Component '{controlIdTarget}' is missing uniqueid.");
+            var existingLookup = (string?)existingControl.Attribute("datafieldname") ?? "";
+            if (op.TryGetProperty("related_form_id", out _) || op.TryGetProperty("form_factors", out _))
+            {
+                var relatedEntity = GetOptionalString(op, "related_entity")?.ToLowerInvariant()
+                    ?? ExtractFormComponentEntity(formDoc, existingUniqueId)
+                    ?? throw new InvalidOperationException("Provide 'related_entity' when updating 'related_form_id'.");
+                var relatedFormId = op.TryGetProperty("related_form_id", out _)
+                    ? ResolveFormId(relatedEntity, RequireString(op, "related_form_id"), formType: 2, "Main")
+                    : ExtractFormComponentFormId(formDoc, existingUniqueId)
+                      ?? throw new InvalidOperationException("Provide 'related_form_id' to update the Form Component binding.");
+                var formFactors = ReadFormFactors(op);
+                UpsertFormComponentDescription(formDoc, existingUniqueId, existingLookup, relatedEntity, relatedFormId, formFactors);
+            }
+            return $"manage_form_component: update '{controlIdTarget}'";
+        }
+
+        public string ApplyTimeline(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_timeline",
+                addKeys: ["tab", "section", "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "position"],
+                updateKeys: ["control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes"],
+                removeKeys: ["control_id"],
+                moveKeys: ["control_id", "target_tab", "target_section", "position"]);
+
+            if (verb == "add")
+            {
+                var existingTimeline = formDoc.Descendants("control")
+                    .FirstOrDefault(c => string.Equals((string?)c.Attribute("classid"), TimelineClassId, StringComparison.OrdinalIgnoreCase));
+                if (existingTimeline != null)
+                    throw new InvalidOperationException(
+                        $"A Timeline control ('{(string?)existingTimeline.Attribute("id")}') already exists on this form. Dataverse allows only one Timeline per form.");
+
+                var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                var controlId = GetOptionalString(op, "control_id") ?? "notescontrol";
+                var label = GetOptionalString(op, "label") ?? "Timeline";
+                var control = new XElement("control",
+                    new XAttribute("id", controlId),
+                    new XAttribute("classid", TimelineClassId),
+                    new XAttribute("uniqueid", Guid.NewGuid().ToString("B")),
+                    new XAttribute("disabled", "false"));
+
+                ApplyTimelineParameters(control, op);
+                var cell = BuildCell(control, label, op, defaultShowLabel: false, defaultRowSpan: 15);
+                PlaceCell(section, cell, GetOptionalString(op, "position") ?? "last");
+                return $"manage_timeline: add '{controlId}'";
+            }
+
+            var requestedId = GetOptionalString(op, "control_id");
+            var existingControl = requestedId != null
+                ? FindControlById(formDoc, requestedId, TimelineClassId, "Timeline")
+                : formDoc.Descendants("control").FirstOrDefault(c => string.Equals((string?)c.Attribute("classid"), TimelineClassId, StringComparison.OrdinalIgnoreCase))
+                  ?? throw new InvalidOperationException("No Timeline control found on this form.");
+            var actualId = (string?)existingControl.Attribute("id") ?? "notescontrol";
+            var existingCell = existingControl.Parent!;
+
+            switch (verb)
+            {
+                case "update":
+                    ApplyTimelineParameters(existingControl, op);
+                    PatchCellAttributes(existingCell, op);
+                    return $"manage_timeline: update '{actualId}'";
+                case "move":
+                    MoveCell(formDoc, existingCell, op);
+                    return $"manage_timeline: move '{actualId}'";
+                default:
+                    DetachCell(existingCell);
+                    return $"manage_timeline: remove '{actualId}'";
+            }
+        }
+
+        public string ApplyIFrame(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_iframe",
+                addKeys: ["tab", "section", "control_id", "url", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "pass_parameters", "security", "scrolling", "border", "position"],
+                updateKeys: ["control_id", "url", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "pass_parameters", "security", "scrolling", "border"],
+                removeKeys: ["control_id"],
+                moveKeys: ["control_id", "target_tab", "target_section", "position"]);
+
+            if (verb == "add")
+            {
+                var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                var url = RequireString(op, "url");
+                ValidateIFrameUrl(url);
+
+                var existingIds = FormXmlHelpers.CollectExistingControlIds(formDoc);
+                var rawId = GetOptionalString(op, "control_id");
+                var controlId = rawId != null
+                    ? (rawId.StartsWith("IFRAME_", StringComparison.OrdinalIgnoreCase) ? rawId : $"IFRAME_{rawId}")
+                    : MakeUniqueId("IFRAME_external", existingIds);
+                if (existingIds.Contains(controlId))
+                    throw new InvalidOperationException($"IFRAME control_id '{controlId}' already exists on the form.");
+
+                var label = GetOptionalString(op, "label") ?? controlId;
+                var parameters = new XElement("parameters",
+                    new XElement("Url", url),
+                    new XElement("PassParameters", GetOptionalBool(op, "pass_parameters") == true ? "true" : "false"),
+                    new XElement("Security", GetOptionalBool(op, "security") != false ? "true" : "false"),
+                    new XElement("Scrolling", ReadScrolling(op) ?? "auto"),
+                    new XElement("Border", GetOptionalBool(op, "border") != false ? "true" : "false"));
+
+                var control = new XElement("control",
+                    new XAttribute("id", controlId),
+                    new XAttribute("classid", IFrameClassId),
+                    new XAttribute("disabled", "false"),
+                    parameters);
+
+                var cell = BuildCell(control, label, op, defaultShowLabel: false, defaultRowSpan: 12);
+                PlaceCell(section, cell, GetOptionalString(op, "position") ?? "last");
+                return $"manage_iframe: add '{controlId}' ({url})";
+            }
+
+            var controlIdTarget = RequireString(op, "control_id");
+            var existingControl = FindControlById(formDoc, controlIdTarget, IFrameClassId, "IFRAME");
+            var existingCell = existingControl.Parent!;
+
+            switch (verb)
+            {
+                case "update":
+                    var parameters = EnsureElement(existingControl, "parameters");
+                    if (op.TryGetProperty("url", out _))
+                    {
+                        var url = RequireString(op, "url");
+                        ValidateIFrameUrl(url);
+                        SetChildElement(parameters, "Url", url);
+                    }
+                    if (GetOptionalBool(op, "pass_parameters") is { } passParams)
+                        SetChildElement(parameters, "PassParameters", passParams ? "true" : "false");
+                    if (GetOptionalBool(op, "security") is { } sec)
+                        SetChildElement(parameters, "Security", sec ? "true" : "false");
+                    if (ReadScrolling(op) is { } scrolling)
+                        SetChildElement(parameters, "Scrolling", scrolling);
+                    if (GetOptionalBool(op, "border") is { } border)
+                        SetChildElement(parameters, "Border", border ? "true" : "false");
+                    PatchCellAttributes(existingCell, op);
+                    return $"manage_iframe: update '{controlIdTarget}'";
+
+                case "move":
+                    MoveCell(formDoc, existingCell, op);
+                    return $"manage_iframe: move '{controlIdTarget}'";
+
+                default:
+                    DetachCell(existingCell);
+                    return $"manage_iframe: remove '{controlIdTarget}'";
+            }
+        }
+
+        public string ApplyLookup(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_lookup",
+                addKeys: [],
+                updateKeys:
+                [
+                    "control_id", "field", "default_view_id", "available_view_ids",
+                    "disable_view_picker", "disable_mru", "disable_quick_find",
+                    "filter_relationship_name", "dependent_attribute_name", "dependent_attribute_type",
+                    "allow_filter_off", "clear_filter"
+                ],
+                removeKeys: [],
+                moveKeys: null);
+
+            if (verb != "update")
+                throw new InvalidOperationException($"Unknown manage_action '{verb}' for manage_lookup. Valid: update.");
+
+            var controlId = GetOptionalString(op, "control_id");
+            var field = GetOptionalString(op, "field");
+            if (controlId == null && field == null)
+                throw new InvalidOperationException("manage_lookup requires 'control_id' or 'field'.");
+
+            var matches = formDoc.Descendants("control").Where(c =>
+                (controlId != null && string.Equals((string?)c.Attribute("id"), controlId, StringComparison.OrdinalIgnoreCase)) ||
+                (controlId == null && field != null && string.Equals((string?)c.Attribute("datafieldname"), field, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (matches.Count == 0)
+                throw new InvalidOperationException($"Lookup control '{controlId ?? field}' not found on the form.");
+            if (matches.Count > 1)
+                throw new InvalidOperationException($"Multiple controls match field '{field}'. Specify 'control_id' to select one.");
+
+            var control = matches[0];
+            var parameters = EnsureElement(control, "parameters");
+
+            if (GetOptionalString(op, "default_view_id") is { } defaultView)
+            {
+                if (!Guid.TryParse(defaultView.Trim('{', '}'), out var gv) || gv == Guid.Empty)
+                    throw new InvalidOperationException("default_view_id must be a valid GUID.");
+                SetChildElement(parameters, "DefaultViewId", gv.ToString("B").ToUpperInvariant());
+            }
+
+            if (op.TryGetProperty("available_view_ids", out var availProp) && availProp.ValueKind != JsonValueKind.Null)
+            {
+                var viewGuids = new List<string>();
+                if (availProp.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in availProp.EnumerateArray())
+                    {
+                        var s = item.ValueKind == JsonValueKind.String ? item.GetString()?.Trim().Trim('{', '}') : null;
+                        if (!Guid.TryParse(s, out var g) || g == Guid.Empty)
+                            throw new InvalidOperationException("available_view_ids must contain valid GUID strings.");
+                        viewGuids.Add(g.ToString("B").ToUpperInvariant());
+                    }
+                }
+                else
+                    throw new InvalidOperationException("available_view_ids must be an array of GUID strings.");
+                SetChildElement(parameters, "AvailableViewIds", string.Join(",", viewGuids));
+            }
+
+            if (GetOptionalBool(op, "disable_view_picker") is { } dvp)
+                SetChildElement(parameters, "DisableViewPicker", dvp ? "true" : "false");
+            if (GetOptionalBool(op, "disable_mru") is { } dmru)
+                SetChildElement(parameters, "DisableMru", dmru ? "true" : "false");
+            if (GetOptionalBool(op, "disable_quick_find") is { } dqf)
+                SetChildElement(parameters, "DisableQuickFind", dqf ? "true" : "false");
+
+            if (GetOptionalBool(op, "clear_filter") == true)
+            {
+                parameters.Element("FilterRelationshipName")?.Remove();
+                parameters.Element("DependentAttributeName")?.Remove();
+                parameters.Element("DependentAttributeType")?.Remove();
+                parameters.Element("AllowFilterOff")?.Remove();
+            }
+            else
+            {
+                if (GetOptionalString(op, "filter_relationship_name") is { } relName)
+                    SetChildElement(parameters, "FilterRelationshipName", relName);
+                if (GetOptionalString(op, "dependent_attribute_name") is { } depAttr)
+                    SetChildElement(parameters, "DependentAttributeName", depAttr);
+                if (GetOptionalString(op, "dependent_attribute_type") is { } depType)
+                    SetChildElement(parameters, "DependentAttributeType", depType);
+                if (GetOptionalBool(op, "allow_filter_off") is { } afo)
+                    SetChildElement(parameters, "AllowFilterOff", afo ? "true" : "false");
+            }
+
+            return $"manage_lookup: update '{(string?)control.Attribute("id")}'";
+        }
+
+        public string ApplyFormProperties(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_form_properties",
+                addKeys: [],
+                updateKeys: ["header_density", "show_image", "show_navigation_items", "max_width"],
+                removeKeys: [],
+                moveKeys: null);
+
+            if (verb != "update")
+                throw new InvalidOperationException($"Unknown manage_action '{verb}' for manage_form_properties. Valid: update.");
+
+            var root = formDoc.Root ?? throw new InvalidOperationException("FormXML has no root <form> element.");
+            var changed = new List<string>();
+
+            if (GetOptionalString(op, "header_density") is { } density)
+            {
+                var normalized = density.Trim() switch
+                {
+                    var d when d.Equals("HighWithControls", StringComparison.OrdinalIgnoreCase) => "HighWithControls",
+                    var d when d.Equals("HighReadOnly", StringComparison.OrdinalIgnoreCase) => "HighReadOnly",
+                    var d when d.Equals("Low", StringComparison.OrdinalIgnoreCase) => "Low",
+                    _ => throw new InvalidOperationException("header_density must be 'HighWithControls', 'HighReadOnly', or 'Low'.")
+                };
+                root.SetAttributeValue("headerdensity", normalized);
+                changed.Add($"headerdensity={normalized}");
+            }
+
+            if (GetOptionalBool(op, "show_image") is { } showImage)
+            {
+                root.Attribute("showimage")?.Remove();
+                root.SetAttributeValue("showImage", showImage ? "true" : "false");
+                changed.Add($"showImage={showImage}");
+            }
+
+            if (GetOptionalBool(op, "show_navigation_items") is { } showNav)
+            {
+                root.SetAttributeValue("shownavigationitems", showNav ? "true" : "false");
+                changed.Add($"shownavigationitems={showNav}");
+            }
+
+            if (op.TryGetProperty("max_width", out var maxWidthProp))
+            {
+                if (maxWidthProp.ValueKind == JsonValueKind.Null || (maxWidthProp.ValueKind == JsonValueKind.Number && maxWidthProp.TryGetInt32(out var mw0) && mw0 == 0))
+                {
+                    root.Attribute("maxwidth")?.Remove();
+                    changed.Add("maxwidth=(cleared)");
+                }
+                else if (maxWidthProp.ValueKind == JsonValueKind.Number && maxWidthProp.TryGetInt32(out var maxWidth))
+                {
+                    if (maxWidth < 320 || maxWidth > 4000)
+                        throw new InvalidOperationException("max_width must be 0 (clear) or between 320 and 4000.");
+                    root.SetAttributeValue("maxwidth", maxWidth);
+                    changed.Add($"maxwidth={maxWidth}");
+                }
+                else
+                {
+                    throw new InvalidOperationException("max_width must be an integer (0 to clear, or 320–4000) or null.");
+                }
+            }
+
+            if (changed.Count == 0)
+                throw new InvalidOperationException("manage_form_properties requires at least one of: header_density, show_image, show_navigation_items, max_width.");
+
+            return $"manage_form_properties: update ({string.Join(", ", changed)})";
+        }
+
+        public string ApplySpacer(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_spacer",
+                addKeys: ["tab", "section", "cell_id", "colspan", "rowspan", "position"],
+                updateKeys: [],
+                removeKeys: ["tab", "section", "cell_id"],
+                moveKeys: null);
+
+            if (verb == "add")
+            {
+                var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                var colSpan = GetOptionalInt(op, "colspan") ?? 1;
+                var rowSpan = GetOptionalInt(op, "rowspan") ?? 1;
+                if (colSpan < 1 || rowSpan < 1)
+                    throw new InvalidOperationException("colspan and rowspan must be positive integers.");
+
+                var cellId = GetOptionalString(op, "cell_id") ?? Guid.NewGuid().ToString("B");
+                var spacerCell = new XElement("cell",
+                    new XAttribute("id", cellId),
+                    new XAttribute("showlabel", "false"),
+                    new XAttribute("colspan", colSpan),
+                    new XAttribute("rowspan", rowSpan),
+                    new XElement("labels",
+                        new XElement("label",
+                            new XAttribute("description", ""),
+                            new XAttribute("languagecode", "1033"))));
+
+                PlaceCell(section, spacerCell, GetOptionalString(op, "position") ?? "last");
+                return $"manage_spacer: add '{cellId}'";
+            }
+
+            if (verb == "remove")
+            {
+                var cellId = GetOptionalString(op, "cell_id");
+                XElement? spacer = null;
+                if (cellId != null)
+                {
+                    spacer = formDoc.Descendants("cell").FirstOrDefault(c =>
+                        c.Element("control") == null &&
+                        string.Equals((string?)c.Attribute("id"), cellId, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                    spacer = section.Descendants("cell").LastOrDefault(c => c.Element("control") == null);
+                }
+                if (spacer == null)
+                    throw new InvalidOperationException($"Spacer cell '{cellId ?? "(last in section)"}' not found.");
+                var removedId = (string?)spacer.Attribute("id") ?? "";
+                DetachCell(spacer);
+                return $"manage_spacer: remove '{removedId}'";
+            }
+
+            throw new InvalidOperationException($"Unknown manage_action '{verb}' for manage_spacer. Valid: add, remove, delete.");
+        }
+
+        public string ApplyTimer(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_timer",
+                addKeys:
+                [
+                    "tab", "section", "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "position",
+                    "failure_time_field", "success_condition_name", "success_condition_value",
+                    "failure_condition_name", "failure_condition_value", "warning_condition_name", "warning_condition_value",
+                    "cancel_condition_name", "cancel_condition_value", "pause_condition_name", "pause_condition_value"
+                ],
+                updateKeys:
+                [
+                    "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible",
+                    "failure_time_field", "success_condition_name", "success_condition_value",
+                    "failure_condition_name", "failure_condition_value", "warning_condition_name", "warning_condition_value",
+                    "cancel_condition_name", "cancel_condition_value", "pause_condition_name", "pause_condition_value"
+                ],
+                removeKeys: ["control_id"],
+                moveKeys: ["control_id", "target_tab", "target_section", "position"]);
+
+            if (verb == "add")
+            {
+                var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                var failureTimeField = RequireString(op, "failure_time_field").ToLowerInvariant();
+                var existingIds = FormXmlHelpers.CollectExistingControlIds(formDoc);
+                var controlId = GetOptionalString(op, "control_id") ?? MakeUniqueId("SLA_Timer", existingIds);
+                if (existingIds.Contains(controlId))
+                    throw new InvalidOperationException($"Timer control_id '{controlId}' already exists on the form.");
+
+                var label = GetOptionalString(op, "label") ?? "SLA Timer";
+                var control = new XElement("control",
+                    new XAttribute("id", controlId),
+                    new XAttribute("classid", TimerClassId),
+                    new XAttribute("disabled", "false"));
+                var parameters = EnsureElement(control, "parameters");
+                SetChildElement(parameters, "FailureTimeField", failureTimeField);
+                ApplyTimerParameters(parameters, op);
+
+                var cell = BuildCell(control, label, op, defaultShowLabel: true, defaultRowSpan: 2);
+                PlaceCell(section, cell, GetOptionalString(op, "position") ?? "last");
+                return $"manage_timer: add '{controlId}' ({failureTimeField})";
+            }
+
+            var targetId = RequireString(op, "control_id");
+            var existingControl = FindControlById(formDoc, targetId, TimerClassId, "Timer");
+            var existingCell = existingControl.Parent!;
+
+            switch (verb)
+            {
+                case "update":
+                    var parameters = EnsureElement(existingControl, "parameters");
+                    if (GetOptionalString(op, "failure_time_field") is { } ftf)
+                        SetChildElement(parameters, "FailureTimeField", ftf.ToLowerInvariant());
+                    ApplyTimerParameters(parameters, op);
+                    PatchCellAttributes(existingCell, op);
+                    return $"manage_timer: update '{targetId}'";
+                case "move":
+                    MoveCell(formDoc, existingCell, op);
+                    return $"manage_timer: move '{targetId}'";
+                default:
+                    DetachCell(existingCell);
+                    return $"manage_timer: remove '{targetId}'";
+            }
+        }
+
+        public string ApplyKbSearch(XDocument formDoc, JsonElement op, string verb)
+        {
+            ValidateVerbAndKeys(verb, op, "manage_kb_search",
+                addKeys:
+                [
+                    "tab", "section", "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "position",
+                    "search_for_auto_suggestions_using", "auto_suggestion_source", "filter_results",
+                    "allow_changing_filters_on_search", "show_contextual_actions", "number_of_results"
+                ],
+                updateKeys:
+                [
+                    "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible",
+                    "search_for_auto_suggestions_using", "auto_suggestion_source", "filter_results",
+                    "allow_changing_filters_on_search", "show_contextual_actions", "number_of_results"
+                ],
+                removeKeys: ["control_id"],
+                moveKeys: ["control_id", "target_tab", "target_section", "position"]);
+
+            if (verb == "add")
+            {
+                var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
+                var existingIds = FormXmlHelpers.CollectExistingControlIds(formDoc);
+                var controlId = GetOptionalString(op, "control_id") ?? MakeUniqueId("kbsearch", existingIds);
+                if (existingIds.Contains(controlId))
+                    throw new InvalidOperationException($"Knowledge Base Search control_id '{controlId}' already exists on the form.");
+
+                var label = GetOptionalString(op, "label") ?? "Knowledge Base Search";
+                var control = new XElement("control",
+                    new XAttribute("id", controlId),
+                    new XAttribute("classid", KbSearchClassId),
+                    new XAttribute("disabled", "false"));
+                var parameters = EnsureElement(control, "parameters");
+                ApplyKbSearchParameters(parameters, op);
+
+                var cell = BuildCell(control, label, op, defaultShowLabel: false, defaultRowSpan: 10);
+                PlaceCell(section, cell, GetOptionalString(op, "position") ?? "last");
+                return $"manage_kb_search: add '{controlId}'";
+            }
+
+            var targetId = RequireString(op, "control_id");
+            var existingControl = FindControlById(formDoc, targetId, KbSearchClassId, "Knowledge Base Search");
+            var existingCell = existingControl.Parent!;
+
+            switch (verb)
+            {
+                case "update":
+                    ApplyKbSearchParameters(EnsureElement(existingControl, "parameters"), op);
+                    PatchCellAttributes(existingCell, op);
+                    return $"manage_kb_search: update '{targetId}'";
+                case "move":
+                    MoveCell(formDoc, existingCell, op);
+                    return $"manage_kb_search: move '{targetId}'";
+                default:
+                    DetachCell(existingCell);
+                    return $"manage_kb_search: remove '{targetId}'";
+            }
+        }
+
+        private static void ApplyTimerParameters(XElement parameters, JsonElement op)
+        {
+            (string Key, string Xml)[] map =
+            [
+                ("success_condition_name", "SuccessConditionName"),
+                ("success_condition_value", "SuccessConditionValue"),
+                ("failure_condition_name", "FailureConditionName"),
+                ("failure_condition_value", "FailureConditionValue"),
+                ("warning_condition_name", "WarningConditionName"),
+                ("warning_condition_value", "WarningConditionValue"),
+                ("cancel_condition_name", "CancelConditionName"),
+                ("cancel_condition_value", "CancelConditionValue"),
+                ("pause_condition_name", "PauseConditionName"),
+                ("pause_condition_value", "PauseConditionValue")
+            ];
+            foreach (var (key, xml) in map)
+            {
+                if (!op.TryGetProperty(key, out var prop) || prop.ValueKind == JsonValueKind.Null) continue;
+                var val = prop.ValueKind == JsonValueKind.String ? prop.GetString()?.Trim() : prop.GetRawText();
+                if (!string.IsNullOrWhiteSpace(val))
+                    SetChildElement(parameters, xml, val);
+            }
+        }
+
+        private static void ApplyKbSearchParameters(XElement parameters, JsonElement op)
+        {
+            if (GetOptionalString(op, "search_for_auto_suggestions_using") is { } suggest)
+                SetChildElement(parameters, "SearchForAutoSuggestionsUsing", suggest);
+            if (GetOptionalInt(op, "auto_suggestion_source") is { } source)
+                SetChildElement(parameters, "AutoSuggestionSource", source.ToString());
+            if (GetOptionalInt(op, "filter_results") is { } filter)
+                SetChildElement(parameters, "FilterResults", filter.ToString());
+            if (GetOptionalBool(op, "allow_changing_filters_on_search") is { } allow)
+                SetChildElement(parameters, "AllowChangingFiltersOnSearch", allow ? "true" : "false");
+            if (GetOptionalInt(op, "show_contextual_actions") is { } actions)
+                SetChildElement(parameters, "ShowContextualActions", actions.ToString());
+            if (GetOptionalInt(op, "number_of_results") is { } count)
+            {
+                if (count < 1 || count > 50) throw new InvalidOperationException("number_of_results must be between 1 and 50.");
+                SetChildElement(parameters, "NumberOfResults", count.ToString());
+            }
+            if (!parameters.HasElements)
+                parameters.Remove();
+        }
+
+        private Guid ResolveFormId(string relatedEntity, string input, int formType, string formKind)
+        {
+            var trimmed = input.Trim().Trim('{', '}');
+            if (Guid.TryParse(trimmed, out var parsed) && parsed != Guid.Empty)
+                return parsed;
+
+            var query = new QueryExpression("systemform")
+            {
+                ColumnSet = new ColumnSet("formid", "name"),
+                Criteria = new FilterExpression
+                {
+                    Conditions =
+                    {
+                        new ConditionExpression("objecttypecode", ConditionOperator.Equal, relatedEntity),
+                        new ConditionExpression("type", ConditionOperator.Equal, formType),
+                        new ConditionExpression("name", ConditionOperator.Equal, input.Trim())
+                    }
+                }
+            };
+            var matches = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            if (matches.Count == 1)
+                return matches[0].Id;
+            if (matches.Count > 1)
+                throw new InvalidOperationException($"Multiple {formKind} forms named '{input.Trim()}' found on '{relatedEntity}'. Pass the exact form GUID.");
+            throw new InvalidOperationException($"{formKind} form '{input.Trim()}' was not found on '{relatedEntity}'.");
+        }
+
+        private static void UpsertFormComponentDescription(XDocument formDoc, string uniqueId, string lookupField,
+            string relatedEntity, Guid relatedFormId, int[] formFactors)
+        {
+            var root = formDoc.Root!;
+            var descriptions = root.Element("controlDescriptions");
+            if (descriptions == null)
+            {
+                descriptions = new XElement("controlDescriptions");
+                root.Add(descriptions);
+            }
+
+            descriptions.Elements("controlDescription")
+                .Where(e => string.Equals((string?)e.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase))
+                .Remove();
+
+            var quickFormsXml = $"<QuickFormIds><QuickFormId entityname=\"{relatedEntity}\">{relatedFormId:B}</QuickFormId></QuickFormIds>";
+            var desc = new XElement("controlDescription", new XAttribute("forControl", uniqueId));
+            var allFactors = new[] { 0, 1, 2 };
+            var unselected = allFactors.Where(f => !formFactors.Contains(f)).ToArray();
+            if (unselected.Length > 0)
+            {
+                var defaultCtrl = new XElement("customControl", new XAttribute("id", StandardLookupClassId));
+                defaultCtrl.Add(new XElement("parameters", new XElement("datafieldname", lookupField)));
+                desc.Add(defaultCtrl);
+            }
+
+            foreach (var factor in formFactors)
+            {
+                var cc = new XElement("customControl",
+                    new XAttribute("formFactor", factor),
+                    new XAttribute("name", FormComponentControlName),
+                    new XElement("parameters",
+                        new XElement("QuickForms", new XAttribute("type", "SingleLine.Text"), new XAttribute("static", "true"), quickFormsXml)));
+                desc.Add(cc);
+            }
+            descriptions.Add(desc);
+        }
+
+        private static void ApplyTimelineParameters(XElement control, JsonElement op)
+        {
+            var parameters = EnsureElement(control, "parameters");
+            if (GetOptionalString(op, "default_tab") is { } tab)
+            {
+                var normalized = tab.Trim();
+                if (!normalized.Equals("Activities", StringComparison.OrdinalIgnoreCase) &&
+                    !normalized.Equals("Notes", StringComparison.OrdinalIgnoreCase) &&
+                    !normalized.Equals("Posts", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("default_tab must be 'Activities', 'Notes', or 'Posts'.");
+                SetChildElement(parameters, "DefaultTabId", normalized + "Tab");
+            }
+            if (GetOptionalBool(op, "show_activities") is { } showAct)
+                SetChildElement(parameters, "ShowActivities", showAct ? "true" : "false");
+            if (GetOptionalBool(op, "show_notes") is { } showNotes)
+                SetChildElement(parameters, "ShowNotes", showNotes ? "true" : "false");
+            if (!parameters.HasElements)
+                parameters.Remove();
+        }
+
+        private static int[] ReadFormFactors(JsonElement op)
+        {
+            if (!op.TryGetProperty("form_factors", out var elem))
+                return [0, 1, 2];
+            if (elem.ValueKind != JsonValueKind.Array || elem.GetArrayLength() == 0)
+                throw new InvalidOperationException("form_factors must be a non-empty array containing 0 (Phone), 1 (Tablet), and/or 2 (Web).");
+            var list = new List<int>();
+            foreach (var item in elem.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out var v) || v is < 0 or > 2)
+                    throw new InvalidOperationException("form_factors values must be 0 (Phone), 1 (Tablet), or 2 (Web).");
+                if (!list.Contains(v)) list.Add(v);
+            }
+            return list.ToArray();
+        }
+
+        private static void ValidateIFrameUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                throw new InvalidOperationException($"Invalid IFRAME url '{url}'. Provide an absolute http:// or https:// URL.");
+        }
+
+        private static string? ReadScrolling(JsonElement op)
+        {
+            var val = GetOptionalString(op, "scrolling");
+            if (val == null) return null;
+            var lower = val.ToLowerInvariant();
+            if (lower is not ("auto" or "yes" or "no"))
+                throw new InvalidOperationException("scrolling must be 'auto', 'yes', or 'no'.");
+            return lower;
+        }
+
+        private static XElement BuildCell(XElement control, string label, JsonElement op, bool defaultShowLabel, int defaultRowSpan)
+        {
+            var showLabel = GetOptionalBool(op, "show_label") ?? GetOptionalBool(op, "showlabel") ?? defaultShowLabel;
+            var rowSpan = GetOptionalInt(op, "rowspan") ?? defaultRowSpan;
+            var colSpan = GetOptionalInt(op, "colspan") ?? 1;
+            var visible = GetOptionalBool(op, "visible") ?? true;
+            if (rowSpan < 1 || colSpan < 1)
+                throw new InvalidOperationException("rowspan and colspan must be positive integers.");
+
+            var cell = new XElement("cell",
+                new XAttribute("id", Guid.NewGuid().ToString("B")),
+                new XAttribute("showlabel", showLabel ? "true" : "false"),
+                new XAttribute("colspan", colSpan),
+                new XAttribute("rowspan", rowSpan),
+                new XAttribute("visible", visible ? "true" : "false"),
+                new XElement("labels",
+                    new XElement("label",
+                        new XAttribute("description", label),
+                        new XAttribute("languagecode", "1033"))),
+                control);
+            return cell;
+        }
+
+        private static void PatchCellAttributes(XElement cell, JsonElement op)
+        {
+            if (GetOptionalString(op, "label") is { } label)
+            {
+                var labels = EnsureElement(cell, "labels");
+                var lbl = labels.Elements("label").FirstOrDefault(l => (string?)l.Attribute("languagecode") == "1033")
+                    ?? labels.Elements("label").FirstOrDefault();
+                if (lbl == null)
+                    labels.Add(new XElement("label", new XAttribute("description", label), new XAttribute("languagecode", "1033")));
+                else
+                    lbl.SetAttributeValue("description", label);
+            }
+            if ((GetOptionalBool(op, "show_label") ?? GetOptionalBool(op, "showlabel")) is { } showLabel)
+                cell.SetAttributeValue("showlabel", showLabel ? "true" : "false");
+            if (GetOptionalInt(op, "rowspan") is { } rowSpan)
+            {
+                if (rowSpan < 1) throw new InvalidOperationException("rowspan must be a positive integer.");
+                cell.SetAttributeValue("rowspan", rowSpan);
+            }
+            if (GetOptionalInt(op, "colspan") is { } colSpan)
+            {
+                if (colSpan < 1) throw new InvalidOperationException("colspan must be a positive integer.");
+                cell.SetAttributeValue("colspan", colSpan);
+            }
+            if (GetOptionalBool(op, "visible") is { } visible)
+                cell.SetAttributeValue("visible", visible ? "true" : "false");
+        }
+
+        private static void MoveCell(XDocument formDoc, XElement cell, JsonElement op)
+        {
+            var sourceSection = cell.Ancestors("section").First();
+            var sourceTab = sourceSection.Ancestors("tab").First();
+            var targetTabName = GetOptionalString(op, "target_tab");
+            var targetSectionName = GetOptionalString(op, "target_section");
+            var targetTab = targetTabName == null ? sourceTab : FindTab(formDoc, targetTabName);
+            var targetSection = targetSectionName == null && targetTab == sourceTab
+                ? sourceSection
+                : FindSection(targetTab, targetSectionName ?? (string?)sourceSection.Attribute("name")
+                    ?? throw new InvalidOperationException("Provide 'target_section' when moving to another tab."));
+            DetachCell(cell);
+            PlaceCell(targetSection, cell, GetOptionalString(op, "position") ?? "last");
+        }
+
+        private static void PlaceCell(XElement section, XElement cell, string position)
+        {
+            var rows = EnsureElement(section, "rows");
+            var newRow = new XElement("row", cell);
+            var normalized = position.Trim();
+            if (normalized.Equals("first", StringComparison.OrdinalIgnoreCase))
+            {
+                rows.AddFirst(newRow);
+                return;
+            }
+            if (normalized.Equals("last", StringComparison.OrdinalIgnoreCase))
+            {
+                rows.Add(newRow);
+                return;
+            }
+            if (normalized.StartsWith("before:", StringComparison.OrdinalIgnoreCase) ||
+                normalized.StartsWith("after:", StringComparison.OrdinalIgnoreCase))
+            {
+                var isBefore = normalized.StartsWith("before:", StringComparison.OrdinalIgnoreCase);
+                var anchorId = normalized[(isBefore ? 7 : 6)..].Trim();
+                var anchorRow = rows.Elements("row").FirstOrDefault(r =>
+                    r.Elements("cell").Elements("control").Any(c =>
+                        string.Equals((string?)c.Attribute("id"), anchorId, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals((string?)c.Attribute("datafieldname"), anchorId, StringComparison.OrdinalIgnoreCase)));
+                if (anchorRow == null)
+                    throw new InvalidOperationException($"Position anchor '{anchorId}' not found in target section.");
+                if (isBefore) anchorRow.AddBeforeSelf(newRow);
+                else anchorRow.AddAfterSelf(newRow);
+                return;
+            }
+            throw new InvalidOperationException($"Invalid position '{position}'. Valid: 'first', 'last', 'before:<id>', 'after:<id>'.");
+        }
+
+        private static void DetachCell(XElement cell)
+        {
+            var row = cell.Parent;
+            cell.Remove();
+            if (row != null && !row.Elements("cell").Any())
+                row.Remove();
+        }
+
+        private static XElement FindTab(XDocument formDoc, string nameOrLabel)
+        {
+            var tab = formDoc.Descendants("tab").FirstOrDefault(t =>
+                string.Equals((string?)t.Attribute("name"), nameOrLabel, StringComparison.OrdinalIgnoreCase) ||
+                t.Element("labels")?.Elements("label").Any(l =>
+                    string.Equals((string?)l.Attribute("description"), nameOrLabel, StringComparison.OrdinalIgnoreCase)) == true);
+            return tab ?? throw new InvalidOperationException($"Tab '{nameOrLabel}' not found on the form.");
+        }
+
+        private static XElement FindSection(XElement tab, string nameOrLabel)
+        {
+            var section = tab.Descendants("section").FirstOrDefault(s =>
+                string.Equals((string?)s.Attribute("name"), nameOrLabel, StringComparison.OrdinalIgnoreCase) ||
+                s.Element("labels")?.Elements("label").Any(l =>
+                    string.Equals((string?)l.Attribute("description"), nameOrLabel, StringComparison.OrdinalIgnoreCase)) == true);
+            return section ?? throw new InvalidOperationException($"Section '{nameOrLabel}' not found in tab '{(string?)tab.Attribute("name")}'.");
+        }
+
+        private static XElement FindControlById(XDocument formDoc, string controlId, string expectedClassId, string kind)
+        {
+            var control = formDoc.Descendants("control").FirstOrDefault(c =>
+                string.Equals((string?)c.Attribute("id"), controlId, StringComparison.OrdinalIgnoreCase));
+            if (control == null)
+                throw new InvalidOperationException($"{kind} control '{controlId}' not found on the form.");
+            if (!string.Equals((string?)control.Attribute("classid"), expectedClassId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Control '{controlId}' is not a {kind} control.");
+            return control;
+        }
+
+        private static string? ExtractQuickFormEntity(XElement control)
+        {
+            var xml = control.Element("parameters")?.Element("QuickForms")?.Value;
+            if (string.IsNullOrWhiteSpace(xml)) return null;
+            try { return (string?)XDocument.Parse(xml).Descendants("QuickFormId").FirstOrDefault()?.Attribute("entityname"); }
+            catch { return null; }
+        }
+
+        private static string? ExtractFormComponentEntity(XDocument formDoc, string uniqueId)
+        {
+            var xml = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
+                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase))
+                ?.Descendants("QuickForms").FirstOrDefault()?.Value;
+            if (string.IsNullOrWhiteSpace(xml)) return null;
+            try { return (string?)XDocument.Parse(xml).Descendants("QuickFormId").FirstOrDefault()?.Attribute("entityname"); }
+            catch { return null; }
+        }
+
+        private static Guid? ExtractFormComponentFormId(XDocument formDoc, string uniqueId)
+        {
+            var xml = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
+                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase))
+                ?.Descendants("QuickForms").FirstOrDefault()?.Value;
+            if (string.IsNullOrWhiteSpace(xml)) return null;
+            try
+            {
+                var raw = XDocument.Parse(xml).Descendants("QuickFormId").FirstOrDefault()?.Value?.Trim().Trim('{', '}');
+                return Guid.TryParse(raw, out var g) ? g : null;
+            }
+            catch { return null; }
+        }
+
+        private static void ValidateVerbAndKeys(string verb, JsonElement op, string family,
+            string[] addKeys, string[] updateKeys, string[] removeKeys, string[]? moveKeys)
+        {
+            var validVerbs = moveKeys == null ? "add, update, remove, delete" : "add, update, remove, delete, move";
+            var keys = verb switch
+            {
+                "add" => addKeys,
+                "update" => updateKeys,
+                "remove" => removeKeys,
+                "move" when moveKeys != null => moveKeys,
+                _ => throw new InvalidOperationException($"Unknown manage_action '{verb}' for {family}. Valid: {validVerbs}.")
+            };
+            var allowed = new[] { "action", "manage_action" }.Concat(keys).ToHashSet(StringComparer.Ordinal);
+            foreach (var prop in op.EnumerateObject())
+                if (!allowed.Contains(prop.Name))
+                    throw new InvalidOperationException($"Unsupported key '{prop.Name}' for {family} {verb}. Valid keys: {string.Join(", ", allowed.Order())}.");
+        }
+
+        private static string MakeUniqueId(string baseId, HashSet<string> existing)
+        {
+            if (!existing.Contains(baseId)) return baseId;
+            for (var i = 1; i < 1000; i++)
+            {
+                var candidate = $"{baseId}_{i}";
+                if (!existing.Contains(candidate)) return candidate;
+            }
+            return $"{baseId}_{Guid.NewGuid():N}"[..32];
+        }
+
+        private static XElement EnsureElement(XElement parent, string name)
+        {
+            var el = parent.Element(name);
+            if (el == null)
+            {
+                el = new XElement(name);
+                parent.Add(el);
+            }
+            return el;
+        }
+
+        private static void SetChildElement(XElement parent, string name, string value)
+        {
+            var el = parent.Element(name);
+            if (el == null) parent.Add(new XElement(name, value));
+            else el.Value = value;
+        }
+
+        private static string RequireString(JsonElement op, string key)
+        {
+            var val = GetOptionalString(op, key);
+            if (string.IsNullOrWhiteSpace(val))
+                throw new InvalidOperationException($"Missing required string field '{key}'.");
+            return val;
+        }
+
+        private static string? GetOptionalString(JsonElement op, string key)
+        {
+            if (!op.TryGetProperty(key, out var prop) || prop.ValueKind == JsonValueKind.Null) return null;
+            if (prop.ValueKind != JsonValueKind.String)
+                throw new InvalidOperationException($"Field '{key}' must be a string.");
+            var s = prop.GetString()?.Trim();
+            return string.IsNullOrEmpty(s) ? null : s;
+        }
+
+        private static bool? GetOptionalBool(JsonElement op, string key)
+        {
+            if (!op.TryGetProperty(key, out var prop) || prop.ValueKind == JsonValueKind.Null) return null;
+            if (prop.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidOperationException($"Field '{key}' must be a boolean.");
+            return prop.GetBoolean();
+        }
+
+        private static int? GetOptionalInt(JsonElement op, string key)
+        {
+            if (!op.TryGetProperty(key, out var prop) || prop.ValueKind == JsonValueKind.Null) return null;
+            if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetInt32(out var v))
+                throw new InvalidOperationException($"Field '{key}' must be an integer.");
+            return v;
+        }
+    }
+}

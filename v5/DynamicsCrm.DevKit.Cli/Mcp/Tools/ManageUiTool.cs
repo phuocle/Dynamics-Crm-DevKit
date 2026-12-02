@@ -23,10 +23,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
 
         private static readonly string[] FormCreateKeys = [.. FormKeys, "dry_run"];
-        private static readonly string[] FormSetRoleKeys = ["role_ids", "dry_run"];
-        private static readonly string[] FormSetOrderKeys = ["form_ids", "dry_run"];
+        private static readonly string[] FormSetRoleKeys = ["role_ids", "is_fallback", "dry_run"];
+        private static readonly string[] FormSetOrderKeys = ["form_ids", "form_type", "dry_run"];
         private static readonly string[] FormSetStateKeys = ["state", "dry_run"];
         private static readonly string[] FormDeleteKeys = ["dry_run"];
+        private static readonly string[] FormCopyKeys = ["new_name", "description", "dry_run"];
 
         private static readonly string[] ViewKeys =
         [
@@ -64,7 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage Model-Driven App UI artifacts: forms & system dashboards, system/personal views, system charts, and model-driven apps (SiteMap navigation + app components).\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'form': list | detail | navigation_list | get_roles (Main Form GUID, read-only) | set_roles (desired role GUIDs; dry-run by default) | set_order (table logical name and complete ordered Main Form GUID list; dry-run by default) | set_state (Main Form GUID; active/inactive; dry-run by default) | delete (unmanaged Main Form GUID; dry-run by default; dependency check and backup) | create (Main, Quick View, Quick Create, Card, or system dashboard) | update | rename | undo (read docs://instructions_for_formxml & schema://formxml)\n" +
+            "- 'form': list | detail | navigation_list | get_roles (Main Form GUID, read-only) | set_roles (desired role GUIDs and/or is_fallback; dry-run by default) | set_order (table logical name and complete ordered Form GUID list; optional form_type 2/6/7/11; dry-run by default) | set_state (Main Form GUID; active/inactive; dry-run by default) | copy (source Form GUID + payload.new_name; dry-run by default) | delete (unmanaged table Form GUID 2/6/7/11; dry-run by default; dependency check and backup) | create (Main, Quick View, Quick Create, Card, or system dashboard) | update | rename | undo (read docs://instructions_for_formxml & schema://formxml)\n" +
             "- 'view': list | detail | create | update | rename | set_default | set_state | delete (unmanaged Public View GUID, dependency check, backup) | share | unshare (Personal View GUID, User or Team) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
             "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide for chart examples)\n" +
             "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
@@ -77,7 +78,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Target GUID: form_id (required for form get_roles/set_roles/set_state/delete), view_id, chart_id, or app GUID.")] string? id = null,
             [Description("Target name or filter: form_name, view_name, chart_name, or app name/unique_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. form: {form_type, include_formxml, formxml, operations}. form create: {form_type (2 Main, 6 Quick View, 7 Quick Create, 11 Card, 0 system dashboard), formxml (inline or file), dry_run (boolean, defaults true for 2, 6, 11)}. form get_roles: omit payload. form set_roles: {role_ids (desired GUID array, [] selects Everyone), dry_run (boolean, default true)}. form set_order: {form_ids (complete ordered Main Form GUID array; omit for discovery), dry_run (boolean, default true)}. form set_state: {state ('active' or 'inactive'), dry_run (boolean, default true)}. form delete: {dry_run (boolean, default true)}. view: {is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state ('active' or 'inactive' for set_state), publish (boolean for delete), user_id or team_id (one GUID for share/unshare)}. chart: {chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, validate, publish, confirmed}. app: {app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}. app set_roles: {role_ids} (desired GUID array, preserves system roles). app get_roles: omit payload. app get_settings: {setting_name, max_records} (optional). app set_setting: {setting_name, value} (Boolean, Number, or String matching metadata).")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. form: {form_type, include_formxml, formxml, operations}. form create: {form_type (2 Main, 6 Quick View, 7 Quick Create, 11 Card, 0 system dashboard), formxml (inline or file), dry_run (boolean, defaults true for 2, 6, 11)}. form get_roles: omit payload. form set_roles: {role_ids (desired GUID array, [] selects Everyone), is_fallback (optional boolean), dry_run (boolean, default true)}. form set_order: {form_ids (complete ordered Form GUID array; omit for discovery), form_type (2/6/7/11, default 2), dry_run (boolean, default true)}. form set_state: {state ('active' or 'inactive'), dry_run (boolean, default true)}. form copy: {new_name (required), description (optional), dry_run (boolean, default true)}. form delete: {dry_run (boolean, default true)}. view: {is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state ('active' or 'inactive' for set_state), publish (boolean for delete), user_id or team_id (one GUID for share/unshare)}. chart: {chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, validate, publish, confirmed}. app: {app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}. app set_roles: {role_ids} (desired GUID array, preserves system roles). app get_roles: omit payload. app get_settings: {setting_name, max_records} (optional). app set_setting: {setting_name, value} (Boolean, Number, or String matching metadata).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -97,6 +98,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" when normalizedAction == "set_order" => (FormSetOrderKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "set_state" => (FormSetStateKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "delete" => (FormDeleteKeys, "docs://instructions_for_formxml"),
+                "form" when normalizedAction == "copy" => (FormCopyKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "create" => (FormCreateKeys, "docs://instructions_for_formxml"),
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),
@@ -125,23 +127,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return McpToolInvocation.InvokeAsync(connections, env,
                         conn => Task.FromResult(FormSecurityRoles.Read(conn.OrgService, formId, cancellationToken)), cancellationToken);
 
-                if (p.GetJsonElement("role_ids") is not { ValueKind: JsonValueKind.Array } roleIds)
+                bool? isFallback = null;
+                if (p.HasKey("is_fallback"))
+                {
+                    var fbProp = p.GetJsonElement("is_fallback");
+                    if (fbProp?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        return Task.FromResult(Error("payload.is_fallback must be a JSON Boolean."));
+                    isFallback = fbProp.Value.GetBoolean();
+                }
+
+                HashSet<Guid>? desiredIds = null;
+                if (p.HasKey("role_ids"))
+                {
+                    if (p.GetJsonElement("role_ids") is not { ValueKind: JsonValueKind.Array } roleIds)
+                        return Task.FromResult(Error("payload.role_ids must be an array of role GUIDs. Pass [] to select Everyone."));
+                    desiredIds = new HashSet<Guid>();
+                    foreach (var roleId in roleIds.EnumerateArray())
+                    {
+                        if (roleId.ValueKind != JsonValueKind.String || !Guid.TryParse(roleId.GetString(), out var roleGuid) ||
+                            roleGuid == Guid.Empty || !desiredIds.Add(roleGuid))
+                            return Task.FromResult(Error("payload.role_ids must contain distinct non-empty role GUIDs."));
+                    }
+                }
+                else if (isFallback == null)
+                {
                     return Task.FromResult(Error("payload.role_ids must be an array of role GUIDs. Pass [] to select Everyone."));
+                }
+
                 var dryRun = p.GetJsonElement("dry_run");
                 if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
 
-                var desiredIds = new HashSet<Guid>();
-                foreach (var roleId in roleIds.EnumerateArray())
-                {
-                    if (roleId.ValueKind != JsonValueKind.String || !Guid.TryParse(roleId.GetString(), out var roleGuid) ||
-                        roleGuid == Guid.Empty || !desiredIds.Add(roleGuid))
-                        return Task.FromResult(Error("payload.role_ids must contain distinct non-empty role GUIDs."));
-                }
-
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => FormSecurityRoles.SetAsync(conn, formId, desiredIds, dryRun?.ValueKind != JsonValueKind.False,
-                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken, isFallback), cancellationToken);
             }
 
             if (normalizedResource == "form" && normalizedAction == "set_order")
@@ -173,10 +192,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 else if (!preview)
                     return Task.FromResult(Error("payload.form_ids is required when payload.dry_run is false."));
 
+                var orderFormType = 2;
+                if (p.HasKey("form_type"))
+                {
+                    if (p.GetJsonElement("form_type") is not { ValueKind: JsonValueKind.Number } ft || !ft.TryGetInt32(out orderFormType) ||
+                        orderFormType is not (2 or 6 or 7 or 11))
+                        return Task.FromResult(Error("payload.form_type must be 2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card)."));
+                }
+
                 var entity = entity_name.Trim().ToLowerInvariant();
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => FormOrder.SetAsync(conn, entity, desiredIds, preview,
-                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken, orderFormType), cancellationToken);
             }
 
             if (normalizedResource == "form" && normalizedAction == "set_state")
@@ -213,6 +240,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => FormDelete.RunAsync(conn, formId, dryRun?.ValueKind != JsonValueKind.False,
                         () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "form" && normalizedAction == "copy")
+            {
+                if (!Guid.TryParse(id, out var sourceFormId) || sourceFormId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty source Form GUID for form copy.",
+                        "Use manage_ui(resource='form', action='list', entity_name=<table>) to find the source form ID."));
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(name))
+                    return Task.FromResult(Error("Form copy selects source by GUID in id. Omit entity_name and name; pass payload.new_name."));
+                var newName = p.GetNullableString("new_name");
+                if (string.IsNullOrWhiteSpace(newName))
+                    return Task.FromResult(Error("payload.new_name is required for form copy."));
+                var description = p.GetNullableString("description");
+                var dryRun = p.GetJsonElement("dry_run");
+                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
+
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => Task.FromResult(FormCopy.Run(conn, sourceFormId, newName!, description, solution_name,
+                        dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
             }
 
             var isFormCreate = normalizedResource == "form" && normalizedAction == "create";

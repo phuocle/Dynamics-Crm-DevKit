@@ -258,7 +258,7 @@ public sealed class FormDeleteTests
             RowVersion = Scenario == "row-version" ? null : "813",
             ["name"] = "Target",
             ["objecttypecode"] = Table,
-            ["type"] = new OptionSetValue(Scenario == "other-type" ? 7 : 2),
+            ["type"] = new OptionSetValue(Scenario == "other-type" ? 0 : 2),
             ["ismanaged"] = Scenario == "unknown-managed" ? null : Scenario == "managed" || (unpublished && Scenario == "changed-protection"),
             ["isdefault"] = Scenario == "default",
             ["canbedeleted"] = new BooleanManagedProperty(Scenario != "protected"),

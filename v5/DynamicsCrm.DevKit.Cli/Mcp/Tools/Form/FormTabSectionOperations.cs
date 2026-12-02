@@ -92,6 +92,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             if (!visible) tabElement.Add(new XAttribute("visible", "false"));
             if (hideOnPhone) tabElement.Add(new XAttribute("availableforphone", "false"));
+            ApplyTabContentType(tabElement, op);
 
             tabElement.Add(new XElement("labels",
                 new XElement("label",
@@ -204,6 +205,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 else if (expandedProp.ValueKind == JsonValueKind.False)
                     tabElement.SetAttributeValue("expanded", "false");
             }
+
+            ApplyTabContentType(tabElement, op);
 
             var finalName = tabElement.Attribute("name")?.Value ?? tabName;
             return string.Equals(finalName, tabName, StringComparison.OrdinalIgnoreCase)
@@ -365,13 +368,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             FormXmlHelpers.RejectUnknownProperties(op, action,
                 ["action", "manage_action", "tab", "name", "label", "visible", "hide_on_phone",
                     "showlabel", "show_label", "showbar", "show_bar", "columns", "celllabelposition",
-                    "cell_label_position", "labelwidth", "label_width", .. actionKeys]);
+                    "cell_label_position", "celllabelalignment", "cell_label_alignment", "is_reference_panel",
+                    "labelwidth", "label_width", .. actionKeys]);
         }
 
         private static void RejectUnknownTabProperties(JsonElement op, string action, params string[] actionKeys)
         {
             FormXmlHelpers.RejectUnknownProperties(op, action,
-                ["action", "manage_action", "name", "label", "columns", "tab_columns", "expanded", "visible", "show_label", "hide_on_phone", .. actionKeys]);
+                ["action", "manage_action", "name", "label", "columns", "tab_columns", "expanded", "visible",
+                    "show_label", "hide_on_phone", "content_type", "contenttype", .. actionKeys]);
+        }
+
+        private static void ApplyTabContentType(XElement tabElement, JsonElement op)
+        {
+            if (!op.TryGetProperty("content_type", out var prop) && !op.TryGetProperty("contenttype", out prop))
+                return;
+
+            if (prop.ValueKind != JsonValueKind.String)
+                throw new InvalidOperationException("Tab 'content_type' must be 'singleComponent' or 'default'.");
+
+            var value = prop.GetString()?.Trim();
+            if (string.Equals(value, "singleComponent", StringComparison.OrdinalIgnoreCase))
+                tabElement.SetAttributeValue("contenttype", "singleComponent");
+            else if (string.Equals(value, "default", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(value))
+                tabElement.Attribute("contenttype")?.Remove();
+            else
+                throw new InvalidOperationException("Tab 'content_type' must be 'singleComponent' or 'default'.");
         }
 
         private static string[] ReadTabColumnWidths(JsonElement op)
@@ -485,6 +507,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     throw new InvalidOperationException("Section 'labelwidth' or 'label_width' must be a non-negative integer.");
 
                 section.SetAttributeValue("labelwidth", labelWidth);
+            }
+
+            if (op.TryGetProperty("celllabelalignment", out var alignment) || op.TryGetProperty("cell_label_alignment", out alignment))
+            {
+                if (alignment.ValueKind != JsonValueKind.String || alignment.GetString() is not ("Left" or "Right" or "Center"))
+                    throw new InvalidOperationException("Section 'celllabelalignment' or 'cell_label_alignment' must be 'Left', 'Right', or 'Center'.");
+
+                section.SetAttributeValue("celllabelalignment", alignment.GetString());
+            }
+
+            if (op.TryGetProperty("is_reference_panel", out var refPanel))
+            {
+                if (refPanel.ValueKind == JsonValueKind.True)
+                {
+                    section.SetAttributeValue("IsReferencePanel", "true");
+                    section.SetAttributeValue("layout", "varwidth");
+                }
+                else if (refPanel.ValueKind == JsonValueKind.False)
+                {
+                    section.Attribute("IsReferencePanel")?.Remove();
+                }
+                else
+                {
+                    throw new InvalidOperationException("Section 'is_reference_panel' must be a boolean.");
+                }
             }
         }
 

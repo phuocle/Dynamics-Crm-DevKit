@@ -30,18 +30,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
                 var entity = record.GetAttributeValue<string>("objecttypecode");
                 var formName = record.GetAttributeValue<string>("name") ?? formId.ToString("D");
-                var label = $"Main Form '{formName}' ({formId:D})";
+                var formType = record.GetAttributeValue<OptionSetValue>("type")?.Value ?? -1;
+                var isMainForm = formType == (int)DynamicsCrm.DevKit.Shared.FormType.Main;
+                var formKind = formType switch
+                {
+                    2 => "Main Form",
+                    6 => "Quick View Form",
+                    7 => "Quick Create Form",
+                    11 => "Card Form",
+                    _ => "System Form"
+                };
+                var label = $"{formKind} '{formName}' ({formId:D})";
                 object Details(string status, string? backupPath = null, bool published = false, object? dependencyCheck = null) => new
                 {
-                    action = "delete", status, formId, formName, entity, backupPath, published, dependencyCheck
+                    action = "delete", status, formId, formName, formType, entity, backupPath, published, dependencyCheck
                 };
                 CallToolResult? CheckProtection(Entity candidate) => candidate.GetAttributeValue<bool?>("ismanaged") switch
                 {
-                    true => McpToolResults.Error($"Managed Main Form '{formId:D}' cannot be deleted.", details: Details("blocked_managed")),
+                    true => McpToolResults.Error($"Managed {formKind} '{formId:D}' cannot be deleted.", details: Details("blocked_managed")),
                     null => McpToolResults.Error($"Could not verify that form '{formId:D}' is unmanaged. Deletion blocked.",
                         details: Details("managed_status_unknown")),
-                    _ when candidate.GetAttributeValue<OptionSetValue>("type")?.Value != (int)DynamicsCrm.DevKit.Shared.FormType.Main =>
-                        McpToolResults.Error($"Form '{formId:D}' is not a Main Form (type 2).", details: Details("blocked_form_type")),
+                    _ when candidate.GetAttributeValue<OptionSetValue>("type")?.Value is not (2 or 6 or 7 or 11) =>
+                        McpToolResults.Error($"Form '{formId:D}' is not a deletable table form (supported types: 2 Main, 6 Quick View, 7 Quick Create, 11 Card).", details: Details("blocked_form_type")),
                     _ when candidate.GetAttributeValue<bool?>("isdefault") == true =>
                         McpToolResults.Error($"The system default {label} cannot be deleted.", details: Details("blocked_default")),
                     _ when candidate.GetAttributeValue<bool?>("isdefault") == null ||
@@ -55,33 +65,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 if (string.IsNullOrWhiteSpace(entity) || !Regex.IsMatch(entity, @"\A[a-zA-Z0-9_]+\z"))
                     return McpToolResults.Error($"Could not verify the table for {label}. Deletion blocked.");
 
-                var forms = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
+                var forms = MainFormRecords.ReadTable(orgService, entity, unpublished: false, formType, cancellationToken);
                 if (!forms.TryGetValue(formId, out var form))
                     return McpToolResults.Error($"No published {label} found for '{entity}'.");
-                var drafts = MainFormRecords.ReadTable(orgService, entity, unpublished: true, cancellationToken,
+                var drafts = MainFormRecords.ReadTable(orgService, entity, unpublished: true, formType, cancellationToken,
                     "componentstate", "ismanaged", "isdefault", "canbedeleted");
                 if (MainFormRecords.HasUnpublishedChanges(forms, drafts) ||
                     drafts.Values.Any(draft => draft.GetAttributeValue<OptionSetValue>("componentstate")?.Value is > 0))
-                    return McpToolResults.Error("The table has unpublished Main Form changes. Resolve them before deleting the form.",
+                    return McpToolResults.Error($"The table has unpublished {formKind} changes. Resolve them before deleting the form.",
                         details: Details("blocked_unpublished"));
                 var target = drafts[formId];
                 if (CheckProtection(target) is { } blockedDraft)
                     return blockedDraft;
 
-                var config = FormSecurityRoles.ReadConfiguration(form, formId);
-                var state = MainFormRecords.GetState(form);
-                if (state is not (MainFormRecords.Active or MainFormRecords.Inactive))
-                    return McpToolResults.Error($"Dataverse did not return a valid activation state for {label}.");
-                if (forms.Count == 1)
-                    return McpToolResults.Error($"Cannot delete the last Main Form for '{entity}'.", details: Details("blocked_last_form"));
-                var remaining = forms.Values.Where(peer => peer.Id != formId).ToArray();
-                if (state == MainFormRecords.Active && !remaining.Any(peer => MainFormRecords.GetState(peer) == MainFormRecords.Active))
-                    return McpToolResults.Error($"Cannot delete the last active Main Form for '{entity}'.", details: Details("blocked_last_active"));
-                if (config.IsFallback == true && !remaining.Any(peer =>
-                        (state != MainFormRecords.Active || MainFormRecords.GetState(peer) == MainFormRecords.Active) &&
-                        FormSecurityRoles.ReadConfiguration(peer, peer.Id).IsFallback == true))
-                    return McpToolResults.Error($"Cannot delete the last {(state == MainFormRecords.Active ? "active " : "")}fallback Main Form for '{entity}'.",
-                        details: Details("blocked_last_fallback"));
+                if (isMainForm)
+                {
+                    var config = FormSecurityRoles.ReadConfiguration(form, formId);
+                    var state = MainFormRecords.GetState(form);
+                    if (state is not (MainFormRecords.Active or MainFormRecords.Inactive))
+                        return McpToolResults.Error($"Dataverse did not return a valid activation state for {label}.");
+                    if (forms.Count == 1)
+                        return McpToolResults.Error($"Cannot delete the last Main Form for '{entity}'.", details: Details("blocked_last_form"));
+                    var remaining = forms.Values.Where(peer => peer.Id != formId).ToArray();
+                    if (state == MainFormRecords.Active && !remaining.Any(peer => MainFormRecords.GetState(peer) == MainFormRecords.Active))
+                        return McpToolResults.Error($"Cannot delete the last active Main Form for '{entity}'.", details: Details("blocked_last_active"));
+                    if (config.IsFallback == true && !remaining.Any(peer =>
+                            (state != MainFormRecords.Active || MainFormRecords.GetState(peer) == MainFormRecords.Active) &&
+                            FormSecurityRoles.ReadConfiguration(peer, peer.Id).IsFallback == true))
+                        return McpToolResults.Error($"Cannot delete the last {(state == MainFormRecords.Active ? "active " : "")}fallback Main Form for '{entity}'.",
+                            details: Details("blocked_last_fallback"));
+                }
 
                 const int componentType = ManageFormTool.SystemFormComponentType;
                 cancellationToken.ThrowIfCancellationRequested();
