@@ -175,8 +175,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string FormulaExpression { get; set; }
 
+        [JsonPropertyName("formulaDependencies")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public FormulaDependenciesInfo FormulaDependencies { get; set; }
+
         [JsonPropertyName("isAlternateKey")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? IsAlternateKey { get; set; }
+    }
+
+    internal sealed class FormulaDependenciesInfo
+    {
+        [JsonPropertyName("byTable")]
+        public List<FormulaTableDependency> ByTable { get; set; } = new();
+
+        [JsonPropertyName("timeDependent")]
+        public bool TimeDependent { get; set; }
+
+        [JsonPropertyName("hasCrossTableDependencies")]
+        public bool HasCrossTableDependencies { get; set; }
+    }
+
+    internal sealed class FormulaTableDependency
+    {
+        [JsonPropertyName("table")]
+        public string Table { get; set; }
+
+        [JsonPropertyName("viaLookup")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ViaLookup { get; set; }
+
+        [JsonPropertyName("columns")]
+        public List<string> Columns { get; set; } = new();
     }
 }

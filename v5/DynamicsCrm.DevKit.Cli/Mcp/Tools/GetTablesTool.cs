@@ -235,7 +235,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var full = detailLevel == "full";
             var attributes = FilterAttributesForOutput(metadata.Attributes, filterInfo)
                 .OrderBy(a => a.LogicalName)
-                .Select(attribute => BuildAttribute(metadata.LogicalName, attribute, detailLevel))
+                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes))
                 .ToList();
             var oneToMany = (metadata.OneToManyRelationships ?? [])
                 .Where(r => !filterInfo.HasFilter || filterInfo.IsMultiValue || r.ReferencingEntity.StartsWith(filterInfo.PrefixFilter, StringComparison.OrdinalIgnoreCase))
@@ -500,7 +500,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Attribute building with detail-level tiers ───────────────────
 
-        private static TableAttributeEntry BuildAttribute(string entityLogicalName, AttributeMetadata attribute, string detailLevel)
+        private static TableAttributeEntry BuildAttribute(string entityLogicalName, AttributeMetadata attribute, string detailLevel) =>
+            BuildAttributeCore(entityLogicalName, attribute, detailLevel, null);
+
+        private static TableAttributeEntry BuildAttributeCore(string entityLogicalName, AttributeMetadata attribute, string detailLevel,
+            IReadOnlyList<AttributeMetadata> allEntityAttributes)
         {
             // Compact: identity + type + required/create/update flags (the bare minimum
             // to know which fields a caller can/should set on a new record).
@@ -539,7 +543,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             PopulateAttributeDetails(entry, attribute);
             if (detailLevel == "full")
-                PopulateFormulaInfo(entry, entityLogicalName, attribute);
+                PopulateFormulaInfo(entry, entityLogicalName, attribute, allEntityAttributes);
 
             // Standard: strip full-only fields to reduce payload
             if (detailLevel == "standard")
@@ -612,7 +616,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _ => null
         };
 
-        private static void PopulateFormulaInfo(TableAttributeEntry entry, string entityLogicalName, AttributeMetadata attribute)
+        private static void PopulateFormulaInfo(TableAttributeEntry entry, string entityLogicalName, AttributeMetadata attribute,
+            IReadOnlyList<AttributeMetadata> allEntityAttributes = null)
         {
             // Only Calculated (1), Rollup (2), Power Fx (3) carry a formula.
             if (attribute.SourceType is not (1 or 2 or 3))
@@ -626,7 +631,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             entry.FormulaDefinition = $"{entityLogicalName}:{attribute.LogicalName}";
             if (!string.IsNullOrWhiteSpace(rawFormula))
+            {
                 entry.FormulaExpression = rawFormula.Trim();
+                entry.FormulaDependencies = FormulaReferenceHelper.ExtractDependencies(entityLogicalName, attribute, allEntityAttributes);
+            }
         }
 
         private static void PopulateAttributeDetails(TableAttributeEntry entry, AttributeMetadata attribute)
