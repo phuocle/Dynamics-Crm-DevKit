@@ -49,21 +49,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Idempotent = true, Destructive = false, ReadOnly = true,
             UseStructuredContent = true, OutputSchemaType = typeof(ReadInstructionResult)),
         Description(
-            "Fetch the markdown/XML content behind the docs:// and schema:// resources referenced by tool descriptions. Use this when your client cannot read MCP resources (resources/read unsupported) — it returns the same content as tool output.\n\n" +
-            "name empty → returns the catalog of all instructions and schemas with the tools that reference them; name set → returns the resource content. Accepts a bare resource name ('instructions_for_manage_ribbon') or a full URI ('docs://instructions_for_manage_ribbon', 'schema://fetchxml'); case-insensitive.\n\n" +
-            "SECTION FILTERING (token-saving progressive disclosure):\n" +
-            "- Guides < 20 KB return full content in one call when section is omitted.\n" +
-            "- Large guides (>= 20 KB, e.g. instructions_for_formxml, schema_tools_guide) return a compact Table of Contents (TOC) when section is omitted — pass section='<keyword1,keyword2>' (e.g. section='subgrid,specialized' or section='key') directly in 1 call to fetch only the matching sections, section='toc' for headings only, or section='all' for the full guide.\n\n" +
-            "WHEN TO USE:\n" +
-            "- A tool description says 'Read docs://X' (pass the listed section keyword directly when given)\n" +
-            "- Check which instructions/schemas exist before a complex operation\n" +
-            "- Re-read a guide on demand (FetchXML syntax, FormXML rules, schema tool contracts, server-logic modes)\n\n" +
-            "RELATED TOOLS:\n" +
-            "- inspect_metadata → entity/attribute metadata (live data, not instructions)\n" +
-            "- every tool whose description references docs:// — see the catalog returned when name is empty")]
+            "Fetch docs:// instructions and schema:// XML schemas referenced by tool descriptions.\n" +
+            "- name empty → catalog of all instructions/schemas.\n" +
+            "- Guides < 20 KB return full content; large guides (>= 20 KB) return a TOC when section is omitted — pass section='kw1,kw2' (e.g. 'subgrid,specialized' or 'key'), 'toc', or 'all'."),
+        ]
         public async Task<CallToolResult> read_instruction(
-            [Description("Resource name or URI: 'instructions_for_manage_ribbon', 'docs://instructions_for_views', 'schema://fetchxml'. Omit or pass empty to return the catalog of all instructions and schemas.")] string name = null,
-            [Description("Optional section filter for markdown guides: comma-separated keyword(s) (e.g. 'subgrid,specialized' or 'key'), 'toc' (headings only), or 'all' (force full guide). Omit on large guides (>=20 KB) to get the TOC.")] string section = null)
+            [Description("Resource name or URI (e.g. 'instructions_for_views', 'docs://schema_tools_guide', 'schema://fetchxml'). Empty = catalog.")] string name = null,
+            [Description("Optional section filter: comma-separated keyword(s), 'toc', or 'all'. Omit on large guides (>=20 KB) for TOC.")] string section = null)
         {
             try
             {

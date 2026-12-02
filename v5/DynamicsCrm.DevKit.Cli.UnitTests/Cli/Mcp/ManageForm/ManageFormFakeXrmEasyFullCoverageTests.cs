@@ -725,7 +725,6 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
-    [DataRow(0, true, false)]
     [DataRow(7, true, false)]
     [DataRow(2, false, true)]
     [DataRow(6, false, true)]
@@ -733,7 +732,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     public async Task Create_PayloadAndServerDryRunPreventAllWrites(int formType, bool payloadDryRun, bool serverDryRun)
     {
         var result = await NewUiTool(serverDryRun).InvokeAsync(resource: "form", action: "create",
-            entity_name: formType == 0 ? null : "account", name: "Test Form",
+            entity_name: "account", name: "Test Form",
             payload: new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml, ["dry_run"] = payloadDryRun });
         Assert.IsFalse(result.IsError == true, Text(result));
         Assert.AreEqual("not_executed", Structured(result).GetProperty("status").GetString());

@@ -206,3 +206,11 @@ Source: https://learn.microsoft.com/en-us/power-apps/maker/data-platform/display
 - manage_ui(resource='view') auto-handles: backup > validate > sync-check > update > publish
 - If something breaks: action='undo' with BOTH paths (fetchXmlBackupPath + layoutXmlBackupPath) from the response
 - Verify the view loads correctly in the browser
+
+
+## View Custom Controls (`bind_control` | `update_control` | `unbind_control`)
+Bind, patch, or remove `Microsoft.PowerApps.PowerAppsOneGrid` (Editable Grid, Grouping, Aggregation, Jump Bar, Nested Child Grid) or any dataset PCF on a System View (`savedquery`) by GUID (`id`).
+
+- `action='bind_control'`: defaults `custom_control_name` to `Microsoft.PowerApps.PowerAppsOneGrid`, `form_factors` to `[0,1,2]`. Optional booleans: `enable_editing`, `enable_filtering`, `enable_grouping`, `enable_aggregation`, `enable_jump_bar`, `publish` (default `true`), `dry_run` (default `false`). Optional `nested_grid`: `{"target_entity":"contact","view_id":"<guid>","relationship_name":"contact_customer_accounts"}`. Optional `parameters`: extra string key/values.
+- `action='update_control'`: merges specified parameters into the existing bound control on the requested `form_factors`.
+- `action='unbind_control'`: removes bindings for the specified `form_factors` (or removes all bindings when `form_factors` is omitted, restoring the standard ReadOnly grid).

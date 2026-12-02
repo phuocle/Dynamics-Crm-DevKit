@@ -19,6 +19,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
         private static readonly string[] ComponentLayerOptionKeys = ["component_type", "object_id"];
+        private static readonly string[] PageOptionKeys = ["kind", "solution_name"];
 
         [McpServerTool(
             Name = "inspect_metadata",
@@ -35,7 +36,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'solution_components': list components in a named solution with optional ActiveLayer (unmanaged) checks\n" +
             "- 'component_layers': list the solution layers for one component from top to base and identify the unmanaged Active layer\n" +
             "- 'custom_controls': discover installed field or dataset PCF controls and manifest properties\n" +
-            "- 'dependencies': inspect solution component dependencies (for_delete, dependent, required)\n\n" +
+            "- 'dependencies': inspect solution component dependencies (for_delete, dependent, required)\n" +
+            "- 'pages': discover Custom Pages, Generative Pages, and Canvas Apps (canvasapp) for MDA SiteMap/App wiring (options: kind='all'|'custom_page'|'generative_page'|'canvas_app', solution_name)\n\n" +
             "Read docs://schema_tools_guide (sections: dependencies, component_layers, table, column) for schema rules before modifying metadata.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("'tables' (default), 'solution_components', 'component_layers', 'custom_controls', or 'dependencies'.")] string? resource = "tables",
@@ -51,10 +53,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? "tables"
                 : resource.Trim().ToLowerInvariant();
 
-            if (normalizedResource is not ("tables" or "solution_components" or "component_layers" or "custom_controls" or "dependencies"))
+            if (normalizedResource is not ("tables" or "solution_components" or "component_layers" or "custom_controls" or "dependencies" or "pages"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource?.Trim()}'.",
-                    "Valid values: 'tables', 'solution_components', 'component_layers', 'custom_controls', 'dependencies'."));
+                    "Valid values: 'tables', 'solution_components', 'component_layers', 'custom_controls', 'dependencies', 'pages'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
@@ -63,6 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "solution_components" => SolutionComponentOptionKeys,
                 "component_layers" => ComponentLayerOptionKeys,
                 "dependencies" => DependencyOptionKeys,
+                "pages" => PageOptionKeys,
                 _ => CustomControlOptionKeys
             };
             var docUri = normalizedResource is "tables" or "dependencies" or "component_layers" ? "docs://schema_tools_guide" : null;
@@ -92,6 +95,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             name ?? "",
                             payload.GetBool("include_active_layers", false),
                             payload.GetBool("active_layers_only", false)),
+
+                        "pages" => new GetPagesTool(conn.OrgService).get_pages(
+                            name ?? "",
+                            payload.GetString("kind", "all"),
+                            payload.GetString("solution_name", ""),
+                            max_records ?? 100),
 
                         _ => new GetCustomControlsTool(conn.OrgService).get_custom_controls(
                             name ?? "",

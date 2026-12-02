@@ -1,7 +1,9 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Form;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.View;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
@@ -38,6 +40,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ViewSharingKeys = ["user_id", "team_id"];
 
+        private static readonly string[] ViewControlKeys =
+        [
+            "custom_control_name", "form_factors", "enable_editing", "enable_filtering",
+            "enable_grouping", "enable_aggregation", "enable_jump_bar", "nested_grid",
+            "parameters", "publish", "dry_run"
+        ];
+
         private static readonly string[] ChartKeys =
         [
             "chart_type", "group_by_column", "aggregate_column", "aggregate_type", "measures",
@@ -47,7 +56,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AppKeys =
         [
             "app", "app_name", "display_name", "unique_name", "description", "icon_webresource",
-            "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids"
+            "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids",
+            "page_ids", "bpf_ids"
+        ];
+
+        private static readonly string[] DashboardKeys =
+        [
+            "kind", "layout", "tiles", "formxml", "include_formxml",
+            "filter_by_column", "timeframe", "powerbi_group_id", "powerbi_dashboard_id", "embed_url", "dry_run"
         ];
 
         private static readonly string[] AppRoleKeys = ["role_ids"];
@@ -63,16 +79,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Model-Driven App UI artifacts: forms & system dashboards, system/personal views, system charts, and model-driven apps (SiteMap navigation + app components).\n\n" +
+            "Manage Model-Driven App UI artifacts: table forms, system/interactive/Power BI dashboards, system/personal views, system charts, and model-driven apps (SiteMap navigation + app components).\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'form': list | detail | navigation_list | get_roles (Main Form GUID, read-only) | set_roles (desired role GUIDs and/or is_fallback; dry-run by default) | set_order (table logical name and complete ordered Form GUID list; optional form_type 2/6/7/11; dry-run by default) | set_state (Main Form GUID; active/inactive; dry-run by default) | copy (source Form GUID + payload.new_name; dry-run by default) | delete (unmanaged table Form GUID 2/6/7/11; dry-run by default; dependency check and backup) | create (Main, Quick View, Quick Create, Card, or system dashboard) | update | rename | undo (read docs://instructions_for_formxml [sections: roles, order, state, delete, create, tab, fields, subgrid, webresource, pcf, navigation, event, specialized] & schema://formxml)\n" +
-            "- 'view': list | detail | create | update | rename | set_default | set_state | delete (unmanaged Public View GUID, dependency check, backup) | share | unshare (Personal View GUID, User or Team) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
+            "- 'form': Table forms only (2 Main, 6 Quick View, 7 Quick Create, 11 Card): list | detail | navigation_list | get_roles | set_roles (role_ids and/or is_fallback; dry-run default) | set_order (form_type 2/6/7/11; dry-run default) | set_state | copy (payload.new_name; dry-run default) | delete (unmanaged 2/6/7/11; dry-run default) | create | update | rename | undo (read docs://instructions_for_formxml [sections: roles, order, state, delete, create, tab, fields, subgrid, webresource, pcf, navigation, event, specialized] & schema://formxml)\n" +
+            "- 'dashboard': System Dashboards (kind='standard' type=0), Interactive Experience Dashboards (kind='interactive_multi'|'interactive_single' type=10), and Power BI Dashboards (kind='powerbi'): list | detail | create (layout + tiles builder or raw formxml) | update | rename | set_default | delete (dry-run default) | undo\n" +
+            "- 'view': list | detail | create | update | rename | set_default | set_state | delete (unmanaged Public View GUID, dependency check, backup) | share | unshare (Personal View GUID, User or Team) | bind_control | update_control | unbind_control (PowerAppsOneGrid Editable/Nested Grid or dataset PCF on System View GUID) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
             "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide [section: chart] for chart examples)\n" +
             "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
             "Also see docs://schema_tools_guide. For buttons/command bars use manage_commanding.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'form', 'view', 'chart', or 'app'.")] string? resource = null,
+            [Description("Required: 'form', 'dashboard', 'view', 'chart', or 'app'.")] string? resource = null,
             [Description("Action for the selected resource (e.g. 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo').")] string? action = null,
             [Description("Entity Display or logical name (logical name for form set_order; omit for form get_roles/set_roles/set_state/delete, system dashboard form_type=0, or app list/create).")] string? entity_name = null,
             [Description("Target GUID: form_id (required for form get_roles/set_roles/set_state/delete), view_id, chart_id, or app GUID.")] string? id = null,
@@ -83,11 +100,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'view', 'chart', 'app'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'view', 'chart', 'app'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("form" or "view" or "chart" or "app"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'view', 'chart', 'app'."));
+            if (normalizedResource is not ("form" or "dashboard" or "view" or "chart" or "app"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'view', 'chart', 'app'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant();
@@ -101,8 +118,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" when normalizedAction == "copy" => (FormCopyKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "create" => (FormCreateKeys, "docs://instructions_for_formxml"),
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
+                "dashboard" => (DashboardKeys, (string?)null),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "share" or "unshare" => (ViewSharingKeys, "docs://instructions_for_views"),
+                "view" when normalizedAction is "bind_control" or "update_control" or "unbind_control" => (ViewControlKeys, "docs://instructions_for_views"),
                 "view" => (ViewKeys, "docs://instructions_for_views"),
                 "chart" => (ChartKeys, (string?)null),
                 "app" when normalizedAction == "get_roles" => (Array.Empty<string>(), "docs://instructions_for_manage_app"),
@@ -114,6 +133,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_ui({normalizedResource})", docUri);
             if (keyError != null)
                 return Task.FromResult(keyError);
+
+            if (normalizedResource == "dashboard")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => ManageDashboardTool.RunAsync(conn, normalizedAction ?? "list", entity_name, id, name, solution_name, p,
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "form" &&
+                normalizedAction is "list" or "detail" or "create" or "update" or "undo" &&
+                ((p.HasKey("form_type") && p.GetInt("form_type", -1) == 0 && (normalizedAction == "create" || string.IsNullOrWhiteSpace(entity_name))) ||
+                 (string.IsNullOrWhiteSpace(entity_name) && !p.HasKey("form_type") && normalizedAction is "list" or "create")))
+            {
+                return Task.FromResult(Error(
+                    "System Dashboards moved to manage_ui(resource='dashboard').",
+                    "Use manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo') for Standard, Interactive, and Power BI dashboards."));
+            }
 
             if (normalizedResource == "form" && normalizedAction is ("get_roles" or "set_roles"))
             {
@@ -262,6 +298,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
             }
 
+            if (normalizedResource == "view" && normalizedAction is "bind_control" or "update_control" or "unbind_control")
+            {
+                if (!Guid.TryParse(id, out var viewId) || viewId == Guid.Empty)
+                    return Task.FromResult(Error($"id must be a non-empty System View (savedquery) GUID for view {normalizedAction}.",
+                        "Use manage_ui(resource='view', action='list', entity_name=<table>) to find the view ID."));
+                if (!string.IsNullOrWhiteSpace(name))
+                    return Task.FromResult(Error($"View {normalizedAction} selects by GUID in id. Omit name."));
+
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => ViewCustomControlOperations.RunAsync(conn, normalizedAction, viewId, p, solution_name,
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+            }
+
             var isFormCreate = normalizedResource == "form" && normalizedAction == "create";
             bool? formCreateDryRun = null;
             if (isFormCreate && p.HasKey("dry_run"))
@@ -360,7 +409,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetStringArray("chart_ids"),
                                 p.GetStringArray("role_ids"),
                                 p.GetNullableString("setting_name"),
-                                p.GetJsonElement("value")).ConfigureAwait(false);
+                                p.GetJsonElement("value"),
+                                p.GetStringArray("page_ids"),
+                                p.GetStringArray("bpf_ids")).ConfigureAwait(false);
                         }
                     }
                 }

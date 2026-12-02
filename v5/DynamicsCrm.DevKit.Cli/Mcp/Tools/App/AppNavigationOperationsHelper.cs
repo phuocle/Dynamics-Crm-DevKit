@@ -182,8 +182,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             var areaRef = Required(op, "area", "add_item");
             var groupRef = Required(op, "group", "add_item");
             var target = ReadItemTarget(op, "add_item")
-                ?? throw new InvalidOperationException("add_item requires 'entity', 'url', 'dashboard_id' (alias: 'default_dashboard'), or 'webresource'.");
-            var icon = ReadItemIcon(op, "add_item", target.Kind is "Dashboard" or "WebResource");
+                ?? throw new InvalidOperationException("add_item requires 'entity', 'url', 'dashboard_id' (alias: 'default_dashboard'), 'webresource', or 'page'.");
+            var icon = ReadItemIcon(op, "add_item", target.Kind is "Dashboard" or "WebResource" or "Page");
             var area = FindArea(doc, areaRef)
                 ?? throw new InvalidOperationException($"Area '{areaRef}' not found.");
             var group = FindGroup(area, groupRef)
@@ -242,13 +242,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             var label = GetLabel(op);
             var subArea = matches[0];
             var supportsIcon = target != null
-                ? target.Kind is "Dashboard" or "WebResource"
+                ? target.Kind is "Dashboard" or "WebResource" or "Page"
                 : subArea.Attribute("DefaultDashboard") != null ||
+                  subArea.Attribute("Page") != null ||
                   (subArea.Attribute("Entity") == null &&
                    ((string)subArea.Attribute("Url"))?.StartsWith(WebResourcePrefix, StringComparison.OrdinalIgnoreCase) == true);
             var icon = ReadItemIcon(op, "update_item", supportsIcon);
             if (target == null && string.IsNullOrWhiteSpace(label) && icon == null)
-                throw new InvalidOperationException("update_item requires a target or a 'label'. Dashboard and WebResource items also accept 'icon'.");
+                throw new InvalidOperationException("update_item requires a target or a 'label'. Dashboard, WebResource, and Page items also accept 'icon'.");
 
             var changed = SetItemIcon(subArea, icon, result);
             if (target != null)
@@ -354,11 +355,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             var dashboard = ReadOptionalString(op, action, "dashboard_id");
             var defaultDashboard = ReadOptionalString(op, action, "default_dashboard");
             var webResource = ReadOptionalString(op, action, "webresource");
+            var page = ReadOptionalString(op, action, "page");
             if (dashboard != null && defaultDashboard != null)
                 throw new InvalidOperationException($"{action} accepts only one of 'dashboard_id' or 'default_dashboard'.");
             dashboard ??= defaultDashboard;
-            if (new[] { entity, url, dashboard, webResource }.Count(value => value != null) > 1)
-                throw new InvalidOperationException($"{action} accepts only one target: 'entity', 'url', 'dashboard_id' (alias: 'default_dashboard'), or 'webresource'.");
+            if (new[] { entity, url, dashboard, webResource, page }.Count(value => value != null) > 1)
+                throw new InvalidOperationException($"{action} accepts only one target: 'entity', 'url', 'dashboard_id' (alias: 'default_dashboard'), 'webresource', or 'page'.");
             if (entity != null)
                 return new ItemTarget("Entity", "Entity", entity);
             if (dashboard != null)
@@ -369,12 +371,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             }
             if (webResource != null)
                 return new ItemTarget("WebResource", "Url", WebResourcePrefix + ReadWebResourceName(webResource, action, WebResourcePrefix));
+            if (page != null)
+                return new ItemTarget("Page", "Page", page);
             return url == null ? null : new ItemTarget("URL", "Url", url);
         }
 
         private sealed record ItemTarget(string Kind, string Attribute, string Value)
         {
-            public bool IsAppComponent => Kind is "Dashboard" or "WebResource";
+            public bool IsAppComponent => Kind is "Dashboard" or "WebResource" or "Page";
 
             private const string DashboardUrl = "/workplace/home_dashboards.aspx";
 
@@ -389,7 +393,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                 return Attribute switch
                 {
                     "DefaultDashboard" => Guid.TryParse(current, out var id) && id == Guid.Parse(Value),
-                    "Url" => item.Attribute("DefaultDashboard") == null && item.Attribute("Entity") == null &&
+                    "Url" => item.Attribute("DefaultDashboard") == null && item.Attribute("Entity") == null && item.Attribute("Page") == null &&
                         string.Equals(current, Value, Kind == "WebResource" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal),
                     _ => string.Equals(current, Value, StringComparison.OrdinalIgnoreCase)
                 };
@@ -400,6 +404,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                 item.SetAttributeValue("Entity", null);
                 item.SetAttributeValue("DefaultDashboard", null);
                 item.SetAttributeValue("Url", null);
+                item.SetAttributeValue("Page", null);
                 item.SetAttributeValue(Attribute, Value);
                 if (Kind == "Dashboard")
                     item.SetAttributeValue("Url", DashboardUrl);
