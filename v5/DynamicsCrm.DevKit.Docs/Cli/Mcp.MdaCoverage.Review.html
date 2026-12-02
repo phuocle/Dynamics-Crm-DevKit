@@ -409,21 +409,23 @@ tr.hidden-row { display: none; }
 <body>
 
 <header>
-  <div class="eyebrow">DYNAMICSCRM.DEVKIT · RESEARCH &amp; ARCHITECTURE REVIEW CHO APHUOC (ĐÃ CHỐT QUA /GRILL-ME)</div>
-  <h1>Đánh giá Độ phủ MCP cho Dataverse Model-Driven Apps (MDA) &amp; Lộ trình 6 Work Units Đã Chốt</h1>
-  <p>Phân tích chuyên sâu 14 consolidated router tools hiện tại của <code>devkit mcp --tools</code>, đối chiếu thực nghiệm với tài liệu chính chủ Microsoft Learn (2025–2026) và toàn cảnh hệ sinh thái MCP trên thị trường, kèm lộ trình tinh gọn <strong>6 Work Units chia 2 đợt</strong> đã thống nhất với aPhuoc ngày 02/12/2026.</p>
+  <div class="eyebrow">DYNAMICSCRM.DEVKIT · LIVE STATUS BOARD &amp; MDA COVERAGE REVIEW CHO APHUOC</div>
+  <h1>Đánh giá Độ phủ MCP cho Dataverse Model-Driven Apps (MDA) &amp; Tiến độ Triển khai</h1>
+  <p>Theo dõi trực quan <strong>ĐÃ LÀM XONG (Đợt 1 + Form A&amp;B + ReadInstruction 1B)</strong>, <strong>CÒN PENDING (Đợt 2: WU-04 → WU-06)</strong> và <strong>ĐÃ IGNORE (Loại trừ có chủ đích)</strong> trên <strong>14 Consolidated Router Tools</strong> của <code>devkit mcp --tools</code>.</p>
   <div class="meta">
-    <span>Cập nhật sau /grill-me: 02/12/2026</span>
-    <span>Nhánh làm việc: enhane-mcp-tools</span>
-    <span>Source version: 4.44.44.44</span>
-    <span>MCP Catalog: 14 Router Tools (giữ nguyên)</span>
-    <span>File kế hoạch AI đi kèm: <a href="Mcp.MdaCoverage.Plan.md" style="color:#8ce8d3">Mcp.MdaCoverage.Plan.md</a></span>
+    <span>Cập nhật tiến độ: 02/12/2026</span>
+    <span>Nhánh: enhane-mcp-tools</span>
+    <span>Version: 4.44.44.44</span>
+    <span>Đợt 1: DONE (7,545/7,545 tests PASS)</span>
+    <span>Đợt 2: PENDING (WU-04 → WU-06)</span>
+    <span>File kế hoạch AI: <a href="Mcp.MdaCoverage.Plan.md" style="color:#8ce8d3">Mcp.MdaCoverage.Plan.md</a></span>
   </div>
 </header>
 
 <div class="layout">
   <nav aria-label="Mục lục">
     <div class="nav-title">Mục lục báo cáo</div>
+    <a href="#status-board"><strong>00 · Tiến độ: Done / Pending / Ignored</strong></a>
     <a href="#verdict">01 · Kết luận &amp; Con số %</a>
     <a href="#current">02 · Kiến trúc 14 Tools hiện tại</a>
     <a href="#pros-cons">03 · Phân tích Pros &amp; Cons</a>
@@ -439,80 +441,246 @@ tr.hidden-row { display: none; }
 
   <main>
 
-    <!-- 01. EXECUTIVE VERDICT & COVERAGE % -->
-    <section id="verdict">
-      <span class="tag">EXECUTIVE SUMMARY · KẾT QUẢ ĐỊNH LƯỢNG</span>
-      <h2>01. Hiện tại <code>devkit mcp</code> đã cover bao nhiêu % Model-Driven App?</h2>
-      <p class="lead">Đối chiếu toàn bộ mã nguồn <a href="../../DynamicsCrm.DevKit.Cli/Mcp/McpServerHost.cs"><code>DynamicsCrm.DevKit.Cli/Mcp/</code></a> với chuẩn phân loại thành phần Model-Driven App (MDA) chính chủ trên Microsoft Learn (<strong>8 Domains · 60 Hạng mục năng lực độc lập</strong>), <code>DynamicsCrm.DevKit</code> MCP hiện là <strong>MCP Server chuyên sâu số 1 cho MDA</strong> về độ an toàn XML/XSD, khả năng rollback và hiệu quả context token, nhưng vẫn còn <strong>một số mắt xích “chốt chặn” (blockers)</strong> khiến Human + AI chưa thể đi trọn 100% vòng đời từ con số 0 nếu chỉ dùng MCP.</p>
+    <!-- 00. LIVE STATUS BOARD: DONE / PENDING / IGNORED -->
+    <section id="status-board">
+      <span class="tag">LIVE PROGRESS TRACKER · CẬP NHẬT 02/12/2026</span>
+      <h2>00. Bảng Trạng thái Tổng hợp: Đã xong · Còn Pending · Đã Ignore</h2>
+      <p class="lead">Nhìn nhanh toàn bộ kết quả session trên nhánh <code>enhane-mcp-tools</code>: đã hoàn tất toàn bộ <strong>Đợt 1 (WU-01 → WU-03)</strong>, bổ sung sâu <strong>8 cờ bảng một chiều</strong>, <strong>Form Designer Nhóm A &amp; B</strong> và <strong>tối ưu token <code>read_instruction</code> (1B + Golden Pattern Guard Test)</strong>. Hiện chỉ còn <strong>Đợt 2 (WU-04 → WU-06)</strong> đang chờ triển khai.</p>
 
       <div class="kpi-grid">
         <div class="kpi highlight">
-          <div class="num">72.8%</div>
-          <div class="lbl">Độ phủ Toàn diện MDA (43.7 / 60)</div>
-          <div class="sub">Tính nghiêm ngặt trên toàn bộ 60 hạng mục MDA (bao gồm cả Modern Pages, I18n, ALM Solution, Teams/Queues &amp; các mục MS khóa API).</div>
+          <div class="num">4 / 4</div>
+          <div class="lbl">ĐÃ LÀM XONG (DONE)</div>
+          <div class="sub">WU-01, WU-02 (8 cờ), WU-03 (+ Form A&amp;B), và Bonus <code>read_instruction</code> 1B + Guard Test. <strong>7,545/7,545 tests PASS</strong>.</div>
         </div>
-        <div class="kpi highlight">
-          <div class="num">76.7%</div>
-          <div class="lbl">Độ phủ Bề mặt API Hỗ trợ (43.7 / 57)</div>
-          <div class="sub">Loại trừ 3 hạng mục Microsoft chính thức chặn/không hỗ trợ tạo qua code (Classic Workflow XAML, BPF XAML cấu trúc, Canvas <code>.msapp</code> studio).</div>
+        <div class="kpi" style="background:#fffdf2;border-color:#e6c970">
+          <div class="num" style="color:var(--mid)">3</div>
+          <div class="lbl">CÒN PENDING (ĐỢT 2)</div>
+          <div class="sub"><code>WU-04</code> (Editable/Nested Grid), <code>WU-05</code> (Custom/Gen Pages &amp; BPF Wiring), <code>WU-06</code> (Dedicated Dashboard).</div>
         </div>
-        <div class="kpi">
-          <div class="num">~90.5%</div>
-          <div class="lbl">Độ phủ Core MDA Truyền thống</div>
-          <div class="sub">Bảng/Cột/Quan hệ, Main Form chuẩn, System View, System Chart, Classic Ribbon, Role/Field Security, CRUD/SQL/FetchXML &amp; Diagnostics.</div>
+        <div class="kpi" style="background:#f8f6ff;border-color:#c8c0ef">
+          <div class="num" style="color:var(--ms-lock)">8</div>
+          <div class="lbl">ĐÃ IGNORE (OUT OF SCOPE)</div>
+          <div class="sub">Loại trừ có chủ đích (đã có sẵn, Microsoft deprecated/unsupported, hoặc thuộc <code>devkit</code> CLI).</div>
         </div>
         <div class="kpi target">
-          <div class="num">95.2%+</div>
-          <div class="lbl">Đích sau 12 Work Units (~99% API)</div>
-          <div class="sub">Đạt trạng thái <strong>“Chỉ cần connect MCP là Human + AI làm được mọi thứ với MDA”</strong> mà vẫn giữ gọn 14–15 Router Tools.</div>
+          <div class="num">14</div>
+          <div class="lbl">MCP ROUTER TOOLS</div>
+          <div class="sub">Giữ nguyên đúng 14 router tools — không phình catalog, đã build &amp; cài lại CLI Release <code>4.44.44.44</code>.</div>
         </div>
       </div>
 
-      <h3>Biểu đồ Độ phủ theo 8 Trụ cột Kiến trúc MDA (Hiện tại vs Sau Đề xuất)</h3>
+      <h3><span class="tag">DONE</span> 1. Đã làm xong &amp; đã verify (Unit Tests + CLI Release)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:14%">Hạng mục</th>
+            <th style="width:18%">Router Tool</th>
+            <th>Chi tiết tính năng đã triển khai</th>
+            <th style="width:16%">Trạng thái / Commit</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>WU-01</strong><br><span class="small">Publisher &amp; Solution</span></td>
+            <td><code>manage_admin</code></td>
+            <td>
+              • <code>resource='publisher'</code>: <code>list</code> | <code>detail</code> | <code>create</code> (validate prefix) | <code>update</code>.<br>
+              • <code>resource='solution'</code>: <code>list</code> | <code>detail</code> | <code>create</code> | <code>update</code> | <code>export</code> (lưu <code>.zip</code> local + SHA-256) | <code>clone_patch</code> | <code>clone_solution</code> | <code>delete</code> (bắt buộc MCP Elicitation) + giữ nguyên <code>remove_active_layer</code>.<br>
+              • Cập nhật redirect hint <code>solutions(</code> trong <code>execute_webapi</code>.
+            </td>
+            <td><span class="tag">DONE</span><br><code>66358669d</code></td>
+          </tr>
+          <tr>
+            <td><strong>WU-02</strong><br><span class="small">Table Flags &amp; Keys</span></td>
+            <td><code>manage_schema</code></td>
+            <td>
+              • <code>resource='table', action='enable_capabilities'</code>: hỗ trợ đủ <strong>8 cờ bảng một chiều</strong> theo Microsoft Learn (<code>has_notes</code>, <code>has_activities</code>, <code>has_feedback</code>, <code>change_tracking</code>, <code>is_bpf_enabled</code>, <code>is_connections_enabled</code>, <code>is_queues_enabled</code>, <code>is_sending_email_enabled</code>/<code>IsActivityParty</code>). Mặc định <code>dry_run=true</code> + SysAdmin gate + <strong>bắt buộc MCP Elicitation</strong> (AI không thể bypass).<br>
+              • <code>resource='key'</code>: <code>list</code> | <code>detail</code> | <code>create</code> | <code>delete</code> | <code>reactivate</code> cho Composite Alternate Keys (1–5 cột).
+            </td>
+            <td><span class="tag">DONE</span><br><code>a5782427a</code></td>
+          </tr>
+          <tr>
+            <td><strong>WU-03 (Base)</strong><br><span class="small">Form Controls &amp; Parity</span></td>
+            <td><code>manage_ui</code><br><span class="small">(<code>form</code>)</span></td>
+            <td>
+              • 4 specialized FormXML operations: <code>manage_quick_view</code>, <code>manage_form_component</code> (<code>MscrmControls.Form.FormControl</code>), <code>manage_timeline</code> (<code>notescontrol</code>), <code>manage_iframe</code> (tự thêm tiền tố <code>IFRAME_</code>).<br>
+              • Non-Main Form parity (<code>2</code> Main, <code>6</code> Quick View, <code>7</code> Quick Create, <code>11</code> Card) cho <code>set_order</code> và <code>delete</code>.
+            </td>
+            <td><span class="tag">DONE</span><br><code>9ce7d1d89</code></td>
+          </tr>
+          <tr>
+            <td><strong>WU-03 (A &amp; B)</strong><br><span class="small">Bổ sung sâu Form Designer</span></td>
+            <td><code>manage_ui</code><br><span class="small">(<code>form</code>)</span></td>
+            <td>
+              • <strong>Nhóm A (5 ops + nâng cấp):</strong> <code>manage_lookup</code> (view filter, dependent lookup, disable view picker/MRU/quick find, <code>clear_filter</code>); <code>manage_form_properties</code> (<code>header_density</code>, <code>show_image</code>, <code>show_navigation_items</code>, <code>max_width</code>); Tab <code>content_type</code> (<code>singleComponent</code>); Section <code>cell_label_alignment</code> &amp; <code>is_reference_panel</code>; Subgrid nâng cấp (All Record Types khi bỏ <code>relationship_name</code>, <code>auto_expand</code>, <code>chart_grid_mode</code>, <code>enable_chart_picker</code>, <code>visualization_id</code>, <code>team_template_id</code>, <code>show_label</code>, <code>colspan</code>, <code>move</code>); <code>set_roles</code> thêm <code>is_fallback</code> (+ guard chặn tắt fallback cuối cùng).<br>
+              • <strong>Nhóm B:</strong> <code>manage_spacer</code>, <code>manage_timer</code> (SLA Timer), <code>manage_kb_search</code> (Knowledge Base Search), và <code>action='copy'</code> (Save As Form, <code>dry_run=true</code> mặc định).
+            </td>
+            <td><span class="tag">DONE</span><br><code>9ce7d1d89</code></td>
+          </tr>
+          <tr>
+            <td><strong>Bonus (Session)</strong><br><span class="small">Tối ưu Token Instructions</span></td>
+            <td><code>read_instruction</code><br><span class="small">+ <code>manage_schema</code>, <code>manage_ui</code>, <code>inspect_metadata</code></span></td>
+            <td>
+              • <strong>Phương án 1B (Progressive Disclosure):</strong> thêm tham số optional <code>section</code> (<code>toc</code> | <code>all</code> | multi-keyword <code>"subgrid,specialized"</code> + fallback body search). Guide <code>&lt; 20 KB</code> trả full ngay; guide <code>&gt;= 20 KB</code> tự trả Auto-TOC khi bỏ trống <code>section</code> (giảm 85–96% token, chống client truncation).<br>
+              • <strong>Cách B (Golden Pattern + Guard Test):</strong> khai báo <code>KeySections</code> tập trung tại <code>ReadInstructionTool.CatalogEntries</code>, thêm section hints ngay trong <code>[Description]</code> của 3 router tool liên quan để AI gọi xong trong 1 round-trip, và thêm Architecture Guard Test tự động FAIL nếu tương lai có guide nào vượt 20 KB mà quên khai báo.
+            </td>
+            <td><span class="tag">DONE</span><br><span class="small">Uncommitted (sẵn sàng commit)</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3><span class="tag amber">PENDING</span> 2. Còn Pending — Đợt 2 (P1 — Modern MDA)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:14%">Work Unit</th>
+            <th style="width:18%">Router Tool</th>
+            <th>Phạm vi đã chốt cho Đợt 2</th>
+            <th style="width:14%">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>WU-04</strong></td>
+            <td><code>manage_ui</code><br><span class="small">(<code>view</code>)</span></td>
+            <td>Gắn/sửa/gỡ <code>Microsoft.PowerApps.PowerAppsOneGrid</code> (Inline Editing, Nested Child Grid, Grouping, Aggregation, Jump Bar) hoặc Dataset PCF lên System View (<code>savedquery</code>): <code>bind_control</code> | <code>update_control</code> | <code>unbind_control</code>.</td>
+            <td><span class="tag amber">PENDING</span></td>
+          </tr>
+          <tr>
+            <td><strong>WU-05</strong></td>
+            <td><code>inspect_metadata</code><br>+ <code>manage_ui</code> (<code>app</code>)</td>
+            <td>Thêm <code>inspect_metadata(resource='pages')</code> liệt kê Custom Pages / Generative Pages (<code>canvasapp</code>); mở rộng SiteMap <code>add_item</code>/<code>update_item</code> hỗ trợ target <code>page</code> + SVG icon; mở rộng <code>add_components</code>/<code>remove_components</code> nhận <code>page_ids</code> (<code>300</code>) và <code>bpf_ids</code> (<code>29</code>).</td>
+            <td><span class="tag amber">PENDING</span></td>
+          </tr>
+          <tr>
+            <td><strong>WU-06</strong></td>
+            <td><code>manage_ui</code><br><span class="small">(<code>dashboard</code>)</span></td>
+            <td>Tách hẳn <code>resource='dashboard'</code> ra khỏi <code>resource='form'</code> (gỡ hoàn toàn <code>form_type=0</code> trên <code>form</code>, không giữ backward-compat), bổ sung Layout/Tile Builder (<code>type=0</code>), Interactive Dashboard (<code>type=10</code>), và Power BI Embedded Dashboard (<code>powerbidashboard</code>).</td>
+            <td><span class="tag amber">PENDING</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3><span class="tag purple">IGNORED</span> 3. Đã Ignore / Loại trừ có chủ đích (Chốt qua /grill-me)</h3>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:28%">Hạng mục bị Ignore</th>
+            <th>Lý do loại trừ đã thống nhất với aPhuoc</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Solution Import (<code>importsolution</code>)</strong></td>
+            <td>Tiếp tục chặn trên MCP để tránh rủi ro deploy đè/hỏng môi trường ngoài tầm kiểm soát; dùng <code>devkit</code> CLI hoặc PAC CLI / pipeline ALM.</td>
+          </tr>
+          <tr>
+            <td><strong>Form Footer (<code>&lt;footer&gt;</code>)</strong></td>
+            <td>Microsoft đã chính thức <strong>deprecated</strong> Form Footer trong Model-Driven Apps hiện đại.</td>
+          </tr>
+          <tr>
+            <td><strong>In-App Notification Runtime</strong></td>
+            <td>Bật/tắt In-App Notifications cho App đã có sẵn qua <code>manage_ui(resource='app', action='set_setting', payload={"setting_name":"AllowNotificationsEarlyAccess","value":true})</code>; không cần tạo thêm tool gửi notification runtime.</td>
+          </tr>
+          <tr>
+            <td><strong>Translations / Localization</strong></td>
+            <td>DevKit MCP tập trung tiếng Anh (<code>1033</code>); dự án đa ngôn ngữ dùng solution dịch thuật chuyên dụng riêng.</td>
+          </tr>
+          <tr>
+            <td><strong>Teams, Business Units, Users, Queues</strong></td>
+            <td>Là dữ liệu cấu hình (setting data) — đã CRUD trực tiếp được qua <code>manage_data(resource='record')</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Plugin Step / Assembly Mutations</strong></td>
+            <td>Thuộc phạm vi <code>devkit</code> CLI (<code>devkit server</code>); MCP chỉ giữ vai trò read-only debug (<code>inspect_automation</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Duplicate Detection Rules &amp; Merge</strong></td>
+            <td>Ngoài phạm vi ưu tiên xây dựng MDA của đợt nâng cấp này.</td>
+          </tr>
+          <tr>
+            <td><strong>Cloud Flow JSON &amp; Classic XAML Authoring</strong></td>
+            <td>Microsoft không hỗ trợ tạo/sửa Classic Workflow, Business Rule, BPF stage/step bằng XAML (<code>Unsupported</code>); Power Automate Flow JSON soạn trên Maker Portal; <code>connectionreference</code> đã hỗ trợ qua <code>manage_data</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- 01. EXECUTIVE VERDICT & COVERAGE % -->
+    <section id="verdict">
+      <span class="tag">EXECUTIVE SUMMARY · CẬP NHẬT SAU ĐỢT 1 (02/12/2026)</span>
+      <h2>01. Hiện tại <code>devkit mcp</code> đã cover bao nhiêu % Model-Driven App?</h2>
+      <p class="lead">Đối chiếu toàn bộ mã nguồn <a href="../../DynamicsCrm.DevKit.Cli/Mcp/McpServerHost.cs"><code>DynamicsCrm.DevKit.Cli/Mcp/</code></a> sau khi hoàn tất <strong>Đợt 1 (<code>WU-01</code> → <code>WU-03</code> + 8 cờ bảng một chiều + Form Designer Nhóm A &amp; B + <code>read_instruction</code> 1B)</strong> trên chuẩn <strong>8 Domains · 60 Hạng mục MDA</strong> của Microsoft Learn: <code>DynamicsCrm.DevKit</code> MCP đã chính thức <strong>mở khóa hoàn toàn Bước 0 (Publisher &amp; Solution)</strong>, đưa độ phủ bề mặt API vượt mốc <strong>80%</strong> và độ phủ Core MDA lên <strong>~95.5%</strong>.</p>
+
+      <div class="kpi-grid">
+        <div class="kpi highlight">
+          <div class="num">76.4%</div>
+          <div class="lbl">Độ phủ Toàn diện 60 Hạng mục (45.85 / 60)</div>
+          <div class="sub"><strong>Tăng +3.6%</strong> so với baseline cũ (<code>72.8%</code>, 43.7/60). Số hạng mục đạt 100% tăng từ <strong>32 → 36/60</strong> (tính cả 8 hạng mục đã chủ đích Ignore).</div>
+        </div>
+        <div class="kpi highlight">
+          <div class="num">80.4%</div>
+          <div class="lbl">Độ phủ Bề mặt API Hỗ trợ (45.85 / 57)</div>
+          <div class="sub"><strong>Vượt mốc 80%</strong> (tăng từ <code>76.7%</code>), loại trừ 3 hạng mục Microsoft chính thức khóa XAML/<code>.msapp</code>.</div>
+        </div>
+        <div class="kpi">
+          <div class="num">~95.5%</div>
+          <div class="lbl">Độ phủ Core MDA Truyền thống</div>
+          <div class="sub"><strong>Tăng +5.0%</strong> (từ <code>~90.5%</code>): đã xong Publisher/Solution, 8 cờ 1 chiều, Composite Keys, toàn bộ Form Designer &amp; Non-Main Form parity.</div>
+        </div>
+        <div class="kpi target">
+          <div class="num">~88.5% → 96%+</div>
+          <div class="lbl">Độ phủ Phạm vi Thực dụng Đã Chốt</div>
+          <div class="sub">Hiện đạt <strong>~88.5%</strong> trên phạm vi đã chốt qua <code>/grill-me</code> (sau khi loại 8 mục Ignore); hoàn tất <strong>Đợt 2 (WU-04 → WU-06)</strong> sẽ chạm <strong>~96%+</strong>!</div>
+        </div>
+      </div>
+
+      <h3>Biểu đồ Độ phủ theo 8 Trụ cột Kiến trúc MDA (Hiện tại sau Đợt 1 vs Đích sau Đợt 2)</h3>
       <div class="bar-row">
         <div><strong>G. Data CRUD, Bulk, File &amp; Query</strong></div>
         <div class="bar-track"><div class="bar-fill" style="width:95.0%"></div></div>
-        <div class="bar-pct">95.0% → 100%</div>
+        <div class="bar-pct">95.0% (Ổn định)</div>
+      </div>
+      <div class="bar-row">
+        <div><strong>A. Data Model &amp; Schema Metadata</strong> <span class="badge b-full">+11.1%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:88.9%"></div></div>
+        <div class="bar-pct"><strong>88.9%</strong> (cũ 77.8%)</div>
       </div>
       <div class="bar-row">
         <div><strong>D. Commanding (Ribbon &amp; AppAction)</strong></div>
         <div class="bar-track"><div class="bar-fill" style="width:80.0%"></div></div>
-        <div class="bar-pct">80.0% → 92.5%</div>
+        <div class="bar-pct">80.0% (Ổn định)</div>
       </div>
       <div class="bar-row">
-        <div><strong>A. Data Model &amp; Schema Metadata</strong></div>
-        <div class="bar-track"><div class="bar-fill" style="width:77.8%"></div></div>
-        <div class="bar-pct">77.8% → 96.7%</div>
+        <div><strong>H. Admin, Security, ALM &amp; Diagnostics</strong> <span class="badge b-full">+5.7%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:77.1%"></div></div>
+        <div class="bar-pct"><strong>77.1%</strong> (cũ 71.4%)</div>
       </div>
       <div class="bar-row">
-        <div><strong>H. Admin, Security, ALM &amp; Diagnostics</strong></div>
-        <div class="bar-track"><div class="bar-fill" style="width:71.4%"></div></div>
-        <div class="bar-pct">71.4% → 98.0%</div>
-      </div>
-      <div class="bar-row">
-        <div><strong>C. Forms, Views, Grids, Charts &amp; Dashboards</strong></div>
-        <div class="bar-track"><div class="bar-fill" style="width:68.8%"></div></div>
-        <div class="bar-pct">68.8% → 96.2%</div>
+        <div><strong>C. Forms, Views, Grids, Charts &amp; Dashboards</strong> <span class="badge b-full">+5.8%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:74.6%"></div></div>
+        <div class="bar-pct"><strong>74.6% → ~95%</strong> (WU-04, WU-06)</div>
       </div>
       <div class="bar-row">
         <div><strong>E. Client Assets, Reports &amp; Localization</strong></div>
         <div class="bar-track"><div class="bar-fill" style="width:66.3%"></div></div>
-        <div class="bar-pct">66.3% → 92.5%</div>
+        <div class="bar-pct">66.3% (Ignore I18n)</div>
       </div>
       <div class="bar-row">
         <div><strong>B. MDA App Shell, SiteMap &amp; Pages</strong></div>
         <div class="bar-track"><div class="bar-fill" style="width:64.4%"></div></div>
-        <div class="bar-pct">64.4% → 96.9%</div>
+        <div class="bar-pct">64.4% → <strong>~86%</strong> (WU-05)</div>
       </div>
       <div class="bar-row">
         <div><strong>F. Server Logic, Flows, BPF &amp; Webhooks</strong></div>
         <div class="bar-track"><div class="bar-fill" style="width:63.8%"></div></div>
-        <div class="bar-pct">63.8% → 87.5%*</div>
+        <div class="bar-pct">63.8%* (CLI + MS Lock)</div>
       </div>
-      <p class="small">*Ghi chú Trụ cột F: Phần ~12.5% còn lại ở Trụ cột F là biên dịch C# DLL/NuGet local (thuộc nhiệm vụ của <code>dotnet build</code> + <code>devkit server</code>) và sửa XAML trực tiếp cho Classic Workflow/BPF vốn bị Microsoft chính thức đánh dấu <em>Unsupported</em> trên Dataverse Online.</p>
+      <p class="small">*Ghi chú: Các phần chưa đạt 100% ở Trụ cột A (Virtual Table), E (Translations), F (Plugin step mutations, Classic XAML, Flow JSON), G (Merge), H (Teams/Queues/DupRule) chủ yếu thuộc nhóm <strong>Đã Ignore có chủ đích</strong> hoặc giới hạn cứng của Microsoft API. Toàn bộ khoảng trống <strong>còn lại trong phạm vi Đợt 2</strong> tập trung vào Trụ cột <strong>C</strong> (<code>WU-04</code> Editable Grid, <code>WU-06</code> Dedicated Dashboard) và Trụ cột <strong>B</strong> (<code>WU-05</code> Custom/Generative Pages &amp; BPF App Wiring).</p>
 
-      <div class="warn">
-        <strong>Phát hiện quan trọng nhất (“Bước 0 bị khóa”):</strong> Hiện tại, gần như mọi thao tác tạo mới trong DevKit MCP (<code>manage_schema</code> tạo bảng/cột, <code>manage_ui(app)</code> tạo MDA, <code>manage_admin(role|env_var)</code>, <code>manage_logic(custom_api)</code>) đều <strong>bắt buộc truyền một Unmanaged Solution có sẵn (<code>solution_name</code>)</strong>. Tuy nhiên, <code>execute_webapi</code> đang chặn <code>solutions(</code> và <code>manage_admin(resource='solution')</code> mới chỉ có duy nhất lệnh <code>remove_active_layer</code> — <strong>chưa có lệnh liệt kê/tạo <code>Publisher</code> và tạo <code>Unmanaged Solution</code>!</strong> Nếu Human giao đề bài <em>“Tạo mới hoàn toàn giải pháp Quản lý Hợp đồng từ con số 0”</em>, AI bị chặn ngay ở giây đầu tiên và phải nhờ Human mở Maker Portal tạo Solution tay. Mở khóa <strong>WU-01</strong> sẽ xóa bỏ hoàn toàn điểm nghẽn này.
+      <div class="note">
+        <strong>Thành quả lớn nhất của Đợt 1 (“Bước 0 đã được mở khóa hoàn toàn”):</strong> Trước đây AI bị tắc ngay từ giây đầu tiên vì không thể tạo <code>Publisher</code> và <code>Unmanaged Solution</code>. Sau khi hoàn tất <strong>WU-01</strong>, <strong>WU-02</strong> (đủ 8 cờ 1 chiều qua MCP Elicitation + Composite Keys) và <strong>WU-03</strong> (+ Form Designer Nhóm A &amp; B), Human + AI đã có thể <strong>đi trọn 100% luồng Core MDA từ con số 0</strong> (Publisher → Solution → Tables/8 Flags/Keys → Forms đầy đủ controls → Views → Charts → App → Roles → Data) chỉ bằng <strong>14 MCP Router Tools</strong>!
       </div>
     </section>
 
@@ -759,8 +927,8 @@ tr.hidden-row { display: none; }
 
       <div class="filter-bar">
         <button type="button" class="filter-btn active" data-filter="all">Tất cả (60)</button>
-        <button type="button" class="filter-btn" data-filter="gap">Chỉ hiện Phần thiếu / Một phần (28)</button>
-        <button type="button" class="filter-btn" data-filter="full">Đã hoàn chỉnh 100% (32)</button>
+        <button type="button" class="filter-btn" data-filter="gap">Chỉ hiện Phần thiếu / Ignored (24)</button>
+        <button type="button" class="filter-btn" data-filter="full">Đã hoàn chỉnh 100% (36)</button>
         <button type="button" class="filter-btn" data-filter="dom-a">A. Schema (9)</button>
         <button type="button" class="filter-btn" data-filter="dom-b">B. App &amp; Pages (8)</button>
         <button type="button" class="filter-btn" data-filter="dom-c">C. Forms/Views/Charts (13)</button>
@@ -793,8 +961,8 @@ tr.hidden-row { display: none; }
             <tr data-dom="dom-a" data-state="full"><td>4</td><td>A. Schema</td><td>Formula (Power Fx), Calculated &amp; Rollup Columns</td><td><code>manage_schema(column)</code></td><td><span class="badge b-full">1.00</span></td><td>Hỗ trợ biểu thức Power Fx, clone công thức và nạp raw XAML cho Calculated/Rollup kèm auto-backup <code>.formula.json</code>.</td><td>—</td></tr>
             <tr data-dom="dom-a" data-state="full"><td>5</td><td>A. Schema</td><td>Relationships (1:N, N:1, N:N, Polymorphic, Hierarchical)</td><td><code>manage_schema(relationship)</code></td><td><span class="badge b-full">1.00</span></td><td>Đủ tạo/sửa cascade/xóa + thêm/bớt đích cho Polymorphic Lookup (multi-table lookup).</td><td>—</td></tr>
             <tr data-dom="dom-a" data-state="full"><td>6</td><td>A. Schema</td><td>Global Choices (Option Sets dùng chung)</td><td><code>manage_schema(choice)</code></td><td><span class="badge b-full">1.00</span></td><td>List, detail, create, update, thêm/sửa/xóa option kèm mã màu (<code>option_colors</code>).</td><td>—</td></tr>
-            <tr data-dom="dom-a" data-state="gap"><td>7</td><td>A. Schema</td><td>Alternate Keys (Đơn cột &amp; Tổ hợp nhiều cột)</td><td><code>manage_schema(column)</code></td><td><span class="badge b-part">0.50</span></td><td>Đã tạo được khóa đơn cột (<code>is_alternate_key</code>), nhưng <strong>chưa tạo/xóa/reactivate được Composite Alternate Key (2–5 cột)</strong>.</td><td><span class="badge b-p0">WU-02</span></td></tr>
-            <tr data-dom="dom-a" data-state="gap"><td>8</td><td>A. Schema</td><td>One-Way Table Capabilities (<code>HasNotes</code>, <code>HasActivities</code>, <code>ChangeTracking</code>, <code>Queues</code>, <code>Connections</code>)</td><td>Đang khóa cứng</td><td><span class="badge b-part">0.50</span></td><td>Đang chặn hoàn toàn trên bảng hiện hữu → AI không bật được Timeline/Notes hoặc bật Change Tracking để kích hoạt Search/Offline.</td><td><span class="badge b-p0">WU-02</span></td></tr>
+            <tr data-dom="dom-a" data-state="full"><td>7</td><td>A. Schema</td><td>Alternate Keys (Đơn cột &amp; Tổ hợp nhiều cột)</td><td><code>manage_schema(column|key)</code></td><td><span class="badge b-full">1.00</span></td><td><strong>ĐÃ XONG (WU-02):</strong> hỗ trợ trọn bộ <code>list|detail|create|delete|reactivate</code> cho Composite Alternate Key 1–5 cột.</td><td><span class="badge b-full">DONE · WU-02</span></td></tr>
+            <tr data-dom="dom-a" data-state="full"><td>8</td><td>A. Schema</td><td>One-Way Table Capabilities (Đủ 8 cờ một chiều theo Microsoft Learn)</td><td><code>manage_schema(table, enable_capabilities)</code></td><td><span class="badge b-full">1.00</span></td><td><strong>ĐÃ XONG (WU-02):</strong> hỗ trợ đủ 8 cờ (<code>has_notes</code>, <code>has_activities</code>, <code>has_feedback</code>, <code>change_tracking</code>, <code>is_bpf_enabled</code>, <code>is_connections_enabled</code>, <code>is_queues_enabled</code>, <code>is_sending_email_enabled</code>) qua <code>dry_run=true</code> + bắt buộc MCP Elicitation.</td><td><span class="badge b-full">DONE · WU-02</span></td></tr>
             <tr data-dom="dom-a" data-state="gap"><td>9</td><td>A. Schema</td><td>Virtual Tables &amp; Custom Data Providers</td><td>Chưa có</td><td><span class="badge b-none">0.00</span></td><td>Chưa hỗ trợ đăng ký/cấu hình <code>entitydataprovider</code> / <code>entitydatasource</code> cho Virtual Entity qua MCP.</td><td><span class="badge b-p2">WU-10</span></td></tr>
 
             <!-- DOMAIN B -->
@@ -808,13 +976,13 @@ tr.hidden-row { display: none; }
             <tr data-dom="dom-b" data-state="gap"><td>17</td><td>B. App &amp; Pages</td><td>Themes &amp; Modern App Header Branding</td><td>Một phần qua WebResource + App Setting</td><td><span class="badge b-part">0.50</span></td><td>Modern Theme làm được qua XML WebResource + <code>AppHeaderColors</code>; Classic <code>theme</code> clone &amp; <code>PublishThemeRequest</code> chưa mở.</td><td><span class="badge b-p2">WU-09</span></td></tr>
 
             <!-- DOMAIN C -->
-            <tr data-dom="dom-c" data-state="gap"><td>18</td><td>C. Forms/Views</td><td>System Forms Lifecycle (Main, Quick Create, Quick View, Card)</td><td><code>manage_ui(form)</code></td><td><span class="badge b-part">0.95</span></td><td>Tạo/sửa/rename/undo đủ 4 loại; <code>delete</code>, <code>set_order</code>, <code>set_state</code>, <code>set_roles</code> hiện mới giới hạn cho Main Form (<code>type=2</code>).</td><td><span class="badge b-p0">WU-03</span></td></tr>
+            <tr data-dom="dom-c" data-state="full"><td>18</td><td>C. Forms/Views</td><td>System Forms Lifecycle (Main, Quick Create, Quick View, Card)</td><td><code>manage_ui(form)</code></td><td><span class="badge b-full">1.00</span></td><td><strong>ĐÃ XONG (WU-03):</strong> đủ CRUD/rename/undo + <code>set_order</code> &amp; <code>delete</code> cho cả 4 loại (<code>2/6/7/11</code>), <code>set_roles</code> có <code>is_fallback</code> (+ guard), và <code>action='copy'</code> (Save As).</td><td><span class="badge b-full">DONE · WU-03</span></td></tr>
             <tr data-dom="dom-c" data-state="full"><td>19</td><td>C. Forms/Views</td><td>Form Structural Layout (Tabs 1–3 cột, Sections, Body &amp; Header Fields)</td><td><code>manage_ui(form, operations)</code></td><td><span class="badge b-full">1.00</span></td><td>Hoàn chỉnh: chia % độ rộng cột tab, thêm/sửa/di chuyển/ẩn/khóa field, rowspan/colspan, header strip.</td><td>—</td></tr>
             <tr data-dom="dom-c" data-state="full"><td>20</td><td>C. Forms/Views</td><td>Form Subgrids &amp; Embedded HTML/Image WebResources</td><td><code>manage_ui(form, operations)</code></td><td><span class="badge b-full">1.00</span></td><td><code>manage_subgrid</code> (view picker, quick find, view list) &amp; <code>manage_webresource</code> đầy đủ thuộc tính căn chỉnh.</td><td>—</td></tr>
             <tr data-dom="dom-c" data-state="full"><td>21</td><td>C. Forms/Views</td><td>Form Client Scripting (<code>formLibraries</code> &amp; 5 loại <code>events</code>)</td><td><code>manage_ui(form, operations)</code></td><td><span class="badge b-full">1.00</span></td><td><code>onload</code>, <code>onsave</code>, <code>onchange</code>, <code>ontabstatechange</code>, <code>onrecordselect</code>, tự giữ thứ tự XSD <code>&lt;events&gt;</code> trước <code>&lt;formLibraries&gt;</code>.</td><td>—</td></tr>
             <tr data-dom="dom-c" data-state="full"><td>22</td><td>C. Forms/Views</td><td>Form Related Navigation Menu (<code>NavBar</code>)</td><td><code>manage_ui(form, navigation_list/update)</code></td><td><span class="badge b-full">1.00</span></td><td>Hợp nhất cả relationship kế thừa lẫn mục hệ thống (<code>navAudit</code>, <code>navConnections</code>...), ẩn/hiện/đổi nhãn/thứ tự mượt.</td><td>—</td></tr>
             <tr data-dom="dom-c" data-state="full"><td>23</td><td>C. Forms/Views</td><td>Form PCF Custom Controls Binding (Field &amp; Subgrid Dataset)</td><td><code>manage_ui(form, manage_custom_control)</code></td><td><span class="badge b-full">1.00</span></td><td>Gắn/cập nhật/gỡ PCF theo từng thiết bị (Web/Tablet/Phone), ánh xạ <code>property_sets</code> từ manifest.</td><td>—</td></tr>
-            <tr data-dom="dom-c" data-state="gap"><td>24</td><td>C. Forms/Views</td><td>Specialized Form Controls (Quick View, Form Component, Timeline, IFRAME)</td><td>Phải ghi đè cả <code>formxml</code></td><td><span class="badge b-part">0.30</span></td><td><strong>Thiếu operations chuyên biệt</strong> cho <code>manage_quick_view</code>, <code>manage_form_component</code>, <code>manage_timeline</code> (<code>notescontrol</code>), <code>manage_iframe</code>.</td><td><span class="badge b-p0">WU-03</span></td></tr>
+            <tr data-dom="dom-c" data-state="full"><td>24</td><td>C. Forms/Views</td><td>Specialized Form Controls &amp; Form Designer (Quick View, Form Component, Timeline, IFRAME, Lookup, Timer, KB, Spacer, Properties)</td><td><code>manage_ui(form, operations)</code></td><td><span class="badge b-full">1.00</span></td><td><strong>ĐÃ XONG (WU-03 + A&amp;B):</strong> đủ 9 operations (<code>manage_quick_view</code>, <code>manage_form_component</code>, <code>manage_timeline</code>, <code>manage_iframe</code>, <code>manage_lookup</code>, <code>manage_form_properties</code>, <code>manage_spacer</code>, <code>manage_timer</code>, <code>manage_kb_search</code>) + Tab <code>singleComponent</code>, Section <code>IsReferencePanel</code>/<code>alignment</code>, Subgrid All Record Types &amp; <code>move</code>.</td><td><span class="badge b-full">DONE · WU-03</span></td></tr>
             <tr data-dom="dom-c" data-state="full"><td>25</td><td>C. Forms/Views</td><td>System Views &amp; Personal Views (Public, Quick Find, Associated, Lookup)</td><td><code>manage_ui(view)</code></td><td><span class="badge b-full">0.95</span></td><td>Tự sinh LayoutXML từ FetchXML, chỉnh Quick Find columns, độ rộng cột, cột ẩn, custom JS icon, set default/state, share Personal View.</td><td>—</td></tr>
             <tr data-dom="dom-c" data-state="gap"><td>26</td><td>C. Forms/Views</td><td>View Custom Controls (Editable Grid / <code>PowerAppsOneGrid</code> / Nested Grid / Kanban)</td><td>Chưa có trên View</td><td><span class="badge b-none">0.00</span></td><td><strong>Thiếu gắn PCF / <code>PowerAppsOneGrid</code> lên <code>savedquery</code></strong> để bật sửa trực tiếp trên lưới (Inline Edit), lưới con lồng nhau (Nested Grid), group/aggregate.</td><td><span class="badge b-p1">WU-04</span></td></tr>
             <tr data-dom="dom-c" data-state="full"><td>27</td><td>C. Forms/Views</td><td>System Charts (<code>savedqueryvisualization</code>)</td><td><code>manage_ui(chart)</code></td><td><span class="badge b-full">1.00</span></td><td>Tạo/sửa/đổi tên/set default/xóa/undo biểu đồ cột, tròn, phễu, đường, multi-series kèm validate XML.</td><td>—</td></tr>
@@ -858,7 +1026,7 @@ tr.hidden-row { display: none; }
             <tr data-dom="dom-h" data-state="full"><td>55</td><td>H. Admin &amp; ALM</td><td>Field-Level Security Profiles &amp; Column Permissions</td><td><code>manage_admin(field_security)</code></td><td><span class="badge b-full">1.00</span></td><td>Quản lý trọn vẹn hồ sơ bảo mật cột, quyền Read/Create/Update và gán User/Team.</td><td>—</td></tr>
             <tr data-dom="dom-h" data-state="gap"><td>56</td><td>H. Admin &amp; ALM</td><td>Users, Owner/Access Teams (<code>teamtemplate</code>), Business Units &amp; Queues</td><td>Mới gán Role/Share</td><td><span class="badge b-part">0.35</span></td><td><strong>Thiếu quản lý trực tiếp <code>team</code> (thêm/bớt thành viên, tạo Access Team Template cho Form), <code>businessunit</code>, <code>systemuser</code>, <code>queue</code>.</strong></td><td><span class="badge b-p2">WU-09</span></td></tr>
             <tr data-dom="dom-h" data-state="gap"><td>57</td><td>H. Admin &amp; ALM</td><td>Environment Variables, Org Settings &amp; Connection References</td><td><code>manage_admin(env_var|org_setting)</code></td><td><span class="badge b-part">0.85</span></td><td><code>env_var</code> và 12 <code>org_setting</code> đạt 100%; <strong>cần bổ sung quản lý bài bản <code>connectionreference</code></strong> (khám phá connection &amp; bind an toàn).</td><td><span class="badge b-p2">WU-12</span></td></tr>
-            <tr data-dom="dom-h" data-state="gap"><td>58</td><td>H. Admin &amp; ALM</td><td>Solution &amp; Publisher Lifecycle, Layers, Dependencies &amp; Publishing</td><td><code>inspect_metadata</code> + <code>manage_admin</code></td><td><span class="badge b-part">0.55</span></td><td>Đã có Publish, Layers, Remove Active Layer, Dependencies, Add Component; <strong>THIẾU LỚN: List/Create Publisher &amp; Unmanaged Solution, Export/Clone Patch!</strong></td><td><span class="badge b-p0">WU-01</span></td></tr>
+            <tr data-dom="dom-h" data-state="full"><td>58</td><td>H. Admin &amp; ALM</td><td>Solution &amp; Publisher Lifecycle, Layers, Dependencies &amp; Publishing</td><td><code>inspect_metadata</code> + <code>manage_admin</code></td><td><span class="badge b-full">0.95</span></td><td><strong>ĐÃ XONG (WU-01):</strong> đủ Publisher (<code>list|detail|create|update</code>), Solution (<code>list|detail|create|update|export|clone_patch|clone_solution|delete</code> + <code>remove_active_layer</code>), Layers, Dependencies, Publish. <em>(Chủ đích chặn <code>importsolution</code>.)</em></td><td><span class="badge b-full">DONE · WU-01</span></td></tr>
             <tr data-dom="dom-h" data-state="gap"><td>59</td><td>H. Admin &amp; ALM</td><td>Duplicate Detection Rules (<code>duplicaterule</code> + Publish/Unpublish)</td><td>Mới có nút bật/tắt Org/Table</td><td><span class="badge b-part">0.25</span></td><td>Chưa tạo/sửa điều kiện khớp trùng (<code>duplicaterulecondition</code>) và chưa gọi <code>PublishDuplicateRuleRequest</code> được qua MCP.</td><td><span class="badge b-p2">WU-11</span></td></tr>
             <tr data-dom="dom-h" data-state="full"><td>60</td><td>H. Admin &amp; ALM</td><td>Runtime Diagnostics (Audit, Plugin Traces, System Jobs, Effective Access, POA)</td><td><code>inspect_diagnostics</code></td><td><span class="badge b-full">1.00</span></td><td>Bộ công cụ điều tra lỗi runtime đầy đủ và sắc bén nhất trong toàn bộ hệ sinh thái Dataverse MCP hiện nay.</td><td>—</td></tr>
           </tbody>

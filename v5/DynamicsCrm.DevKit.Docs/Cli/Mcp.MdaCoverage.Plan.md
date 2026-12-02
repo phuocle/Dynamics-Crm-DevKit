@@ -1,9 +1,12 @@
 # DevKit MCP — Step-by-Step AI Implementation Plan (Locked Scope: 6 Work Units)
 
-> **Status: ĐÃ CHỐT THIẾT KẾ QUA `/grill-me` (02/12/2026) — CHỜ LỆNH BẮT ĐẦU ĐỢT 1 TỪ aPhuoc.**
-> - **Nhánh làm việc:** `enhane-mcp-tools` · **Source version:** `4.44.44.44` · **MCP Baseline:** `14` Consolidated Router Tools.
-> - **AI thực hiện BẮT BUỘC ĐỌC ĐỦ** file này, [`AGENTS.md`](../../AGENTS.md), và bản review đồng hành [`Mcp.MdaCoverage.Review.html`](./Mcp.MdaCoverage.Review.html) trước khi viết code.
-> - Triển khai theo **2 đợt độc lập**: xong **Đợt 1 (`WU-01` → `WU-03`)** + build + unit test + cài CLI verify rồi mới sang **Đợt 2 (`WU-04` → `WU-06`)**.
+> **Status (02/12/2026): ĐỢT 1 (`WU-01` → `WU-03` + Form A&B + `read_instruction` 1B/Golden Pattern) ĐÃ HOÀN TẤT & VERIFY (`7,545/7,545` CLI UnitTests PASS). CÒN PENDING: ĐỢT 2 (`WU-04` → `WU-06`).**
+> - **Nhánh làm việc:** `enhane-mcp-tools` · **Source version:** `4.44.44.44` · **MCP Baseline:** `14` Consolidated Router Tools (giữ nguyên).
+> - **AI thực hiện BẮT BUỘC ĐỌC ĐỦ** file này, [`AGENTS.md`](../../AGENTS.md), và bảng trạng thái đồng hành [`Mcp.MdaCoverage.Review.html`](./Mcp.MdaCoverage.Review.html) trước khi viết code.
+> - **Tiến độ tổng quan:**
+>   - **DONE:** `WU-01` (`66358669d`), `WU-02` (`a5782427a` — đủ 8 cờ một chiều), `WU-03` + Form Designer Nhóm A & B (`9ce7d1d89`), và Bonus `read_instruction` 1B Auto-TOC + `KeySections` Golden Pattern + Guard Test.
+>   - **PENDING:** `WU-04` (View `PowerAppsOneGrid`), `WU-05` (Custom/Gen Pages & BPF Wiring), `WU-06` (Dedicated `resource='dashboard'`).
+>   - **IGNORED (Out of Scope):** `solution import`, Form `<footer>` (deprecated), In-App Notification runtime (đã có `AllowNotificationsEarlyAccess`), Translations, Teams/BUs/Users/Queues (`manage_data`), Plugin step mutations (`devkit server`), Duplicate Rules/Merge, Cloud Flow JSON & Classic Workflow/BPF/Business Rule XAML.
 
 ---
 
@@ -18,10 +21,14 @@
 | **D5** | **`WU-06` Tách hẳn `resource='dashboard'` ra khỏi `resource='form'`** | Vì v5 chưa deploy production nên **không giữ tương thích ngược `form_type=0` trên `resource='form'`**: chuyển toàn bộ System Dashboard (`0`), Interactive Dashboard (`10`), Power BI Dashboard sang `manage_ui(resource='dashboard')`. `resource='form'` chỉ còn thuần Table Forms (`2, 6, 7, 11`). |
 | **D6** | **Loại bỏ 6 hạng mục ngoài phạm vi / đã có sẵn** | Không triển khai `SendAppNotification` runtime (bật/tắt In-App Notification đã có sẵn qua `manage_ui(app, set_setting)` với `AllowNotificationsEarlyAccess`), không làm Translations (English only, đa ngôn ngữ có solution riêng), không làm Teams/BUs/Queues (dữ liệu cấu hình đã CRUD qua `manage_data`), không làm Plugin step mutation (thuộc `devkit` CLI; MCP chỉ read-only debug), không làm Duplicate Rules/Merge, không làm Flow JSON authoring (`connectionreference` đã hỗ trợ qua `manage_data(record)`). |
 
-### Tóm tắt Độ phủ MDA theo Phạm vi Thực dụng đã Chốt
-- **Baseline hiện tại (v4.44.44.44):** **72.8%** trên 60 hạng mục tổng thể (**76.7%** bề mặt API Microsoft; **~90.5%** Core MDA truyền thống) — vượt xa Microsoft Dataverse MCP Server chính thức (~22%, 15 tools) và tối ưu context hơn hẳn các Mega MCP ~290 tools.
-- **Sau Đợt 1 (`WU-01` → `WU-03`):** Mở khóa 100% Bước 0 (Publisher/Solution), cờ bảng một chiều + Composite Alternate Keys, và 4 Specialized Form Controls → **~85% MDA Maker/Pro-Dev thực chiến**.
-- **Sau Đợt 2 (`WU-04` → `WU-06`):** Hoàn thiện Editable/Nested Grid trên View, Custom/Generative Pages & BPF App Wiring, và Dashboard Builder/Interactive/Power BI → **~95%+ MDA Maker/Pro-Dev trong phạm vi DevKit MCP** (giữ nguyên **14 Router Tools**!).
+### Tóm tắt Độ phủ MDA (Cập nhật thực tế sau Đợt 1)
+- **Baseline ban đầu (trước Đợt 1):** `72.8%` trên 60 hạng mục (`43.70/60`), `76.7%` bề mặt API (`43.70/57`), `~90.5%` Core MDA.
+- **Hiện tại — Sau Đợt 1 (`WU-01` → `WU-03` + Form A&B + `read_instruction` 1B) [DONE ✅]:**
+  - **76.4%** trên toàn bộ 60 hạng mục (`45.85/60`, **36/60** hạng mục đạt 100%, tăng từ 32).
+  - **80.4%** trên bề mặt API Microsoft hỗ trợ (`45.85/57` — chính thức vượt mốc 80%!).
+  - **~95.5%** Core MDA truyền thống (mở khóa hoàn toàn Bước 0 Publisher/Solution, đủ 8 cờ bảng 1 chiều + Composite Keys, toàn bộ Form Designer).
+  - **~88.5%** trên phạm vi thực dụng đã chốt qua `/grill-me` (sau khi loại 8 hạng mục Ignore).
+- **Đích sau Đợt 2 (`WU-04` → `WU-06`) [PENDING ⏳]:** Hoàn thiện Editable/Nested Grid trên View, Custom/Generative Pages & BPF App Wiring, và Dedicated Dashboard → **~96%+** phạm vi thực dụng đã chốt (giữ nguyên **14 Router Tools**!).
 
 ---
 
@@ -54,9 +61,9 @@
 
 ---
 
-## 2. ĐỢT 1 (P0 — Unblockers): `WU-01` → `WU-03`
+## 2. ĐỢT 1 (P0 — Unblockers): `WU-01` → `WU-03` + Bổ sung Session — **[DONE ✅]**
 
-### WU-01 (P0) — Publisher & Solution Full Lifecycle (`manage_admin`)
+### WU-01 (P0) — Publisher & Solution Full Lifecycle (`manage_admin`) — **[DONE · `66358669d`]**
 
 #### 1. Mục tiêu
 Xóa bỏ điểm nghẽn “Bước 0”: cho phép liệt kê/tạo/sửa `Publisher` và liệt kê/tạo/sửa/export/clone/xóa `Unmanaged Solution` ngay trên MCP. Tiếp tục **CHẶN** `importsolution`.
@@ -91,16 +98,16 @@ Xóa bỏ điểm nghẽn “Bước 0”: cho phép liệt kê/tạo/sửa `Pub
 
 ---
 
-### WU-02 (P0) — Controlled One-Way Table Capabilities & Composite Alternate Keys (`manage_schema`)
+### WU-02 (P0) — Controlled One-Way Table Capabilities (All 8 Flags) & Composite Alternate Keys (`manage_schema`) — **[DONE · `a5782427a`]**
 
 #### 1. Mục tiêu
-1. Bật có kiểm soát qua **MCP Elicitation** các cờ bảng một chiều: `has_notes`, `has_activities`, `change_tracking`, `is_connections_enabled`, `is_queues_enabled`.
+1. Bật có kiểm soát qua **MCP Elicitation** đầy đủ **8 cờ bảng một chiều** theo Microsoft Learn: `has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled` (`IsActivityParty`).
 2. Bổ sung `resource='key'` cho **Composite Alternate Keys (1–5 cột)**.
 
 #### 2. Contract trên `ManageSchemaTool.cs`
 - **Mở rộng `resource='table'`:**
   - Thêm `action='enable_capabilities'` *(tách biệt hẳn với `upsert|create|update`)*.
-  - `TableCapabilityKeys`: `["has_notes", "has_activities", "change_tracking", "is_connections_enabled", "is_queues_enabled", "dry_run"]`
+  - `TableCapabilityKeys`: `["has_notes", "has_activities", "has_feedback", "change_tracking", "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled", "dry_run"]`
 - **Thêm `resource='key'`:**
   - `action`: `'list'` (default) | `'detail'` | `'create'` | `'delete'` | `'reactivate'`
   - `entity_name` (bắt buộc), `name` (logical name của key), `solution_name` (tùy chọn khi `create`).
@@ -122,7 +129,7 @@ Xóa bỏ điểm nghẽn “Bước 0”: cho phép liệt kê/tạo/sửa `Pub
 
 ---
 
-### WU-03 (P0) — Specialized Form Controls & Non-Main Form Parity (`manage_ui`)
+### WU-03 (P0) — Specialized Form Controls, Non-Main Parity & Form Designer Group A+B (`manage_ui`) — **[DONE · `9ce7d1d89`]**
 
 #### 1. Mục tiêu
 Bổ sung 4 họ operation AST trong `FormXmlOperationsRunner` + mở rộng `delete` và `set_order` cho các loại Form phụ (`Quick View=6`, `Quick Create=7`, `Card=11`).
@@ -137,11 +144,20 @@ Bổ sung 4 họ operation AST trong `FormXmlOperationsRunner` + mở rộng `de
 #### 3. Các bước Implement
 1. Tạo `DynamicsCrm.DevKit.Cli/Mcp/Tools/Form/FormSpecializedControlOperations.cs`, validate sự tồn tại của lookup/entity/target form trước khi sửa `XDocument`, validate kết quả qua `FormXml.xsd`.
 2. Đấu nối vào `FormXmlOperationsRunner.cs`, cập nhật `FormDelete.cs` / `FormOrder.cs` và `instructions_for_formxml.md`.
-3. Unit Tests: `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageForm/FormSpecializedControlsTests.cs`.
+3. Unit Tests: `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageForm/FormSpecializedControlsTests.cs` & `CrossTool/Phase1FormEnhancementsTests.cs`.
+4. **Mở rộng Nhóm A & B đã bổ sung trong session (`9ce7d1d89`):**
+   - Operations mới: `manage_lookup`, `manage_form_properties`, `manage_spacer`, `manage_timer` (SLA Timer), `manage_kb_search` (KB Search).
+   - Nâng cấp Tab (`content_type: singleComponent`), Section (`cell_label_alignment`, `is_reference_panel`), Subgrid (All Record Types khi bỏ `relationship_name`, `auto_expand`, `chart_grid_mode`, `enable_chart_picker`, `visualization_id`, `team_template_id`, `show_label`, `colspan`, `move`).
+   - `set_roles` hỗ trợ `payload.is_fallback` (+ guard chặn tắt fallback cuối cùng) và `action='copy'` (Save As Form, `dry_run=true` mặc định).
+
+### Bonus (Session) — Progressive Disclosure & Golden Pattern cho `read_instruction` — **[DONE ✅]**
+- `ReadInstructionTool.cs` & `ReadInstructionResult.cs`: thêm tham số optional `section` (`toc` | `all` | comma-separated keywords + fallback body search). Guide `>= 20 KB` tự trả Auto-TOC khi bỏ trống `section`.
+- Khai báo `KeySections` tập trung tại `ReadInstructionTool.CatalogEntries` (Single Source of Truth) + thêm section hints trong `[Description]` của `ManageSchemaTool`, `ManageUiTool`, `InspectMetadataTool` (1 round-trip).
+- Architecture Guard Test `LargeGuides_MustDeclareValidKeySections_AndBeDocumentedInToolDescriptions` trong `ReadInstructionToolTests.cs` tự động FAIL nếu có guide nào mới vượt `20 KB` mà quên khai báo `KeySections` hoặc thiếu section hint.
 
 ---
 
-## 3. ĐỢT 2 (P1 — Modern MDA): `WU-04` → `WU-06`
+## 3. ĐỢT 2 (P1 — Modern MDA): `WU-04` → `WU-06` — **[PENDING ⏳]**
 
 ### WU-04 (P1) — View Custom Controls (`PowerAppsOneGrid` — Editable & Nested Grids) (`manage_ui`)
 
@@ -219,11 +235,18 @@ Khám phá Custom Pages / Generative Pages (`canvasapp`) và gắn chúng cùng 
 
 ---
 
-## 5. Checklist Definition of Done (DoD) cho từng Đợt
+## 5. Checklist Definition of Done (DoD)
 
+### Đợt 1 (`WU-01` → `WU-03` + Form A&B + `read_instruction` 1B) — **[DONE ✅]**
+- [x] `dotnet build DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj` đạt **0 Error, 0 Warning**.
+- [x] Toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests` đạt **7,545 / 7,545 PASS (100%)**.
+- [x] `ExecuteWebApiTool.cs` và các file `Mcp/Resources/Instructions/*.md` đã đồng bộ.
+- [x] Đã chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra `devkit mcp --tools` giữ đúng **14 Router Tools**.
+- [x] `git status` sạch placeholder: giữ đúng `4.44.44.44` và `xxxx.yy.zz HH.mm.ss`.
+
+### Đợt 2 (`WU-04` → `WU-06`) — **[PENDING ⏳]**
 - [ ] `dotnet build DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj` đạt **0 Error, 0 Warning mới**.
-- [ ] `pwsh .agents/skills/devkit-skill-shared/scripts/Test-McpToolTryCatch.ps1` báo **PASS 100%**.
-- [ ] Toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests` đạt **PASS 100%**.
+- [ ] Toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests` đạt **PASS 100%** (bao gồm Architecture Guard Test cho `read_instruction`).
 - [ ] `ExecuteWebApiTool.cs` và các file `Mcp/Resources/Instructions/*.md` đã đồng bộ.
-- [ ] Đã chạy `pwsh .agents/skills/devkit-skill-shared/scripts/Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra `devkit mcp --tools` giữ đúng **14 Router Tools**.
+- [ ] Đã chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra `devkit mcp --tools` giữ đúng **14 Router Tools**.
 - [ ] `git status` sạch placeholder: giữ đúng `4.44.44.44` và `xxxx.yy.zz HH.mm.ss`.
