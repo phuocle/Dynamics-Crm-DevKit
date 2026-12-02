@@ -1,12 +1,12 @@
 # Code Coverage Report
 
-> **Version:** `4.44.44.44` | **Generated:** 2026-11-29 08:31:32
+> **Version:** `4.44.44.44` | **Generated:** 2026-12-01 17:28:35
 
 ## Summary
 
 | # | Component | Test Project | Status | Line | Branch | Method |
 |---|---|---|---|---|---|---|
-| 1 | Cli | DynamicsCrm.DevKit.Cli.UnitTests | ✅ Pass | 95.5% | 84.3% | 98.3% |
+| 1 | Cli | DynamicsCrm.DevKit.Cli.UnitTests | ✅ Pass | 95.4% | 84.3% | 98.4% |
 | 2 | Tool | DynamicsCrm.DevKit.Tool.UnitTests | ✅ Pass | 100% | 100% | 100% |
 | 3 | Vsix | DynamicsCrm.DevKit.Vsix.UnitTests | ✅ Pass | 99.8% | 92.6% | 100% |
 | 4 | Analyzers | DynamicsCrm.DevKit.Analyzers.UnitTests | ✅ Pass | 100% | 100% | 100% |
@@ -16,7 +16,7 @@
 
 | Assembly | Lines | Branches | Methods | Classes |
 |---|---|---|---|---|
-| DynamicsCrm.DevKit.Cli | 66469/69549 | 32028/37951 | 5594/5687 | 491 |
+| DynamicsCrm.DevKit.Cli | 70478/73870 | 34733/41158 | 5855/5950 | 520 |
 | DynamicsCrm.DevKit.Tool | 3441/3441 | 1304/1304 | 300/300 | 45 |
 | DynamicsCrm.DevKit.Vsix.UnitTests | 6263/6275 | 326/352 | 774/774 | 24 |
 | DynamicsCrm.DevKit.Analyzers | 1570/1570 | 740/740 | 131/131 | 27 |
