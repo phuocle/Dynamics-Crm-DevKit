@@ -284,8 +284,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ("roles(", "manage_admin(resource='role')",
                 "Security roles control access for ALL users in a business unit. manage_admin(resource='role') provides safe CRUD, privilege copying, and user assignment."),
 
-            ("solutions(", null,
-                "Solution manipulation can corrupt customizations and break deployments. Manage solutions via Power Apps UI, PAC CLI, or the DevKit solution command."),
+            ("solutions(", "manage_admin(resource='solution')",
+                "Use manage_admin(resource='solution') for solution list, detail, create, update, export, clone, or unmanaged delete. Solution import remains blocked via MCP."),
             ("solutioncomponents(", null,
                 "Adding/removing solution components incorrectly can break solution exports. Manage via Power Apps UI or PAC CLI."),
 

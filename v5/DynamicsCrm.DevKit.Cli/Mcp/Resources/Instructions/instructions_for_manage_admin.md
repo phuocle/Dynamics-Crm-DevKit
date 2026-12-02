@@ -131,6 +131,31 @@ Form fill assistance uses setting definitions and environment overrides. List ad
 
 Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Form fill assistance uses the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respects [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
 
+## Publisher
+
+Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, or `'update'`.
+
+```json
+{"resource":"publisher","action":"create",
+ "payload":{"display_name":"Contoso Publisher","prefix":"ctr","description":"Core customizations"}}
+```
+
+- `prefix` must be 2–8 lowercase ASCII letters/digits starting with a letter and cannot be a reserved prefix (`mscrm`, `crm`, `msdyn`, etc.). `prefix` and `unique_name` are immutable after creation.
+- `option_value_prefix` must be `10000`–`99999` (auto-selected when omitted).
+
+## Solution Lifecycle
+
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`. Solution import remains intentionally blocked via MCP.
+
+```json
+{"resource":"solution","action":"create",
+ "payload":{"display_name":"Contract Management","unique_name":"ContractManagement","publisher":"ctr","version":"1.0.0.0"}}
+```
+
+- `list` returns unmanaged visible solutions by default (`payload.include_managed=true` includes managed).
+- `export` saves the `.zip` archive to `{workspace}/.devkit/{envId}/solution/` (or a workspace-scoped `payload.output_path`) and returns `savedPath`, `sizeBytes`, and `sha256`.
+- `delete` targets unmanaged custom solutions only, defaults to `dry_run:true`, and requires interactive MCP form confirmation + System Administrator when `dry_run:false`.
+
 ## Remove an unmanaged Active layer
 
 ```json

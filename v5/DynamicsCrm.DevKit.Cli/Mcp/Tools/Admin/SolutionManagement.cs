@@ -1,0 +1,688 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
+{
+    internal static class SolutionManagement
+    {
+        private static readonly Regex VersionPattern = new(@"^\d+\.\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
+        private static readonly Regex UniqueNamePattern = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant);
+        private static readonly HashSet<string> ProtectedSystemSolutions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Default", "Active", "Basic", "System"
+        };
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle connection,
+            string action,
+            string? target,
+            McpPayload payload,
+            Func<Task<string?>> getWorkspaceFolder,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "clone_patch" or "clone_solution" or "delete"))
+                return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'export', 'clone_patch', 'clone_solution', 'delete', 'remove_active_layer'.");
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return normalizedAction switch
+                {
+                    "list" => HandleList(connection.OrgService, payload),
+                    "detail" => HandleDetail(connection.OrgService, target, payload),
+                    "create" => HandleCreate(connection, payload),
+                    "update" => HandleUpdate(connection, target, payload),
+                    "export" => await HandleExportAsync(connection, target, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
+                    "clone_patch" => HandleClone(connection, target, payload, isPatch: true),
+                    "clone_solution" => HandleClone(connection, target, payload, isPatch: false),
+                    _ => await HandleDeleteAsync(connection, target, payload, askUser, cancellationToken).ConfigureAwait(false)
+                };
+            }
+            catch (ArgumentException ex)
+            {
+                return McpToolResults.Error(ex.Message, "Check payload types and retry. Read docs://instructions_for_manage_admin.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static CallToolResult HandleList(IOrganizationService orgService, McpPayload payload)
+        {
+            var includeManaged = payload.GetBool("include_managed", false);
+            var maxRecords = Math.Clamp(payload.GetInt("max_records", 50), 1, 500);
+
+            var query = new QueryExpression("solution")
+            {
+                ColumnSet = new ColumnSet("solutionid", "uniquename", "friendlyname", "description", "version", "ismanaged", "publisherid", "installedon"),
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("isvisible", ConditionOperator.Equal, true) }
+                },
+                Orders = { new OrderExpression("friendlyname", OrderType.Ascending) }
+            };
+            if (!includeManaged)
+                query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+
+            var pubLink = query.AddLink("publisher", "publisherid", "publisherid", JoinOperator.LeftOuter);
+            pubLink.EntityAlias = "pub";
+            pubLink.Columns = new ColumnSet("uniquename", "friendlyname", "customizationprefix");
+
+            var rows = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            var items = rows.Take(maxRecords).Select(FormatSolution).ToArray();
+
+            return McpToolResults.Success(
+                $"Found {rows.Count} solution(s)" + (rows.Count > items.Length ? $" (showing {items.Length})." : "."),
+                new
+                {
+                    action = "list",
+                    status = "success",
+                    includeManaged,
+                    totalCount = rows.Count,
+                    truncated = rows.Count > items.Length,
+                    solutions = items
+                });
+        }
+
+        private static CallToolResult HandleDetail(IOrganizationService orgService, string? target, McpPayload payload)
+        {
+            var selector = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("unique_name");
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error("target is required for solution detail.",
+                    "Pass the solution GUID, unique name, or display name in target.");
+
+            var (solution, error) = ResolveSolution(orgService, selector);
+            if (error != null)
+                return error;
+
+            var compQuery = new QueryExpression("solutioncomponent")
+            {
+                ColumnSet = new ColumnSet("componenttype"),
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, solution!.Id) }
+                }
+            };
+            var components = orgService.RetrieveMultiple(compQuery)?.Entities?.ToList() ?? [];
+            var byType = components
+                .GroupBy(c => c.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0)
+                .OrderBy(g => g.Key)
+                .Select(g => new { componentType = g.Key, count = g.Count() })
+                .ToArray();
+
+            return McpToolResults.Success(
+                $"Solution '{solution.GetAttributeValue<string>("friendlyname")}' ({solution.GetAttributeValue<string>("uniquename")}) v{solution.GetAttributeValue<string>("version")} — {components.Count} component(s).",
+                new
+                {
+                    action = "detail",
+                    status = "success",
+                    solution = FormatSolution(solution),
+                    componentCount = components.Count,
+                    componentsByType = byType
+                });
+        }
+
+        private static CallToolResult HandleCreate(ConnectionBundle connection, McpPayload payload)
+        {
+            var displayName = payload.GetString("display_name");
+            if (string.IsNullOrWhiteSpace(displayName))
+                return McpToolResults.Error("payload.display_name is required for solution create.");
+
+            var publisherInput = payload.GetString("publisher");
+            if (string.IsNullOrWhiteSpace(publisherInput))
+                return McpToolResults.Error("payload.publisher is required for solution create.",
+                    "Pass a publisher GUID, unique name, display name, or prefix. Call manage_admin(resource='publisher', action='list') to discover publishers.");
+
+            var (publisher, pubError) = PublisherManagement.ResolvePublisher(connection.OrgService, publisherInput);
+            if (pubError != null)
+                return pubError;
+
+            var uniqueName = payload.GetString("unique_name");
+            if (string.IsNullOrWhiteSpace(uniqueName))
+                uniqueName = DeriveUniqueName(displayName);
+            else if (!UniqueNamePattern.IsMatch(uniqueName))
+                return McpToolResults.Error($"Invalid payload.unique_name '{uniqueName}'.",
+                    "unique_name must start with an ASCII letter or underscore and contain only ASCII letters, digits, and underscores.");
+
+            var version = payload.GetString("version", "1.0.0.0");
+            if (!VersionPattern.IsMatch(version))
+                return McpToolResults.Error($"Invalid payload.version '{version}'.",
+                    "Version must follow four-part numeric format 'major.minor.build.revision' (e.g. '1.0.0.0').");
+
+            var description = payload.GetString("description");
+
+            var existing = connection.OrgService.RetrieveMultiple(new QueryExpression("solution")
+            {
+                ColumnSet = new ColumnSet("solutionid", "uniquename"),
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("uniquename", ConditionOperator.Equal, uniqueName) }
+                },
+                TopCount = 1
+            })?.Entities;
+            if (existing is { Count: > 0 })
+                return McpToolResults.Error($"A solution with unique name '{uniqueName}' already exists.");
+
+            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var publisherPrefix = publisher!.GetAttributeValue<string>("customizationprefix");
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would create unmanaged solution '{displayName}' (uniqueName='{uniqueName}', version='{version}', publisher='{publisher.GetAttributeValue<string>("uniquename")}', prefix='{publisherPrefix}').",
+                    new
+                    {
+                        action = "create",
+                        status = "not_executed",
+                        uniqueName,
+                        displayName,
+                        description = string.IsNullOrWhiteSpace(description) ? null : description,
+                        version,
+                        publisherId = publisher.Id,
+                        publisherUniqueName = publisher.GetAttributeValue<string>("uniquename"),
+                        publisherPrefix
+                    });
+            }
+
+            var entity = new Entity("solution")
+            {
+                ["uniquename"] = uniqueName,
+                ["friendlyname"] = displayName,
+                ["version"] = version,
+                ["publisherid"] = new EntityReference("publisher", publisher.Id)
+            };
+            if (!string.IsNullOrWhiteSpace(description))
+                entity["description"] = description;
+
+            var id = DataverseMutationExecutor.Create(connection.Context, connection.OrgService, entity);
+            return McpToolResults.Success(
+                $"Created unmanaged solution '{displayName}' (uniqueName='{uniqueName}', prefix='{publisherPrefix}', id={id:D}).",
+                new
+                {
+                    action = "create",
+                    status = "created",
+                    solutionId = id,
+                    uniqueName,
+                    displayName,
+                    description = string.IsNullOrWhiteSpace(description) ? null : description,
+                    version,
+                    publisherId = publisher.Id,
+                    publisherUniqueName = publisher.GetAttributeValue<string>("uniquename"),
+                    publisherPrefix
+                });
+        }
+
+        private static CallToolResult HandleUpdate(ConnectionBundle connection, string? target, McpPayload payload)
+        {
+            var selector = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("unique_name");
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error("target is required for solution update.",
+                    "Pass the solution GUID, unique name, or display name in target.");
+
+            var (solution, error) = ResolveSolution(connection.OrgService, selector);
+            if (error != null)
+                return error;
+
+            var guardError = EnsureMutableUnmanagedCustomSolution(solution!, "update");
+            if (guardError != null)
+                return guardError;
+
+            var update = new Entity("solution", solution!.Id);
+            var changes = new Dictionary<string, object?>();
+
+            if (payload.HasKey("display_name"))
+            {
+                var displayName = payload.GetString("display_name");
+                if (string.IsNullOrWhiteSpace(displayName))
+                    return McpToolResults.Error("payload.display_name cannot be empty.");
+                if (!string.Equals(displayName, solution.GetAttributeValue<string>("friendlyname"), StringComparison.Ordinal))
+                {
+                    update["friendlyname"] = displayName;
+                    changes["displayName"] = displayName;
+                }
+            }
+
+            if (payload.HasKey("description"))
+            {
+                var desc = payload.GetNullableString("description") ?? "";
+                if (!string.Equals(desc, solution.GetAttributeValue<string>("description") ?? "", StringComparison.Ordinal))
+                {
+                    update["description"] = desc;
+                    changes["description"] = desc;
+                }
+            }
+
+            if (payload.HasKey("version"))
+            {
+                var version = payload.GetString("version");
+                if (!VersionPattern.IsMatch(version))
+                    return McpToolResults.Error($"Invalid payload.version '{version}'.",
+                        "Version must follow four-part numeric format 'major.minor.build.revision' (e.g. '1.0.1.0').");
+                if (!string.Equals(version, solution.GetAttributeValue<string>("version"), StringComparison.Ordinal))
+                {
+                    update["version"] = version;
+                    changes["version"] = version;
+                }
+            }
+
+            if (changes.Count == 0)
+                return McpToolResults.Success("Solution already matches the requested values.", new
+                {
+                    action = "update",
+                    status = "no_changes",
+                    solutionId = solution.Id,
+                    uniqueName = solution.GetAttributeValue<string>("uniquename")
+                });
+
+            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would update solution '{solution.GetAttributeValue<string>("uniquename")}' ({string.Join(", ", changes.Keys)}).",
+                    new
+                    {
+                        action = "update",
+                        status = "not_executed",
+                        solutionId = solution.Id,
+                        uniqueName = solution.GetAttributeValue<string>("uniquename"),
+                        changes
+                    });
+            }
+
+            DataverseMutationExecutor.Update(connection.Context, connection.OrgService, update);
+            return McpToolResults.Success(
+                $"Updated solution '{solution.GetAttributeValue<string>("uniquename")}'.",
+                new
+                {
+                    action = "update",
+                    status = "updated",
+                    solutionId = solution.Id,
+                    uniqueName = solution.GetAttributeValue<string>("uniquename"),
+                    changes
+                });
+        }
+
+        private static async Task<CallToolResult> HandleExportAsync(
+            ConnectionBundle connection,
+            string? target,
+            McpPayload payload,
+            Func<Task<string?>> getWorkspaceFolder,
+            CancellationToken cancellationToken)
+        {
+            var selector = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("unique_name");
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error("target is required for solution export.",
+                    "Pass the solution GUID, unique name, or display name in target.");
+
+            var (solution, error) = ResolveSolution(connection.OrgService, selector);
+            if (error != null)
+                return error;
+
+            var uniqueName = solution!.GetAttributeValue<string>("uniquename") ?? "";
+            if (ProtectedSystemSolutions.Contains(uniqueName))
+                return McpToolResults.Error($"System solution '{uniqueName}' cannot be exported via MCP.");
+            if (solution.GetAttributeValue<bool>("ismanaged"))
+                return McpToolResults.Error($"Solution '{uniqueName}' is managed and cannot be exported.");
+
+            var managed = payload.GetBool("managed", false);
+            var version = solution.GetAttributeValue<string>("version") ?? "1.0.0.0";
+            var dryRun = payload.GetBool("dry_run", false);
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would export solution '{uniqueName}' v{version} as {(managed ? "managed" : "unmanaged")} zip.",
+                    new
+                    {
+                        action = "export",
+                        status = "not_executed",
+                        solutionId = solution.Id,
+                        uniqueName,
+                        version,
+                        managed
+                    });
+            }
+
+            var workspace = await getWorkspaceFolder().ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(workspace))
+                workspace = Directory.GetCurrentDirectory();
+
+            var requestedOutput = payload.GetString("output_path");
+            string filePath;
+            if (!string.IsNullOrWhiteSpace(requestedOutput))
+            {
+                var fullWorkspace = Path.GetFullPath(workspace);
+                var candidate = Path.IsPathRooted(requestedOutput)
+                    ? Path.GetFullPath(requestedOutput)
+                    : Path.GetFullPath(Path.Combine(fullWorkspace, requestedOutput));
+                if (!candidate.StartsWith(fullWorkspace, StringComparison.OrdinalIgnoreCase))
+                    return McpToolResults.Error("payload.output_path must stay inside the active workspace directory.");
+                filePath = candidate;
+            }
+            else
+            {
+                var folder = Path.Combine(workspace, ".devkit", connection.EnvFolderName, "solution");
+                Directory.CreateDirectory(folder);
+                var safeName = SanitizeFileName(uniqueName);
+                var safeVersion = version.Replace('.', '_');
+                var kind = managed ? "managed" : "unmanaged";
+                var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+                filePath = Path.Combine(folder, $"{safeName}_{safeVersion}_{kind}_{stamp}.zip");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var response = (ExportSolutionResponse)connection.OrgService.Execute(new ExportSolutionRequest
+            {
+                SolutionName = uniqueName,
+                Managed = managed
+            });
+            var bytes = response.ExportSolutionFile ?? Array.Empty<byte>();
+            if (bytes.Length == 0)
+                return McpToolResults.Error($"Dataverse returned an empty archive for solution '{uniqueName}'.");
+
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(dir))
+                Directory.CreateDirectory(dir);
+            File.WriteAllBytes(filePath, bytes);
+
+            var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            return McpToolResults.Success(
+                $"Exported solution '{uniqueName}' v{version} ({(managed ? "managed" : "unmanaged")}, {bytes.Length:N0} bytes) to {filePath}.",
+                new
+                {
+                    action = "export",
+                    status = "exported",
+                    solutionId = solution.Id,
+                    uniqueName,
+                    version,
+                    managed,
+                    savedPath = filePath,
+                    fileName = Path.GetFileName(filePath),
+                    sizeBytes = bytes.Length,
+                    sha256
+                });
+        }
+
+        private static CallToolResult HandleClone(ConnectionBundle connection, string? target, McpPayload payload, bool isPatch)
+        {
+            var actionName = isPatch ? "clone_patch" : "clone_solution";
+            var selector = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("unique_name");
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error($"target is required for solution {actionName}.");
+
+            var (solution, error) = ResolveSolution(connection.OrgService, selector);
+            if (error != null)
+                return error;
+
+            var guardError = EnsureMutableUnmanagedCustomSolution(solution!, actionName);
+            if (guardError != null)
+                return guardError;
+
+            var uniqueName = solution!.GetAttributeValue<string>("uniquename") ?? "";
+            var currentDisplay = solution.GetAttributeValue<string>("friendlyname") ?? uniqueName;
+            var currentVersion = solution.GetAttributeValue<string>("version") ?? "1.0.0.0";
+            var displayName = payload.GetString("display_name", isPatch ? $"{currentDisplay} Patch" : currentDisplay);
+            var targetVersion = payload.GetString("target_version", BumpVersion(currentVersion, isPatch));
+            if (!VersionPattern.IsMatch(targetVersion))
+                return McpToolResults.Error($"Invalid payload.target_version '{targetVersion}'.",
+                    "Version must follow four-part numeric format 'major.minor.build.revision'.");
+
+            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would run {actionName} on '{uniqueName}' (v{currentVersion} -> v{targetVersion}, displayName='{displayName}').",
+                    new
+                    {
+                        action = actionName,
+                        status = "not_executed",
+                        sourceSolutionId = solution.Id,
+                        parentUniqueName = uniqueName,
+                        currentVersion,
+                        targetVersion,
+                        displayName
+                    });
+            }
+
+            if (isPatch)
+            {
+                var resp = (CloneAsPatchResponse)DataverseMutationExecutor.Execute(connection.Context, connection.OrgService,
+                    new CloneAsPatchRequest
+                    {
+                        ParentSolutionUniqueName = uniqueName,
+                        DisplayName = displayName,
+                        VersionNumber = targetVersion
+                    });
+                return McpToolResults.Success(
+                    $"Created patch solution '{displayName}' v{targetVersion} (id={resp.SolutionId:D}).",
+                    new
+                    {
+                        action = actionName,
+                        status = "cloned",
+                        solutionId = resp.SolutionId,
+                        parentUniqueName = uniqueName,
+                        displayName,
+                        version = targetVersion
+                    });
+            }
+            else
+            {
+                var resp = (CloneAsSolutionResponse)DataverseMutationExecutor.Execute(connection.Context, connection.OrgService,
+                    new CloneAsSolutionRequest
+                    {
+                        ParentSolutionUniqueName = uniqueName,
+                        DisplayName = displayName,
+                        VersionNumber = targetVersion
+                    });
+                return McpToolResults.Success(
+                    $"Cloned solution '{displayName}' v{targetVersion} (id={resp.SolutionId:D}).",
+                    new
+                    {
+                        action = actionName,
+                        status = "cloned",
+                        solutionId = resp.SolutionId,
+                        parentUniqueName = uniqueName,
+                        displayName,
+                        version = targetVersion
+                    });
+            }
+        }
+
+        private static async Task<CallToolResult> HandleDeleteAsync(
+            ConnectionBundle connection,
+            string? target,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            var selector = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("unique_name");
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error("target is required for solution delete.");
+
+            var (solution, error) = ResolveSolution(connection.OrgService, selector);
+            if (error != null)
+                return error;
+
+            var guardError = EnsureMutableUnmanagedCustomSolution(solution!, "delete");
+            if (guardError != null)
+                return guardError;
+
+            var uniqueName = solution!.GetAttributeValue<string>("uniquename") ?? "";
+            var displayName = solution.GetAttributeValue<string>("friendlyname") ?? uniqueName;
+            var environment = connection.EnvFolderName;
+            var environmentHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
+
+            var compCount = (connection.OrgService.RetrieveMultiple(new QueryExpression("solutioncomponent")
+            {
+                ColumnSet = new ColumnSet("solutioncomponentid"),
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, solution.Id) }
+                }
+            })?.Entities?.ToList() ?? []).Count;
+
+            object Details(string status) => new
+            {
+                action = "delete",
+                status,
+                environment,
+                environmentHost,
+                solutionId = solution.Id,
+                uniqueName,
+                displayName,
+                componentCount = compCount
+            };
+
+            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost}). Underlying components remain in the Default solution.",
+                    Details("not_executed"));
+            }
+
+            if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
+                return McpToolResults.Error(
+                    "Deleting a solution requires an identifiable environment and interactive MCP form confirmation.",
+                    "Use payload.dry_run=true to preview, then use an MCP client with interactive form confirmation.",
+                    Details("confirmation_unavailable"));
+
+            if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } roleError)
+                return roleError;
+
+            var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
+                $"Delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost})?\nThis removes the unmanaged solution wrapper; underlying components stay in the Default solution.",
+                "confirmDeleteSolution", "Confirm deletion of the unmanaged solution container", cancellationToken).ConfigureAwait(false);
+
+            if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
+                return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
+                    "Use payload.dry_run=true to preview.", Details("confirmation_unavailable"));
+            if (confirmation.Decision != ConfirmationDecision.Accepted)
+                return McpToolResults.Success("Solution deletion was not confirmed. No delete request was sent.", Details("not_confirmed"));
+
+            cancellationToken.ThrowIfCancellationRequested();
+            DataverseMutationExecutor.Delete(connection.Context, connection.OrgService, "solution", solution.Id);
+            return McpToolResults.Success($"Deleted unmanaged solution container '{displayName}' ({uniqueName}).", Details("deleted"));
+        }
+
+        private static CallToolResult? EnsureMutableUnmanagedCustomSolution(Entity solution, string action)
+        {
+            var uniqueName = solution.GetAttributeValue<string>("uniquename") ?? "";
+            if (ProtectedSystemSolutions.Contains(uniqueName))
+                return McpToolResults.Error($"System solution '{uniqueName}' cannot be modified with action '{action}'.");
+            if (solution.GetAttributeValue<bool>("ismanaged"))
+                return McpToolResults.Error($"Managed solution '{uniqueName}' cannot be modified with action '{action}'.");
+            return null;
+        }
+
+        private static (Entity? Solution, CallToolResult? Error) ResolveSolution(IOrganizationService orgService, string selector)
+        {
+            var trimmed = selector.Trim();
+            var cols = new ColumnSet("solutionid", "uniquename", "friendlyname", "description", "version", "ismanaged", "publisherid", "installedon");
+
+            if (Guid.TryParse(trimmed, out var guid) && guid != Guid.Empty)
+            {
+                try
+                {
+                    var entity = orgService.Retrieve("solution", guid, cols);
+                    return (entity, null);
+                }
+                catch
+                {
+                    return (null, McpToolResults.Error($"Solution '{guid:D}' was not found.",
+                        "Call manage_admin(resource='solution', action='list') to discover available solutions."));
+                }
+            }
+
+            var query = new QueryExpression("solution")
+            {
+                ColumnSet = cols,
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("isvisible", ConditionOperator.Equal, true) }
+                }
+            };
+            var pubLink = query.AddLink("publisher", "publisherid", "publisherid", JoinOperator.LeftOuter);
+            pubLink.EntityAlias = "pub";
+            pubLink.Columns = new ColumnSet("uniquename", "friendlyname", "customizationprefix");
+
+            var all = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            var exactUnique = all.Where(s => string.Equals(s.GetAttributeValue<string>("uniquename"), trimmed, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exactUnique.Count == 1) return (exactUnique[0], null);
+
+            var exactFriendly = all.Where(s => string.Equals(s.GetAttributeValue<string>("friendlyname"), trimmed, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exactFriendly.Count == 1) return (exactFriendly[0], null);
+
+            var matches = exactUnique.Count > 1 ? exactUnique : exactFriendly;
+            if (matches.Count > 1)
+                return (null, McpToolResults.Error($"Multiple solutions match '{trimmed}'. Specify the solution GUID or unique name.",
+                    details: new { candidates = matches.Select(FormatSolution).ToArray() }));
+
+            return (null, McpToolResults.Error($"Solution '{trimmed}' was not found.",
+                "Call manage_admin(resource='solution', action='list') to discover available solutions."));
+        }
+
+        private static string BumpVersion(string current, bool isPatch)
+        {
+            var parts = current.Split('.');
+            if (parts.Length == 4 &&
+                int.TryParse(parts[0], out var major) &&
+                int.TryParse(parts[1], out var minor) &&
+                int.TryParse(parts[2], out var build))
+            {
+                return isPatch ? $"{major}.{minor}.{build + 1}.0" : $"{major}.{minor + 1}.0.0";
+            }
+            return isPatch ? "1.0.1.0" : "1.1.0.0";
+        }
+
+        private static string DeriveUniqueName(string displayName)
+        {
+            var chars = displayName.Where(c => char.IsAsciiLetterOrDigit(c) || c == '_').ToArray();
+            var stem = new string(chars);
+            return string.IsNullOrWhiteSpace(stem) || !char.IsAsciiLetter(stem[0]) ? $"Solution_{stem}" : stem;
+        }
+
+        private static string SanitizeFileName(string name)
+        {
+            var invalid = Path.GetInvalidFileNameChars();
+            return new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray());
+        }
+
+        private static object FormatSolution(Entity row)
+        {
+            var pubRef = row.GetAttributeValue<EntityReference>("publisherid");
+            var pubUnique = row.GetAttributeValue<AliasedValue>("pub.uniquename")?.Value as string;
+            var pubName = row.GetAttributeValue<AliasedValue>("pub.friendlyname")?.Value as string ?? pubRef?.Name;
+            var pubPrefix = row.GetAttributeValue<AliasedValue>("pub.customizationprefix")?.Value as string;
+            return new
+            {
+                solutionId = row.Id,
+                uniqueName = row.GetAttributeValue<string>("uniquename"),
+                displayName = row.GetAttributeValue<string>("friendlyname"),
+                description = row.GetAttributeValue<string>("description"),
+                version = row.GetAttributeValue<string>("version"),
+                isManaged = row.GetAttributeValue<bool>("ismanaged"),
+                publisherId = pubRef?.Id,
+                publisherUniqueName = pubUnique,
+                publisherName = pubName,
+                publisherPrefix = pubPrefix,
+                installedOn = row.GetAttributeValue<DateTime?>("installedon")?.ToString("o")
+            };
+        }
+    }
+}
