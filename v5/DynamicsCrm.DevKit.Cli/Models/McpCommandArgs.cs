@@ -28,6 +28,11 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [DefaultValue(false)]
         public bool ListTools { get; set; }
 
+        [CommandOption("--prompts")]
+        [Description("List all available built-in MCP prompt playbooks")]
+        [DefaultValue(false)]
+        public bool ListPrompts { get; set; }
+
         [CommandOption("--dry-run")]
         [Description("Args-only mutation protection. Requires complete connection arguments; cannot accompany --env. In .env mode use the group's DRY_RUN key.")]
         [DefaultValue(false)]

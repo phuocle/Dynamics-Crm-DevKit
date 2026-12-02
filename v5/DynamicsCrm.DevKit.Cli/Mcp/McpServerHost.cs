@@ -103,6 +103,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 .WithStdioServerTransport()
                 .WithToolsFromAssembly()
                 .WithResourcesFromAssembly()
+                .WithPromptsFromAssembly()
                 .WithRequestFilters(filters =>
                 {
                     filters.AddCallToolFilter(next => (context, cancellationToken) =>
@@ -202,6 +203,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         }
 
         internal record McpToolInfo(string Name, string Title);
+
+        internal record McpPromptInfo(string Name, string Title, string Description);
+
+        internal static List<McpPromptInfo> GetPromptCatalog()
+        {
+            var assembly = Assembly.GetExecutingAssembly();
+            var promptTypes = assembly.GetTypes()
+                .Where(t => t.GetCustomAttribute<McpServerPromptTypeAttribute>() != null);
+
+            var prompts = new List<McpPromptInfo>();
+            foreach (var type in promptTypes)
+            {
+                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+                {
+                    var attr = method.GetCustomAttribute<McpServerPromptAttribute>();
+                    if (attr == null) continue;
+                    var name = attr.Name ?? method.Name;
+                    var title = attr.Title ?? name;
+                    var desc = method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? "";
+                    prompts.Add(new McpPromptInfo(name, title, desc));
+                }
+            }
+
+            return prompts.OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
+        }
 
         internal static int GetResourceCount()
         {

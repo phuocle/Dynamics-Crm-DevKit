@@ -48,6 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] FieldSecurityProfileKeys = ["name", "description", "dry_run"];
         private static readonly string[] FieldSecurityPermissionKeys = ["permissions", "dry_run"];
         private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id", "dry_run"];
+        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "dry_run"];
 
         [McpServerTool(
             Name = "manage_admin",
@@ -66,12 +67,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'org_setting': list (default) | detail (setting key as target) | set (typed value, dry-run by default)\n" +
             "- 'publisher': list (default) | detail | create | update\n" +
             "- 'solution': list (default) | detail | create | update | export | clone_patch | clone_solution | delete (unmanaged, Elicitation) | remove_active_layer (component GUID in target, Elicitation)\n" +
+            "- 'audit': status (default) | set_org | set_table | set_column (dry-run by default; Elicitation when disabling audit)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
             "Read docs://instructions_for_manage_admin for payload examples. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', or 'publish'.")] string? resource = null,
-            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; org_setting='list' (default)|'detail'|'set'; publisher='list' (default)|'detail'|'create'|'update'; solution='list' (default)|'detail'|'create'|'update'|'export'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; publish='publish' (default).")] string? action = null,
+            [Description("Required: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', 'audit', or 'publish'.")] string? resource = null,
+            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; org_setting='list' (default)|'detail'|'set'; publisher='list' (default)|'detail'|'create'|'update'; solution='list' (default)|'detail'|'create'|'update'|'export'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; audit='status' (default)|'set_org'|'set_table'|'set_column'; publish='publish' (default).")] string? action = null,
             [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, org_setting key, publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
@@ -80,11 +82,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', 'publish'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', 'audit', 'publish'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "field_security" or "env_var" or "org_setting" or "publisher" or "solution" or "publish"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', 'publish'."));
+            if (normalizedResource is not ("role" or "field_security" or "env_var" or "org_setting" or "publisher" or "solution" or "audit" or "publish"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', 'audit', 'publish'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
@@ -102,6 +104,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "org_setting" => normalizedAction == "set" ? OrganizationSettingKeys : Array.Empty<string>(),
                 "publisher" => PublisherKeys,
                 "solution" => normalizedAction == "remove_active_layer" ? RemoveActiveLayerKeys : SolutionLifecycleKeys,
+                "audit" => AuditKeys,
                 _ => PublishKeys
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})",
@@ -205,6 +208,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     () => WorkspaceFolderHelper.GetAsync(server, cancellationToken),
                     InteractiveConfirmation.FormHandler(server),
                     cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "audit")
+            {
+                if (!string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Audit operations do not accept solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => AuditConfigurationOperations.RunAsync(
+                    conn, normalizedAction, target, entity_name, p,
+                    InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "publish" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "publish")

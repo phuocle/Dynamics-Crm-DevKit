@@ -173,3 +173,10 @@ Use `resource='publish'` with `action='publish'` or omit the action. Payload tar
 ```json
 {"resource":"publish","target":"account,contact","payload":{"webresources":"prefix_/review.js"}}
 ```
+
+
+## Audit Configuration (`resource='audit'`)
+
+Actions: `status` (default), `set_org`, `set_table`, `set_column`.
+- `status`: inspect org-level `isAuditEnabled`/`isUserAccessAuditEnabled` and audited tables (optional `payload.custom_only`), or pass `entity_name`/`target` to list audited columns on a specific table.
+- `set_org` / `set_table` / `set_column`: default `payload.dry_run=true`. Disabling audit (`is_audit_enabled=false` or `is_user_access_audit_enabled=false`) with `dry_run=false` requires System Administrator and **MCP Elicitation** confirmation.
