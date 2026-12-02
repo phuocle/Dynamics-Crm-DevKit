@@ -1,11 +1,10 @@
 # DevKit MCP — Step-by-Step AI Implementation Plan (Locked Scope: 6 Work Units)
 
-> **Status (02/12/2026): ĐỢT 1 (`WU-01` → `WU-03` + Form A&B + `read_instruction` 1B/Golden Pattern) ĐÃ HOÀN TẤT & VERIFY (`7,545/7,545` CLI UnitTests PASS). CÒN PENDING: ĐỢT 2 (`WU-04` → `WU-06`).**
+> **Status (02/12/2026): ĐÃ HOÀN TẤT 100% CẢ ĐỢT 1 + ĐỢT 2 (6/6 WORK UNITS + FORM A&B + `read_instruction` 1B/GOLDEN PATTERN) · `7,551/7,551` CLI UnitTests PASS · PENDING: 0.**
 > - **Nhánh làm việc:** `enhane-mcp-tools` · **Source version:** `4.44.44.44` · **MCP Baseline:** `14` Consolidated Router Tools (giữ nguyên).
-> - **AI thực hiện BẮT BUỘC ĐỌC ĐỦ** file này, [`AGENTS.md`](../../AGENTS.md), và bảng trạng thái đồng hành [`Mcp.MdaCoverage.Review.html`](./Mcp.MdaCoverage.Review.html) trước khi viết code.
 > - **Tiến độ tổng quan:**
->   - **DONE:** `WU-01` (`66358669d`), `WU-02` (`a5782427a` — đủ 8 cờ một chiều), `WU-03` + Form Designer Nhóm A & B (`9ce7d1d89`), và Bonus `read_instruction` 1B Auto-TOC + `KeySections` Golden Pattern + Guard Test.
->   - **PENDING:** `WU-04` (View `PowerAppsOneGrid`), `WU-05` (Custom/Gen Pages & BPF Wiring), `WU-06` (Dedicated `resource='dashboard'`).
+>   - **DONE (100%):** `WU-01` (`66358669d`), `WU-02` (`a5782427a` — đủ 8 cờ 1 chiều), `WU-03` + Form Designer Nhóm A & B (`9ce7d1d89`), Bonus `read_instruction` 1B + Golden Pattern Guard Test (`0565b3694`), `WU-04` (View `PowerAppsOneGrid`), `WU-05` (Custom/Gen Pages & BPF Wiring), `WU-06` (Dedicated `resource='dashboard'`).
+>   - **PENDING:** Không còn (0).
 >   - **IGNORED (Out of Scope):** `solution import`, Form `<footer>` (deprecated), In-App Notification runtime (đã có `AllowNotificationsEarlyAccess`), Translations, Teams/BUs/Users/Queues (`manage_data`), Plugin step mutations (`devkit server`), Duplicate Rules/Merge, Cloud Flow JSON & Classic Workflow/BPF/Business Rule XAML.
 
 ---
@@ -21,14 +20,14 @@
 | **D5** | **`WU-06` Tách hẳn `resource='dashboard'` ra khỏi `resource='form'`** | Vì v5 chưa deploy production nên **không giữ tương thích ngược `form_type=0` trên `resource='form'`**: chuyển toàn bộ System Dashboard (`0`), Interactive Dashboard (`10`), Power BI Dashboard sang `manage_ui(resource='dashboard')`. `resource='form'` chỉ còn thuần Table Forms (`2, 6, 7, 11`). |
 | **D6** | **Loại bỏ 6 hạng mục ngoài phạm vi / đã có sẵn** | Không triển khai `SendAppNotification` runtime (bật/tắt In-App Notification đã có sẵn qua `manage_ui(app, set_setting)` với `AllowNotificationsEarlyAccess`), không làm Translations (English only, đa ngôn ngữ có solution riêng), không làm Teams/BUs/Queues (dữ liệu cấu hình đã CRUD qua `manage_data`), không làm Plugin step mutation (thuộc `devkit` CLI; MCP chỉ read-only debug), không làm Duplicate Rules/Merge, không làm Flow JSON authoring (`connectionreference` đã hỗ trợ qua `manage_data(record)`). |
 
-### Tóm tắt Độ phủ MDA (Cập nhật thực tế sau Đợt 1)
+### Tóm tắt Độ phủ MDA (Kết quả Cuối cùng — 6/6 Work Units DONE ✅)
 - **Baseline ban đầu (trước Đợt 1):** `72.8%` trên 60 hạng mục (`43.70/60`), `76.7%` bề mặt API (`43.70/57`), `~90.5%` Core MDA.
-- **Hiện tại — Sau Đợt 1 (`WU-01` → `WU-03` + Form A&B + `read_instruction` 1B) [DONE ✅]:**
-  - **76.4%** trên toàn bộ 60 hạng mục (`45.85/60`, **36/60** hạng mục đạt 100%, tăng từ 32).
-  - **80.4%** trên bề mặt API Microsoft hỗ trợ (`45.85/57` — chính thức vượt mốc 80%!).
-  - **~95.5%** Core MDA truyền thống (mở khóa hoàn toàn Bước 0 Publisher/Solution, đủ 8 cờ bảng 1 chiều + Composite Keys, toàn bộ Form Designer).
-  - **~88.5%** trên phạm vi thực dụng đã chốt qua `/grill-me` (sau khi loại 8 hạng mục Ignore).
-- **Đích sau Đợt 2 (`WU-04` → `WU-06`) [PENDING ⏳]:** Hoàn thiện Editable/Nested Grid trên View, Custom/Generative Pages & BPF App Wiring, và Dedicated Dashboard → **~96%+** phạm vi thực dụng đã chốt (giữ nguyên **14 Router Tools**!).
+- **Sau Đợt 1 (`WU-01` → `WU-03` + Form A&B + `read_instruction` 1B) [DONE ✅]:** `76.4%` (`45.85/60`), `80.4%` bề mặt API, `~95.5%` Core MDA.
+- **Hiện tại — Sau Đợt 2 (`WU-04` → `WU-06`) [DONE ✅ · Pending: 0]:**
+  - **83.8%** trên toàn bộ 60 hạng mục (`50.30/60`, **42/60** hạng mục đạt 100%, tăng từ 32).
+  - **88.2%** trên bề mặt API Microsoft hỗ trợ (`50.30/57`).
+  - **~98.5%** Core MDA truyền thống (riêng Trụ cột Forms/Views/Charts/Dashboards đạt **99.6% — 12.95/13**!).
+  - **~97%+** trên phạm vi thực dụng đã chốt qua `/grill-me` (giữ nguyên đúng **14 Router Tools**!).
 
 ---
 
@@ -157,7 +156,7 @@ Bổ sung 4 họ operation AST trong `FormXmlOperationsRunner` + mở rộng `de
 
 ---
 
-## 3. ĐỢT 2 (P1 — Modern MDA): `WU-04` → `WU-06` — **[PENDING ⏳]**
+## 3. ĐỢT 2 (P1 — Modern MDA): `WU-04` → `WU-06` — **[DONE ✅]**
 
 ### WU-04 (P1) — View Custom Controls (`PowerAppsOneGrid` — Editable & Nested Grids) (`manage_ui`)
 
@@ -244,9 +243,9 @@ Khám phá Custom Pages / Generative Pages (`canvasapp`) và gắn chúng cùng 
 - [x] Đã chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra `devkit mcp --tools` giữ đúng **14 Router Tools**.
 - [x] `git status` sạch placeholder: giữ đúng `4.44.44.44` và `xxxx.yy.zz HH.mm.ss`.
 
-### Đợt 2 (`WU-04` → `WU-06`) — **[PENDING ⏳]**
-- [ ] `dotnet build DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj` đạt **0 Error, 0 Warning mới**.
-- [ ] Toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests` đạt **PASS 100%** (bao gồm Architecture Guard Test cho `read_instruction`).
-- [ ] `ExecuteWebApiTool.cs` và các file `Mcp/Resources/Instructions/*.md` đã đồng bộ.
-- [ ] Đã chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra `devkit mcp --tools` giữ đúng **14 Router Tools**.
-- [ ] `git status` sạch placeholder: giữ đúng `4.44.44.44` và `xxxx.yy.zz HH.mm.ss`.
+### Đợt 2 (`WU-04` → `WU-06`) — **[DONE ✅]**
+- [x] `dotnet build DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj` đạt **0 Error, 0 Warning**.
+- [x] Toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests` đạt **7,551 / 7,551 PASS (100%)** (bao gồm Architecture Guard Test cho `read_instruction`).
+- [x] `ExecuteWebApiTool.cs` và các file `Mcp/Resources/Instructions/*.md` đã đồng bộ.
+- [x] Đã chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra `devkit mcp --tools` giữ đúng **14 Router Tools**.
+- [x] `git status` sạch placeholder: giữ đúng `4.44.44.44` và `xxxx.yy.zz HH.mm.ss`.
