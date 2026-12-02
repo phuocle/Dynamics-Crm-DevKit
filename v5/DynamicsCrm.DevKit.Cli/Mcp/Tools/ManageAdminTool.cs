@@ -20,7 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] RoleKeys =
         [
             "user_id", "team_id", "role_id", "role_name", "business_unit_id",
-            "privileges", "backup_path", "max_records"
+            "privileges", "backup_path", "max_records", "compare_role", "only_differences"
         ];
 
         private static readonly string[] EnvVarKeys =
@@ -60,7 +60,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage Dataverse administration, security, and deployment operations: security roles & privileges, field security, environment variables, organization settings, publishers, solutions, and PublishXml / PublishAll.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'role': list | detail | user | assign | unassign | create | update | delete | copy | restore\n" +
+            "- 'role': list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | restore\n" +
             "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign (dry-run by default)\n" +
             "- 'env_var': list | detail | create | update | delete | clear\n" +
             "- 'org_setting': list (default) | detail (setting key as target) | set (typed value, dry-run by default)\n" +
@@ -71,7 +71,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', or 'publish'.")] string? resource = null,
-            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'; role='list'|'detail'|'user'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; org_setting='list' (default)|'detail'|'set'; publisher='list' (default)|'detail'|'create'|'update'; solution='list' (default)|'detail'|'create'|'update'|'export'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; publish='publish' (default).")] string? action = null,
+            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; org_setting='list' (default)|'detail'|'set'; publisher='list' (default)|'detail'|'create'|'update'; solution='list' (default)|'detail'|'create'|'update'|'export'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; publish='publish' (default).")] string? action = null,
             [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, org_setting key, publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
@@ -218,6 +218,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         case "role":
                         {
+                            if (normalizedAction is "effective_privileges" or "compare")
+                                return RoleDiagnosticsOperations.Run(conn.OrgService, normalizedAction, target, entity_name, p);
+
                             var roleId = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("role_id");
                             return await new ManageRoleTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_role(
                                 server,

@@ -2,7 +2,7 @@
 
 ## Role
 
-For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `payload.user_id` and optionally filter by `entity_name`. The router uses `payload.role_id` as a fallback when `target` is empty.
+For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `payload.user_id` and optionally filter by `entity_name`. For `effective_privileges`, pass a User GUID/email/domain name in `target` (or `payload.user_id`) and optional `entity_name` to compute merged Max Depth across direct and team roles with `grantedBy`. For `compare`, pass Role A in `target` and Role B in `payload.compare_role` (optional `entity_name`, `payload.only_differences` default `true`). The router uses `payload.role_id` as a fallback when `target` is empty.
 
 Create
 
