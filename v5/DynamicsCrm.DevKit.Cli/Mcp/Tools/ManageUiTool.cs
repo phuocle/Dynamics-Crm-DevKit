@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Form;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.View;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -36,7 +37,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_personal_view", "fetchxml", "layoutxml", "cell_updates_json", "include_layoutjson", "description", "state"
         ];
 
-        private static readonly string[] ViewDeleteKeys = ["is_personal_view", "publish"];
+        private static readonly string[] ViewDeleteKeys = ["is_personal_view", "publish", "dry_run"];
+
+        private static readonly string[] ViewCopyKeys = ["new_name", "description", "is_personal_view", "dry_run"];
 
         private static readonly string[] ViewSharingKeys = ["user_id", "team_id"];
 
@@ -66,6 +69,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "filter_by_column", "timeframe", "powerbi_group_id", "powerbi_dashboard_id", "embed_url", "dry_run"
         ];
 
+        private static readonly string[] ThemeKeys =
+        [
+            "webresource_name", "base_palette_color", "font",
+            "background", "foreground", "background_hover", "foreground_hover",
+            "background_pressed", "foreground_pressed", "background_selected", "foreground_selected",
+            "app_unique_name", "new_name", "logo_webresource", "logo_tooltip",
+            "navbar_background_color", "navbar_shelf_color", "main_color", "accent_color",
+            "global_link_color", "header_color", "page_header_background_color",
+            "panel_header_background_color", "hover_link_effect", "selected_link_effect",
+            "process_control_color", "default_entity_color", "default_custom_entity_color",
+            "control_border", "control_shade", "background_color", "dry_run"
+        ];
+
         private static readonly string[] AppRoleKeys = ["role_ids"];
         private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
         private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
@@ -83,13 +99,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES & ACTIONS:\n" +
             "- 'form': Table forms only (2 Main, 6 Quick View, 7 Quick Create, 11 Card): list | detail | navigation_list | get_roles | set_roles (role_ids and/or is_fallback; dry-run default) | set_order (form_type 2/6/7/11; dry-run default) | set_state | copy (payload.new_name; dry-run default) | delete (unmanaged 2/6/7/11; dry-run default) | create | update | rename | undo (read docs://instructions_for_formxml [sections: roles, order, state, delete, create, tab, fields, subgrid, webresource, pcf, navigation, event, specialized] & schema://formxml)\n" +
             "- 'dashboard': System Dashboards (kind='standard' type=0), Interactive Experience Dashboards (kind='interactive_multi'|'interactive_single' type=10), and Power BI Dashboards (kind='powerbi'): list | detail | create (layout + tiles builder or raw formxml) | update | rename | set_default | delete (dry-run default) | undo\n" +
-            "- 'view': list | detail | create | update | rename | set_default | set_state | delete (unmanaged Public View GUID, dependency check, backup) | share | unshare (Personal View GUID, User or Team) | bind_control | update_control | unbind_control (PowerAppsOneGrid Editable/Nested Grid or dataset PCF on System View GUID) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
+            "- 'theme': Modern Theme XML WebResource (apply_modern → CustomThemeDefinition / OverrideAppHeaderColor) and Classic Theme (list | detail | clone | update | publish | delete with MCP Elicitation)\n" +
+            "- 'view': list | detail | create (System savedquery or Personal userquery via is_personal_view=true) | update | rename | copy (Save As system/personal view; dry-run default) | set_default | set_state | delete (Public View or Personal View with MCP Elicitation) | share | unshare (Personal View GUID) | bind_control | update_control | unbind_control (PowerAppsOneGrid) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
             "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide [section: chart] for chart examples)\n" +
             "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
             "Also see docs://schema_tools_guide. For buttons/command bars use manage_commanding.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'form', 'dashboard', 'view', 'chart', or 'app'.")] string? resource = null,
+            [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', or 'app'.")] string? resource = null,
             [Description("Action for the selected resource (e.g. 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo').")] string? action = null,
             [Description("Entity Display or logical name (logical name for form set_order; omit for form get_roles/set_roles/set_state/delete, system dashboard form_type=0, or app list/create).")] string? entity_name = null,
             [Description("Target GUID: form_id (required for form get_roles/set_roles/set_state/delete), view_id, chart_id, or app GUID.")] string? id = null,
@@ -100,11 +117,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'view', 'chart', 'app'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("form" or "dashboard" or "view" or "chart" or "app"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'view', 'chart', 'app'."));
+            if (normalizedResource is not ("form" or "dashboard" or "theme" or "view" or "chart" or "app"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant();
@@ -119,7 +136,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" when normalizedAction == "create" => (FormCreateKeys, "docs://instructions_for_formxml"),
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
                 "dashboard" => (DashboardKeys, (string?)null),
+                "theme" => (ThemeKeys, (string?)null),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),
+                "view" when normalizedAction == "copy" => (ViewCopyKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "share" or "unshare" => (ViewSharingKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "bind_control" or "update_control" or "unbind_control" => (ViewControlKeys, "docs://instructions_for_views"),
                 "view" => (ViewKeys, "docs://instructions_for_views"),
@@ -139,6 +158,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => ManageDashboardTool.RunAsync(conn, normalizedAction ?? "list", entity_name, id, name, solution_name, p,
                         () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "theme")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => ManageThemeTool.RunAsync(conn, normalizedAction ?? "list", id, name, solution_name, p,
+                        InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "form" &&
@@ -296,6 +322,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => Task.FromResult(FormCopy.Run(conn, sourceFormId, newName!, description, solution_name,
                         dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+            }
+
+            if (normalizedResource == "view" && normalizedAction == "copy")
+            {
+                if (!Guid.TryParse(id, out var sourceViewId) || sourceViewId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty source View GUID for view copy.",
+                        "Use manage_ui(resource='view', action='list', entity_name=<table>) to find the view ID."));
+                var newName = p.GetNullableString("new_name");
+                if (string.IsNullOrWhiteSpace(newName))
+                    return Task.FromResult(Error("payload.new_name is required for view copy."));
+                var isPersonal = p.GetBool("is_personal_view", false);
+                var dryRun = p.GetBool("dry_run", true);
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => Task.FromResult(ViewPersonalAndCopyOperations.CopyView(conn, sourceViewId, newName!,
+                        p.GetNullableString("description"), isPersonal, solution_name, dryRun, cancellationToken)), cancellationToken);
+            }
+
+            if (normalizedResource == "view" && normalizedAction == "create" && p.GetBool("is_personal_view", false))
+            {
+                if (!string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("solution_name is not supported for Personal Views (userquery)."));
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => Task.FromResult(ViewPersonalAndCopyOperations.CreatePersonalView(conn, entity_name, name, p)), cancellationToken);
+            }
+
+            if (normalizedResource == "view" && normalizedAction == "delete" && p.GetBool("is_personal_view", false))
+            {
+                if (!Guid.TryParse(id, out var viewId) || viewId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty Personal View (userquery) GUID for delete."));
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => ViewPersonalAndCopyOperations.DeletePersonalViewAsync(conn, viewId, p,
+                        InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "view" && normalizedAction is "bind_control" or "update_control" or "unbind_control")

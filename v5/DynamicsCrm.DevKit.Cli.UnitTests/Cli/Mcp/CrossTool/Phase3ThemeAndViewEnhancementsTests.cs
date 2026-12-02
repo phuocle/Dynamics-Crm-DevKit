@@ -1,0 +1,269 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.View;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
+{
+    [TestClass]
+    public sealed class Phase3ThemeAndViewEnhancementsTests
+    {
+        [TestMethod]
+        public async Task Theme_ApplyModern_CreatesXmlWebResourceAndBindsSetting()
+        {
+            using var fake = new FakeSdkClient();
+            var wrId = Guid.NewGuid();
+            var created = new List<Entity>();
+            OrganizationRequest? savedSettingReq = null;
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                return new EntityCollection();
+            };
+            fake.OnCreate = e => { created.Add(e); return wrId; };
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } };
+                if (req.RequestName == "SaveSettingValue")
+                {
+                    savedSettingReq = req;
+                    return new OrganizationResponse();
+                }
+                if (req is PublishXmlRequest)
+                    return new PublishXmlResponse();
+                return new OrganizationResponse();
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+
+            // Full CustomTheme -> CustomThemeDefinition
+            var res = await tool.InvokeAsync(
+                resource: "theme",
+                action: "apply_modern",
+                payload: new JsonObject
+                {
+                    ["webresource_name"] = "cnt_customtheme",
+                    ["base_palette_color"] = "#12783F",
+                    ["font"] = "'Segoe UI', sans-serif",
+                    ["background"] = "#12783F",
+                    ["foreground"] = "#FFFFFF"
+                });
+
+            Assert.IsFalse(res.IsError == true);
+            Assert.AreEqual(1, created.Count);
+            Assert.AreEqual("webresource", created[0].LogicalName);
+            Assert.AreEqual(4, ((OptionSetValue)created[0]["webresourcetype"]).Value);
+            Assert.IsNotNull(savedSettingReq);
+            Assert.AreEqual("CustomThemeDefinition", savedSettingReq!["SettingName"]);
+            Assert.AreEqual("cnt_customtheme", savedSettingReq["Value"]);
+
+            // Invalid HEX rejected
+            var badHex = await tool.InvokeAsync(
+                resource: "theme",
+                action: "apply_modern",
+                payload: new JsonObject { ["webresource_name"] = "cnt_bad", ["background"] = "not-a-hex" });
+            Assert.IsTrue(badHex.IsError == true);
+        }
+
+        [TestMethod]
+        public async Task Theme_ClassicCloneUpdatePublishAndElicitedDelete()
+        {
+            using var fake = new FakeSdkClient();
+            var defaultThemeId = Guid.NewGuid();
+            var customThemeId = Guid.NewGuid();
+            var published = false;
+            var deleted = new List<Guid>();
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe && qe.EntityName == "theme")
+                {
+                    var idCond = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "themeid");
+                    if (idCond != null && (Guid)idCond.Values[0] == customThemeId)
+                        return new EntityCollection([new Entity("theme", customThemeId) { ["name"] = "Contoso Theme", ["isdefaulttheme"] = false, ["type"] = true }]);
+                    return new EntityCollection([new Entity("theme", defaultThemeId) { ["name"] = "CRM Default Theme", ["isdefaulttheme"] = true, ["type"] = false, ["navbarbackgroundcolor"] = "#002050" }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnCreate = _ => customThemeId;
+            fake.OnUpdate = _ => { };
+            fake.OnDelete = (_, id) => deleted.Add(id);
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } };
+                if (req is PublishThemeRequest)
+                {
+                    published = true;
+                    return new PublishThemeResponse();
+                }
+                return new OrganizationResponse();
+            };
+
+            var bundle = CreateBundle(fake);
+            var tool = new ManageUiTool(new SingleResolver(bundle));
+
+            // Clone default theme
+            var cloneRes = await tool.InvokeAsync(resource: "theme", action: "clone", payload: new JsonObject { ["new_name"] = "Contoso Theme" });
+            Assert.IsFalse(cloneRes.IsError == true);
+
+            // Publish custom theme (live)
+            var pubRes = await tool.InvokeAsync(resource: "theme", action: "publish", id: customThemeId.ToString("D"), payload: new JsonObject { ["dry_run"] = false });
+            Assert.IsFalse(pubRes.IsError == true);
+            Assert.IsTrue(published);
+
+            // Delete without elicitation -> blocked (confirmation_unavailable)
+            var delNoElicit = await ManageThemeTool.RunAsync(bundle, "delete", customThemeId.ToString("D"), null, null,
+                McpPayload.From(new JsonObject { ["dry_run"] = false }), askUser: null, CancellationToken.None);
+            Assert.IsTrue(delNoElicit.IsError == true);
+            Assert.AreEqual(0, deleted.Count);
+
+            // Delete with accepted elicitation -> succeeds
+            var delAccepted = await ManageThemeTool.RunAsync(bundle, "delete", customThemeId.ToString("D"), null, null,
+                McpPayload.From(new JsonObject { ["dry_run"] = false }),
+                (_, _) => Task.FromResult(new ElicitResult
+                {
+                    Action = "accept",
+                    Content = new Dictionary<string, JsonElement>
+                    {
+                        ["confirmDeleteTheme"] = JsonSerializer.Deserialize<JsonElement>("true")
+                    }
+                }),
+                CancellationToken.None);
+            Assert.IsFalse(delAccepted.IsError == true);
+            Assert.AreEqual(1, deleted.Count);
+        }
+
+        [TestMethod]
+        public async Task PersonalView_CreateAndElicitedDelete_AndCopyView_WorkCleanly()
+        {
+            using var fake = new FakeSdkClient();
+            var userQueryId = Guid.NewGuid();
+            var copiedId = Guid.NewGuid();
+            var created = new List<Entity>();
+            var deleted = new List<(string LogicalName, Guid Id)>();
+
+            var accountMeta = new EntityMetadata { LogicalName = "account" };
+            typeof(EntityMetadata).GetProperty("PrimaryIdAttribute")!.SetValue(accountMeta, "accountid");
+            typeof(EntityMetadata).GetProperty("PrimaryNameAttribute")!.SetValue(accountMeta, "name");
+            typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(accountMeta, 1);
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "userquery")
+                {
+                    return new EntityCollection([new Entity("userquery", userQueryId)
+                    {
+                        ["name"] = "My VIP Accounts",
+                        ["returnedtypecode"] = "account",
+                        ["querytype"] = 0,
+                        ["fetchxml"] = "<fetch><entity name='account'><attribute name='name'/></entity></fetch>",
+                        ["layoutxml"] = "<grid name='resultset' object='1'><row name='result' id='accountid'><cell name='name' width='150'/></row></grid>"
+                    }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnCreate = e =>
+            {
+                created.Add(e);
+                return created.Count == 1 ? userQueryId : copiedId;
+            };
+            fake.OnDelete = (entity, id) => deleted.Add((entity, id));
+            fake.OnExecute = req => req switch
+            {
+                RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = new ParameterCollection { ["EntityMetadata"] = new[] { accountMeta } } },
+                RetrieveEntityRequest => new RetrieveEntityResponse { Results = new ParameterCollection { ["EntityMetadata"] = accountMeta } },
+                PublishXmlRequest => new PublishXmlResponse(),
+                _ => new OrganizationResponse()
+            };
+
+            var bundle = CreateBundle(fake);
+            var tool = new ManageUiTool(new SingleResolver(bundle));
+
+            // 1. Create Personal View
+            var createRes = await tool.InvokeAsync(
+                resource: "view",
+                action: "create",
+                entity_name: "account",
+                name: "My VIP Accounts",
+                payload: new JsonObject { ["is_personal_view"] = true });
+            Assert.IsFalse(createRes.IsError == true);
+            Assert.AreEqual("userquery", created[0].LogicalName);
+
+            // 2. Copy Personal View (Save As)
+            var copyRes = await tool.InvokeAsync(
+                resource: "view",
+                action: "copy",
+                id: userQueryId.ToString("D"),
+                payload: new JsonObject { ["new_name"] = "My VIP Accounts Copy", ["is_personal_view"] = true, ["dry_run"] = false });
+            Assert.IsFalse(copyRes.IsError == true);
+            Assert.AreEqual("My VIP Accounts Copy", created[1]["name"]);
+
+            // 3. Delete Personal View without elicitation -> blocked!
+            var delBlocked = await ViewPersonalAndCopyOperations.DeletePersonalViewAsync(
+                bundle, userQueryId, McpPayload.From(new JsonObject { ["dry_run"] = false }), askUser: null, CancellationToken.None);
+            Assert.IsTrue(delBlocked.IsError == true);
+            Assert.AreEqual(0, deleted.Count);
+
+            // 4. Delete Personal View with accepted elicitation -> succeeds!
+            var delOk = await ViewPersonalAndCopyOperations.DeletePersonalViewAsync(
+                bundle, userQueryId, McpPayload.From(new JsonObject { ["dry_run"] = false }),
+                (_, _) => Task.FromResult(new ElicitResult
+                {
+                    Action = "accept",
+                    Content = new Dictionary<string, JsonElement>
+                    {
+                        ["confirmDeletePersonalView"] = JsonSerializer.Deserialize<JsonElement>("true")
+                    }
+                }),
+                CancellationToken.None);
+            Assert.IsFalse(delOk.IsError == true);
+            Assert.AreEqual(1, deleted.Count);
+            Assert.AreEqual("userquery", deleted[0].LogicalName);
+        }
+
+        private static ConnectionBundle CreateBundle(FakeSdkClient fake, bool dryRun = false) =>
+            new("default", fake.Client, dryRun, null, fake.Client, fake.Client, new FakeConnInfo(), null, null);
+
+        private sealed class FakeConnInfo : IMcpConnectionInfo
+        {
+            public Uri ConnectedOrgUri => new("https://wu07-test.example.invalid");
+            public string ConnectedOrgFriendlyName => "WU07 Test";
+            public string ConnectedOrgUniqueName => "wu07test";
+            public Version ConnectedOrgVersion => new(9, 2);
+            public Guid TenantId => Guid.Empty;
+            public string EnvironmentId => "test";
+        }
+
+        private sealed class SingleResolver(ConnectionBundle connection) : IMcpConnectionResolver
+        {
+            public string StartupEnvId => connection.EnvId;
+            public Task<ConnectionBundle> ResolveAsync(string? env, CancellationToken token) => Task.FromResult(connection);
+            public IReadOnlyList<ConnectionGroupInfo> ListGroups() => [];
+            public IDisposable BeginInvocation() => new Lease();
+            private sealed class Lease : IDisposable { public void Dispose() { } }
+        }
+    }
+}

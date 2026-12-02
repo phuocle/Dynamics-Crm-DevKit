@@ -1,0 +1,490 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
+{
+    internal static class ManageThemeTool
+    {
+        private const int XmlWebResourceType = 4;
+        private const int WebResourceComponentType = 61;
+        private static readonly Regex HexColorRegex = new(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
+
+        private static readonly (string PayloadKey, string AttributeName)[] ClassicColorFields =
+        [
+            ("navbar_background_color", "navbarbackgroundcolor"),
+            ("navbar_shelf_color", "navbarshelfcolor"),
+            ("main_color", "maincolor"),
+            ("accent_color", "accentcolor"),
+            ("global_link_color", "globallinkcolor"),
+            ("header_color", "headercolor"),
+            ("page_header_background_color", "pageheaderbackgroundcolor"),
+            ("panel_header_background_color", "panelheaderbackgroundcolor"),
+            ("hover_link_effect", "hoverlinkeffect"),
+            ("selected_link_effect", "selectedlinkeffect"),
+            ("process_control_color", "processcontrolcolor"),
+            ("default_entity_color", "defaultentitycolor"),
+            ("default_custom_entity_color", "defaultcustomentitycolor"),
+            ("control_border", "controlborder"),
+            ("control_shade", "controlshade"),
+            ("background_color", "backgroundcolor")
+        ];
+
+        private static readonly (string PayloadKey, string XmlAttr)[] ModernHeaderColorFields =
+        [
+            ("background", "background"),
+            ("foreground", "foreground"),
+            ("background_hover", "backgroundHover"),
+            ("foreground_hover", "foregroundHover"),
+            ("background_pressed", "backgroundPressed"),
+            ("foreground_pressed", "foregroundPressed"),
+            ("background_selected", "backgroundSelected"),
+            ("foreground_selected", "foregroundSelected")
+        ];
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle connection,
+            string action,
+            string? id,
+            string? name,
+            string? solutionName,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
+                return normalizedAction switch
+                {
+                    "list" => HandleList(orgService, name),
+                    "detail" => HandleDetail(orgService, id, name),
+                    "apply_modern" => HandleApplyModern(connection, solutionName, payload),
+                    "clone" => HandleClone(connection, id, name, payload),
+                    "update" => HandleUpdate(connection, id, name, payload),
+                    "publish" => HandlePublish(connection, id, name, payload),
+                    "delete" => await HandleDeleteAsync(connection, id, name, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    _ => McpToolResults.Error($"Invalid theme action '{action}'.",
+                        "Valid actions: list, detail, apply_modern, clone, update, publish, delete.")
+                };
+            }
+            catch (InvalidOperationException ex)
+            {
+                return McpToolResults.Error(ex.Message);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static CallToolResult HandleList(IOrganizationService orgService, string? nameFilter)
+        {
+            var q = new QueryExpression("theme")
+            {
+                ColumnSet = new ColumnSet("themeid", "name", "isdefaulttheme", "type", "navbarbackgroundcolor",
+                    "maincolor", "accentcolor", "globallinkcolor", "logoid", "logotooltip")
+            };
+            if (!string.IsNullOrWhiteSpace(nameFilter))
+                q.Criteria.AddCondition("name", ConditionOperator.Like, $"%{nameFilter.Trim()}%");
+            q.AddOrder("isdefaulttheme", OrderType.Descending);
+            q.AddOrder("name", OrderType.Ascending);
+
+            var items = (orgService.RetrieveMultiple(q)?.Entities?.ToList() ?? [])
+                .Select(e => new
+                {
+                    themeId = e.Id,
+                    name = e.GetAttributeValue<string>("name"),
+                    isDefaultTheme = e.GetAttributeValue<bool?>("isdefaulttheme") ?? false,
+                    isCustom = e.GetAttributeValue<bool?>("type") ?? false,
+                    navbarBackgroundColor = e.GetAttributeValue<string>("navbarbackgroundcolor"),
+                    mainColor = e.GetAttributeValue<string>("maincolor"),
+                    accentColor = e.GetAttributeValue<string>("accentcolor"),
+                    globalLinkColor = e.GetAttributeValue<string>("globallinkcolor"),
+                    logoId = e.GetAttributeValue<EntityReference>("logoid")?.Id,
+                    logoToolTip = e.GetAttributeValue<string>("logotooltip")
+                }).ToList();
+
+            return McpToolResults.Success($"Found {items.Count} classic theme(s).",
+                new { action = "list", totalCount = items.Count, themes = items });
+        }
+
+        private static CallToolResult HandleDetail(IOrganizationService orgService, string? id, string? name)
+        {
+            var theme = ResolveTheme(orgService, id, name, fullColumns: true);
+            if (theme == null)
+                return McpToolResults.Error($"Theme '{id ?? name}' not found.");
+
+            var colors = new Dictionary<string, string?>();
+            foreach (var (key, attr) in ClassicColorFields)
+                colors[key] = theme.GetAttributeValue<string>(attr);
+
+            return McpToolResults.Success($"Theme '{theme.GetAttributeValue<string>("name")}' ({theme.Id:D}).",
+                new
+                {
+                    action = "detail",
+                    themeId = theme.Id,
+                    name = theme.GetAttributeValue<string>("name"),
+                    isDefaultTheme = theme.GetAttributeValue<bool?>("isdefaulttheme") ?? false,
+                    isCustom = theme.GetAttributeValue<bool?>("type") ?? false,
+                    logoId = theme.GetAttributeValue<EntityReference>("logoid")?.Id,
+                    logoToolTip = theme.GetAttributeValue<string>("logotooltip"),
+                    colors
+                });
+        }
+
+        private static CallToolResult HandleApplyModern(ConnectionBundle connection, string? solutionName, McpPayload payload)
+        {
+            var orgService = connection.OrgService;
+            var wrName = payload.GetNullableString("webresource_name")?.Trim();
+            if (string.IsNullOrWhiteSpace(wrName))
+                return McpToolResults.Error("payload.webresource_name is required for theme apply_modern (e.g. 'cnt_appheadercolors').");
+
+            var basePalette = payload.GetNullableString("base_palette_color")?.Trim();
+            if (basePalette != null) ValidateHex(basePalette, "base_palette_color");
+            var font = payload.GetNullableString("font")?.Trim();
+
+            var headerColors = new List<(string XmlAttr, string Hex)>();
+            foreach (var (key, xmlAttr) in ModernHeaderColorFields)
+            {
+                var val = payload.GetNullableString(key)?.Trim();
+                if (val == null) continue;
+                ValidateHex(val, key);
+                headerColors.Add((xmlAttr, val));
+            }
+
+            if (basePalette == null && font == null && headerColors.Count == 0)
+                return McpToolResults.Error(
+                    "apply_modern requires at least one color/font property (e.g. background, foreground, base_palette_color, font).");
+
+            var isFullCustomTheme = basePalette != null || font != null;
+            var settingName = isFullCustomTheme ? "CustomThemeDefinition" : "OverrideAppHeaderColor";
+
+            XElement root;
+            if (isFullCustomTheme)
+            {
+                root = new XElement("CustomTheme");
+                if (basePalette != null) root.SetAttributeValue("basePaletteColor", basePalette);
+                if (font != null) root.SetAttributeValue("font", font);
+                if (headerColors.Count > 0)
+                {
+                    var hdr = new XElement("AppHeaderColors");
+                    foreach (var (attr, hex) in headerColors)
+                        hdr.SetAttributeValue(attr, hex);
+                    root.Add(hdr);
+                }
+            }
+            else
+            {
+                root = new XElement("AppHeaderColors");
+                foreach (var (attr, hex) in headerColors)
+                    root.SetAttributeValue(attr, hex);
+            }
+
+            var xml = new XDocument(root).ToString(SaveOptions.DisableFormatting);
+            var appUniqueName = payload.GetNullableString("app_unique_name")?.Trim();
+
+            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            if (dryRun)
+                return McpToolResults.DryRun(
+                    $"Would upsert XML web resource '{wrName}' and bind it to setting '{settingName}'{(string.IsNullOrWhiteSpace(appUniqueName) ? " (environment-wide)" : $" (app '{appUniqueName}')")}.",
+                    new { action = "apply_modern", status = "not_executed", webResourceName = wrName, settingName, appUniqueName, xml });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            var existingQuery = new QueryExpression("webresource")
+            {
+                ColumnSet = new ColumnSet("webresourceid", "name"),
+                TopCount = 1
+            };
+            existingQuery.Criteria.AddCondition("name", ConditionOperator.Equal, wrName);
+            var existingWr = orgService.RetrieveMultiple(existingQuery)?.Entities?.FirstOrDefault();
+
+            var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(xml));
+            Guid wrId;
+            string wrAction;
+            if (existingWr != null)
+            {
+                wrId = existingWr.Id;
+                wrAction = "updated";
+                DataverseMutationExecutor.Update(connection.Context, orgService, new Entity("webresource", wrId) { ["content"] = base64 });
+            }
+            else
+            {
+                wrAction = "created";
+                wrId = DataverseMutationExecutor.Create(connection.Context, orgService, new Entity("webresource")
+                {
+                    ["name"] = wrName,
+                    ["displayname"] = wrName,
+                    ["webresourcetype"] = new OptionSetValue(XmlWebResourceType),
+                    ["content"] = base64
+                });
+            }
+
+            var addedToSolution = false;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+                addedToSolution = SolutionComponentCreateHelper.AddExistingComponent(
+                    connection.Context, orgService, wrId, WebResourceComponentType, solutionName.Trim()).IsAddToSolution;
+
+            var saveSettingReq = new OrganizationRequest("SaveSettingValue")
+            {
+                ["SettingName"] = settingName,
+                ["Value"] = wrName
+            };
+            if (!string.IsNullOrWhiteSpace(appUniqueName))
+                saveSettingReq["AppUniqueName"] = appUniqueName;
+            DataverseMutationExecutor.Execute(connection.Context, orgService, saveSettingReq);
+
+            var published = PublishWebResource(connection, wrId);
+            return McpToolResults.Success(
+                $"Applied modern theme via XML web resource '{wrName}' ({wrAction}, {wrId:D}) and bound to '{settingName}'{(published ? " and published" : "")}.",
+                new { action = "apply_modern", status = published ? "applied" : "applied_publish_failed", webResourceId = wrId, webResourceName = wrName, webResourceAction = wrAction, settingName, appUniqueName, published, isAddToSolution = addedToSolution, xml });
+        }
+
+        private static CallToolResult HandleClone(ConnectionBundle connection, string? id, string? name, McpPayload payload)
+        {
+            var orgService = connection.OrgService;
+            var newName = payload.GetNullableString("new_name")?.Trim();
+            if (string.IsNullOrWhiteSpace(newName))
+                return McpToolResults.Error("payload.new_name is required for theme clone.");
+
+            var source = (!string.IsNullOrWhiteSpace(id) || !string.IsNullOrWhiteSpace(name))
+                ? ResolveTheme(orgService, id, name, fullColumns: true)
+                : ResolveDefaultTheme(orgService);
+            if (source == null)
+                return McpToolResults.Error("Source theme not found.");
+
+            var sourceName = source.GetAttributeValue<string>("name") ?? source.Id.ToString("D");
+            if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun($"Would clone theme '{sourceName}' ({source.Id:D}) to new custom theme '{newName}'.",
+                    new { action = "clone", status = "not_executed", sourceThemeId = source.Id, sourceName, newName });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            var clone = new Entity("theme")
+            {
+                ["name"] = newName,
+                ["type"] = true,
+                ["isdefaulttheme"] = false
+            };
+            foreach (var (_, attr) in ClassicColorFields)
+            {
+                if (source.Contains(attr) && source[attr] is string val && !string.IsNullOrWhiteSpace(val))
+                    clone[attr] = val;
+            }
+            if (source.Contains("logoid") && source["logoid"] is EntityReference logoRef)
+                clone["logoid"] = logoRef;
+            if (source.Contains("logotooltip") && source["logotooltip"] is string tip)
+                clone["logotooltip"] = tip;
+
+            var createdId = DataverseMutationExecutor.Create(connection.Context, orgService, clone);
+            return McpToolResults.Success($"Cloned theme '{sourceName}' to '{newName}' ({createdId:D}).",
+                new { action = "clone", status = "created", sourceThemeId = source.Id, themeId = createdId, name = newName });
+        }
+
+        private static CallToolResult HandleUpdate(ConnectionBundle connection, string? id, string? name, McpPayload payload)
+        {
+            var orgService = connection.OrgService;
+            var theme = ResolveTheme(orgService, id, name, fullColumns: false);
+            if (theme == null)
+                return McpToolResults.Error($"Theme '{id ?? name}' not found.");
+            if (theme.GetAttributeValue<bool?>("isdefaulttheme") == true)
+                return McpToolResults.Error("Cannot modify the system default theme directly. Use action='clone' first.");
+
+            var update = new Entity("theme", theme.Id);
+            var changed = new List<string>();
+
+            var newName = payload.GetNullableString("new_name")?.Trim();
+            if (!string.IsNullOrWhiteSpace(newName))
+            {
+                update["name"] = newName;
+                changed.Add("name");
+            }
+
+            foreach (var (key, attr) in ClassicColorFields)
+            {
+                var val = payload.GetNullableString(key)?.Trim();
+                if (val == null) continue;
+                ValidateHex(val, key);
+                update[attr] = val;
+                changed.Add(attr);
+            }
+
+            var logoWr = payload.GetNullableString("logo_webresource")?.Trim();
+            if (!string.IsNullOrWhiteSpace(logoWr))
+            {
+                var logoQuery = new QueryExpression("webresource") { ColumnSet = new ColumnSet("webresourceid"), TopCount = 1 };
+                if (Guid.TryParse(logoWr, out var logoGuid))
+                    logoQuery.Criteria.AddCondition("webresourceid", ConditionOperator.Equal, logoGuid);
+                else
+                    logoQuery.Criteria.AddCondition("name", ConditionOperator.Equal, logoWr);
+                var logo = orgService.RetrieveMultiple(logoQuery)?.Entities?.FirstOrDefault();
+                if (logo == null)
+                    return McpToolResults.Error($"Logo web resource '{logoWr}' not found.");
+                update["logoid"] = new EntityReference("webresource", logo.Id);
+                changed.Add("logoid");
+            }
+
+            var tooltip = payload.GetNullableString("logo_tooltip");
+            if (tooltip != null)
+            {
+                update["logotooltip"] = tooltip;
+                changed.Add("logotooltip");
+            }
+
+            if (changed.Count == 0)
+                return McpToolResults.Error("No updatable theme properties were provided.");
+
+            var themeName = theme.GetAttributeValue<string>("name") ?? theme.Id.ToString("D");
+            if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun($"Would update theme '{themeName}' ({theme.Id:D}): {string.Join(", ", changed)}.",
+                    new { action = "update", status = "not_executed", themeId = theme.Id, name = themeName, changed });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            DataverseMutationExecutor.Update(connection.Context, orgService, update);
+            return McpToolResults.Success($"Updated theme '{themeName}' ({theme.Id:D}): {string.Join(", ", changed)}.",
+                new { action = "update", status = "updated", themeId = theme.Id, name = newName ?? themeName, changed });
+        }
+
+        private static CallToolResult HandlePublish(ConnectionBundle connection, string? id, string? name, McpPayload payload)
+        {
+            var orgService = connection.OrgService;
+            var theme = ResolveTheme(orgService, id, name, fullColumns: false);
+            if (theme == null)
+                return McpToolResults.Error($"Theme '{id ?? name}' not found.");
+
+            var themeName = theme.GetAttributeValue<string>("name") ?? theme.Id.ToString("D");
+            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            if (dryRun)
+                return McpToolResults.DryRun($"Would publish classic theme '{themeName}' ({theme.Id:D}) as the active organization theme.",
+                    new { action = "publish", status = "not_executed", themeId = theme.Id, name = themeName });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            DataverseMutationExecutor.Execute(connection.Context, orgService, new PublishThemeRequest
+            {
+                Target = new EntityReference("theme", theme.Id)
+            });
+            return McpToolResults.Success($"Published classic theme '{themeName}' ({theme.Id:D}) as the active organization theme.",
+                new { action = "publish", status = "published", themeId = theme.Id, name = themeName });
+        }
+
+        private static async Task<CallToolResult> HandleDeleteAsync(
+            ConnectionBundle connection,
+            string? id,
+            string? name,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            var theme = ResolveTheme(orgService, id, name, fullColumns: false);
+            if (theme == null)
+                return McpToolResults.Error($"Theme '{id ?? name}' not found.");
+            if (theme.GetAttributeValue<bool?>("isdefaulttheme") == true)
+                return McpToolResults.Error("The active default theme cannot be deleted.");
+
+            var themeName = theme.GetAttributeValue<string>("name") ?? theme.Id.ToString("D");
+            var envHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
+            object Details(string status) => new { action = "delete", status, themeId = theme.Id, name = themeName, environment = connection.EnvFolderName, environmentHost = envHost };
+
+            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            if (dryRun)
+                return McpToolResults.DryRun($"Would permanently delete custom theme '{themeName}' ({theme.Id:D}).", Details("not_executed"));
+
+            if (askUser == null || string.IsNullOrWhiteSpace(envHost))
+                return McpToolResults.Error(
+                    "Deleting a theme requires interactive MCP form confirmation.",
+                    "Use payload.dry_run=true to preview, then run from an MCP client supporting Elicitation.",
+                    Details("confirmation_unavailable"));
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
+                $"Permanently delete custom theme '{themeName}' ({theme.Id:D}) in '{connection.EnvFolderName}' ({envHost})?",
+                "confirmDeleteTheme", "Confirm deletion of the custom theme", cancellationToken).ConfigureAwait(false);
+
+            if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
+                return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
+                    "Use payload.dry_run=true to preview.", Details("confirmation_unavailable"));
+            if (confirmation.Decision != ConfirmationDecision.Accepted)
+                return McpToolResults.Success($"Deletion of theme '{themeName}' cancelled by user.", Details("cancelled"));
+
+            DataverseMutationExecutor.Delete(connection.Context, orgService, "theme", theme.Id);
+            return McpToolResults.Success($"Deleted custom theme '{themeName}' ({theme.Id:D}).", Details("deleted"));
+        }
+
+        private static Entity? ResolveTheme(IOrganizationService orgService, string? id, string? name, bool fullColumns)
+        {
+            if (string.IsNullOrWhiteSpace(id) && string.IsNullOrWhiteSpace(name))
+                return null;
+            var q = new QueryExpression("theme")
+            {
+                ColumnSet = fullColumns
+                    ? new ColumnSet(true)
+                    : new ColumnSet("themeid", "name", "isdefaulttheme", "type"),
+                TopCount = 1
+            };
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                if (!Guid.TryParse(id.Trim(), out var guid) || guid == Guid.Empty)
+                    throw new InvalidOperationException($"'{id}' is not a valid theme GUID.");
+                q.Criteria.AddCondition("themeid", ConditionOperator.Equal, guid);
+            }
+            else
+            {
+                q.Criteria.AddCondition("name", ConditionOperator.Equal, name!.Trim());
+            }
+            return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
+        }
+
+        private static Entity? ResolveDefaultTheme(IOrganizationService orgService)
+        {
+            var q = new QueryExpression("theme") { ColumnSet = new ColumnSet(true), TopCount = 1 };
+            q.Criteria.AddCondition("isdefaulttheme", ConditionOperator.Equal, true);
+            return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
+        }
+
+        private static void ValidateHex(string value, string field)
+        {
+            if (!HexColorRegex.IsMatch(value))
+                throw new InvalidOperationException($"payload.{field} '{value}' must be a 6-digit HEX color like '#12783F'.");
+        }
+
+        private static bool PublishWebResource(ConnectionBundle connection, Guid webResourceId)
+        {
+            try
+            {
+                DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new PublishXmlRequest
+                {
+                    ParameterXml = $"<importexportxml><webresources><webresource>{webResourceId:B}</webresource></webresources></importexportxml>"
+                });
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+}
