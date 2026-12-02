@@ -23,14 +23,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
         internal static void ValidateTabProperties(JsonElement op, string manageAction)
         {
-            var actionKeys = manageAction switch
+            string[] actionKeys;
+            switch (manageAction)
             {
-                "add" => new[] { "position", "reference_tab", "sections" },
-                "update" => new[] { "tab", "new_name" },
-                "move" => new[] { "tab", "position", "reference_tab" },
-                "remove" => new[] { "tab" },
-                _ => Array.Empty<string>()
-            };
+                case "add":
+                    actionKeys = ["position", "reference_tab", "sections"];
+                    break;
+                case "update":
+                    actionKeys = ["tab", "new_name"];
+                    break;
+                case "move":
+                    actionKeys = ["tab", "position", "reference_tab"];
+                    break;
+                case "remove":
+                    actionKeys = ["tab"];
+                    break;
+                default:
+                    // Let FormXmlOperationsRunner report the unknown manage_action error.
+                    return;
+            }
             RejectUnknownTabProperties(op, $"manage_tab {manageAction}", actionKeys);
         }
 

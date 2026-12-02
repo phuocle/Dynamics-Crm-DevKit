@@ -171,9 +171,9 @@ public sealed class DeepMcpCoverageTests
         var tool = new ManageFormTool(null!, new McpDryRunOptions(), DryRunTestHelpers.BlockedContext());
         Call(tool, "HandleList", "account", "", 99, false);
         Call(tool, "HandleList", "account", "name", 99, false);
-        Call(tool, "HandleDetail", "account", "", "", 0);
-        Call(tool, "HandleDetail", "account", "bad", "", 0);
-        Call(tool, "HandleDetail", "account", Guid.NewGuid().ToString(), "", 99);
+        Call(tool, "HandleDetail", "account", "", "", 0, true);
+        Call(tool, "HandleDetail", "account", "bad", "", 0, true);
+        Call(tool, "HandleDetail", "account", Guid.NewGuid().ToString(), "", 99, false);
         Call(tool, "HandleUpdate", "account", "", "", "", null, null);
         Call(tool, "HandleUpdate", "account", "bad", "<form />", "", null, null);
         Call(tool, "HandleUpdate", "account", Guid.NewGuid().ToString(), "", "", null, null);

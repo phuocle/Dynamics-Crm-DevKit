@@ -193,9 +193,10 @@ public class ManageFormToolTests
         Assert.IsNotNull(method, "GetFormDetailResult method must exist for entity validation in detail action");
 
         var parameters = method.GetParameters();
-        Assert.AreEqual(2, parameters.Length);
+        Assert.AreEqual(3, parameters.Length);
         Assert.AreEqual("entityName", parameters[0].Name);
         Assert.AreEqual("formId", parameters[1].Name);
+        Assert.AreEqual("includeFormXml", parameters[2].Name);
     }
 
     // ──────────────────────────────────────────────

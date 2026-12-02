@@ -82,15 +82,15 @@ public sealed class ActiveLayerRemovalTests
     }
 
     [TestMethod]
-    [DataRow("decline", "true")]
-    [DataRow("cancel", "true")]
-    [DataRow("accept", "false")]
-    [DataRow("accept", "\"true\"")]
-    [DataRow("accept", null)]
-    public async Task ApprovalRequiresAcceptAndExplicitBooleanTrue(string decision, string? value)
+    [DataRow("decline", "true", "not_confirmed", false)]
+    [DataRow("cancel", "true", "not_confirmed", false)]
+    [DataRow("accept", "false", "confirmation_unavailable", true)]
+    [DataRow("accept", "\"true\"", "confirmation_unavailable", true)]
+    [DataRow("accept", null, "confirmation_unavailable", true)]
+    public async Task ApprovalRequiresAcceptAndExplicitBooleanTrue(string decision, string? value, string expectedStatus, bool isError)
     {
         using var probe = new Probe();
-        Output(await probe.Invoke(false, (_, _) => Respond(decision, value)), "not_confirmed");
+        Output(await probe.Invoke(false, (_, _) => Respond(decision, value)), expectedStatus, isError);
         Assert.AreEqual(0, probe.Writes.Count);
         Assert.AreEqual(1, probe.LayerReads);
     }

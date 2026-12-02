@@ -171,7 +171,7 @@ public sealed class FormXmlHelpersCoverageTests
         Assert.AreEqual("tab_primary_contact", FormXmlHelpers.AutoTabName("Primary Contact"));
         Assert.AreEqual("abc_def", FormXmlHelpers.Sanitize(" ABC---Def "));
         CollectionAssert.AreEqual(new[] { "50%", "50%" }, FormXmlHelpers.GetTabColumnWidths(2));
-        CollectionAssert.AreEqual(new[] { "33%", "34%", "33%" }, FormXmlHelpers.GetTabColumnWidths(3));
+        CollectionAssert.AreEqual(new[] { "34%", "33%", "33%" }, FormXmlHelpers.GetTabColumnWidths(3));
         CollectionAssert.AreEqual(new[] { "100%" }, FormXmlHelpers.GetTabColumnWidths(4));
         Assert.AreEqual("name", FormXmlHelpers.CorrectFieldName("display", new StringAttributeMetadata { LogicalName = "name" }));
         Assert.AreEqual("display", FormXmlHelpers.CorrectFieldName("display", null));
