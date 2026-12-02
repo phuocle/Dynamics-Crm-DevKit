@@ -1,0 +1,739 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DynamicsCrm.DevKit MCP — Wave 2 Research &amp; Next-Gen Roadmap (Review 2)</title>
+<style>
+:root {
+  --ink: #142a3b;
+  --muted: #526777;
+  --accent: #087f79;
+  --accent-dark: #065f5b;
+  --accent-soft: #e3f5f2;
+  --line: #d4e1e6;
+  --bg: #edf3f6;
+  --card: #ffffff;
+  --good: #136f4a;
+  --good-bg: #dff4ea;
+  --mid: #9a6700;
+  --mid-bg: #fff5d6;
+  --bad: #a62828;
+  --bad-bg: #fde8e8;
+  --ms-lock: #4a3f8c;
+  --ms-lock-bg: #edeafd;
+  --p0: #b42318;
+  --p0-bg: #fee4e2;
+  --p1: #175cd3;
+  --p1-bg: #eff8ff;
+  --p2: #6941c6;
+  --p2-bg: #f4f3ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15.5px/1.72 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+header {
+  background: linear-gradient(135deg, #0b1f2e 0%, #14364a 55%, #0a4d4c 100%);
+  color: #fff;
+  padding: 50px max(24px, calc((100vw - 1240px)/2)) 42px;
+  border-bottom: 6px solid #3bd6b7;
+}
+.eyebrow {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8ce8d3;
+}
+h1 {
+  font-size: clamp(28px, 3.6vw, 42px);
+  line-height: 1.2;
+  margin: 12px 0 14px;
+  max-width: 1080px;
+}
+header p {
+  font-size: 17.5px;
+  color: #d5e6ed;
+  max-width: 980px;
+  margin: 0 0 16px;
+}
+.meta {
+  font-size: 13px;
+  color: #b4ccd7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.meta span {
+  background: rgba(255,255,255,0.09);
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.layout {
+  max-width: 1280px;
+  padding: 0 24px;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 26px;
+  margin: 30px auto 54px;
+}
+nav {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+  font-size: 13.5px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 0;
+}
+nav .nav-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--muted);
+  padding: 4px 16px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+nav a {
+  display: block;
+  border-left: 3px solid transparent;
+  padding: 6.5px 16px;
+  text-decoration: none;
+  color: var(--ink);
+  line-height: 1.4;
+}
+nav a:hover {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--accent-dark);
+}
+a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+main { min-width: 0; }
+section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 28px 32px;
+  margin-bottom: 24px;
+  box-shadow: 0 1px 3px rgba(15, 35, 50, 0.04);
+}
+h2 {
+  font-size: 22px;
+  margin: 0 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--accent-soft);
+  color: #0e2c3e;
+}
+h3 {
+  font-size: 17px;
+  margin: 22px 0 10px;
+  color: #133c50;
+}
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 14px; padding-left: 22px; }
+li { margin-bottom: 6px; }
+code {
+  background: #eff5f7;
+  color: #0b4c57;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.9em;
+  font-family: Consolas, "Cascadia Code", monospace;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin: 18px 0 8px;
+}
+.kpi {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: #fbfdfe;
+}
+.kpi.highlight {
+  background: linear-gradient(180deg, #effaf7 0%, #ffffff 100%);
+  border-color: #9ddbd0;
+}
+.kpi .label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.kpi .val {
+  font-size: 28px;
+  font-weight: 800;
+  color: #0b2d3f;
+  margin: 4px 0 2px;
+}
+.kpi .sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.callout {
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+  padding: 14px 18px;
+  border-radius: 0 10px 10px 0;
+  margin: 16px 0;
+}
+.callout.warn {
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+.callout.purple {
+  border-left-color: var(--ms-lock);
+  background: var(--ms-lock-bg);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin: 14px 0 8px;
+}
+th, td {
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: #f3f8fa;
+  font-weight: 700;
+  color: #103245;
+  white-space: nowrap;
+}
+tr:nth-child(even) td { background: #fbfdfe; }
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.b-good { background: var(--good-bg); color: var(--good); }
+.b-mid { background: var(--mid-bg); color: var(--mid); }
+.b-bad { background: var(--bad-bg); color: var(--bad); }
+.b-lock { background: var(--ms-lock-bg); color: var(--ms-lock); }
+.b-p0 { background: var(--p0-bg); color: var(--p0); }
+.b-p1 { background: var(--p1-bg); color: var(--p1); }
+.b-p2 { background: var(--p2-bg); color: var(--p2); }
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 16px;
+}
+.filter-btn {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filter-btn.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.wu-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin-bottom: 14px;
+  background: #fcfefe;
+}
+.wu-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.wu-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #0e2e40;
+}
+.wu-meta {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.decision-box {
+  border: 1px dashed #7aa8b8;
+  background: #f6fbfc;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin: 14px 0;
+}
+.small { font-size: 13px; color: var(--muted); }
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">DynamicsCrm.DevKit v5 · MCP Wave 2 Strategic Review (Review 2)</div>
+  <h1>Tổng kết Wave 1 &amp; Lộ trình Đột phá Wave 2 cho DevKit MCP Tools</h1>
+  <p>Đối chiếu thực tế 14 Consolidated Router Tools hiện tại với hệ sinh thái Microsoft Dataverse MCP, GitHub Community MCP Servers, XrmToolBox Workflows và chuẩn MCP Spec 2025–2026 để chốt danh sách nâng cấp giá trị cao nhất tiếp theo.</p>
+  <div class="meta">
+    <span>Ngày tổng hợp: 02/12/2026</span>
+    <span>Nhánh nền tảng: <code>enhane-mcp-tools</code> (HEAD <code>1cc429f78</code>)</span>
+    <span>Baseline: 14 Router Tools · 86.4% MDA / 91.0% API Surface</span>
+    <span>Trạng thái Wave 2: <strong>ĐỢT 1 DONE ✅ (4/7 WU · 7,567 Tests PASS) · ĐỢT 2 PENDING</strong></span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav>
+    <div class="nav-title">Mục lục Review 2</div>
+    <a href="#sec-recap">1. Tổng kết Wave 1 (Baseline)</a>
+    <a href="#sec-benchmark">2. So sánh Hệ sinh thái 2026</a>
+    <a href="#sec-gaps">3. 5 Nhóm Khoảng trống Wave 2</a>
+    <a href="#sec-matrix">4. Bảng 18 Đề xuất (Lọc P0/P1/P2)</a>
+    <a href="#sec-workunits">5. 7 Work Units đã Chốt (WU2)</a>
+    <a href="#sec-backlog">6. Backlog / Wave 3 Candidates</a>
+    <a href="#sec-decisions">7. Quyết định đã Chốt (/grill-me)</a>
+  </nav>
+
+  <main>
+    <!-- SECTION 1 -->
+    <section id="sec-recap">
+      <h2>1. Tổng kết Wave 1 — Vị thế hiện tại của DevKit MCP</h2>
+      <p>Kết thúc Wave 1 (<code>WU-01</code> → <code>WU-08</code> + 2 nâng cấp Bonus), <strong>DynamicsCrm.DevKit MCP</strong> đã vượt qua ngưỡng “CRUD/Metadata cơ bản” để trở thành bộ công cụ lập trình &amp; vận hành Model-Driven App toàn diện nhất chạy trên đúng <strong>14 Router Tools</strong>.</p>
+
+      <div class="kpi-grid">
+        <div class="kpi highlight">
+          <div class="label">Consolidated Routers</div>
+          <div class="val">14</div>
+          <div class="sub">Giữ ngân sách RO schema &lt; 17K chars</div>
+        </div>
+        <div class="kpi highlight">
+          <div class="label">Độ phủ API Surface (MDA)</div>
+          <div class="val">91.0%</div>
+          <div class="sub">51.85 / 57 mục API hỗ trợ (45 mục 100%)</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Trụ cột UI &amp; App</div>
+          <div class="val">100% / 98.1%</div>
+          <div class="sub">Forms/Views/Charts/Dashboards &amp; App/Theme</div>
+        </div>
+        <div class="kpi">
+          <div class="label">CLI UnitTests</div>
+          <div class="val">7,559</div>
+          <div class="sub">Kèm Guard Tests &amp; Release 0 warnings</div>
+        </div>
+      </div>
+
+      <h3>Các trụ cột đã hoàn thiện vững chắc ở Wave 1</h3>
+      <ul>
+        <li><strong>ALM &amp; Schema Core:</strong> Publisher/Solution Lifecycle (<code>WU-01</code>, chặn <code>import</code>), 8 cờ bảng một chiều có MCP Elicitation + Composite Alternate Keys (<code>WU-02</code>), Field Security Profiles, Roles, Environment Variables, Custom APIs, Power Fx Functions.</li>
+        <li><strong>Full MDA Authoring:</strong> Form Designer (Main/QuickView/QuickCreate/Card, Timeline, IFRAME, Lookup, Spacer, Timer, KB Search, Form Component, Copy, Fallback Roles), Views (System + Personal Create/Delete/Copy + <code>PowerAppsOneGrid</code>), Charts, Dedicated Dashboards (Standard/Interactive/Power BI), Apps/SiteMap/Custom &amp; Generative Pages/BPF Wiring, Modern &amp; Classic Themes.</li>
+        <li><strong>AI-First Intelligence:</strong> Progressive Disclosure <code>read_instruction</code> (Auto-TOC &ge; 20 KB + Architecture Guard Test) và <code>formulaDependencies</code> trên <code>inspect_metadata(tables)</code> (tự động giải mã Calculated/Rollup/Power Fx để gợi ý Plugin Filtering Attributes mà AI không cần tự parse XML/Fx).</li>
+      </ul>
+
+      <div class="callout">
+        <strong>Câu hỏi chiến lược cho Wave 2:</strong> Khi <em>Core MDA Authoring</em> đã đạt ~98–100%, bước nhảy giá trị lớn nhất tiếp theo không còn là “thêm CRUD lẻ tẻ”, mà là <strong>Developer Intelligence (Diff đa môi trường, Impact/Where-Used Analysis, Health Check)</strong>, <strong>MCP 2025–2026 Protocol UX (Prompts, Progress Notifications)</strong>, và <strong>Enterprise Gaps thực chiến (Audit Config, Email/Word Templates, Effective Permissions, Mobile Offline)</strong>.
+      </div>
+    </section>
+
+    <!-- SECTION 2 -->
+    <section id="sec-benchmark">
+      <h2>2. Đối chiếu Hệ sinh thái MCP &amp; Dataverse (2025–2026)</h2>
+      <p>Tổng hợp từ Microsoft Learn (Dataverse MCP Server, Power Platform MCP, 2025–2026 Release Waves), các dự án GitHub tiêu biểu và hệ sinh thái XrmToolBox:</p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Nền tảng / Dự án</th>
+            <th>Số Tools / Kiến trúc</th>
+            <th>Điểm mạnh đáng học hỏi</th>
+            <th>So với DevKit MCP hiện tại</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Microsoft Official Dataverse MCP</strong><br><span class="small"><code>/api/mcp</code> (Hosted Remote)</span></td>
+            <td>~15 tools<br><span class="small">Remote HTTP, PPAC allowlist</span></td>
+            <td>Zero-install, native RLS/Entra ID, tích hợp Copilot Studio &amp; Model Apps MCP (Preview), hướng tới MCP 2.0 stateless.</td>
+            <td>Chỉ mạnh CRUD/SQL/Describe cơ bản. <strong>DevKit vượt xa</strong> về FormXML, View, Ribbon, Command Bar, Solution, Diagnostics, Backup/Undo, Elicitation.</td>
+          </tr>
+          <tr>
+            <td><strong><code>codeurali/mcp-dataverse</code></strong><br><span class="small">GitHub · TypeScript</span></td>
+            <td>54–63+ atomic tools</td>
+            <td>Structured output chuẩn <code>{summary, data, suggestions}</code>, audit logs, batch operations, operation guardrails rõ ràng.</td>
+            <td>Quá nhiều atomic tools (tốn context window). DevKit đã có hầu hết năng lực trong 14 routers; có thể học phần <strong>next-step suggestions</strong> ở diagnostics.</td>
+          </tr>
+          <tr>
+            <td><strong><code>vignaesh01/DataverseDevToolsMcpServer</code></strong><br><span class="small">GitHub · .NET Global Tool</span></td>
+            <td>30+ tools</td>
+            <td><strong>Security Role Comparison</strong> (so sánh privilege giữa 2 roles), User/Team/BU management, Plugin Trace by CorrelationId.</td>
+            <td>DevKit đã có Trace + Role CRUD, nhưng <strong>CHƯA có Role Comparison &amp; Effective User Privileges</strong> (gộp Direct + Team + BU).</td>
+          </tr>
+          <tr>
+            <td><strong><code>michsob/powerplatform-mcp</code></strong><br><span class="small">GitHub · Node + CLI</span></td>
+            <td>67 tools + CLI cache</td>
+            <td><strong>Built-in MCP Prompt Templates</strong> (<code>ENTITY_OVERVIEW</code>, <code>RELATIONSHIP_MAP</code>, <code>QUERY_TEMPLATE</code>) và <strong>Local Metadata Cache/Export</strong> ra disk cho môi trường DEV/UAT/PROD.</td>
+            <td>DevKit có multi-env <code>.env</code> mạnh hơn, nhưng <strong>CHƯA có MCP Prompts</strong> (<code>.WithPromptsFromAssembly()</code>) và <strong>Cross-Env Diff / Metadata Doc Export</strong>.</td>
+          </tr>
+          <tr>
+            <td><strong>XrmToolBox Top Workflows</strong><br><span class="small">FetchXML Builder, SQL 4 CDS, Attribute Usage, Metadata Doc Gen</span></td>
+            <td>Desktop Plugins</td>
+            <td><strong>Attribute Usage Inspector</strong> (1 click biết field dùng ở đâu), <strong>Metadata Document Generator</strong> (ERD/Spec), <strong>Bulk Export CSV</strong>, <strong>Audit Manager</strong>.</td>
+            <td>DevKit đã có FetchXML + SQL + Ribbon + Trace. Bổ sung <strong>Where-Used / Impact Analysis</strong> &amp; <strong>Export CSV/ERD</strong> sẽ thay thế trực tiếp 80% nhu cầu XrmToolBox!</td>
+          </tr>
+          <tr>
+            <td><strong>MCP Spec 2025–2026 (MCP 2.0)</strong><br><span class="small">modelcontextprotocol.io</span></td>
+            <td>Elicitation, Tasks, Prompts, Progress, Resources</td>
+            <td><strong>Elicitation</strong> (DevKit đã có ✅), <strong>Prompts</strong> (workflow playbooks), <strong>Progress Notifications</strong> (cho lệnh chạy lâu), <strong>Tasks</strong> (async long-running).</td>
+            <td>DevKit đã đi trước về Elicitation &amp; Structured Output; cần bổ sung <strong>Prompts</strong> và <strong>Progress Notifications</strong> để đạt chuẩn MCP 2026 hoàn chỉnh.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SECTION 3 -->
+    <section id="sec-gaps">
+      <h2>3. Phân tích 5 Nhóm Khoảng trống Chiến lược cho Wave 2</h2>
+
+      <h3>Nhóm A — Developer Intelligence &amp; Multi-Env ALM (Giá trị cao nhất, khác biệt tuyệt đối)</h3>
+      <ul>
+        <li><strong>Cross-Env Diff (`env` vs `compare_env`):</strong> DevKit MCP đã hỗ trợ nhiều môi trường trong <code>.env</code> (DEV/UAT/PROD), nhưng AI hiện phải đọc từng môi trường rồi tự so sánh bằng context window. Một action chuyên biệt so sánh <em>Table Schema</em>, <em>Solution Components &amp; Active Layers</em>, <em>Environment Variables</em>, và <em>Security Roles</em> giữa 2 môi trường sẽ cắt 80–90% token và triệt tiêu lỗi sót diff.</li>
+        <li><strong>Column / Table Impact Analysis ("Where-Used" Blast Radius):</strong> Mở rộng tư duy <code>formulaDependencies</code> vừa làm ở Wave 1! Thay vì chỉ trả GUID thô từ <code>RetrieveDependenciesForDelete</code>, 1 lệnh trả về bản đồ đầy đủ: Forms (fields + JS events), Views (columns + FetchXML filters), Charts, Calculated/Rollup/Power Fx Formulas, Plugin Steps (Filtering Attributes), Business Rules/Workflows, Relationships và Alternate Keys.</li>
+        <li><strong>Environment &amp; Solution Health Check:</strong> Một lệnh kiểm tra sức khỏe trước khi release (Active Unmanaged Layers, Plugin `Update` steps thiếu Filtering Attributes, Missing Dependencies, Env Vars trống Current Value, Audit bloat, Fallback Form guard).</li>
+      </ul>
+
+      <h3>Nhóm B — Security &amp; Governance chuyên sâu</h3>
+      <ul>
+        <li><strong>Effective User Privileges + Security Role Diff:</strong> Tính toán quyền thực tế của 1 User (gộp Direct Roles + Owner/Access Team Roles + Business Unit scope) và so sánh 2 Security Roles (same-env hoặc cross-env).</li>
+        <li><strong>Audit Configuration Management:</strong> Hiện <code>inspect_diagnostics(audit)</code> chỉ đọc lịch sử. Cần bổ sung bật/tắt Audit ở mức Org, Table, Column (có <code>dry_run=true</code> + xem danh sách bảng/cột đang bật Audit để dọn dẹp dung lượng).</li>
+        <li><strong>Dataverse Search (Relevance Search) Index Config:</strong> Bật/tắt Dataverse Search ở Org + thêm/bớt bảng và Find Columns vào search index (Quick Find View) trong 1 luồng thống nhất.</li>
+      </ul>
+
+      <h3>Nhóm C — MCP Protocol 2025–2026 UX Upgrades</h3>
+      <ul>
+        <li><strong>MCP Prompts (<code>.WithPromptsFromAssembly()</code>):</strong> Đóng gói 6–8 Playbooks chuẩn (<code>debug-plugin-error</code>, <code>impact-analysis</code>, <code>pre-release-audit</code>, <code>security-troubleshoot</code>, <code>entity-erd</code>, <code>scaffold-mda-module</code>) để user gõ trực tiếp trong Claude Desktop / Claude Code / VS Code Copilot.</li>
+        <li><strong>Progress Notifications (<code>notifications/progress</code>):</strong> Báo tiến trình trực tiếp cho các lệnh chạy lâu (<code>solution export</code>, <code>publish all</code>, <code>bulk delete_job</code>, <code>demo generate</code>, <code>cross-env diff</code>).</li>
+        <li><strong>Metadata ERD &amp; Spec Export:</strong> Xuất sơ đồ Mermaid ERD + bảng tài liệu kỹ thuật (Columns, Choices, Keys, Formulas, Relationships) ra file <code>.md</code> trong <code>.devkit/{envId}/docs/</code>.</li>
+      </ul>
+
+      <h3>Nhóm D — Enterprise Dataverse Assets &amp; Data Gaps (API hỗ trợ 100%)</h3>
+      <ul>
+        <li><strong>Email Templates (<code>template</code>) &amp; Word/Excel Document Templates (<code>documenttemplate</code>):</strong> Gắn tự nhiên vào <code>manage_assets</code> (hiện mới có <code>webresource</code> và <code>report</code>).</li>
+        <li><strong>Data Operations Ergonomics (<code>manage_data</code> &amp; <code>query_data</code>):</strong> Bổ sung <code>record</code> actions <code>assign</code> (đổi Owner User/Team), <code>set_state</code> (validate cặp StateCode/StatusCode hợp lệ từ metadata), <code>merge</code> (<code>MergeRequest</code> có <code>dry_run=true</code> + MCP Elicitation), và <code>export_path</code> (CSV/JSON) cho <code>query_data</code> khi kết quả lớn.</li>
+        <li><strong>Mobile Offline Profiles (<code>mobileofflineprofile</code>):</strong> Microsoft 2025–2026 đẩy mạnh Offline-First MDA với FetchXML filters; Web API hỗ trợ CRUD đầy đủ.</li>
+      </ul>
+
+      <h3>Nhóm E — Enterprise Read-Only Inspection &amp; Copilot Era (Tùy chọn)</h3>
+      <ul>
+        <li><strong>SLA &amp; Duplicate Detection Inspection:</strong> Đọc cấu hình <code>sla</code>/<code>slaitem</code> và <code>duplicaterule</code>/<code>duplicaterulecondition</code> trên <code>inspect_automation</code> (read-only trước, chưa cần mutation nếu chưa cấp bách).</li>
+        <li><strong>Modern Table Types &amp; AI Columns Visibility:</strong> Hiển thị rõ Virtual Tables, Elastic Tables, và AI Prompt Columns trên <code>inspect_metadata(tables)</code>.</li>
+      </ul>
+    </section>
+
+    <!-- SECTION 4 -->
+    <section id="sec-matrix">
+      <h2>4. Bảng Tổng hợp 18 Đề xuất Wave 2 (Lọc theo Ưu tiên)</h2>
+      <p>Tất cả đề xuất đều tuân thủ nguyên tắc <strong>GIỮ NGUYÊN 14 ROUTER TOOLS</strong> (chỉ mở rộng <code>resource</code>/<code>action</code> hoặc thêm MCP Prompts/Protocol layer).</p>
+
+      <div class="pill-row">
+        <button class="filter-btn active" onclick="filterRows('all', this)">Tất cả (18)</button>
+        <button class="filter-btn" onclick="filterRows('P0', this)">P0 · Killer Features (5)</button>
+        <button class="filter-btn" onclick="filterRows('P1', this)">P1 · High Value (7)</button>
+        <button class="filter-btn" onclick="filterRows('P2', this)">P2 · Optional / Enterprise (6)</button>
+      </div>
+
+      <table id="wave2-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Ưu tiên</th>
+            <th>Hạng mục đề xuất</th>
+            <th>Router / Layer</th>
+            <th>Giá trị thực chiến cho Dev &amp; AI</th>
+            <th>API / Rủi ro</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-prio="P0">
+            <td><strong>W2-01</strong></td>
+            <td><span class="badge b-p0">P0</span></td>
+            <td><strong>Column / Table Impact Analysis (Where-Used)</strong></td>
+            <td><code>inspect_metadata</code><br><span class="small"><code>resource='impact'</code></span></td>
+            <td>1 lệnh duy nhất trả đủ Forms, Views, Charts, Formulas, Plugin Filtering Attrs, Business Rules, Workflows, Relationships, Dependencies trước khi sửa/xóa cột.</td>
+            <td><span class="badge b-good">Read-only · Safe</span></td>
+          </tr>
+          <tr data-prio="P0">
+            <td><strong>W2-02</strong></td>
+            <td><span class="badge b-p0">P0</span></td>
+            <td><strong>Cross-Env Diff (Solution, Schema, EnvVar, Role)</strong></td>
+            <td><code>inspect_metadata</code> &amp; <code>manage_admin</code></td>
+            <td>Tận dụng độc quyền multi-env <code>.env</code>: so sánh DEV vs UAT/PROD trực tiếp ở server-side C#, tiết kiệm 80%+ token và không bỏ sót lệch schema/layer.</td>
+            <td><span class="badge b-good">Read-only · Safe</span></td>
+          </tr>
+          <tr data-prio="P0">
+            <td><strong>W2-03</strong></td>
+            <td><span class="badge b-p0">P0</span></td>
+            <td><strong>Effective User Privileges &amp; Security Role Diff</strong></td>
+            <td><code>manage_admin</code><br><span class="small"><code>resource='role'</code></span></td>
+            <td>Tổng hợp quyền thực tế của User (Direct + Team + BU) &amp; so sánh privilege matrix giữa 2 Roles. Giải quyết bài toán debug phân quyền khó nhất của D365.</td>
+            <td><span class="badge b-good">Read-only · Safe</span></td>
+          </tr>
+          <tr data-prio="P0">
+            <td><strong>W2-04</strong></td>
+            <td><span class="badge b-p0">P0</span></td>
+            <td><strong>Pre-Release Environment / Solution Health Check</strong></td>
+            <td><code>inspect_diagnostics</code><br><span class="small"><code>resource='health_check'</code></span></td>
+            <td>Quét tự động Active Layers, Plugin Update thiếu Filtering Attrs, Env Vars trống, Missing Dependencies, Audit bloat trước khi export/deploy.</td>
+            <td><span class="badge b-good">Read-only · Safe</span></td>
+          </tr>
+          <tr data-prio="P0">
+            <td><strong>W2-05</strong></td>
+            <td><span class="badge b-p0">P0</span></td>
+            <td><strong>MCP Prompts Library (6–8 Built-in Playbooks)</strong></td>
+            <td><code>McpServerHost</code><br><span class="small"><code>[McpServerPromptType]</code></span></td>
+            <td>Chuẩn MCP 2025–2026: cung cấp workflow mẫu chuẩn hóa ngay trên Claude/VS Code (debug plugin, pre-release audit, impact analysis, ERD, security troubleshoot).</td>
+            <td><span class="badge b-good">0 Token Schema Cost</span></td>
+          </tr>
+          <tr data-prio="P1">
+            <td><strong>W2-06</strong></td>
+            <td><span class="badge b-p1">P1</span></td>
+            <td><strong>Audit Configuration Management (Org/Table/Column)</strong></td>
+            <td><code>manage_admin</code><br><span class="small"><code>resource='audit'</code></span></td>
+            <td>Liệt kê bảng/cột đang bật Audit + bật/tắt Audit có <code>dry_run=true</code> + kiểm tra retention setting để tối ưu Dataverse Log Storage.</td>
+            <td><span class="badge b-mid">Mutation · Dry-Run</span></td>
+          </tr>
+          <tr data-prio="P1">
+            <td><strong>W2-07</strong></td>
+            <td><span class="badge b-p1">P1</span></td>
+            <td><strong>Query Export to CSV / JSON File</strong></td>
+            <td><code>query_data</code><br><span class="small"><code>export_format</code></span></td>
+            <td>Xuất kết quả FetchXML/SQL lớn ra <code>.devkit/{envId}/exports/</code> thay vì bị cắt cụt bởi context window — hỗ trợ data migration/analysis.</td>
+            <td><span class="badge b-good">Read-only · Local File</span></td>
+          </tr>
+          <tr data-prio="P1">
+            <td><strong>W2-08</strong></td>
+            <td><span class="badge b-p1">P1</span></td>
+            <td><strong>Data Record Ergonomics: <code>assign</code>, <code>set_state</code>, <code>merge</code></strong></td>
+            <td><code>manage_data</code><br><span class="small"><code>resource='record'</code></span></td>
+            <td>Validate State/Status transition từ metadata, đổi Owner User/Team an toàn, và Merge record (<code>MergeRequest</code>) có <code>dry_run=true</code> + MCP Elicitation.</td>
+            <td><span class="badge b-mid">Mutation · Elicitation</span></td>
+          </tr>
+          <tr data-prio="P1">
+            <td><strong>W2-09</strong></td>
+            <td><span class="badge b-p1">P1</span></td>
+            <td><strong>MCP Progress Notifications (<code>notifications/progress</code>)</strong></td>
+            <td><code>McpServerHost</code> &amp; Helpers</td>
+            <td>Hiển thị tiến trình live cho <code>solution export</code>, <code>publish</code>, <code>bulk delete</code>, <code>demo data</code>, <code>cross-env diff</code> theo chuẩn MCP 2026.</td>
+            <td><span class="badge b-good">Protocol · Safe</span></td>
+          </tr>
+          <tr data-prio="P1">
+            <td><strong>W2-10</strong></td>
+            <td><span class="badge b-p1">P1</span></td>
+            <td><strong>Metadata ERD &amp; Technical Spec Generator</strong></td>
+            <td><code>inspect_metadata</code><br><span class="small"><code>action='export_erd'</code></span></td>
+            <td>Sinh file Markdown kèm Mermaid ERD + bảng Columns/Keys/Formulas/Relationships cho 1 Solution hoặc nhóm bảng vào <code>.devkit/{envId}/docs/</code>.</td>
+            <td><span class="badge b-good">Read-only · Local File</span></td>
+          </tr>
+          <tr data-prio="P1">
+            <td><strong>W2-11</strong></td>
+            <td><span class="badge b-p1">P1</span></td>
+            <td><strong>Email Templates (<code>template</code>) CRUD</strong></td>
+            <td><code>manage_assets</code><br><span class="small"><code>resource='email_template'</code></span></td>
+            <td>List/Detail/Create/Update/Delete Email Templates (kèm placeholder field validation &amp; backup XML/HTML).</td>
+            <td><span class="badge b-mid">Mutation · Backup</span></td>
+          </tr>
+          <tr data-prio="P1">
+            <td><strong>W2-12</strong></td>
+            <td><span class="badge b-p1">P1</span></td>
+            <td><strong>Word / Excel Document Templates (<code>documenttemplate</code>)</strong></td>
+            <td><code>manage_assets</code><br><span class="small"><code>resource='document_template'</code></span></td>
+            <td>List/Detail/Download/Upload/Delete Document Templates (lưu file <code>.docx/.xlsx</code> ra local disk, không nhồi base64 vào JSON).</td>
+            <td><span class="badge b-mid">Mutation · File I/O</span></td>
+          </tr>
+          <tr data-prio="P2">
+            <td><strong>W2-13</strong></td>
+            <td><span class="badge b-p2">P2</span></td>
+            <td><strong>Dataverse Search Index Config</strong></td>
+            <td><code>manage_admin</code> / <code>manage_ui</code></td>
+            <td>Bật/tắt Dataverse Search ở Org + thêm/bớt bảng và Find Columns vào Quick Find View để index.</td>
+            <td><span class="badge b-mid">Mutation · Publish</span></td>
+          </tr>
+          <tr data-prio="P2">
+            <td><strong>W2-14</strong></td>
+            <td><span class="badge b-p2">P2</span></td>
+            <td><strong>Mobile Offline Profiles (<code>mobileofflineprofile</code>)</strong></td>
+            <td><code>manage_ui</code><br><span class="small"><code>resource='offline_profile'</code></span></td>
+            <td>Inspect &amp; quản lý bảng/FetchXML filter trong Mobile Offline Profiles (xu hướng Offline-First MDA 2025–2026).</td>
+            <td><span class="badge b-mid">Mutation · Complex</span></td>
+          </tr>
+          <tr data-prio="P2">
+            <td><strong>W2-15</strong></td>
+            <td><span class="badge b-p2">P2</span></td>
+            <td><strong>SLA &amp; Duplicate Detection Rules (Read-Only Inspect)</strong></td>
+            <td><code>inspect_automation</code></td>
+            <td>Đọc cấu hình <code>sla</code>/<code>slaitem</code> và <code>duplicaterule</code> để AI hiểu đầy đủ logic nền của bảng khi debug.</td>
+            <td><span class="badge b-good">Read-only · Safe</span></td>
+          </tr>
+          <tr data-prio="P2">
+            <td><strong>W2-16</strong></td>
+            <td><span class="badge b-p2">P2</span></td>
+            <td><strong>Access Team Templates (<code>teamtemplate</code>) Management</strong></td>
+            <td><code>manage_admin</code><br><span class="small"><code>resource='access_team'</code></span></td>
+            <td>List/Detail/Create/Delete Access Team Templates &amp; kiểm tra quyền chia sẻ tự động trên Subgrid.</td>
+            <td><span class="badge b-mid">Mutation · Niche</span></td>
+          </tr>
+          <tr data-prio="P2">
+            <td><strong>W2-17</strong></td>
+            <td><span class="badge b-p2">P2</span></td>
+            <td><strong>Virtual / Elastic Tables &amp; AI Prompt Column Metadata</strong></td>
+            <td><code>inspect_metadata</code><br><span class="small"><code>resource='tables'</code></span></td>
+            <td>Bổ sung thông tin <code>tableType</code> (Standard/Virtual/Elastic), <code>dataSourceId</code>, và metadata cột AI Prompt khi inspect bảng.</td>
+            <td><span class="badge b-good">Read-only · Small</span></td>
+          </tr>
+          <tr data-prio="P2">
+            <td><strong>W2-18</strong></td>
+            <td><span class="badge b-p2">P2</span></td>
+            <td><strong>Wave 1 Polish &amp; Description Cleanup</strong></td>
+            <td><code>ManageUiTool.cs</code> + Docs</td>
+            <td>Dọn chữ cũ <code>0 system dashboard</code> trong <code>[Description]</code> của <code>ManageUiTool</code>, kiểm tra ngân sách token RO schema &amp; chạy full 5-suite coverage.</td>
+            <td><span class="badge b-good">Low Effort · Safe</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SECTION 5 -->
+    <section id="sec-workunits">
+      <h2>5. 7 Work Units đã Chốt Scope Wave 2 (<code>WU2-01</code> → <code>WU2-07</code>)</h2>
+      <p>Sau phiên <code>/grill-me</code> với aPhuoc, Wave 2 được khóa gọn còn đúng <strong>7 Work Units chia 2 Đợt</strong> (giữ nguyên 14 Router Tools). Chi tiết contract &amp; file target nằm trong <a href="./Mcp.MdaCoverage.Plan2.md">Mcp.MdaCoverage.Plan2.md</a>.</p>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU2-01 · Column &amp; Table Impact Analysis ("Where-Used" Blast Radius)</span>
+          <span class="badge b-good">Đợt 1 · P0 · DONE ✅</span>
+        </div>
+        <div class="wu-meta">Router: <code>inspect_metadata(resource='impact')</code> · Read-only · Nối trực tiếp <code>formulaDependencies</code></div>
+        <p>Quét 1 bảng hoặc 1 cột trên toàn môi trường: Forms (cells + JS handlers), Views (layout + FetchXML filters), Charts, Calculated/Rollup/Power Fx Formulas, Plugin Steps (Filtering Attributes), Business Rules/Workflows, Relationships, Alternate Keys và SDK Dependencies. Trả về cả JSON có cấu trúc lẫn tóm tắt mức độ rủi ro.</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU2-02 · Cross-Environment Diff Engine (DEV vs UAT/PROD)</span>
+          <span class="badge b-good">Đợt 1 · P0 · DONE ✅</span>
+        </div>
+        <div class="wu-meta">Router: <code>inspect_metadata(resource='env_diff')</code> · Tận dụng <code>IMcpConnectionResolver</code> multi-env</div>
+        <p>So sánh 2 môi trường trong <code>.env</code> (<code>env</code> vs <code>compare_env</code>) theo 4 chế độ: <code>solution</code> (missing/extra components, version, active layers), <code>table</code> (columns, choices, relationships, keys), <code>env_vars</code> (missing/different current values), và <code>roles</code> (privilege diff).</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU2-03 · Effective User Privileges &amp; Security Role Diff</span>
+          <span class="badge b-good">Đợt 1 · P0 · DONE ✅</span>
+        </div>
+        <div class="wu-meta">Router: <code>manage_admin(resource='role')</code> · Actions: <code>effective_privileges</code>, <code>compare</code></div>
+        <p>Giải bài toán debug bảo mật kinh điển: hợp nhất quyền thực tế (Max Depth) của 1 User từ Direct Roles + Owner/Access Teams + BU, và so sánh chênh lệch quyền giữa 2 Security Roles bất kỳ (có thể lọc theo <code>entity_name</code>).</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU2-04 · Pre-Release Health Check &amp; Solution Readiness Audit</span>
+          <span class="badge b-good">Đợt 1 · P0 · DONE ✅</span>
+        </div>
+        <div class="wu-meta">Router: <code>inspect_diagnostics(resource='health_check')</code> · Read-only</div>
+        <p>Chạy bộ rule kiểm tra nhanh cho 1 Solution hoặc toàn Org: Active Unmanaged Layers, Plugin <code>Update</code> không có Filtering Attributes (gợi ý kèm <code>formulaDependencies</code>), Env Vars thiếu giá trị, Missing Dependencies, và thống kê Audit-enabled tables/columns.</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU2-05 · MCP 2026 Protocol UX: Built-in Prompts (<code>--prompts</code>) &amp; Progress Notifications</span>
+          <span class="badge b-p1">Đợt 2 · P1 · LOCKED</span>
+        </div>
+        <div class="wu-meta">Layer: <code>McpServerHost</code> (<code>.WithPromptsFromAssembly()</code>) + CLI <code>devkit mcp --prompts</code> + Progress Helper</div>
+        <p>Thêm 6 MCP Prompts chuẩn (<code>impact_analysis</code>, <code>debug_plugin_error</code>, <code>pre_release_audit</code>, <code>security_troubleshoot</code>, <code>entity_erd</code>, <code>scaffold_mda_module</code>), flag CLI <code>devkit mcp --prompts</code>, và hỗ trợ <code>notifications/progress</code> cho các thao tác chạy lâu (0 tốn token tool schema).</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU2-06 · Audit Configuration Management (Org / Table / Column)</span>
+          <span class="badge b-p1">Đợt 2 · P1 · LOCKED</span>
+        </div>
+        <div class="wu-meta">Router: <code>manage_admin(resource='audit')</code> · Actions: <code>status|set_org|set_table|set_column</code></div>
+        <p>Liệt kê các bảng/cột đang bật Audit và bật/tắt Audit ở mức Org, Table, hoặc Column. Mặc định <code>dry_run=true</code>; <strong>bắt buộc MCP Elicitation</strong> khi <code>dry_run=false</code> và thực hiện <strong>TẮT Audit</strong>.</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU2-07 · Validated State/Status Transition (<code>set_state</code>) &amp; Wave 1 Polish</span>
+          <span class="badge b-p1">Đợt 2 · P1 · LOCKED</span>
+        </div>
+        <div class="wu-meta">Router: <code>manage_data(resource='record', action='set_state')</code> + dọn mô tả cũ trên <code>ManageUiTool.cs</code></div>
+        <p>Đọc <code>StateAttributeMetadata</code> / <code>StatusAttributeMetadata</code> + <code>EnforceStateTransitions</code> / <code>TransitionData</code>; cho phép truyền Label hoặc int; validate chuyển trạng thái hợp lệ từ trạng thái hiện tại trước khi update (báo rõ danh sách allowed transitions khi sai). Kèm dọn chữ cũ <code>0 system dashboard</code> trên <code>ManageUiTool.cs</code>.</p>
+      </div>
+    </section>
+
+    <!-- SECTION 6 -->
+    <section id="sec-backlog">
+      <h2>6. Backlog / Future Review (Wave 3 Candidates — Để aPhuoc Review &amp; Làm Sau)</h2>
+      <p>Các hạng mục ngoài scope Wave 2 được gom riêng tại đây để aPhuoc dễ dàng đánh giá và chọn lọc ở các đợt sau:</p>
+      <ul>
+        <li><strong>Metadata ERD &amp; Technical Spec Export:</strong> <code>inspect_metadata(resource='erd')</code> xuất <code>.md</code> kèm Mermaid ERD vào <code>.devkit/{envId}/docs/</code>.</li>
+        <li><strong>Data Record <code>assign</code> &amp; <code>merge</code>:</strong> Đổi Owner User/Team và <code>MergeRequest</code> có MCP Elicitation.</li>
+        <li><strong>Query Export CSV / JSON Local File:</strong> Xuất kết quả FetchXML/SQL lớn ra <code>.devkit/{envId}/exports/</code>.</li>
+        <li><strong>Email Templates (<code>template</code>) &amp; Word/Excel Document Templates (<code>documenttemplate</code>):</strong> Quản lý trên <code>manage_assets</code>.</li>
+        <li><strong>SLA &amp; Duplicate Detection Rules (Read-Only Inspect):</strong> Đọc <code>sla</code>/<code>slaitem</code> và <code>duplicaterule</code> trên <code>inspect_automation</code>.</li>
+        <li><strong>Virtual / Elastic Tables &amp; AI Prompt Column Metadata:</strong> Hiển thị chi tiết trên <code>inspect_metadata(tables)</code>.</li>
+        <li><strong>Dataverse Search Index Config, Mobile Offline Profiles &amp; Access Team Templates:</strong> Các mở rộng quản trị chuyên biệt.</li>
+      </ul>
+    </section>
+
+    <!-- SECTION 7 -->
+    <section id="sec-decisions">
+      <h2>7. Các Quyết định ĐÃ CHỐT qua <code>/grill-me</code> (Ready to Implement)</h2>
+      <div class="decision-box">
+        <ol>
+          <li><strong>Đợt 1 (P0 · Read-Only):</strong> Chốt làm trọn cả 4 Work Units: <code>WU2-01</code> (Impact/Where-Used), <code>WU2-02</code> (Cross-Env Diff), <code>WU2-03</code> (Effective Privileges &amp; Role Diff), <code>WU2-04</code> (Pre-Release Health Check).</li>
+          <li><strong>Đợt 2 (P1 · UX &amp; Productivity):</strong> Chốt 3 Work Units tinh gọn: <code>WU2-05</code> (6 MCP Prompts + CLI <code>devkit mcp --prompts</code> + Progress Notifications), <code>WU2-06</code> (chỉ Audit Config Management), <code>WU2-07</code> (chỉ <code>set_state</code> có validate State/Status &amp; <code>TransitionData</code> + Wave 1 Polish).</li>
+          <li><strong>Chính sách Safety &amp; Elicitation:</strong> <code>audit</code> dùng <code>dry_run=true</code> mặc định + bắt buộc <strong>MCP Elicitation khi TẮT Audit</strong>; <code>set_state</code> tôn trọng server <code>--dry-run</code> và hỗ trợ payload <code>dry_run</code> preview.</li>
+          <li><strong>Backlog riêng biệt:</strong> Toàn bộ các mục P2 &amp; phần tách ra từ Đợt 2 được lưu riêng tại Mục 6 để aPhuoc review sau.</li>
+          <li><strong>Nhánh Git:</strong> Tiếp tục làm Wave 2 ngay trên nhánh hiện tại <code>enhane-mcp-tools</code> (giữ nguyên 14 Router Tools &amp; ngân sách RO schema &lt; 17,000 chars).</li>
+        </ol>
+      </div>
+      <p class="small">Xem kế hoạch triển khai kỹ thuật chi tiết từng Work Unit tại: <a href="./Mcp.MdaCoverage.Plan2.md">Mcp.MdaCoverage.Plan2.md</a>.</p>
+    </section>
+  </main>
+</div>
+
+<script>
+function filterRows(prio, btn) {
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('#wave2-table tbody tr').forEach(row => {
+    row.style.display = (prio === 'all' || row.dataset.prio === prio) ? '' : 'none';
+  });
+}
+</script>
+</body>
+</html>
