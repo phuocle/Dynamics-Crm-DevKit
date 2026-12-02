@@ -302,7 +302,7 @@ tr:nth-child(even) td { background: #fbfdfe; }
     <span>Ngày tổng hợp: 02/12/2026</span>
     <span>Nhánh nền tảng: <code>enhane-mcp-tools</code> (HEAD <code>1cc429f78</code>)</span>
     <span>Baseline: 14 Router Tools · 86.4% MDA / 91.0% API Surface</span>
-    <span>Trạng thái Wave 2: <strong>ĐỢT 1 DONE ✅ (4/7 WU · 7,567 Tests PASS) · ĐỢT 2 PENDING</strong></span>
+    <span>Trạng thái Wave 2: <strong>HOÀN TẤT 100% (7/7 WU · ĐỢT 1 + ĐỢT 2 DONE ✅)</strong></span>
   </div>
 </header>
 
@@ -669,7 +669,7 @@ tr:nth-child(even) td { background: #fbfdfe; }
       <div class="wu-card">
         <div class="wu-header">
           <span class="wu-title">WU2-05 · MCP 2026 Protocol UX: Built-in Prompts (<code>--prompts</code>) &amp; Progress Notifications</span>
-          <span class="badge b-p1">Đợt 2 · P1 · LOCKED</span>
+          <span class="badge b-good">Đợt 2 · P1 · DONE ✅</span>
         </div>
         <div class="wu-meta">Layer: <code>McpServerHost</code> (<code>.WithPromptsFromAssembly()</code>) + CLI <code>devkit mcp --prompts</code> + Progress Helper</div>
         <p>Thêm 6 MCP Prompts chuẩn (<code>impact_analysis</code>, <code>debug_plugin_error</code>, <code>pre_release_audit</code>, <code>security_troubleshoot</code>, <code>entity_erd</code>, <code>scaffold_mda_module</code>), flag CLI <code>devkit mcp --prompts</code>, và hỗ trợ <code>notifications/progress</code> cho các thao tác chạy lâu (0 tốn token tool schema).</p>
@@ -678,7 +678,7 @@ tr:nth-child(even) td { background: #fbfdfe; }
       <div class="wu-card">
         <div class="wu-header">
           <span class="wu-title">WU2-06 · Audit Configuration Management (Org / Table / Column)</span>
-          <span class="badge b-p1">Đợt 2 · P1 · LOCKED</span>
+          <span class="badge b-good">Đợt 2 · P1 · DONE ✅</span>
         </div>
         <div class="wu-meta">Router: <code>manage_admin(resource='audit')</code> · Actions: <code>status|set_org|set_table|set_column</code></div>
         <p>Liệt kê các bảng/cột đang bật Audit và bật/tắt Audit ở mức Org, Table, hoặc Column. Mặc định <code>dry_run=true</code>; <strong>bắt buộc MCP Elicitation</strong> khi <code>dry_run=false</code> và thực hiện <strong>TẮT Audit</strong>.</p>
@@ -687,7 +687,7 @@ tr:nth-child(even) td { background: #fbfdfe; }
       <div class="wu-card">
         <div class="wu-header">
           <span class="wu-title">WU2-07 · Validated State/Status Transition (<code>set_state</code>) &amp; Wave 1 Polish</span>
-          <span class="badge b-p1">Đợt 2 · P1 · LOCKED</span>
+          <span class="badge b-good">Đợt 2 · P1 · DONE ✅</span>
         </div>
         <div class="wu-meta">Router: <code>manage_data(resource='record', action='set_state')</code> + dọn mô tả cũ trên <code>ManageUiTool.cs</code></div>
         <p>Đọc <code>StateAttributeMetadata</code> / <code>StatusAttributeMetadata</code> + <code>EnforceStateTransitions</code> / <code>TransitionData</code>; cho phép truyền Label hoặc int; validate chuyển trạng thái hợp lệ từ trạng thái hiện tại trước khi update (báo rõ danh sách allowed transitions khi sai). Kèm dọn chữ cũ <code>0 system dashboard</code> trên <code>ManageUiTool.cs</code>.</p>

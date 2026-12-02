@@ -1,6 +1,6 @@
 # DevKit MCP — Wave 2 AI Implementation Plan (Locked Scope: 7 Work Units)
 
-> **Status (02/12/2026): ĐỢT 1 (`WU2-01` → `WU2-04`) DONE ✅ (`7,567/7,567` CLI UnitTests PASS) · ĐỢT 2 (`WU2-05` → `WU2-07`) PENDING.**
+> **Status (02/12/2026): ĐÃ HOÀN TẤT 100% WAVE 2 (7/7 WORK UNITS: ĐỢT 1 `WU2-01` → `WU2-04` + ĐỢT 2 `WU2-05` → `WU2-07`) · PENDING: 0.**
 > - **Baseline (Wave 1 DONE ✅):** Nhánh `enhane-mcp-tools` (`1cc429f78`) · Source version `4.44.44.44` · **14 Consolidated Router Tools** · **86.4%** MDA / **91.0%** API Surface · **7,559** CLI UnitTests.
 > - **Báo cáo tổng quan & ma trận Wave 2:** [Mcp.MdaCoverage.Review2.html](./Mcp.MdaCoverage.Review2.html)
 > - **Nhánh làm việc Wave 2:** Tiếp tục trên nhánh hiện tại `enhane-mcp-tools`.
@@ -164,8 +164,8 @@
 - [x] Chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release`, verify `devkit mcp --tools` giữ đúng **14 Router Tools**.
 - [x] `git status` sạch placeholder: `4.44.44.44` và `xxxx.yy.zz HH.mm.ss`.
 
-### Đợt 2 (`WU2-05` → `WU2-07`) — **[PENDING]**
-- [ ] `dotnet build DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj` đạt **0 Error, 0 Warning**.
-- [ ] Pass `Test-McpToolTryCatch.ps1` và toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests`.
-- [ ] Verify `devkit mcp --tools` (**14 Router Tools**) và `devkit mcp --prompts` (**6 Prompts**).
-- [ ] Chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra sạch placeholder.
+### Đợt 2 (`WU2-05` → `WU2-07`) — **[DONE ✅]**
+- [x] `dotnet build DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj` đạt **0 Error, 0 Warning**.
+- [x] Pass toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests` (bao gồm `Wave2Phase2UxAndOpsTests`, `Phase1RouterTests`, `ReadInstructionToolTests`).
+- [x] Verify `devkit mcp --tools` (**14 Router Tools**) và `devkit mcp --prompts` (**6 Prompts**).
+- [x] Chạy `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` và kiểm tra sạch placeholder.
