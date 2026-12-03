@@ -406,8 +406,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             if (GetOptionalBool(op, "show_navigation_items") is { } showNav)
             {
-                root.SetAttributeValue("shownavigationitems", showNav ? "true" : "false");
-                changed.Add($"shownavigationitems={showNav}");
+                root.Attribute("shownavigationitems")?.Remove();
+                root.SetAttributeValue("shownavigationbar", showNav ? "true" : "false");
+                changed.Add($"shownavigationbar={showNav}");
             }
 
             if (op.TryGetProperty("max_width", out var maxWidthProp))
@@ -415,14 +416,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 if (maxWidthProp.ValueKind == JsonValueKind.Null || (maxWidthProp.ValueKind == JsonValueKind.Number && maxWidthProp.TryGetInt32(out var mw0) && mw0 == 0))
                 {
                     root.Attribute("maxwidth")?.Remove();
-                    changed.Add("maxwidth=(cleared)");
+                    root.Attribute("maxWidth")?.Remove();
+                    changed.Add("maxWidth=(cleared)");
                 }
                 else if (maxWidthProp.ValueKind == JsonValueKind.Number && maxWidthProp.TryGetInt32(out var maxWidth))
                 {
                     if (maxWidth < 320 || maxWidth > 4000)
                         throw new InvalidOperationException("max_width must be 0 (clear) or between 320 and 4000.");
-                    root.SetAttributeValue("maxwidth", maxWidth);
-                    changed.Add($"maxwidth={maxWidth}");
+                    root.Attribute("maxwidth")?.Remove();
+                    root.SetAttributeValue("maxWidth", maxWidth);
+                    changed.Add($"maxWidth={maxWidth}");
                 }
                 else
                 {

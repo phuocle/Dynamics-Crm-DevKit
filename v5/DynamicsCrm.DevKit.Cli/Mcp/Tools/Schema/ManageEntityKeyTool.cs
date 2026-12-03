@@ -78,7 +78,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             var response = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
             {
                 LogicalName = entityLogical,
-                EntityFilters = EntityFilters.Entity
+                EntityFilters = EntityFilters.All,
+                RetrieveAsIfPublished = true
             });
             var keys = (response.EntityMetadata?.Keys ?? Array.Empty<EntityKeyMetadata>())
                 .OrderBy(k => k.LogicalName, StringComparer.OrdinalIgnoreCase)
@@ -106,7 +107,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             var response = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
             {
                 LogicalName = entityLogical,
-                EntityFilters = EntityFilters.Entity
+                EntityFilters = EntityFilters.All,
+                RetrieveAsIfPublished = true
             });
             var match = (response.EntityMetadata?.Keys ?? Array.Empty<EntityKeyMetadata>())
                 .FirstOrDefault(k =>
@@ -270,7 +272,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             var entityResponse = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
             {
                 LogicalName = entityLogical,
-                EntityFilters = EntityFilters.Entity
+                EntityFilters = EntityFilters.All,
+                RetrieveAsIfPublished = true
             });
             var match = (entityResponse.EntityMetadata?.Keys ?? Array.Empty<EntityKeyMetadata>())
                 .FirstOrDefault(k => string.Equals(k.LogicalName, selector, StringComparison.OrdinalIgnoreCase));

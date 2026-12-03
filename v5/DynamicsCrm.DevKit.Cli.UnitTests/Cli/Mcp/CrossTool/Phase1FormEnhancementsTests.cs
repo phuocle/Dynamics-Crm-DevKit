@@ -126,11 +126,12 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             ops.ApplyFormProperties(doc, op, "update");
             Assert.AreEqual("HighWithControls", doc.Root!.Attribute("headerdensity")?.Value);
             Assert.AreEqual("true", doc.Root.Attribute("showImage")?.Value);
-            Assert.AreEqual("false", doc.Root.Attribute("shownavigationitems")?.Value);
-            Assert.AreEqual("1600", doc.Root.Attribute("maxwidth")?.Value);
+            Assert.AreEqual("false", doc.Root.Attribute("shownavigationbar")?.Value);
+            Assert.AreEqual("1600", doc.Root.Attribute("maxWidth")?.Value);
 
             // Clearing max_width with 0
             ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","max_width":0}"""), "update");
+            Assert.IsNull(doc.Root.Attribute("maxWidth"));
             Assert.IsNull(doc.Root.Attribute("maxwidth"));
 
             // Invalid header_density throws

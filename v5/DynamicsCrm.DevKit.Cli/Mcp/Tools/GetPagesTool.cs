@@ -25,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var limit = Math.Clamp(maxRecords, 1, 500);
                 var query = new QueryExpression("canvasapp")
                 {
-                    ColumnSet = new ColumnSet("canvasappid", "name", "displayname", "canvasapptype", "ismanaged", "modifiedon", "description"),
+                    ColumnSet = new ColumnSet("canvasappid", "name", "displayname", "canvasapptype", "ismanaged", "lastmodifiedtime", "description"),
                     TopCount = limit
                 };
                 query.AddOrder("displayname", OrderType.Ascending);
@@ -83,7 +83,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         },
                         isManaged = e.GetAttributeValue<bool?>("ismanaged") ?? false,
                         description = e.GetAttributeValue<string>("description"),
-                        modifiedOn = e.GetAttributeValue<DateTime?>("modifiedon")
+                        modifiedOn = e.GetAttributeValue<DateTime?>("lastmodifiedtime")
                     };
                 }).ToList();
 
