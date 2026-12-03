@@ -27,12 +27,10 @@ public sealed class FormSetStateTests
         """;
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task PreviewsStateWithNoUpdateOrPublish(bool serverDryRun)
+    public async Task PreviewsStateWithNoUpdateOrPublish()
     {
-        using var probe = new Probe(serverDryRun);
-        var result = Output(await probe.Apply(" INACTIVE ", serverDryRun ? false : null), "not_executed");
+        using var probe = new Probe(serverDryRun: true);
+        var result = Output(await probe.Apply(" INACTIVE ", null), "not_executed");
         Assert.AreEqual(probe.FormId, result.GetProperty("formId").GetGuid());
         Assert.AreEqual("active", result.GetProperty("previousState").GetString());
         Assert.AreEqual("inactive", result.GetProperty("requestedState").GetString());
@@ -133,8 +131,8 @@ public sealed class FormSetStateTests
             (probe.FormId.ToString(), "{}", "payload.state"),
             (probe.FormId.ToString(), """{"state":1}""", "payload.state"),
             (probe.FormId.ToString(), """{"state":"disabled"}""", "payload.state"),
-            (probe.FormId.ToString(), """{"state":"active","dry_run":"false"}""", "JSON Boolean"),
-            (probe.FormId.ToString(), """{"state":"active","dry_run":null}""", "JSON Boolean")
+            (probe.FormId.ToString(), """{"state":"active","dry_run":"false"}""", "Unknown option/payload key"),
+            (probe.FormId.ToString(), """{"state":"active","dry_run":null}""", "Unknown option/payload key")
         };
         foreach (var (id, json, message) in badInputs)
         {
@@ -236,8 +234,6 @@ public sealed class FormSetStateTests
         public Task<CallToolResult> Apply(string state, bool? dryRun)
         {
             var payload = new JsonObject { ["state"] = state };
-            if (dryRun.HasValue)
-                payload["dry_run"] = dryRun.Value;
             return Tool.InvokeAsync(resource: "form", action: "set_state", id: FormId.ToString("D"), payload: payload);
         }
 

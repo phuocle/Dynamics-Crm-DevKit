@@ -689,13 +689,14 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     [DataRow(2, "Main")]
     [DataRow(6, "QuickView")]
     [DataRow(11, "Card")]
-    public async Task Create_NewFormTypesDefaultToPreviewThenCreateAndPublish(int formType, string typeName)
+    public async Task Create_NewFormTypesServerDryRunThenCreateAndPublish(int formType, string typeName)
     {
         SeedDashboardSolution();
         SeedForm("New Form", type: 7);
+        var dryTool = NewUiTool(dryRun: true);
         var tool = NewUiTool();
         var payload = new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml };
-        var preview = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account",
+        var preview = await dryTool.InvokeAsync(resource: "form", action: "create", entity_name: "account",
             name: " New Form ", solution_name: "Dashboard Solution", payload: payload);
         Assert.IsFalse(preview.IsError == true, Text(preview));
         Assert.AreEqual("not_executed", Structured(preview).GetProperty("status").GetString());
@@ -704,7 +705,6 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         Assert.IsEmpty(_service.PublishRequests);
         Assert.IsEmpty(_service.SolutionRequests);
 
-        payload["dry_run"] = false;
         var result = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "Account",
             name: " New Form ", solution_name: "Dashboard Solution", payload: payload);
         Assert.IsFalse(result.IsError == true, Text(result));
@@ -725,15 +725,15 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
-    [DataRow(7, true, false)]
-    [DataRow(2, false, true)]
-    [DataRow(6, false, true)]
-    [DataRow(11, false, true)]
-    public async Task Create_PayloadAndServerDryRunPreventAllWrites(int formType, bool payloadDryRun, bool serverDryRun)
+    [DataRow(7)]
+    [DataRow(2)]
+    [DataRow(6)]
+    [DataRow(11)]
+    public async Task Create_ServerDryRunPreventsAllWrites(int formType)
     {
-        var result = await NewUiTool(serverDryRun).InvokeAsync(resource: "form", action: "create",
+        var result = await NewUiTool(dryRun: true).InvokeAsync(resource: "form", action: "create",
             entity_name: "account", name: "Test Form",
-            payload: new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml, ["dry_run"] = payloadDryRun });
+            payload: new JsonObject { ["form_type"] = formType, ["formxml"] = ValidFormXml });
         Assert.IsFalse(result.IsError == true, Text(result));
         Assert.AreEqual("not_executed", Structured(result).GetProperty("status").GetString());
         Assert.AreEqual(0, _service.Creates);
@@ -749,7 +749,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         _service.HideCreatedFormsFromPublishedLookup = true;
         _service.FailPublish = failPublish;
         var tool = NewUiTool();
-        var payload = new JsonObject { ["form_type"] = 6, ["formxml"] = ValidFormXml, ["dry_run"] = false };
+        var payload = new JsonObject { ["form_type"] = 6, ["formxml"] = ValidFormXml };
         var first = await tool.InvokeAsync(resource: "form", action: "create", entity_name: "account", name: "Retry Form", payload: payload);
         Assert.IsTrue(first.IsError == true);
         Assert.AreEqual(status, Structured(first).GetProperty("status").GetString());

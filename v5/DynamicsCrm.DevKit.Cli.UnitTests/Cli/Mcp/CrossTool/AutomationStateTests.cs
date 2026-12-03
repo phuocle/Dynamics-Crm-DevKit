@@ -57,13 +57,10 @@ public sealed class AutomationStateTests
     }
 
     [TestMethod]
-    [DataRow(false, null)]
-    [DataRow(false, true)]
-    [DataRow(true, false)]
-    public async Task DryRunShowsStateAndStatusWithoutWrites(bool serverDryRun, bool? dryRun)
+    public async Task ServerDryRunShowsStateAndStatusWithoutWrites()
     {
-        using var probe = new Probe(serverDryRun) { State = 1, Status = 2 };
-        var preview = Result(await probe.Call(" FLOW ", " DEACTIVATE ", dryRun), "not_executed");
+        using var probe = new Probe(dryRun: true) { State = 1, Status = 2 };
+        var preview = Result(await probe.Call(" FLOW ", " DEACTIVATE "), "not_executed");
         Assert.AreEqual("draft", preview.GetProperty("requestedState").GetString());
         Assert.AreEqual(1, preview.GetProperty("requestedStatusCode").GetInt32());
         Assert.AreEqual("active", preview.GetProperty("currentState").GetString());
@@ -101,9 +98,10 @@ public sealed class AutomationStateTests
     [TestMethod]
     public async Task MissingVersionBlocksLiveWriteAndAllowsPreview()
     {
+        using var dryProbe = new Probe(dryRun: true) { RowVersion = null };
+        Result(await dryProbe.Call("flow", "activate"), "not_executed");
         using var probe = new Probe { RowVersion = null };
-        Result(await probe.Call("flow", "activate", null), "not_executed");
-        Result(await probe.Call("flow", "activate", false), "row_version_missing", true);
+        Result(await probe.Call("flow", "activate"), "row_version_missing", true);
         Assert.HasCount(0, probe.Writes);
     }
 
@@ -225,9 +223,8 @@ public sealed class AutomationStateTests
             };
         }
 
-        internal Task<CallToolResult> Call(string resource, string action, bool? dryRun) =>
-            _tool.InvokeAsync(resource: resource, action: action, id: Id.ToString("D"),
-                payload: dryRun.HasValue ? new JsonObject { ["dry_run"] = dryRun.Value } : null);
+        internal Task<CallToolResult> Call(string resource, string action, bool? dryRun = null) =>
+            _tool.InvokeAsync(resource: resource, action: action, id: Id.ToString("D"));
 
         public void Dispose() => _fake.Dispose();
     }

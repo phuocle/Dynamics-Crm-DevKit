@@ -33,12 +33,10 @@ public sealed class FormDeleteTests
         """;
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task DefaultsToDryRunAndHonorsServerDryRun(bool serverDryRun)
+    public async Task HonorsServerDryRun()
     {
-        using var probe = new Probe(serverDryRun);
-        var result = Output(await probe.Invoke(serverDryRun ? new JsonObject { ["dry_run"] = false } : null), "not_executed");
+        using var probe = new Probe(dryRun: true);
+        var result = Output(await probe.Invoke(null), "not_executed");
         Assert.AreEqual(probe.FormId, result.GetProperty("formId").GetGuid());
         Assert.AreEqual(Table, result.GetProperty("entity").GetString());
         Assert.AreEqual(60, result.GetProperty("dependencyCheck").GetProperty("componentType").GetInt32());

@@ -60,12 +60,10 @@ public sealed class OrganizationSettingsTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task DefaultPreviewAndServerDryRunShowBothValuesWithoutWriting(bool serverDryRun)
+    public async Task ServerDryRunShowsBothValuesWithoutWriting()
     {
-        using var probe = new Probe(serverDryRun);
-        var output = Result(await probe.Set("is_audit_enabled", "true", serverDryRun ? false : null), "not_executed");
+        using var probe = new Probe(true);
+        var output = Result(await probe.Set("is_audit_enabled", "true", null), "not_executed");
         Assert.IsFalse(output.GetProperty("previousValue").GetBoolean());
         Assert.IsTrue(output.GetProperty("requestedValue").GetBoolean());
         Assert.IsFalse(output.GetProperty("currentValue").GetBoolean());
@@ -282,8 +280,6 @@ public sealed class OrganizationSettingsTests
         public Task<CallToolResult> Set(string name, string value, bool? dryRun)
         {
             var payload = new JsonObject { ["value"] = JsonNode.Parse(value) };
-            if (dryRun.HasValue)
-                payload["dry_run"] = dryRun.Value;
             return Tool.InvokeAsync(resource: "org_setting", action: "set", target: name, payload: payload);
         }
 

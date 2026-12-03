@@ -26,15 +26,15 @@ public sealed class FieldSecurityMembershipTests
     [DataRow("team")]
     public async Task PreviewAssignUnassignAndIdempotentCallsUseExactRelationship(string type)
     {
-        using var probe = new Probe(type);
-        var preview = Result(await probe.Call(true), "not_executed");
+        using var dryProbe = new Probe(type, serverDryRun: true);
+        var preview = Result(await dryProbe.Call(true), "not_executed");
         Assert.IsFalse(preview.GetProperty("previousAssigned").GetBoolean());
         Assert.IsTrue(preview.GetProperty("requestedAssigned").GetBoolean());
         Assert.IsFalse(preview.GetProperty("currentAssigned").GetBoolean());
-        Assert.HasCount(0, probe.Writes);
+        Assert.HasCount(0, dryProbe.Writes);
+        using var probe = new Probe(type);
         Result(await probe.Call(true, live: true), "updated");
         Result(await probe.Call(true, live: true), "no_changes");
-        Result(await probe.Call(false), "not_executed");
         var off = Result(await probe.Call(false, live: true), "updated");
         Assert.IsTrue(off.GetProperty("previousAssigned").GetBoolean());
         Assert.IsFalse(off.GetProperty("currentAssigned").GetBoolean());
@@ -186,8 +186,7 @@ public sealed class FieldSecurityMembershipTests
         }
         internal Task<CallToolResult> Call(bool assign, bool live = false) =>
             _tool.InvokeAsync(resource: "field_security", action: assign ? "assign" : "unassign", target: ProfileId.ToString(),
-                payload: live ? new JsonObject { [_type == "team" ? "team_id" : "user_id"] = PrincipalId.ToString(), ["dry_run"] = false }
-                    : new JsonObject { [_type == "team" ? "team_id" : "user_id"] = PrincipalId.ToString() });
+                payload: new JsonObject { [_type == "team" ? "team_id" : "user_id"] = PrincipalId.ToString() });
         public void Dispose() => _fake.Dispose();
     }
     private sealed class Resolver(ConnectionBundle connection) : IMcpConnectionResolver

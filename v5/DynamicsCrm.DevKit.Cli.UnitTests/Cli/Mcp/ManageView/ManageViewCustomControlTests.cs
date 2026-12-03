@@ -56,7 +56,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
             var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
 
             // 1. Dry-run bind
-            var dryRes = await tool.InvokeAsync(
+            var dryTool = new ManageUiTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
+            var dryRes = await dryTool.InvokeAsync(
                 resource: "view",
                 action: "bind_control",
                 id: viewId.ToString("D"),
@@ -70,8 +71,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                         ["target_entity"] = "contact",
                         ["view_id"] = nestedViewId.ToString("D"),
                         ["relationship_name"] = "contact_customer_accounts"
-                    },
-                    ["dry_run"] = true
+                    }
                 });
             Assert.IsFalse(dryRes.IsError == true);
             Assert.AreEqual(SampleLayoutXml, currentLayout); // untouched on dry-run

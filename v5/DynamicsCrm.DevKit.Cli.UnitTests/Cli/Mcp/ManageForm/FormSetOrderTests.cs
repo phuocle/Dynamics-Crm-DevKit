@@ -42,14 +42,10 @@ public sealed class FormSetOrderTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task PreviewsRequestedPositionsWithoutWritesOrBackups(bool serverDryRun)
+    public async Task PreviewsRequestedPositionsWithoutWritesOrBackups()
     {
-        using var probe = new Probe(serverDryRun);
+        using var probe = new Probe(dryRun: true);
         var payload = new JsonObject { ["form_ids"] = new JsonArray(probe.Second.ToString(), probe.First.ToString()) };
-        if (serverDryRun)
-            payload["dry_run"] = false;
         var output = Output(await probe.Tool.InvokeAsync(resource: "form", action: "set_order", entity_name: Table, payload: payload),
             "not_executed");
         CollectionAssert.AreEqual(new[] { probe.First, probe.Second }, Ids(output.GetProperty("currentOrder")));
@@ -69,12 +65,12 @@ public sealed class FormSetOrderTests
         using var probe = new Probe();
         var invalid = new (string Json, string Message)[]
         {
-            ("""{"dry_run":false}""", "form_ids is required"),
+            ("""{"dry_run":false}""", "Unknown option/payload key"),
             ("""{"form_ids":null}""", "non-empty ordered array"),
             ("""{"form_ids":[]}""", "non-empty ordered array"),
             ("""{"form_ids":[42]}""", "distinct non-empty"),
             ($$"""{"form_ids":["{{probe.First}}","{{probe.First:B}}"]}""", "distinct non-empty"),
-            ("""{"dry_run":"false"}""", "JSON Boolean")
+            ("""{"dry_run":"false"}""", "Unknown option/payload key")
         };
         foreach (var (json, message) in invalid)
         {

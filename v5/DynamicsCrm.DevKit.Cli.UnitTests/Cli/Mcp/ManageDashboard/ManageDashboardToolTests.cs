@@ -142,8 +142,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             Assert.IsFalse(defRes.IsError == true);
             Assert.IsTrue(updatedEntities.Any(u => u.Contains("isdefault") && (bool)u["isdefault"]));
 
-            // 4. Delete dry-run by default
-            var delDry = await tool.InvokeAsync(resource: "dashboard", action: "delete", id: createdId.ToString("D"));
+            // 4. Delete server-level dry-run
+            var dryTool = new ManageUiTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
+            var delDry = await dryTool.InvokeAsync(resource: "dashboard", action: "delete", id: createdId.ToString("D"));
             Assert.IsFalse(delDry.IsError == true);
             StringAssert.Contains(GetText(delDry), "Would back up and delete dashboard");
 

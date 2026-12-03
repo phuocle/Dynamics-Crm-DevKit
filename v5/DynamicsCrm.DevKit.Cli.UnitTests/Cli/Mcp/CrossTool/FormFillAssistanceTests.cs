@@ -40,10 +40,11 @@ public sealed class FormFillAssistanceTests
     [DataRow("default", "0")]
     public async Task PreviewAndAtomicWriteVerifyAllFourOverrides(string mode, string wire)
     {
-        using var probe = new Probe();
-        var preview = Result(await probe.Set(mode, live: false), "not_executed");
+        using var dryProbe = new Probe(serverDryRun: true);
+        var preview = Result(await dryProbe.Set(mode, live: false), "not_executed");
         Assert.AreEqual(wire, preview.GetProperty("requestedStoredValue").GetString());
-        Assert.HasCount(0, probe.Writes);
+        Assert.HasCount(0, dryProbe.Writes);
+        using var probe = new Probe();
         var applied = Result(await probe.Set(mode, live: true), "updated");
         Assert.HasCount(1, probe.Writes);
         Assert.HasCount(4, probe.Writes[0].Requests);
@@ -171,7 +172,7 @@ public sealed class FormFillAssistanceTests
         }
         internal Task<CallToolResult> Set(string mode, bool live) =>
             Tool.InvokeAsync(resource: "org_setting", action: "set", target: "form_fill_assistance",
-                payload: live ? new JsonObject { ["value"] = mode, ["dry_run"] = false } : new JsonObject { ["value"] = mode });
+                payload: new JsonObject { ["value"] = mode });
         public void Dispose() => _fake.Dispose();
     }
 

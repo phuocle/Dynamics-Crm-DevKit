@@ -30,10 +30,11 @@ public sealed class FieldSecurityMutationTests
     [DataRow("set_permissions", Grants)]
     public async Task MutationsPreviewThenApplyAndVerify(string action, string payload)
     {
-        using var probe = new Probe();
-        var preview = Result(await probe.Call(action, payload), "not_executed");
+        using var dryProbe = new Probe(serverDryRun: true);
+        var preview = Result(await dryProbe.Call(action, payload), "not_executed");
         Assert.AreEqual(1, preview.GetProperty("changes").GetArrayLength());
-        Assert.HasCount(0, probe.Transactions);
+        Assert.HasCount(0, dryProbe.Transactions);
+        using var probe = new Probe();
         var applied = Result(await probe.Call(action, payload, live: true), action == "create" ? "created" : "updated");
         Assert.AreEqual("sandbox", applied.GetProperty("env").GetString());
         Assert.HasCount(1, probe.Transactions);
@@ -182,7 +183,6 @@ public sealed class FieldSecurityMutationTests
         internal Task<CallToolResult> Call(string action, string json, bool live = false)
         {
             var payload = JsonNode.Parse(json)!.AsObject();
-            if (live) payload["dry_run"] = false;
             return _tool.InvokeAsync(resource: "field_security", action: action,
                 target: action == "create" ? null : Profile.Id.ToString(), payload: payload);
         }

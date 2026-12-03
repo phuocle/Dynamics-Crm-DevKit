@@ -109,10 +109,11 @@ public sealed class Wave3OperationsTests
             throw new InvalidOperationException(req.RequestName);
         };
 
+        var dryConn = MakeBundle(fake, dryRun: true);
         var conn = MakeBundle(fake);
 
-        // Default dry_run=true inspects zip without executing
-        var dryRes = await SolutionImportOperations.HandleImportAsync(conn,
+        // Server-level dry-run inspects zip without executing
+        var dryRes = await SolutionImportOperations.HandleImportAsync(dryConn,
             McpPayload.From(new JsonObject { ["file_path"] = zipPath }),
             () => Task.FromResult<string?>(Path.GetTempPath()), null, CancellationToken.None);
         Assert.IsFalse(dryRes.IsError == true, dryRes.GetText());
@@ -123,7 +124,7 @@ public sealed class Wave3OperationsTests
         // Live declined -> blocked
         Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> decline = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" });
         var decRes = await SolutionImportOperations.HandleImportAsync(conn,
-            McpPayload.From(new JsonObject { ["file_path"] = zipPath, ["dry_run"] = false }),
+            McpPayload.From(new JsonObject { ["file_path"] = zipPath }),
             () => Task.FromResult<string?>(Path.GetTempPath()), decline, CancellationToken.None);
         Assert.IsTrue(decRes.IsError == true);
 
@@ -131,14 +132,14 @@ public sealed class Wave3OperationsTests
         Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> accept = (_, _) =>
             Task.FromResult(new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement> { ["confirm_solution_import"] = JsonDocument.Parse("true").RootElement } });
         var syncRes = await SolutionImportOperations.HandleImportAsync(conn,
-            McpPayload.From(new JsonObject { ["file_path"] = zipPath, ["dry_run"] = false }),
+            McpPayload.From(new JsonObject { ["file_path"] = zipPath }),
             () => Task.FromResult<string?>(Path.GetTempPath()), accept, CancellationToken.None);
         Assert.IsFalse(syncRes.IsError == true, syncRes.GetText());
         Assert.IsTrue(syncExecuted);
 
         // Live accepted async
         var asyncRes = await SolutionImportOperations.HandleImportAsync(conn,
-            McpPayload.From(new JsonObject { ["file_path"] = zipPath, ["dry_run"] = false, ["async"] = true }),
+            McpPayload.From(new JsonObject { ["file_path"] = zipPath, ["async"] = true }),
             () => Task.FromResult<string?>(Path.GetTempPath()), accept, CancellationToken.None);
         Assert.IsFalse(asyncRes.IsError == true, asyncRes.GetText());
         Assert.IsTrue(asyncExecuted);

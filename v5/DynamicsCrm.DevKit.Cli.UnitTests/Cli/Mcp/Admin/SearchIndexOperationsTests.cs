@@ -140,30 +140,31 @@ public sealed class SearchIndexOperationsTests
         };
         SetupSysAdmin(fake);
 
+        var dryConn = MakeBundle(fake, dryRun: true);
         var conn = MakeBundle(fake);
 
-        // Default dry_run=true
-        var dryRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = true }), null, CancellationToken.None);
+        // Server-level dry-run previews without writing
+        var dryRes = await SearchIndexOperations.RunAsync(dryConn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = true }), null, CancellationToken.None);
         Assert.IsFalse(dryRes.IsError == true, dryRes.GetText());
         Assert.AreEqual("not_executed", Structured(dryRes).GetProperty("status").GetString());
         Assert.AreEqual(0, updatedCount);
 
         // Live enable (no elicitation needed)
-        var enableRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = true, ["dry_run"] = false }), null, CancellationToken.None);
+        var enableRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = true }), null, CancellationToken.None);
         Assert.IsFalse(enableRes.IsError == true, enableRes.GetText());
         Assert.AreEqual("updated", Structured(enableRes).GetProperty("status").GetString());
         Assert.IsTrue(orgEnabled);
 
         // Live disable without elicitation accepted -> blocked
         Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> decline = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" });
-        var declinedRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = false, ["dry_run"] = false }), decline, CancellationToken.None);
+        var declinedRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = false }), decline, CancellationToken.None);
         Assert.IsTrue(declinedRes.IsError == true);
         Assert.IsTrue(orgEnabled);
 
         // Live disable with elicitation accepted -> succeeds
         Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> accept = (_, _) =>
             Task.FromResult(new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement> { ["confirm_disable_org_search"] = JsonDocument.Parse("true").RootElement } });
-        var disableRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = false, ["dry_run"] = false }), accept, CancellationToken.None);
+        var disableRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = false }), accept, CancellationToken.None);
         Assert.IsFalse(disableRes.IsError == true, disableRes.GetText());
         Assert.IsFalse(orgEnabled);
     }

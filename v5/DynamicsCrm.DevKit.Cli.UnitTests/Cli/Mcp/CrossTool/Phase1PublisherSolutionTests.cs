@@ -199,8 +199,9 @@ public sealed class Phase1PublisherSolutionTests
         var delDefault = await router.InvokeAsync(resource: "solution", action: "delete", target: "Default");
         Assert.IsTrue(delDefault.IsError == true);
 
-        // Delete preview (dry_run default true)
-        var delPreview = await SolutionManagement.RunAsync(conn, "delete", "ContractMgmt",
+        // Delete preview (server-level dry-run)
+        var dryConn = CreateBundle(fake, dryRun: true);
+        var delPreview = await SolutionManagement.RunAsync(dryConn, "delete", "ContractMgmt",
             McpPayload.From(null), () => Task.FromResult<string?>(null), null, CancellationToken.None);
         Assert.IsFalse(delPreview.IsError == true);
         Assert.AreEqual("not_executed", delPreview.StructuredContent!.Value.GetProperty("status").GetString());
@@ -208,7 +209,7 @@ public sealed class Phase1PublisherSolutionTests
 
         // Delete confirmed via Elicitation
         var delAccepted = await SolutionManagement.RunAsync(conn, "delete", "ContractMgmt",
-            McpPayload.From(new JsonObject { ["dry_run"] = false }),
+            McpPayload.From(null),
             () => Task.FromResult<string?>(null),
             (_, _) => Task.FromResult(new ElicitResult
             {

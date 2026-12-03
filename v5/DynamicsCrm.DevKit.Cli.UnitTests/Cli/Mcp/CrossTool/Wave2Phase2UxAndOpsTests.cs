@@ -141,27 +141,28 @@ public sealed class Wave2Phase2UxAndOpsTests
         };
         fake.OnUpdate = _ => updatedCount++;
 
+        var dryConn = Bundle(fake, dryRun: true);
         var conn = Bundle(fake);
 
-        // 1. Default dry_run=true -> preview only
+        // 1. Server-level dry-run -> preview only
         var preview = await AuditConfigurationOperations.RunAsync(
-            conn, "set_org", null, null,
+            dryConn, "set_org", null, null,
             McpPayload.From(JsonNode.Parse("""{"is_audit_enabled":false}""")!.AsObject()),
             askUser: null, CancellationToken.None);
         var previewRoot = Payload(preview);
-        Assert.AreEqual("dry_run", previewRoot.GetProperty("status").GetString());
+        Assert.AreEqual("not_executed", previewRoot.GetProperty("status").GetString());
         Assert.IsTrue(previewRoot.GetProperty("requiresConfirmation").GetBoolean());
         Assert.AreEqual(0, updatedCount);
 
-        // 2. dry_run=false + disabling + no Elicitation -> blocked
+        // 2. Live + disabling + no Elicitation -> blocked
         var blocked = await AuditConfigurationOperations.RunAsync(
             conn, "set_org", null, null,
-            McpPayload.From(JsonNode.Parse("""{"is_audit_enabled":false,"dry_run":false}""")!.AsObject()),
+            McpPayload.From(JsonNode.Parse("""{"is_audit_enabled":false}""")!.AsObject()),
             askUser: null, CancellationToken.None);
         Assert.IsTrue(blocked.IsError == true);
         Assert.AreEqual(0, updatedCount);
 
-        // 3. dry_run=false + disabling + Accepted Elicitation -> succeeds
+        // 3. Live + disabling + Accepted Elicitation -> succeeds
         Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> accept = (req, _) => Task.FromResult(new ElicitResult
         {
             Action = "accept",
@@ -172,7 +173,7 @@ public sealed class Wave2Phase2UxAndOpsTests
         });
         var accepted = await AuditConfigurationOperations.RunAsync(
             conn, "set_org", null, null,
-            McpPayload.From(JsonNode.Parse("""{"is_audit_enabled":false,"dry_run":false}""")!.AsObject()),
+            McpPayload.From(JsonNode.Parse("""{"is_audit_enabled":false}""")!.AsObject()),
             askUser: accept, CancellationToken.None);
         var accRoot = Payload(accepted);
         Assert.AreEqual("updated", accRoot.GetProperty("status").GetString());

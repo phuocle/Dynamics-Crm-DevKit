@@ -130,19 +130,19 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Assert.IsFalse(cloneRes.IsError == true);
 
             // Publish custom theme (live)
-            var pubRes = await tool.InvokeAsync(resource: "theme", action: "publish", id: customThemeId.ToString("D"), payload: new JsonObject { ["dry_run"] = false });
+            var pubRes = await tool.InvokeAsync(resource: "theme", action: "publish", id: customThemeId.ToString("D"));
             Assert.IsFalse(pubRes.IsError == true);
             Assert.IsTrue(published);
 
             // Delete without elicitation -> blocked (confirmation_unavailable)
             var delNoElicit = await ManageThemeTool.RunAsync(bundle, "delete", customThemeId.ToString("D"), null, null,
-                McpPayload.From(new JsonObject { ["dry_run"] = false }), askUser: null, CancellationToken.None);
+                McpPayload.From(null), askUser: null, CancellationToken.None);
             Assert.IsTrue(delNoElicit.IsError == true);
             Assert.AreEqual(0, deleted.Count);
 
             // Delete with accepted elicitation -> succeeds
             var delAccepted = await ManageThemeTool.RunAsync(bundle, "delete", customThemeId.ToString("D"), null, null,
-                McpPayload.From(new JsonObject { ["dry_run"] = false }),
+                McpPayload.From(null),
                 (_, _) => Task.FromResult(new ElicitResult
                 {
                     Action = "accept",
@@ -217,19 +217,19 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 resource: "view",
                 action: "copy",
                 id: userQueryId.ToString("D"),
-                payload: new JsonObject { ["new_name"] = "My VIP Accounts Copy", ["is_personal_view"] = true, ["dry_run"] = false });
+                payload: new JsonObject { ["new_name"] = "My VIP Accounts Copy", ["is_personal_view"] = true });
             Assert.IsFalse(copyRes.IsError == true);
             Assert.AreEqual("My VIP Accounts Copy", created[1]["name"]);
 
             // 3. Delete Personal View without elicitation -> blocked!
             var delBlocked = await ViewPersonalAndCopyOperations.DeletePersonalViewAsync(
-                bundle, userQueryId, McpPayload.From(new JsonObject { ["dry_run"] = false }), askUser: null, CancellationToken.None);
+                bundle, userQueryId, McpPayload.From(null), askUser: null, CancellationToken.None);
             Assert.IsTrue(delBlocked.IsError == true);
             Assert.AreEqual(0, deleted.Count);
 
             // 4. Delete Personal View with accepted elicitation -> succeeds!
             var delOk = await ViewPersonalAndCopyOperations.DeletePersonalViewAsync(
-                bundle, userQueryId, McpPayload.From(new JsonObject { ["dry_run"] = false }),
+                bundle, userQueryId, McpPayload.From(null),
                 (_, _) => Task.FromResult(new ElicitResult
                 {
                     Action = "accept",

@@ -54,8 +54,9 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
             payload: new JsonObject { ["has_notes"] = false });
         Assert.IsTrue(rejectFalse.IsError == true);
 
-        // Default dry_run preview
-        var preview = await router.InvokeAsync(resource: "table", action: "enable_capabilities", entity_name: "ctr_contract",
+        // Server-level dry-run preview
+        var dryRouter = new ManageSchemaTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
+        var preview = await dryRouter.InvokeAsync(resource: "table", action: "enable_capabilities", entity_name: "ctr_contract",
             payload: new JsonObject { ["has_notes"] = true, ["change_tracking"] = true });
         Assert.IsFalse(preview.IsError == true);
         Assert.AreEqual("not_executed", preview.StructuredContent!.Value.GetProperty("status").GetString());
@@ -63,7 +64,7 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
 
         // Declined elicitation does not mutate
         var declined = await TableCapabilitiesOperation.RunAsync(conn, "ctr_contract", null,
-            McpPayload.From(new JsonObject { ["has_notes"] = true, ["dry_run"] = false }),
+            McpPayload.From(new JsonObject { ["has_notes"] = true }),
             (_, _) => Task.FromResult(new ElicitResult { Action = "decline" }),
             CancellationToken.None);
         Assert.IsFalse(declined.IsError == true);
@@ -78,8 +79,7 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
                 ["has_feedback"] = true,
                 ["change_tracking"] = true,
                 ["is_bpf_enabled"] = true,
-                ["is_sending_email_enabled"] = true,
-                ["dry_run"] = false
+                ["is_sending_email_enabled"] = true
             }),
             (_, _) => Task.FromResult(new ElicitResult
             {
@@ -168,15 +168,15 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
         var createReq = executed.OfType<CreateEntityKeyRequest>().Single();
         CollectionAssert.AreEqual(new[] { "ctr_code", "ctr_year" }, createReq.EntityKey.KeyAttributes);
 
-        // Delete preview (dry_run default true)
-        var delPreview = await router.InvokeAsync(resource: "key", action: "delete", entity_name: "ctr_contract", name: "ctr_code_key");
+        // Delete preview (server-level dry-run)
+        var dryRouter = new ManageSchemaTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
+        var delPreview = await dryRouter.InvokeAsync(resource: "key", action: "delete", entity_name: "ctr_contract", name: "ctr_code_key");
         Assert.IsFalse(delPreview.IsError == true);
         Assert.AreEqual("not_executed", delPreview.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.AreEqual(0, executed.OfType<DeleteEntityKeyRequest>().Count());
 
         // Delete live
-        var delLive = await router.InvokeAsync(resource: "key", action: "delete", entity_name: "ctr_contract", name: "ctr_code_key",
-            payload: new JsonObject { ["dry_run"] = false });
+        var delLive = await router.InvokeAsync(resource: "key", action: "delete", entity_name: "ctr_contract", name: "ctr_code_key");
         Assert.IsFalse(delLive.IsError == true);
         Assert.AreEqual("deleted", delLive.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.AreEqual(1, executed.OfType<DeleteEntityKeyRequest>().Count());

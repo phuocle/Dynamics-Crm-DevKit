@@ -298,12 +298,12 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
 
             fake.OnRetrieveMultiple = _ => new EntityCollection([formEntity]);
 
-            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
             var result = await tool.InvokeAsync(
                 resource: "form",
                 action: "set_roles",
                 id: formId.ToString("D"),
-                payload: new JsonObject { ["is_fallback"] = false, ["dry_run"] = true });
+                payload: new JsonObject { ["is_fallback"] = false });
 
             Assert.IsTrue(result.IsError == true);
             var text = GetText(result);
@@ -356,10 +356,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 return createdId;
             };
 
+            var dryTool = new ManageUiTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
             var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
 
-            // 1. Dry-run by default
-            var dryResult = await tool.InvokeAsync(
+            // 1. Server-level dry-run
+            var dryResult = await dryTool.InvokeAsync(
                 resource: "form",
                 action: "copy",
                 id: sourceId.ToString("D"),
@@ -372,7 +373,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 resource: "form",
                 action: "copy",
                 id: sourceId.ToString("D"),
-                payload: new JsonObject { ["new_name"] = "Account Copy", ["dry_run"] = false });
+                payload: new JsonObject { ["new_name"] = "Account Copy" });
             Assert.IsFalse(liveResult.IsError == true);
             StringAssert.Contains(GetText(liveResult), createdId.ToString("D"));
             Assert.AreEqual(1, createdEntities.Count);

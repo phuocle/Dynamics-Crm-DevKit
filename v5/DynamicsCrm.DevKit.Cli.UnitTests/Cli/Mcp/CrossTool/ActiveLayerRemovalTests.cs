@@ -135,8 +135,7 @@ public sealed class ActiveLayerRemovalTests
     [DataRow("component_type", "0", "payload.component_type")]
     [DataRow("component_type", "2147483648", "payload.component_type")]
     [DataRow("component_type", "\"61\"", "payload.component_type")]
-    [DataRow("dry_run", "null", "payload.dry_run")]
-    [DataRow("dry_run", "\"false\"", "payload.dry_run")]
+    [DataRow("dry_run", "true", "Unknown option/payload key")]
     [DataRow("confirm", "true", "instructions_for_manage_admin")]
     public async Task RouterRejectsInvalidPayloadAndApprovalKeyBeforeConnecting(string key, string value, string expected)
     {
@@ -148,9 +147,9 @@ public sealed class ActiveLayerRemovalTests
     }
 
     [TestMethod]
-    public async Task RouterUsesDryRunByDefaultAndRejectsEmptyTarget()
+    public async Task RouterHonorsServerDryRunAndRejectsEmptyTarget()
     {
-        using var probe = new Probe();
+        using var probe = new Probe(dryRun: true);
         var tool = new ManageAdminTool(new Resolver(probe.Connection));
         var input = new JsonObject { ["component_type"] = 61 };
         Output(await tool.InvokeAsync(resource: " solution ", action: " REMOVE_ACTIVE_LAYER ",

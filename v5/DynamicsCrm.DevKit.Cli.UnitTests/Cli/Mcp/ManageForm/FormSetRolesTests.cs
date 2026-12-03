@@ -115,9 +115,9 @@ public sealed class FormSetRolesTests
     }
 
     [TestMethod]
-    public async Task RouterDefaultsToDryRunAndRejectsInvalidSetRolesPayload()
+    public async Task RouterHonorsServerDryRunAndRejectsInvalidSetRolesPayload()
     {
-        using var probe = new Probe();
+        using var probe = new Probe(dryRun: true);
         var tool = new ManageUiTool(new Resolver(probe.Connection));
         var desired = new JsonObject { ["role_ids"] = new JsonArray(probe.NewRoleId.ToString()) };
         Output(await tool.InvokeAsync(resource: "form", action: " SET_ROLES ", id: probe.FormId.ToString(), payload: desired),
@@ -127,8 +127,8 @@ public sealed class FormSetRolesTests
             ("{}", "must be an array"),
             ("{\"role_ids\":[123]}", "distinct non-empty"),
             ($$"""{"role_ids":["{{probe.NewRoleId}}","{{probe.NewRoleId:B}}"]}""", "distinct non-empty"),
-            ("{\"role_ids\":[],\"dry_run\":\"false\"}", "JSON Boolean"),
-            ("{\"role_ids\":[],\"dry_run\":null}", "JSON Boolean")
+            ("{\"role_ids\":[],\"dry_run\":\"false\"}", "Unknown option/payload key"),
+            ("{\"role_ids\":[],\"dry_run\":null}", "Unknown option/payload key")
         };
         foreach (var (json, error) in invalidPayloads)
         {
