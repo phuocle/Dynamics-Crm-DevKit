@@ -4,6 +4,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Form;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.View;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -85,6 +86,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AppRoleKeys = ["role_ids"];
         private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
         private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
+        private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records", "dry_run"];
 
         [McpServerTool(
             Name = "manage_ui",
@@ -102,11 +104,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'theme': Modern Theme XML WebResource (apply_modern → CustomThemeDefinition / OverrideAppHeaderColor) and Classic Theme (list | detail | clone | update | publish | delete with MCP Elicitation)\n" +
             "- 'view': list | detail | create (System savedquery or Personal userquery via is_personal_view=true) | update | rename | copy (Save As system/personal view; dry-run default) | set_default | set_state | delete (Public View or Personal View with MCP Elicitation) | share | unshare (Personal View GUID) | bind_control | update_control | unbind_control (PowerAppsOneGrid) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
             "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide [section: chart] for chart examples)\n" +
-            "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n\n" +
+            "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n" +
+            "- 'offline_profile': list (default) | detail | add_entity | remove_entity | publish (Mobile Offline Profiles; dry-run default)\n\n" +
             "Also see docs://schema_tools_guide. For buttons/command bars use manage_commanding.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', or 'app'.")] string? resource = null,
+            [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', or 'offline_profile'.")] string? resource = null,
             [Description("Action for the selected resource (e.g. 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo').")] string? action = null,
             [Description("Entity Display or logical name (logical name for form set_order; omit for form get_roles/set_roles/set_state/delete, system dashboard form_type=0, or app list/create).")] string? entity_name = null,
             [Description("Target GUID: form_id (required for form get_roles/set_roles/set_state/delete), view_id, chart_id, or app GUID.")] string? id = null,
@@ -117,11 +120,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', 'offline_profile'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("form" or "dashboard" or "theme" or "view" or "chart" or "app"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app'."));
+            if (normalizedResource is not ("form" or "dashboard" or "theme" or "view" or "chart" or "app" or "offline_profile"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', 'offline_profile'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant();
@@ -147,11 +150,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "app" when normalizedAction == "set_roles" => (AppRoleKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "get_settings" => (AppGetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "set_setting" => (AppSetSettingKeys, "docs://instructions_for_manage_app"),
+                "offline_profile" => (OfflineProfileKeys, (string?)null),
                 _ => (AppKeys, "docs://instructions_for_manage_app")
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_ui({normalizedResource})", docUri);
             if (keyError != null)
                 return Task.FromResult(keyError);
+
+            if (normalizedResource == "offline_profile")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => Task.FromResult(MobileOfflineProfileOperations.Run(conn, normalizedAction ?? "list", entity_name, id, name, p, cancellationToken)),
+                    cancellationToken);
+            }
 
             if (normalizedResource == "dashboard")
             {

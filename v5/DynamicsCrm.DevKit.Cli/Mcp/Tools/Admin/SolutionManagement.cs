@@ -35,9 +35,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "clone_patch" or "clone_solution" or "delete"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'export', 'clone_patch', 'clone_solution', 'delete', 'remove_active_layer'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'remove_active_layer'.");
 
             try
             {
@@ -49,6 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "create" => HandleCreate(connection, payload),
                     "update" => HandleUpdate(connection, target, payload),
                     "export" => await HandleExportAsync(connection, target, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
+                    "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_patch" => HandleClone(connection, target, payload, isPatch: true),
                     "clone_solution" => HandleClone(connection, target, payload, isPatch: false),
                     _ => await HandleDeleteAsync(connection, target, payload, askUser, cancellationToken).ConfigureAwait(false)
