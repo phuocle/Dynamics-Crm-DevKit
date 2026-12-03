@@ -20,6 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private readonly IWebApiExecutor _webApi;
         private readonly MetadataService _metadataService;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -66,13 +67,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }, cancellationToken);
         }
 
-        public async Task<CallToolResult> execute_sql(
+        public Task<CallToolResult> execute_sql(
             [Description("SQL SELECT query. Lowercase logical names. No SELECT *.")] string sql = "",
             [Description("1-50000. Default 5000. Use 10-100 for samples.")] int max_records = 5000,
-            [Description("true = auto-page until max_records. false = first page only.")] bool get_all = false)
+            [Description("true = auto-page until max_records. false = first page only.")] bool get_all = false) =>
+            ExecuteWithExportAsync(null, sql, max_records, get_all, "none", true);
+
+        internal async Task<CallToolResult> ExecuteWithExportAsync(
+            McpServer server,
+            string sql,
+            int max_records,
+            bool get_all,
+            string export_format,
+            bool include_id,
+            System.Threading.CancellationToken cancellationToken = default)
         {
             try
             {
+                if (!Helper.QueryExportHelper.TryNormalizeExportFormat(export_format, out var normalizedExport, out var exportError))
+                    return Error(exportError, "Valid export_format values: 'auto' (default, exports JSON when >500 rows), 'none', 'csv', 'json', or 'import_json'.");
+
                 if (string.IsNullOrWhiteSpace(sql))
                     return Error("sql is required.",
                         "Provide a SQL SELECT query. Read docs://instructions_for_sql for syntax examples.");
@@ -251,6 +265,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     RequestUrl = requestUrl,
                     Rows = rows
                 };
+
+                if (Helper.QueryExportHelper.ShouldExport(normalizedExport, rows.Count, out var effectiveFormat, out var autoExported))
+                {
+                    var fromEntity = fromMatch.Success ? fromMatch.Groups[1].Value.Trim().ToLowerInvariant() : "sql";
+                    var workspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                    var exportObjectRows = effectiveFormat == "import_json"
+                        ? Helper.QueryExportHelper.BuildImportReadyRowsFromSql(rows, fromEntity, include_id)
+                        : rows.ConvertAll(r => new Dictionary<string, object>(r, StringComparer.OrdinalIgnoreCase));
+                    var exportPath = Helper.QueryExportHelper.WriteExportFile(
+                        workspaceFolder,
+                        _envFolder,
+                        fromEntity,
+                        effectiveFormat,
+                        null,
+                        exportObjectRows,
+                        include_id);
+
+                    result.ExportPath = exportPath;
+                    result.ExportFormat = effectiveFormat;
+                    result.ExportedRows = rows.Count;
+                    if (autoExported)
+                        result.AutoExported = true;
+                    if (effectiveFormat == "import_json")
+                        result.ImportHint = Helper.QueryExportHelper.BuildImportHint(fromEntity, exportPath);
+                    if (rows.Count > Helper.QueryExportHelper.InlinePreviewLimit)
+                        result.Rows = rows.GetRange(0, Helper.QueryExportHelper.InlinePreviewLimit);
+                }
+
                 return Success(result.Summary, result);
             }
             catch (Exception ex)

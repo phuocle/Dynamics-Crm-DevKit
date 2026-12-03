@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -17,6 +18,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
 
         [JsonPropertyName("ownershipType")]
         public string OwnershipType { get; set; }
+
+        [JsonPropertyName("tableType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string TableType { get; set; }
+
+        [JsonPropertyName("dataSourceId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? DataSourceId { get; set; }
+
+        [JsonPropertyName("dataProviderId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? DataProviderId { get; set; }
+
+        [JsonPropertyName("externalName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExternalName { get; set; }
+
+        [JsonPropertyName("externalCollectionName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExternalCollectionName { get; set; }
 
         [JsonPropertyName("isCustom")]
         public bool IsCustom { get; set; }

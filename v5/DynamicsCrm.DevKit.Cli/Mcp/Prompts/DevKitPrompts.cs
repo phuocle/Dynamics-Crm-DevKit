@@ -1,0 +1,91 @@
+#nullable enable
+using ModelContextProtocol.Server;
+using System.ComponentModel;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
+{
+    [McpServerPromptType]
+    public sealed class DevKitPrompts
+    {
+        [McpServerPrompt(Name = "impact_analysis", Title = "Column or table impact analysis (Where-Used)")]
+        [Description("Analyze where a Dataverse table or column is referenced before modifying or deleting it.")]
+        public static string ImpactAnalysis(
+            [Description("Entity Display Name or logical name (e.g. 'Account' or 'account').")] string entity_name,
+            [Description("Optional column logical or display name. Omit to analyze the whole table.")] string? column_name = null)
+        {
+            var scope = string.IsNullOrWhiteSpace(column_name)
+                ? $"table '{entity_name}'"
+                : $"column '{entity_name}.{column_name}'";
+            var filterArg = string.IsNullOrWhiteSpace(column_name)
+                ? ""
+                : $", filter='{column_name}'";
+
+            return
+                $"Perform a full Where-Used impact analysis for Dataverse {scope}:\n" +
+                $"1. Call inspect_metadata(resource='impact', name='{entity_name}'{filterArg}).\n" +
+                $"2. If analyzing a calculated/rollup/Power Fx column or a column referenced by formulas, inspect selfFormulaDependencies and dependent formulas.\n" +
+                $"3. Summarize blast radius by category (Forms, Views, Charts, Formulas, Plugin Steps, Workflows/Business Rules, Relationships, Alternate Keys, SDK Dependencies) and state the overall risk level.\n" +
+                $"4. Provide an actionable checklist of what must be updated before changing or removing {scope}.";
+        }
+
+        [McpServerPrompt(Name = "debug_plugin_error", Title = "Debug Dataverse plugin error end-to-end")]
+        [Description("Correlate plugin trace logs, registered plugin steps, and failed system jobs from a correlation ID or record URL.")]
+        public static string DebugPluginError(
+            [Description("Correlation ID GUID, Dynamics 365 record URL, or plugin type name.")] string correlation_id_or_url) =>
+            $"Debug the Dataverse plugin error for '{correlation_id_or_url}':\n" +
+            "1. If the input is a URL, call get_context(action='parse_url', url=...) to extract entity and record_id.\n" +
+            "2. Call inspect_diagnostics(resource='plugin_traces', ...) filtered by correlation_id or recent lookback to read the full exception stack and message.\n" +
+            "3. Call inspect_diagnostics(resource='system_jobs', options={status:'failed'}) if an async step failed.\n" +
+            "4. Call inspect_automation(resource='plugins', ...) for the failing entity/type to verify stage, mode, filtering attributes, and images.\n" +
+            "5. Summarize the root cause, the exact step/plugin involved, and the concrete code or registration fix.";
+
+        [McpServerPrompt(Name = "pre_release_audit", Title = "Pre-release solution audit and cross-env diff")]
+        [Description("Run pre-release health checks and optionally diff a solution against a target environment.")]
+        public static string PreReleaseAudit(
+            [Description("Solution unique or display name.")] string solution_name,
+            [Description("Optional target .env alias/ID (e.g. 'UAT' or 'PROD') for cross-env diff.")] string? compare_env = null)
+        {
+            var diffStep = string.IsNullOrWhiteSpace(compare_env)
+                ? "2. (Optional) If multiple environments exist in .env, call get_context(action='connections') and run inspect_metadata(resource='env_diff') against UAT/PROD.\n"
+                : $"2. Call inspect_metadata(resource='env_diff', name='{solution_name}', options={{compare_env:'{compare_env}', scope:'solution', include_active_layers:true}}) and also compare env_vars.\n";
+
+            return
+                $"Run a pre-release audit for solution '{solution_name}':\n" +
+                $"1. Call inspect_diagnostics(resource='health_check', options={{solution_name:'{solution_name}'}}) to check Active Unmanaged Layers, Missing Dependencies, Unfiltered Update Plugins, Empty Environment Variables, and recent trace errors.\n" +
+                diffStep +
+                "3. Group findings by Critical (release blockers) vs Warnings (recommended fixes) and give a clear Go / No-Go recommendation.";
+        }
+
+        [McpServerPrompt(Name = "security_troubleshoot", Title = "Troubleshoot Dataverse user record access")]
+        [Description("Diagnose why a user cannot view or edit a specific Dataverse record by combining record access and merged role privileges.")]
+        public static string SecurityTroubleshoot(
+            [Description("User GUID, email, or domain name.")] string user,
+            [Description("Dynamics 365 record URL or 'entity:guid'.")] string record_url) =>
+            $"Troubleshoot why user '{user}' has an access issue on '{record_url}':\n" +
+            "1. Parse the record URL via get_context(action='parse_url', url=...) to obtain entity_name and record_id.\n" +
+            $"2. Call manage_admin(resource='role', action='effective_privileges', target='{user}', entity_name=...) to see merged Max Depth across direct and team roles.\n" +
+            "3. Call inspect_diagnostics(resource='record_access', entity_name=..., record_id=..., options={user_id:...}) to check direct shares and effective rights on the record.\n" +
+            "4. Check Business Unit ownership and Field Security Profiles if only specific columns are blocked.\n" +
+            "5. Explain the exact missing privilege, depth gap, or share needed to resolve access safely.";
+
+        [McpServerPrompt(Name = "entity_erd", Title = "Generate Mermaid ERD and schema summary")]
+        [Description("Inspect one or more Dataverse tables (or a solution) and produce a Mermaid erDiagram with keys and formula dependencies.")]
+        public static string EntityErd(
+            [Description("Comma-separated table names or a solution unique name.")] string entities_or_solution) =>
+            $"Generate a technical schema overview and Mermaid erDiagram for '{entities_or_solution}':\n" +
+            "1. If a solution name was provided, call inspect_metadata(resource='solution_components', name=...) to find its tables; otherwise use the provided table list.\n" +
+            "2. For each table, call inspect_metadata(resource='tables', name=..., detail_level='full') to gather key columns, relationships (1:N, N:1, N:N), alternate keys, and formulaDependencies.\n" +
+            "3. Output a clean Mermaid `erDiagram` block followed by a concise table of primary keys, alternate keys, and calculated/rollup/Power Fx dependencies.";
+
+        [McpServerPrompt(Name = "scaffold_mda_module", Title = "Scaffold a Model-Driven App module")]
+        [Description("Guide step-by-step creation of a Dataverse table, columns, views, forms, app navigation, and security role in a solution.")]
+        public static string ScaffoldMdaModule(
+            [Description("Module or business domain name (e.g. 'Support Tickets').")] string module_name,
+            [Description("Target unmanaged solution unique or display name.")] string solution_name) =>
+            $"Plan and scaffold the Model-Driven App module '{module_name}' inside unmanaged solution '{solution_name}':\n" +
+            $"1. Verify the unmanaged solution exists via manage_admin(resource='solution', action='detail', target='{solution_name}').\n" +
+            "2. Read relevant guides via read_instruction before mutating (docs://schema_tools_guide, docs://instructions_for_formxml, docs://instructions_for_views, docs://instructions_for_manage_app).\n" +
+            "3. Propose the schema (tables, columns, choices, relationships, alternate keys) and wait for confirmation before creating.\n" +
+            "4. Create schema -> configure views & forms -> wire into Model-Driven App SiteMap -> configure security role privileges -> publish targeted customizations.";
+    }
+}

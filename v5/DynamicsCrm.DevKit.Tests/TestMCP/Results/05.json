@@ -1,0 +1,46 @@
+﻿{
+    "code":  "05",
+    "name":  "query_data (fetchxml, sql, search, search_status)",
+    "pass":  5,
+    "fail":  0,
+    "total":  5,
+    "seconds":  11.8,
+    "timestamp":  "2026-12-03 10:01:47",
+    "cases":  [
+                  {
+                      "Id":  "05.01",
+                      "Name":  "fetchxml: basic query + aggregate count on systemuser (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  399,
+                      "Detail":  "basicRows=5, agg OK"
+                  },
+                  {
+                      "Id":  "05.02",
+                      "Name":  "sql: SELECT TOP + GROUP BY on role (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  745,
+                      "Detail":  "top \u0026 group by SQL OK"
+                  },
+                  {
+                      "Id":  "05.03",
+                      "Name":  "search_status \u0026 search on mcp-0 and mcp-1",
+                      "Status":  "PASS",
+                      "Ms":  911,
+                      "Detail":  "search_status OK (search disabled on both)"
+                  },
+                  {
+                      "Id":  "05.04",
+                      "Name":  "export (csv + import_json) \u0026 round-trip GUID preservation via manage_data bulk upsert",
+                      "Status":  "PASS",
+                      "Ms":  8055,
+                      "Detail":  "CSV + import_json export \u0026 round-trip GUID (0c340adc-c5ee-f111-84e9-6045bd5998e0) preserved OK"
+                  },
+                  {
+                      "Id":  "05.05",
+                      "Name":  "Negative: invalid fetchxml \u0026 invalid SQL \u0026 invalid mode \u0026 invalid export_format",
+                      "Status":  "PASS",
+                      "Ms":  24,
+                      "Detail":  "All negative query checks rejected cleanly"
+                  }
+              ]
+}

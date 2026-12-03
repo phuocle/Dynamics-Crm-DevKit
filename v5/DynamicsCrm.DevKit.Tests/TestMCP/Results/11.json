@@ -1,0 +1,53 @@
+﻿{
+    "code":  "11",
+    "name":  "manage_commanding (classic ribbon \u0026 modern command bar appaction deep lifecycle)",
+    "pass":  6,
+    "fail":  0,
+    "total":  6,
+    "seconds":  202.1,
+    "timestamp":  "2026-12-03 07:59:35",
+    "cases":  [
+                  {
+                      "Id":  "11.01",
+                      "Name":  "Setup temp solution, custom table, JS webresource \u0026 MDA app",
+                      "Status":  "PASS",
+                      "Ms":  54794,
+                      "Detail":  "table=\u0027dks_cmd075613\u0027, wr=\u0027dks_/scripts/cmd_075613.js\u0027, app=\u0027dks_CmdApp075613\u0027"
+                  },
+                  {
+                      "Id":  "11.02",
+                      "Name":  "ribbon: list -\u003e buttons -\u003e detail on custom table",
+                      "Status":  "PASS",
+                      "Ms":  23078,
+                      "Detail":  "ribbon list + buttons + detail OK"
+                  },
+                  {
+                      "Id":  "11.03",
+                      "Name":  "ribbon: update (add_button + add_flyout_static) -\u003e undo from backup",
+                      "Status":  "PASS",
+                      "Ms":  53410,
+                      "Detail":  "add_button + add_flyout_static + undo OK"
+                  },
+                  {
+                      "Id":  "11.04",
+                      "Name":  "command: list -\u003e create (app scope) -\u003e detail -\u003e update -\u003e hide -\u003e show -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  52009,
+                      "Detail":  "Modern command create/detail/update/hide/show/delete OK (f9f67eab-b4ee-f111-84e9-000d3a85386f)"
+                  },
+                  {
+                      "Id":  "11.05",
+                      "Name":  "command: add_flyout -\u003e add_flyout_item -\u003e remove_flyout_item -\u003e delete flyout",
+                      "Status":  "PASS",
+                      "Ms":  14639,
+                      "Detail":  "Flyout + add/remove item + delete OK (fe0e01c5-b4ee-f111-84e9-000d3a85386f)"
+                  },
+                  {
+                      "Id":  "11.06",
+                      "Name":  "Negative: invalid resource",
+                      "Status":  "PASS",
+                      "Ms":  14,
+                      "Detail":  "Negative check OK"
+                  }
+              ]
+}

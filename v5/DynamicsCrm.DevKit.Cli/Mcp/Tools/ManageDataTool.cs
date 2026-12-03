@@ -21,6 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] RecordShareKeys = ["user_id", "team_id", "access_rights"];
         private static readonly string[] RecordUnshareKeys = ["user_id", "team_id"];
+        private static readonly string[] RecordSetStateKeys = ["state", "status", "dry_run", "bypass_custom_logic"];
 
         private static readonly string[] BulkKeys =
         [
@@ -57,7 +58,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage Dataverse runtime data: single-record CRUD/associations/solutions/sharing, parallel bulk upsert, synchronous bulk delete (up to 100 explicit GUIDs), asynchronous BulkDelete jobs for large or filtered sets, file/image columns, soft-deleted records (Recycle Bin), and realistic demo data.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'record': create | read | update | delete | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare\n" +
+            "- 'record': create | read | update | delete | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare\n" +
             "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 1000 rows). delete — synchronous row-version checked transactions for up to 100 explicit GUIDs. delete_job (alias async_delete) — preview or submit a confirmed native asynchronous BulkDeleteRequest for large or filtered sets without sending record GUID arrays. delete_job_status — read job progress and counts.\n" +
             "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
             "- 'deleted': list (default) | detail | restore | status | turn — Recycle Bin / soft-deleted records\n" +
@@ -88,6 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 "record" when normalizedAction == "share" => RecordShareKeys,
                 "record" when normalizedAction == "unshare" => RecordUnshareKeys,
+                "record" when normalizedAction == "set_state" => RecordSetStateKeys,
                 "record" => RecordKeys,
                 "bulk" when normalizedAction == "delete" => BulkDeleteKeys,
                 "bulk" when normalizedAction is "delete_job" or "async_delete" => BulkDeleteJobKeys,
@@ -101,8 +103,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            if (normalizedResource == "record" && normalizedAction is ("share" or "unshare") && !string.IsNullOrWhiteSpace(solution_name))
-                return Task.FromResult(Error("solution_name is not supported for record share or unshare."));
+            if (normalizedResource == "record" && normalizedAction is ("share" or "unshare" or "set_state") && !string.IsNullOrWhiteSpace(solution_name))
+                return Task.FromResult(Error("solution_name is not supported for record share, unshare, or set_state."));
             if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete" or "delete_job" or "async_delete" or "delete_job_status"))
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default), 'delete', 'delete_job' (alias 'async_delete'), or 'delete_job_status'."));
             if (normalizedResource == "bulk" && normalizedAction == "delete" &&
@@ -152,6 +154,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "record" when normalizedAction is "share" or "unshare" => RecordSharing.Apply(
                             conn.OrgService, conn.Options, conn.Context, normalizedAction, entity_name, record_id,
                             p.GetNullableString("user_id"), p.GetNullableString("team_id"), p.GetStringArray("access_rights")),
+
+                        "record" when normalizedAction == "set_state" => RecordStateTransition.Apply(
+                            conn, entity_name, record_id, p),
 
                         "record" => new ManageRecordTool(conn.OrgService, conn.Options, conn.Context).manage_record(
                             action ?? "",

@@ -2,7 +2,7 @@
 
 ## Role
 
-For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `payload.user_id` and optionally filter by `entity_name`. The router uses `payload.role_id` as a fallback when `target` is empty.
+For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `payload.user_id` and optionally filter by `entity_name`. For `effective_privileges`, pass a User GUID/email/domain name in `target` (or `payload.user_id`) and optional `entity_name` to compute merged Max Depth across direct and team roles with `grantedBy`. For `compare`, pass Role A in `target` and Role B in `payload.compare_role` (optional `entity_name`, `payload.only_differences` default `true`). The router uses `payload.role_id` as a fallback when `target` is empty.
 
 Create
 
@@ -131,6 +131,31 @@ Form fill assistance uses setting definitions and environment overrides. List ad
 
 Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Form fill assistance uses the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respects [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
 
+## Publisher
+
+Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, or `'update'`.
+
+```json
+{"resource":"publisher","action":"create",
+ "payload":{"display_name":"Contoso Publisher","prefix":"ctr","description":"Core customizations"}}
+```
+
+- `prefix` must be 2–8 lowercase ASCII letters/digits starting with a letter and cannot be a reserved prefix (`mscrm`, `crm`, `msdyn`, etc.). `prefix` and `unique_name` are immutable after creation.
+- `option_value_prefix` must be `10000`–`99999` (auto-selected when omitted).
+
+## Solution Lifecycle
+
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`. Solution import remains intentionally blocked via MCP.
+
+```json
+{"resource":"solution","action":"create",
+ "payload":{"display_name":"Contract Management","unique_name":"ContractManagement","publisher":"ctr","version":"1.0.0.0"}}
+```
+
+- `list` returns unmanaged visible solutions by default (`payload.include_managed=true` includes managed).
+- `export` saves the `.zip` archive to `{workspace}/.devkit/{envId}/solution/` (or a workspace-scoped `payload.output_path`) and returns `savedPath`, `sizeBytes`, and `sha256`.
+- `delete` targets unmanaged custom solutions only, defaults to `dry_run:true`, and requires interactive MCP form confirmation + System Administrator when `dry_run:false`.
+
 ## Remove an unmanaged Active layer
 
 ```json
@@ -148,3 +173,10 @@ Use `resource='publish'` with `action='publish'` or omit the action. Payload tar
 ```json
 {"resource":"publish","target":"account,contact","payload":{"webresources":"prefix_/review.js"}}
 ```
+
+
+## Audit Configuration (`resource='audit'`)
+
+Actions: `status` (default), `set_org`, `set_table`, `set_column`.
+- `status`: inspect org-level `isAuditEnabled`/`isUserAccessAuditEnabled` and audited tables (optional `payload.custom_only`), or pass `entity_name`/`target` to list audited columns on a specific table.
+- `set_org` / `set_table` / `set_column`: default `payload.dry_run=true`. Disabling audit (`is_audit_enabled=false` or `is_user_access_audit_enabled=false`) with `dry_run=false` requires System Administrator and **MCP Elicitation** confirmation.

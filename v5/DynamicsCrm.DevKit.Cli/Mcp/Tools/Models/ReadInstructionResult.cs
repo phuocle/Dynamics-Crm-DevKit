@@ -29,6 +29,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? Lines { get; set; }
 
+        [JsonPropertyName("totalLines")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? TotalLines { get; set; }
+
+        [JsonPropertyName("mode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Mode { get; set; }
+
+        [JsonPropertyName("matchedSections")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> MatchedSections { get; set; }
+
+        [JsonPropertyName("sections")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ReadInstructionSectionEntry> Sections { get; set; }
+
         [JsonPropertyName("content")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Content { get; set; }
@@ -55,5 +71,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
 
         [JsonPropertyName("referencedBy")]
         public List<string> ReferencedBy { get; set; }
+
+        [JsonPropertyName("isLarge")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsLarge { get; set; }
+
+        [JsonPropertyName("keySections")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> KeySections { get; set; }
+    }
+
+    internal sealed class ReadInstructionSectionEntry
+    {
+        [JsonPropertyName("heading")]
+        public string Heading { get; set; }
+
+        [JsonPropertyName("lines")]
+        public int Lines { get; set; }
+
+        [JsonPropertyName("bytes")]
+        public int Bytes { get; set; }
     }
 }

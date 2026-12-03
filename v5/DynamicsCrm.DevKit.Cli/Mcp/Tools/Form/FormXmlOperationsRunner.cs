@@ -75,6 +75,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             FormWebResourceOperations webResources = null;
             FormCustomControlOperations customControls = null;
             FormNavigation navigation = null;
+            FormSpecializedControlOperations specialized = null;
             var classIdMap  = new Dictionary<string, string>();
             var opSummaries = new List<string>();
 
@@ -86,12 +87,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         "Each operation must have an 'action' field.\n" +
                         "Important: operation.action is the operation family, not the verb. Use 'manage_action' for add/update/remove/move.\n" +
                         "Example: {\"action\":\"manage_subgrid\",\"manage_action\":\"add\",...}\n" +
-                        "Valid actions: manage_tab, manage_section, manage_fields, manage_subgrid, manage_library, manage_event, manage_navigation, manage_custom_control, manage_webresource.\n" +
+                        "Valid actions: manage_tab, manage_section, manage_fields, manage_subgrid, manage_library, manage_event, manage_navigation, manage_custom_control, manage_webresource, manage_quick_view, manage_form_component, manage_timeline, manage_iframe, manage_lookup, manage_form_properties, manage_spacer, manage_timer, manage_kb_search.\n" +
                         "Read docs://instructions_for_formxml for operation format and examples.");
 
                 var action       = actionProp.GetString()?.ToLowerInvariant();
                 var manageAction = NormalizeManageAction(FormXmlHelpers.GetStringProp(op, "manage_action"));
-                var removesControls = (action is "manage_tab" or "manage_section" or "manage_fields" or "manage_subgrid" or "manage_webresource") &&
+                var removesControls = (action is "manage_tab" or "manage_section" or "manage_fields" or "manage_subgrid" or "manage_webresource" or "manage_form_component") &&
                     (manageAction is "remove" or "remove_header") &&
                     formDoc.Root.Element("controlDescriptions") != null;
                 var previousIds = removesControls ? FormCustomControlOperations.InstanceIds(formDoc).ToHashSet() : null;
@@ -140,9 +141,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         {
                             "add"    => subgridOps.ExecuteAddSubgrid(formDoc, op),
                             "update" => FormSubgridOperations.ExecuteUpdateSubgrid(formDoc, op),
+                            "move"   => FormSubgridOperations.ExecuteMoveSubgrid(formDoc, op),
                             "remove" => FormSubgridOperations.ExecuteRemoveSubgrid(formDoc, op),
                             _ => throw new InvalidOperationException(
-                                $"Unknown manage_action '{manageAction}' for manage_subgrid. Valid: add, update, remove")
+                                $"Unknown manage_action '{manageAction}' for manage_subgrid. Valid: add, update, move, remove")
                         });
                         break;
                     case "manage_webresource":
@@ -175,12 +177,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         customControls ??= new FormCustomControlOperations(_orgService, entityName);
                         opSummaries.Add(customControls.Apply(formDoc, op, manageAction));
                         break;
+                    case "manage_quick_view":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyQuickView(formDoc, op, manageAction));
+                        break;
+                    case "manage_form_component":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyFormComponent(formDoc, op, manageAction));
+                        break;
+                    case "manage_timeline":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyTimeline(formDoc, op, manageAction));
+                        break;
+                    case "manage_iframe":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyIFrame(formDoc, op, manageAction));
+                        break;
+                    case "manage_lookup":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyLookup(formDoc, op, manageAction));
+                        break;
+                    case "manage_form_properties":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyFormProperties(formDoc, op, manageAction));
+                        break;
+                    case "manage_spacer":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplySpacer(formDoc, op, manageAction));
+                        break;
+                    case "manage_timer":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyTimer(formDoc, op, manageAction));
+                        break;
+                    case "manage_kb_search":
+                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        opSummaries.Add(specialized.ApplyKbSearch(formDoc, op, manageAction));
+                        break;
                     default:
                         throw new InvalidOperationException(
                             $"Unknown action '{action}'.\n" +
                             $"operation.action must be the operation family, not the verb. Use manage_action='{action}' only if the operation action is one of the valid families.\n" +
                             $"Example: {{\"action\":\"manage_subgrid\",\"manage_action\":\"{action}\",...}}\n" +
-                            $"Valid action families: manage_tab | manage_section | manage_fields | manage_subgrid | manage_library | manage_event | manage_navigation | manage_custom_control | manage_webresource.\n" +
+                            $"Valid action families: manage_tab | manage_section | manage_fields | manage_subgrid | manage_library | manage_event | manage_navigation | manage_custom_control | manage_webresource | manage_quick_view | manage_form_component | manage_timeline | manage_iframe | manage_lookup | manage_form_properties | manage_spacer | manage_timer | manage_kb_search.\n" +
                             $"Read docs://instructions_for_formxml for operation format and examples.");
                 }
                 if (previousIds != null)

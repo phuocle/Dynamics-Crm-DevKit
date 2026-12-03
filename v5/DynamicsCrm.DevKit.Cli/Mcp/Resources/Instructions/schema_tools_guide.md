@@ -93,10 +93,27 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `is_read_only_in_mobile_client` | Read-only mode in the mobile client (`IsReadOnlyInMobileClient`) |
 | `is_retention_enabled` | Table eligibility for long-term retention (`IsRetentionEnabled`). Retention policies run separately. Data already retained cannot be made active by switching this setting off. |
 
-### Irreversible Table Settings
-The MCP server blocks enabling Change Tracking, Activities, Business Process Flows, Connections, Feedback, Notes, Queues, and Sending Email on existing tables. A new custom activity table receives the Notes relationship required by Dataverse. Updates to supported properties leave existing protected settings as configured.
+### Irreversible Table Settings (`enable_capabilities`)
+One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
 
-`execute_webapi` allows writes to verified row CRUD endpoints only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
+```json
+{"resource":"table","action":"enable_capabilities","entity_name":"prefix_ticket","solution_name":"MySolution",
+ "payload":{"has_notes":true,"change_tracking":true,"dry_run":true}}
+```
+
+- `dry_run` defaults to `true`. Setting `dry_run:false` requires System Administrator and one interactive MCP form confirmation (Elicitation). Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
+- `execute_webapi` allows writes to verified row CRUD endpoints only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
+
+## manage_schema(resource='key') — Composite Alternate Keys
+
+Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'delete'`, or `'reactivate'` to manage 1–5 column Alternate Keys on a table.
+
+```json
+{"resource":"key","action":"create","entity_name":"prefix_ticket","solution_name":"MySolution",
+ "payload":{"display_name":"External Code + Year","key_attributes":["prefix_code","prefix_year"]}}
+```
+
+- `delete` defaults to `dry_run:true`. Use `reactivate` when an alternate key index enters `Failed` state.
 
 ### Post-Create Workflow
 1. `manage_schema(resource='table')` -- create entity

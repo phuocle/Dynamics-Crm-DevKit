@@ -194,3 +194,12 @@ Undo:
 {"resource":"app","action":"undo","name":"Sales App",
  "payload":{"operations":".devkit/{envId}/app/sales_app/...app.json"}}
 ```
+
+
+## Custom Pages, Generative Pages & BPF App Wiring
+- Discover available pages via `inspect_metadata(resource='pages', options={"kind": "custom_page|generative_page|canvas_app|all"})`.
+- Add a page to SiteMap navigation using `update_navigation` with `{"action": "add_item", "area": "...", "group": "...", "page": "<canvasapp.name>", "label": "...", "icon": "<optional_svg>"}` (automatically adds the `canvasapp` component type `300` to the app).
+- Add or remove pages and Business Process Flows on an app via `add_components` / `remove_components` with `payload.page_ids` (GUID or name, component type `300`) and `payload.bpf_ids` (GUID or name, component type `29`).
+
+## In-App Notifications Setting
+To enable or disable In-App Notifications for a Model-Driven App, call `manage_ui(resource='app', action='set_setting', id='<app_id>', payload={"setting_name": "AllowNotificationsEarlyAccess", "value": true})`.

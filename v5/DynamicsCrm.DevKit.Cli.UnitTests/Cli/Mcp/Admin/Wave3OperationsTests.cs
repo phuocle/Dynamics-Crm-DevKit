@@ -1,0 +1,293 @@
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Automation;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.ServiceModel;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Admin;
+
+[TestClass]
+public sealed class Wave3OperationsTests
+{
+    private static readonly Guid SysAdminTemplateId = new("627090ff-40a3-4053-8790-584edc5be201");
+    private readonly List<string> _tempFiles = new();
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        foreach (var f in _tempFiles)
+        {
+            try { if (File.Exists(f)) File.Delete(f); } catch { }
+        }
+    }
+
+    private static ConnectionBundle MakeBundle(FakeSdkClient fake, bool dryRun = false) =>
+        new("test", fake.Client, dryRun, null, fake.Client, null, null, null, null, null);
+
+    private static JsonElement Structured(CallToolResult result) =>
+        JsonDocument.Parse(result.StructuredContent!.Value.GetRawText()).RootElement;
+
+    private static Entity MakeSysAdminRole() => new("role", Guid.NewGuid())
+    {
+        ["name"] = "System Administrator",
+        ["roletemplateid"] = new EntityReference("roletemplate", SysAdminTemplateId)
+    };
+
+    private static bool IsRoleQuery(QueryBase q) =>
+        (q is QueryExpression qe && qe.EntityName == "role") ||
+        (q is FetchExpression fe && (fe.Query.Contains("entity name='role'", StringComparison.OrdinalIgnoreCase) ||
+                                     fe.Query.Contains("entity name=\"role\"", StringComparison.OrdinalIgnoreCase)));
+
+    private string CreateTempSolutionZip(string uniqueName, string version, bool managed)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"devkit_sol_{Guid.NewGuid():N}.zip");
+        using (var fs = File.Create(path))
+        using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("solution.xml");
+            using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+            writer.Write($@"<ImportExportXml><SolutionManifest>
+                <UniqueName>{uniqueName}</UniqueName>
+                <LocalizedNames><LocalizedName description=""{uniqueName} Display"" languagecode=""1033"" /></LocalizedNames>
+                <Version>{version}</Version>
+                <Managed>{(managed ? 1 : 0)}</Managed>
+                <Publisher><UniqueName>dks</UniqueName></Publisher>
+            </SolutionManifest></ImportExportXml>");
+        }
+        _tempFiles.Add(path);
+        return path;
+    }
+
+    [TestMethod]
+    public async Task SolutionImport_DryRunPreview_ElicitationGate_AndLiveSyncAsync()
+    {
+        var zipPath = CreateTempSolutionZip("DevKitTestSol", "1.2.0.0", managed: false);
+        var syncExecuted = false;
+        var asyncExecuted = false;
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = q => IsRoleQuery(q)
+            ? new EntityCollection(new List<Entity> { MakeSysAdminRole() })
+            : new EntityCollection();
+        fake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest)
+                return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
+            if (req is ImportSolutionRequest)
+            {
+                syncExecuted = true;
+                return new ImportSolutionResponse();
+            }
+            if (req.RequestName == "ImportSolutionAsync")
+            {
+                asyncExecuted = true;
+                var resp = new OrganizationResponse();
+                resp.Results["AsyncOperationId"] = Guid.NewGuid();
+                resp.Results["ImportJobKey"] = Guid.NewGuid();
+                return resp;
+            }
+            throw new InvalidOperationException(req.RequestName);
+        };
+
+        var conn = MakeBundle(fake);
+
+        // Default dry_run=true inspects zip without executing
+        var dryRes = await SolutionImportOperations.HandleImportAsync(conn,
+            McpPayload.From(new JsonObject { ["file_path"] = zipPath }),
+            () => Task.FromResult<string?>(Path.GetTempPath()), null, CancellationToken.None);
+        Assert.IsFalse(dryRes.IsError == true, dryRes.GetText());
+        Assert.AreEqual("not_executed", Structured(dryRes).GetProperty("status").GetString());
+        Assert.AreEqual("DevKitTestSol", Structured(dryRes).GetProperty("package").GetProperty("uniqueName").GetString());
+        Assert.IsFalse(syncExecuted);
+
+        // Live declined -> blocked
+        Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> decline = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" });
+        var decRes = await SolutionImportOperations.HandleImportAsync(conn,
+            McpPayload.From(new JsonObject { ["file_path"] = zipPath, ["dry_run"] = false }),
+            () => Task.FromResult<string?>(Path.GetTempPath()), decline, CancellationToken.None);
+        Assert.IsTrue(decRes.IsError == true);
+
+        // Live accepted sync
+        Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> accept = (_, _) =>
+            Task.FromResult(new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement> { ["confirm_solution_import"] = JsonDocument.Parse("true").RootElement } });
+        var syncRes = await SolutionImportOperations.HandleImportAsync(conn,
+            McpPayload.From(new JsonObject { ["file_path"] = zipPath, ["dry_run"] = false }),
+            () => Task.FromResult<string?>(Path.GetTempPath()), accept, CancellationToken.None);
+        Assert.IsFalse(syncRes.IsError == true, syncRes.GetText());
+        Assert.IsTrue(syncExecuted);
+
+        // Live accepted async
+        var asyncRes = await SolutionImportOperations.HandleImportAsync(conn,
+            McpPayload.From(new JsonObject { ["file_path"] = zipPath, ["dry_run"] = false, ["async"] = true }),
+            () => Task.FromResult<string?>(Path.GetTempPath()), accept, CancellationToken.None);
+        Assert.IsFalse(asyncRes.IsError == true, asyncRes.GetText());
+        Assert.IsTrue(asyncExecuted);
+        Assert.AreEqual("submitted_async", Structured(asyncRes).GetProperty("status").GetString());
+    }
+
+    [TestMethod]
+    public void ConnectionRef_ListUnbound_Detail_AndBind()
+    {
+        var boundId = Guid.NewGuid();
+        var unboundId = Guid.NewGuid();
+        var bound = new Entity("connectionreference", boundId)
+        {
+            ["connectionreferencelogicalname"] = "dks_shared_dv",
+            ["connectionreferencedisplayname"] = "Dataverse Conn",
+            ["connectorid"] = "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps",
+            ["connectionid"] = "conn-123"
+        };
+        var unbound = new Entity("connectionreference", unboundId)
+        {
+            ["connectionreferencelogicalname"] = "dks_shared_mail",
+            ["connectionreferencedisplayname"] = "Mail Conn",
+            ["connectorid"] = "/providers/Microsoft.PowerApps/apis/shared_office365"
+        };
+
+        string? boundConnId = null;
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = q =>
+        {
+            if (IsRoleQuery(q)) return new EntityCollection(new List<Entity> { MakeSysAdminRole() });
+            if (q is QueryExpression qe && qe.EntityName == "connectionreference" && qe.Criteria.Conditions.Count > 0)
+                return new EntityCollection(new List<Entity> { unbound });
+            return new EntityCollection(new List<Entity> { bound, unbound });
+        };
+        fake.OnExecute = req => req is WhoAmIRequest ? new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } } : throw new InvalidOperationException(req.RequestName);
+        fake.OnUpdate = e => boundConnId = e.GetAttributeValue<string>("connectionid");
+
+        var conn = MakeBundle(fake);
+
+        var listRes = ConnectionReferenceOperations.Run(conn, "list", null, null, McpPayload.From(new JsonObject { ["unbound_only"] = true }), CancellationToken.None);
+        Assert.IsFalse(listRes.IsError == true, listRes.GetText());
+        Assert.AreEqual(1, Structured(listRes).GetProperty("totalCount").GetInt32());
+
+        var detRes = ConnectionReferenceOperations.Run(conn, "detail", "dks_shared_mail", null, McpPayload.From(null), CancellationToken.None);
+        Assert.IsFalse(detRes.IsError == true, detRes.GetText());
+        Assert.IsFalse(Structured(detRes).GetProperty("connectionReference").GetProperty("isBound").GetBoolean());
+
+        var bindRes = ConnectionReferenceOperations.Run(conn, "bind", "dks_shared_mail", null, McpPayload.From(new JsonObject { ["connection_id"] = "conn-999", ["dry_run"] = false }), CancellationToken.None);
+        Assert.IsFalse(bindRes.IsError == true, bindRes.GetText());
+        Assert.AreEqual("conn-999", boundConnId);
+    }
+
+    [TestMethod]
+    public void EnterpriseRulesInspector_SlasAndDuplicateRules_ListDetailAndMissingEntity()
+    {
+        var slaId = Guid.NewGuid();
+        var dupId = Guid.NewGuid();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = q =>
+        {
+            var qe = (QueryExpression)q;
+            if (qe.EntityName == "sla")
+                return new EntityCollection(new List<Entity> { new Entity("sla", slaId) { ["name"] = "Gold SLA", ["objecttypecode"] = "incident", ["statecode"] = new OptionSetValue(1) } });
+            if (qe.EntityName == "slaitem")
+                return new EntityCollection(new List<Entity> { new Entity("slaitem", Guid.NewGuid()) { ["name"] = "First Response", ["sequencenumber"] = 1, ["failureafter"] = 60, ["warnafter"] = 30 } });
+            if (qe.EntityName == "duplicaterule")
+                return new EntityCollection(new List<Entity> { new Entity("duplicaterule", dupId) { ["name"] = "Account Name Match", ["baseentityname"] = "account", ["matchingentityname"] = "account", ["statecode"] = new OptionSetValue(1) } });
+            if (qe.EntityName == "duplicaterulecondition")
+                return new EntityCollection(new List<Entity> { new Entity("duplicaterulecondition", Guid.NewGuid()) { ["baseattributename"] = "name", ["matchingattributename"] = "name", ["operatorcode"] = new OptionSetValue(0) } });
+            return new EntityCollection();
+        };
+
+        var slaDetail = EnterpriseRulesInspector.InspectSlas(fake.Client, slaId.ToString("D"), null, null, null, 50);
+        Assert.IsFalse(slaDetail.IsError == true, slaDetail.GetText());
+        Assert.AreEqual(1, Structured(slaDetail).GetProperty("items").GetArrayLength());
+
+        var dupDetail = EnterpriseRulesInspector.InspectDuplicateRules(fake.Client, dupId.ToString("D"), null, null, null, 50);
+        Assert.IsFalse(dupDetail.IsError == true, dupDetail.GetText());
+        Assert.AreEqual("ExactMatch", Structured(dupDetail).GetProperty("conditions")[0].GetProperty("operatorCode").GetString());
+
+        // Missing SLA entity handled gracefully
+        fake.OnRetrieveMultiple = _ => throw new FaultException<OrganizationServiceFault>(new OrganizationServiceFault { ErrorCode = unchecked((int)0x80041102) });
+        var missingSla = EnterpriseRulesInspector.InspectSlas(fake.Client, null, null, null, null, 50);
+        Assert.IsFalse(missingSla.IsError == true, missingSla.GetText());
+        Assert.AreEqual(0, Structured(missingSla).GetProperty("totalCount").GetInt32());
+    }
+
+    [TestMethod]
+    public void MobileOfflineProfile_ListDetailAddRemovePublish()
+    {
+        var profileId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        var profile = new Entity("mobileofflineprofile", profileId) { ["name"] = "Field Profile", ["ismanaged"] = false };
+        var existingItems = new List<Entity>();
+
+        var accMeta = TestMetadata.Entity("account", "Account");
+        typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(accMeta, 1);
+
+        var published = false;
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = q =>
+        {
+            if (IsRoleQuery(q)) return new EntityCollection(new List<Entity> { MakeSysAdminRole() });
+            var qe = (QueryExpression)q;
+            if (qe.EntityName == "mobileofflineprofile") return new EntityCollection(new List<Entity> { profile });
+            if (qe.EntityName == "mobileofflineprofileitem") return new EntityCollection(existingItems);
+            return new EntityCollection();
+        };
+        fake.OnExecute = req => req switch
+        {
+            WhoAmIRequest => new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } },
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { accMeta } } },
+            RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = accMeta } },
+            PublishXmlRequest => SetFlag(ref published, new PublishXmlResponse()),
+            _ => throw new InvalidOperationException(req.RequestName)
+        };
+        fake.OnCreate = e =>
+        {
+            e.Id = itemId;
+            existingItems.Add(e);
+            return itemId;
+        };
+        fake.OnDelete = (_, id) => existingItems.RemoveAll(x => x.Id == id);
+
+        var conn = MakeBundle(fake);
+
+        Assert.IsFalse(MobileOfflineProfileOperations.Run(conn, "list", null, null, null, McpPayload.From(null), CancellationToken.None).IsError == true);
+        Assert.IsFalse(MobileOfflineProfileOperations.Run(conn, "detail", null, profileId.ToString("D"), null, McpPayload.From(null), CancellationToken.None).IsError == true);
+
+        // Add entity live
+        var addRes = MobileOfflineProfileOperations.Run(conn, "add_entity", "account", profileId.ToString("D"), null, McpPayload.From(new JsonObject { ["criteria"] = "all_records", ["dry_run"] = false }), CancellationToken.None);
+        Assert.IsFalse(addRes.IsError == true, addRes.GetText());
+        Assert.AreEqual(1, existingItems.Count);
+
+        // Publish live
+        var pubRes = MobileOfflineProfileOperations.Run(conn, "publish", null, profileId.ToString("D"), null, McpPayload.From(new JsonObject { ["dry_run"] = false }), CancellationToken.None);
+        Assert.IsFalse(pubRes.IsError == true, pubRes.GetText());
+        Assert.IsTrue(published);
+
+        // Remove entity live
+        var remRes = MobileOfflineProfileOperations.Run(conn, "remove_entity", "account", profileId.ToString("D"), null, McpPayload.From(new JsonObject { ["dry_run"] = false }), CancellationToken.None);
+        Assert.IsFalse(remRes.IsError == true, remRes.GetText());
+        Assert.AreEqual(0, existingItems.Count);
+    }
+
+    private static T SetFlag<T>(ref bool flag, T response)
+    {
+        flag = true;
+        return response;
+    }
+}

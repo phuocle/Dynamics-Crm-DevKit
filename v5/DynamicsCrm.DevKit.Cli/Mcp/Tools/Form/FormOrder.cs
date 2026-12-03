@@ -16,13 +16,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 {
     internal static class FormOrder
     {
+        internal static Task<CallToolResult> SetAsync(ConnectionBundle connection, string entity,
+            IReadOnlyList<Guid>? desiredIds, bool dryRun, Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken) =>
+            SetAsync(connection, entity, desiredIds, dryRun, resolveWorkspace, cancellationToken, (int)DynamicsCrm.DevKit.Shared.FormType.Main);
+
         internal static async Task<CallToolResult> SetAsync(ConnectionBundle connection, string entity,
-            IReadOnlyList<Guid>? desiredIds, bool dryRun, Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken)
+            IReadOnlyList<Guid>? desiredIds, bool dryRun, Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken, int formType)
         {
+            if (formType is not (2 or 6 or 7 or 11))
+                return McpToolResults.Error($"Unsupported form_type '{formType}' for form set_order.",
+                    "Valid values: 2 (Main, default), 6 (Quick View), 7 (Quick Create), 11 (Card).");
+
+            var formKind = formType switch
+            {
+                6 => "Quick View Form",
+                7 => "Quick Create Form",
+                11 => "Card Form",
+                _ => "Main Form"
+            };
             var orgService = connection.OrgService;
             try
             {
-                var records = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
+                var records = MainFormRecords.ReadTable(orgService, entity, unpublished: false, formType, cancellationToken);
                 var forms = records
                     .Values.Select(form => new MainForm(form, FormSecurityRoles.ReadConfiguration(form, form.Id)))
                     .ToDictionary(form => form.Id);
@@ -31,23 +46,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 object Details(string status, FormEntry[]? desiredOrder = null, int changedCount = 0,
                     bool published = false, object? backups = null) => new
                 {
-                    action = "set_order", status, entity, currentOrder, desiredOrder, changedCount, published, backups
+                    action = "set_order", status, entity, formType, currentOrder, desiredOrder, changedCount, published, backups
                 };
                 if (desiredIds == null)
-                    return McpToolResults.Success($"Found {forms.Count} Main Form(s) for '{entity}'.", Details("current_order"));
+                    return McpToolResults.Success($"Found {forms.Count} {formKind}(s) for '{entity}'.", Details("current_order"));
                 if (desiredIds.Count != forms.Count || desiredIds.Any(id => !forms.ContainsKey(id)))
-                    return McpToolResults.Error("payload.form_ids must include every Main Form GUID for this table exactly once, including inactive forms.",
+                    return McpToolResults.Error($"payload.form_ids must include every {formKind} GUID for this table exactly once, including inactive forms.",
                         "Omit payload.form_ids to discover the current list.", Details("invalid_form_set"));
 
                 var desiredOrder = desiredIds.Select((id, index) => forms[id].Describe(index + 1)).ToArray();
                 var changes = desiredOrder.Where(target => forms[target.formId].Order != target.order).ToArray();
-                var change = $"the Main Form order for '{entity}' ({changes.Length} changed).";
+                var change = $"the {formKind} order for '{entity}' ({changes.Length} changed).";
                 if (changes.Length == 0)
                     return McpToolResults.Success($"No changes to {change}", Details("no_changes", desiredOrder));
 
-                var drafts = MainFormRecords.ReadTable(orgService, entity, unpublished: true, cancellationToken);
+                var drafts = MainFormRecords.ReadTable(orgService, entity, unpublished: true, formType, cancellationToken);
                 if (MainFormRecords.HasUnpublishedChanges(records, drafts))
-                    return McpToolResults.Error("The table has unpublished Main Form changes. Resolve them before setting the order.",
+                    return McpToolResults.Error($"The table has unpublished {formKind} changes. Resolve them before setting the order.",
                         details: Details("blocked_unpublished", desiredOrder, changes.Length));
 
                 var requests = new OrganizationRequestCollection();
@@ -104,7 +119,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         Details("updated_publish_failed", desiredOrder, changes.Length, backups: backups));
                 try
                 {
-                    var published = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
+                    var published = MainFormRecords.ReadTable(orgService, entity, unpublished: false, formType, cancellationToken);
                     if (published.Count == desiredOrder.Length && desiredOrder.All(target =>
                         published.TryGetValue(target.formId, out var form) && Matches(form, target, forms[target.formId].Configuration)))
                         return McpToolResults.Success($"Updated and verified {change}",

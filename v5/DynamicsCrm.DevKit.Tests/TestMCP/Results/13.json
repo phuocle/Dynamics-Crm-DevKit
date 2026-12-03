@@ -1,0 +1,39 @@
+﻿{
+    "code":  "13",
+    "name":  "manage_assets (webresource CRUD \u0026 SSRS report list/detail/download/create/add_dataset/update_dataset)",
+    "pass":  4,
+    "fail":  0,
+    "total":  4,
+    "seconds":  18.8,
+    "timestamp":  "2026-12-03 07:55:57",
+    "cases":  [
+                  {
+                      "Id":  "13.01",
+                      "Name":  "webresource: list -\u003e create -\u003e detail -\u003e update -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  15045,
+                      "Detail":  "WebResource \u0027dks_/scripts/asset_075538.js\u0027 full CRUD OK"
+                  },
+                  {
+                      "Id":  "13.02",
+                      "Name":  "report: list -\u003e detail -\u003e download existing SSRS report",
+                      "Status":  "PASS",
+                      "Ms":  396,
+                      "Detail":  "report list/detail/download OK (count=5)"
+                  },
+                  {
+                      "Id":  "13.03",
+                      "Name":  "report: create local .rdl -\u003e add_dataset -\u003e update_dataset (FetchXML)",
+                      "Status":  "PASS",
+                      "Ms":  787,
+                      "Detail":  "Local RDL create + add_dataset + update_dataset OK"
+                  },
+                  {
+                      "Id":  "13.04",
+                      "Name":  "Negative: invalid resource",
+                      "Status":  "PASS",
+                      "Ms":  10,
+                      "Detail":  "Negative check OK"
+                  }
+              ]
+}

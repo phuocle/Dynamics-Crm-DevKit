@@ -31,10 +31,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class ManageAppTool : McpToolBase
     {
         private const int EntityComponentType = 1;
+        private const int WorkflowComponentType = 29;
         private const int WebResourceComponentType = 61;
         private const int ViewComponentType = 26;
         private const int ChartComponentType = 59;
         private const int SystemFormComponentType = 60;
+        private const int CanvasAppComponentType = 300;
         private static readonly object[] DashboardFormTypes = [0, 10, 13, 103];
         private const int SvgWebResourceType = 11;
         private const string NotPublishedNextStep =
@@ -127,7 +129,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string[] chart_ids = null,
             string[] role_ids = null,
             string setting_name = null,
-            JsonElement? value = null)
+            JsonElement? value = null,
+            string[] page_ids = null,
+            string[] bpf_ids = null)
         {
             try
             {
@@ -145,8 +149,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "create" => HandleCreate(solution_name, display_name, unique_name, description, icon_webresource),
                     "update" => HandleUpdate(app, display_name, description, icon_webresource),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
-                    "add_components" or "remove_components" => HandleAppComponents(
-                        normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? []),
+                    "add_components" or "remove_components" => HandleAppComponentsCore(
+                        normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, operations),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo'.")
@@ -653,14 +657,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     .Select(c => (c.GetAttributeValue<OptionSetValue>("componenttype")?.Value, c.GetAttributeValue<Guid>("objectid")))
                     .ToHashSet();
                 var targets = pageItems
-                    .Select(item => ((string)item.Attribute("DefaultDashboard"), (string)item.Attribute("Url")))
+                    .Select(item => ((string)item.Attribute("DefaultDashboard"), (string)item.Attribute("Url"), (string)item.Attribute("Page")))
                     .Distinct();
                 bool? supportsWebResourceComponents = null;
-                foreach (var (dashboard, url) in targets)
+                foreach (var (dashboard, url, page) in targets)
                 {
-                    var (reference, componentType, error) = ResolveNavigationPage(dashboard, url);
+                    var (reference, componentType, error) = ResolveNavigationPage(dashboard, url, page);
                     if (error != null)
-                        return Error(error, "Provide an existing system dashboard GUID or web resource name.");
+                        return Error(error, "Provide an existing system dashboard GUID, web resource name, or custom/generative page name.");
 
                     if (!existing.Add((componentType, reference.Id)))
                         continue;
@@ -778,17 +782,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleAppComponents(string action, string app, string entityName,
-            string[] views, string[] forms, string[] dashboards, string[] charts)
+            string[] views, string[] forms, string[] dashboards, string[] charts) =>
+            HandleAppComponentsCore(action, app, entityName, views, forms, dashboards, charts, [], []);
+
+        private CallToolResult HandleAppComponentsCore(string action, string app, string entityName,
+            string[] views, string[] forms, string[] dashboards, string[] charts, string[] pages, string[] bpfs)
         {
+            pages ??= [];
+            bpfs ??= [];
             if (string.IsNullOrWhiteSpace(app))
                 return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
             var add = action == "add_components";
             var hasEntity = !string.IsNullOrWhiteSpace(entityName);
-            var noSelectors = views.Length + forms.Length + dashboards.Length + charts.Length == 0;
+            var noSelectors = views.Length + forms.Length + dashboards.Length + charts.Length + pages.Length + bpfs.Length == 0;
             if (noSelectors && !hasEntity)
                 return Error($"At least one component is required for action='{action}'.",
-                    "Supply entity_name for a table or view_ids, form_ids, chart_ids, or dashboard_ids as an array of GUIDs or names.");
-            if (views.Concat(forms).Concat(dashboards).Concat(charts).Any(string.IsNullOrWhiteSpace))
+                    "Supply entity_name for a table or view_ids, form_ids, chart_ids, dashboard_ids, page_ids, or bpf_ids as an array of GUIDs or names.");
+            if (views.Concat(forms).Concat(dashboards).Concat(charts).Concat(pages).Concat(bpfs).Any(string.IsNullOrWhiteSpace))
                 return Error("Component selectors must be non-empty GUIDs or names.");
             if (!hasEntity && charts.Length > 0)
                 return Error($"entity_name is required with chart_ids for action='{action}'.",
@@ -815,6 +825,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 .Concat(ResolveComponentSelectors(forms, logicalName, "form"))
                 .Concat(ResolveComponentSelectors(dashboards, logicalName, "dashboard"))
                 .Concat(ResolveComponentSelectors(charts, logicalName, "chart"))
+                .Concat(ResolvePageSelectors(pages))
+                .Concat(ResolveBpfSelectors(bpfs))
                 .Distinct().ToList();
             var tableId = entityMetadata?.MetadataId;
             var removeCharts = !add && charts.Length > 0;
@@ -824,6 +836,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 components.Insert(0, new AppComponent(EntityComponentType, tableId.Value));
             return ApplyComponentMembership(appModule, components, _ => add,
                 new ManageAppResult { Action = action, EntityName = logicalName }, removeCharts ? tableId : null);
+        }
+
+        private IEnumerable<AppComponent> ResolvePageSelectors(string[] selectors)
+        {
+            foreach (var selector in selectors.Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var query = new QueryExpression("canvasapp") { ColumnSet = new ColumnSet("canvasappid", "name"), TopCount = 2 };
+                if (Guid.TryParse(selector, out var id))
+                    query.Criteria.AddCondition("canvasappid", ConditionOperator.Equal, id);
+                else
+                {
+                    var orFilter = query.Criteria.AddFilter(LogicalOperator.Or);
+                    orFilter.AddCondition("name", ConditionOperator.Equal, selector);
+                    orFilter.AddCondition("displayname", ConditionOperator.Equal, selector);
+                }
+
+                var matches = _orgService.RetrieveMultiple(query).Entities;
+                if (matches.Count == 0)
+                    throw new ArgumentException($"Custom/Generative Page '{selector}' was not found. Use inspect_metadata(resource='pages') to discover available pages.");
+                if (matches.Count > 1)
+                    throw new ArgumentException($"Page name '{selector}' is ambiguous. Use its GUID. Matches: {string.Join(", ", matches.Select(row => row.Id))}.");
+                yield return new AppComponent(CanvasAppComponentType, matches[0].Id);
+            }
+        }
+
+        private IEnumerable<AppComponent> ResolveBpfSelectors(string[] selectors)
+        {
+            foreach (var selector in selectors.Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var query = new QueryExpression("workflow") { ColumnSet = new ColumnSet("workflowid", "name"), TopCount = 2 };
+                query.Criteria.AddCondition("category", ConditionOperator.Equal, 4); // Business Process Flow
+                if (Guid.TryParse(selector, out var id))
+                    query.Criteria.AddCondition("workflowid", ConditionOperator.Equal, id);
+                else
+                    query.Criteria.AddCondition("name", ConditionOperator.Equal, selector);
+
+                var matches = _orgService.RetrieveMultiple(query).Entities;
+                if (matches.Count == 0)
+                    throw new ArgumentException($"Business Process Flow '{selector}' was not found. Use inspect_automation(resource='bpfs') to discover available BPFs.");
+                if (matches.Count > 1)
+                    throw new ArgumentException($"BPF name '{selector}' is ambiguous. Use its GUID. Matches: {string.Join(", ", matches.Select(row => row.Id))}.");
+                yield return new AppComponent(WorkflowComponentType, matches[0].Id);
+            }
         }
 
         private IEnumerable<AppComponent> ResolveComponentSelectors(string[] selectors, string table, string kind)
@@ -1268,7 +1323,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var action = GetJsonString(obj, "action")?.Trim().ToLowerInvariant();
                 if ((action is "add_item" or "update_item") &&
                     !obj.ContainsKey("url") && !obj.ContainsKey("dashboard_id") &&
-                    !obj.ContainsKey("default_dashboard") && !obj.ContainsKey("webresource"))
+                    !obj.ContainsKey("default_dashboard") && !obj.ContainsKey("webresource") &&
+                    !obj.ContainsKey("page"))
                 {
                     var entity = GetJsonString(obj, "entity");
                     if (!string.IsNullOrWhiteSpace(entity))
@@ -1436,6 +1492,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ViewComponentType => "savedquery",
                 ChartComponentType => "savedqueryvisualization",
                 SystemFormComponentType => "systemform",
+                CanvasAppComponentType => "canvasapp",
+                WorkflowComponentType => "workflow",
                 _ => throw new ArgumentException($"Unsupported app component type '{component.Type}'.", nameof(component))
             };
             return new EntityReference(logicalName, component.Id);
@@ -1489,8 +1547,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private (EntityReference Reference, int ComponentType, string Error) ResolveNavigationPage(string dashboard, string url)
+        private (EntityReference Reference, int ComponentType, string Error) ResolveNavigationPage(string dashboard, string url, string page = null)
         {
+            if (page != null)
+            {
+                var query = new QueryExpression("canvasapp") { ColumnSet = new ColumnSet("canvasappid", "name"), TopCount = 1 };
+                if (Guid.TryParse(page, out var pageId))
+                    query.Criteria.AddCondition("canvasappid", ConditionOperator.Equal, pageId);
+                else
+                    query.Criteria.AddCondition("name", ConditionOperator.Equal, page);
+                var match = _orgService.RetrieveMultiple(query).Entities.FirstOrDefault();
+                if (match == null)
+                    return (null, 0, $"Custom/Generative Page '{page}' was not found.");
+                return (new EntityReference("canvasapp", match.Id), CanvasAppComponentType, null);
+            }
+
             if (dashboard != null)
             {
                 var id = Guid.Parse(dashboard);

@@ -53,6 +53,12 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                     return 0;
                 }
 
+                if (settings.ListPrompts)
+                {
+                    PrintPrompts();
+                    return 0;
+                }
+
                 var dryRunFlag = settings.DryRun;
                 var legacyAsUser = !string.IsNullOrWhiteSpace(settings.AsUser);
                 var snapshot = Mcp.McpStartupConfiguration.Resolve(settings, context?.Arguments, context?.Data is true);
@@ -481,6 +487,25 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             Console.WriteLine();
             Console.WriteLine("=========================================================================");
             Console.WriteLine("Run 'devkit mcp --setup-guide' for setup instructions.");
+        }
+
+        private static void PrintPrompts()
+        {
+            var prompts = Mcp.McpServerHost.GetPromptCatalog();
+
+            Console.WriteLine();
+            Console.WriteLine($"DevKit MCP Prompts ({prompts.Count})");
+            Console.WriteLine("=========================================================================");
+
+            for (var index = 0; index < prompts.Count; index++)
+            {
+                var prompt = prompts[index];
+                Console.WriteLine($"  {index + 1,3}. {prompt.Name,-30} {prompt.Title}");
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("=========================================================================");
+            Console.WriteLine("Run 'devkit mcp --tools' to list tools or '--setup-guide' for setup instructions.");
         }
     }
 }

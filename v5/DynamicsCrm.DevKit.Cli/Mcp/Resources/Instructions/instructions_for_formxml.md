@@ -103,7 +103,7 @@ Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the
 
 | Field | Meaning | Example |
 |-------|---------|---------|
-| `action` | Operation family | `"manage_subgrid"`, `"manage_webresource"`, `"manage_fields"`, `"manage_tab"`, `"manage_section"`, `"manage_navigation"`, `"manage_custom_control"` |
+| `action` | Operation family | `"manage_subgrid"`, `"manage_webresource"`, `"manage_fields"`, `"manage_tab"`, `"manage_section"`, `"manage_navigation"`, `"manage_custom_control"`, `"manage_quick_view"`, `"manage_form_component"`, `"manage_timeline"`, `"manage_iframe"` |
 | `manage_action` | Verb within that family | `"add"`, `"update"`, `"rename"`, `"move"`, `"remove"`, `"delete"` |
 
 Do not put verbs like `"add"` or `"remove"` in operation `action`.
@@ -586,6 +586,27 @@ Omit `function_name` to remove the entire event entry.
   "library_name": "new_/js/account.js"
 }
 ```
+
+## Specialized Form Controls & Form Designer Operations
+
+Use these operation families in `payload.operations` to manage specialized MDA controls and Form Designer properties without raw XML:
+
+- **`manage_quick_view`** (`add` | `update` | `move` | `remove`): requires `tab`, `section`, `lookup_field`, `related_entity`, `quick_form_id` (Quick View Form GUID or exact name). Optional: `control_id`, `label`, `show_label`, `rowspan`, `colspan`, `visible`, `position`.
+- **`manage_form_component`** (`add` | `update` | `remove`): embeds an editable related Main Form (`MscrmControls.Form.FormControl`). Requires `tab`, `section`, `lookup_field`, `related_entity`, `related_form_id` (Main Form GUID or exact name). Optional: `control_id`, `label`, `form_factors` (default `[0,1,2]`), `rowspan`, `colspan`, `visible`, `position`.
+- **`manage_timeline`** (`add` | `update` | `move` | `remove`): adds/configures the single `notescontrol` Timeline. Optional: `control_id` (default `notescontrol`), `label`, `rowspan` (default `15`), `default_tab` (`Activities`|`Notes`|`Posts`), `show_activities`, `show_notes`, `position`.
+- **`manage_iframe`** (`add` | `update` | `move` | `remove`): requires `tab`, `section`, `url` (`http://` or `https://`). Auto-prefixes `IFRAME_` on `control_id`. Optional: `label`, `pass_parameters`, `security` (default `true`), `scrolling` (`auto`|`yes`|`no`), `border` (default `true`), `rowspan` (default `12`), `position`.
+- **`manage_lookup`** (`update`): configures Lookup control parameters on an existing lookup field (`field` or `control_id`). Optional: `default_view_id`, `available_view_ids` (array or CSV), `disable_view_picker` (bool), `disable_mru` (bool), `disable_quick_find` (bool), `filter_relationship_name`, `dependent_attribute_name`, `dependent_attribute_type`, `allow_filter_off` (bool), `clear_filter` (bool).
+- **`manage_form_properties`** (`update`): configures root `<form>` properties: `header_density` (`HighWithControls`|`HighReadOnly`|`Low`), `show_image` (bool), `show_navigation_items` (bool), `max_width` (positive int in pixels, or `0`/`null` to clear).
+- **`manage_spacer`** (`add` | `remove`): adds or removes an empty layout spacer cell in a section (`tab`, `section`, optional `rowspan`, `colspan`, `position` for `add`; `cell_id` or `tab`+`section` for `remove`).
+- **`manage_timer`** (`add` | `update` | `move` | `remove`): adds/configures an SLA Timer control (`{9C5CA0A1-AB4D-4781-BE7E-89DF86AF5F51}`). Parameters: `failure_time_field`, `success_condition_name`, `success_condition_value`, `failure_condition_name`, `failure_condition_value`, `warning_condition_name`, `warning_condition_value`, `cancel_condition_name`, `cancel_condition_value`, `pause_condition_name`, `pause_condition_value`.
+- **`manage_kb_search`** (`add` | `update` | `move` | `remove`): adds/configures a Knowledge Base Search control (`{F093D5E1-76C1-43D9-82A1-493860514454}`). Optional: `search_for_auto_suggestions_using` (`title` etc.), `filter_results`, `allow_changing_filters_on_search`, `show_rating_using`, `number_of_results`, `show_contextual_actions`, `action_list`, `select_default_language`, `select_default_language_cbo`.
+
+### Tab, Section, Subgrid, Fallback & Copy Enhancements
+- **Tab `content_type`**: pass `"content_type": "singleComponent"` on `manage_tab` (`add` or `update`) for full-page component tabs (e.g. a single subgrid/PCF filling the tab); pass `"default"` to clear.
+- **Section `cell_label_alignment` & `is_reference_panel`**: pass `"cell_label_alignment": "Left"|"Right"|"Center"` and `"is_reference_panel": true|false` on `manage_section` (`add` or `update`).
+- **Subgrid enhancements**: `relationship_name` is now optional on `manage_subgrid` (`add`) — omit it for **All Record Types** subgrids. Also supports `auto_expand` (`Fixed`|`Auto`), `chart_grid_mode` (`Grid`|`Chart`|`All`), `enable_chart_picker` (bool), `visualization_id` (GUID), `team_template_id` (GUID), `show_label` (bool), `colspan` (int), `view_ids`, and `manage_action: "move"` (`control_id`, `target_tab`, `target_section`, `position`).
+- **Fallback Form flag**: pass `"is_fallback": true|false` in `manage_ui(resource='form', action='set_roles', id=<guid>, payload={...})` (with or without `role_ids`). Disabling fallback on the last active fallback Main Form is blocked.
+- **Copy / Save As Form**: `manage_ui(resource='form', action='copy', id=<sourceFormGuid>, solution_name=<optional>, payload={"new_name": "Account Copy", "description": "...", "dry_run": false})` clones a Main (2), Quick View (6), Quick Create (7), or Card (11) form cleanly.
 
 ## After Making Changes
 - Use the dedicated manage_ui(resource='form') tool to apply changes

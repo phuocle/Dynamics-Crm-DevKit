@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Automation;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -41,10 +42,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'flows': Power Automate cloud flows, definition (options.include_definition=true with id), and run history (options.action='runs' with id)\n" +
             "- 'bpfs': Business Process Flows and stages\n" +
             "- 'business_rules': client-side business rules for entity_name (decompiled DSL steps in detail)\n" +
+            "- 'slas': Service Level Agreements & SLA items (id set = detail)\n" +
+            "- 'duplicate_rules': Duplicate Detection Rules & conditions (id set = detail)\n" +
             "- 'messages': SDK messages and legacy workflow Custom Actions (MIGRATION RULE: inspect/convert ONE custom action at a time in detail mode)")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', or 'messages'.")] string? resource = null,
+            [Description("Required: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'slas', 'duplicate_rules', or 'messages'.")] string? resource = null,
             [Description("Entity Display/logical name filter (required for business_rules; 'none'/empty = global for messages).")] string? entity_name = null,
             [Description("GUID for detail mode (workflow_id, flow_id, bpf_id, rule_id; or assembly_id for plugins download).")] string? id = null,
             [Description("Name filter/selector (plugins: assembly_name; workflows/flows: name_filter; bpfs: bpf_name; messages: message_name → detail).")] string? name = null,
@@ -57,13 +60,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(resource))
                 return Task.FromResult(Error(
                     "resource is required.",
-                    "Valid values: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'messages'."));
+                    "Valid values: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'slas', 'duplicate_rules', 'messages'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("plugins" or "workflows" or "flows" or "bpfs" or "business_rules" or "messages"))
+            if (normalizedResource is not ("plugins" or "workflows" or "flows" or "bpfs" or "business_rules" or "slas" or "duplicate_rules" or "messages"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource.Trim()}'.",
-                    "Valid values: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'messages'."));
+                    "Valid values: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'slas', 'duplicate_rules', 'messages'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
@@ -72,7 +75,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "workflows" => WorkflowOptionKeys,
                 "flows" => FlowOptionKeys,
                 "bpfs" => BpfOptionKeys,
-                "business_rules" => BusinessRuleOptionKeys,
+                "business_rules" or "slas" or "duplicate_rules" => BusinessRuleOptionKeys,
                 _ => MessageOptionKeys
             };
             var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_automation({normalizedResource})", "docs://server_logic_guide");
@@ -143,6 +146,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             entity_name ?? "",
                             id ?? "",
                             status ?? "",
+                            max_records ?? 50),
+
+                        "slas" => EnterpriseRulesInspector.InspectSlas(
+                            conn.OrgService,
+                            id,
+                            entity_name,
+                            name,
+                            status,
+                            max_records ?? 50),
+
+                        "duplicate_rules" => EnterpriseRulesInspector.InspectDuplicateRules(
+                            conn.OrgService,
+                            id,
+                            entity_name,
+                            name,
+                            status,
                             max_records ?? 50),
 
                         _ => await new GetMessagesTool(conn.Metadata, conn.OrgService).get_messages(

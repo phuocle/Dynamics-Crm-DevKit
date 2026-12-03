@@ -36,6 +36,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("search only: comma-separated Display Names or logical names (e.g. 'Account,contact'). Empty = all searchable.")] string? entities = null,
             [Description("search only: OData filter applied after search, e.g. 'statecode eq 0'.")] string? filter = null,
             [Description("search/search_status only: 'compact' (default) or 'full' (saves raw API payload under .devkit/{envId}/search/).")] string? detail_level = null,
+            [Description("fetchxml/sql export: 'auto' (default, saves JSON to .devkit/{envId}/exports/ when >500 rows), 'none', 'csv', 'json', or 'import_json' (exact syntax for manage_data bulk upsert).")] string? export_format = null,
+            [Description("fetchxml/sql export: true (default) preserves record GUID (<entity>id) for migration; false omits primary key GUID.")] bool? include_id = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -48,11 +50,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             return McpToolInvocation.InvokeAsync(connections, env, conn => normalizedMode switch
             {
-                "fetchxml" => Task.FromResult(
-                    new ExecuteFetchXmlTool(conn.OrgService)
-                        .execute_fetchxml(query ?? "", max_records ?? 5000, get_all ?? false)),
-                "sql" => new ExecuteSqlTool(conn.WebApi, conn.Metadata)
-                    .execute_sql(query ?? "", max_records ?? 5000, get_all ?? false),
+                "fetchxml" => new ExecuteFetchXmlTool(conn.OrgService) { _envFolder = conn.EnvFolderName }
+                    .ExecuteWithExportAsync(server, query ?? "", max_records ?? 5000, get_all ?? false, export_format ?? "auto", include_id ?? true, cancellationToken),
+                "sql" => new ExecuteSqlTool(conn.WebApi, conn.Metadata) { _envFolder = conn.EnvFolderName }
+                    .ExecuteWithExportAsync(server, query ?? "", max_records ?? 5000, get_all ?? false, export_format ?? "auto", include_id ?? true, cancellationToken),
                 "search" => new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi) { _envFolder = conn.EnvFolderName }
                     .search_records(server, "search", query ?? "", entities ?? "", max_records ?? 50, filter ?? "", detail_level ?? "compact"),
                 _ => new SearchRecordsTool(conn.OrgService, conn.Options, conn.WebApi) { _envFolder = conn.EnvFolderName }

@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DynamicsCrm.DevKit MCP — Maturity Benchmark &amp; Wave 3 Roadmap (Review 3)</title>
+<style>
+:root {
+  --ink: #142a3b;
+  --muted: #526777;
+  --accent: #087f79;
+  --accent-dark: #065f5b;
+  --accent-soft: #e3f5f2;
+  --line: #d4e1e6;
+  --bg: #edf3f6;
+  --card: #ffffff;
+  --good: #136f4a;
+  --good-bg: #dff4ea;
+  --mid: #9a6700;
+  --mid-bg: #fff5d6;
+  --bad: #a62828;
+  --bad-bg: #fde8e8;
+  --ms-lock: #4a3f8c;
+  --ms-lock-bg: #edeafd;
+  --p0: #b42318;
+  --p0-bg: #fee4e2;
+  --p1: #175cd3;
+  --p1-bg: #eff8ff;
+  --p2: #6941c6;
+  --p2-bg: #f4f3ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15.5px/1.72 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+header {
+  background: linear-gradient(135deg, #091a28 0%, #103247 50%, #075955 100%);
+  color: #fff;
+  padding: 50px max(24px, calc((100vw - 1240px)/2)) 42px;
+  border-bottom: 6px solid #3bd6b7;
+}
+.eyebrow {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8ce8d3;
+}
+h1 {
+  font-size: clamp(28px, 3.6vw, 42px);
+  line-height: 1.2;
+  margin: 12px 0 14px;
+  max-width: 1080px;
+}
+header p {
+  font-size: 17.5px;
+  color: #d5e6ed;
+  max-width: 980px;
+  margin: 0 0 16px;
+}
+.meta {
+  font-size: 13px;
+  color: #b4ccd7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.meta span {
+  background: rgba(255,255,255,0.09);
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.layout {
+  max-width: 1280px;
+  padding: 0 24px;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 26px;
+  margin: 30px auto 54px;
+}
+nav {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+  font-size: 13.5px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 0;
+}
+nav .nav-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--muted);
+  padding: 4px 16px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
+}
+nav a {
+  display: block;
+  border-left: 3px solid transparent;
+  padding: 6.5px 16px;
+  text-decoration: none;
+  color: var(--ink);
+  line-height: 1.4;
+}
+nav a:hover {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--accent-dark);
+}
+main { min-width: 0; }
+section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 28px 32px;
+  margin-bottom: 24px;
+  box-shadow: 0 1px 3px rgba(15, 35, 50, 0.04);
+}
+h2 {
+  font-size: 22px;
+  margin: 0 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--accent-soft);
+  color: #0e2c3e;
+}
+h3 {
+  font-size: 17px;
+  margin: 22px 0 10px;
+  color: #133c50;
+}
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 14px; padding-left: 22px; }
+li { margin-bottom: 6px; }
+code {
+  background: #eff5f7;
+  color: #0b4c57;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 0.9em;
+  font-family: Consolas, "Cascadia Code", monospace;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin: 18px 0 8px;
+}
+.kpi {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: #fbfdfe;
+}
+.kpi.highlight {
+  background: linear-gradient(180deg, #effaf7 0%, #ffffff 100%);
+  border-color: #9ddbd0;
+}
+.kpi .label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.kpi .val {
+  font-size: 26px;
+  font-weight: 800;
+  color: #0b2d3f;
+  margin: 4px 0 2px;
+}
+.kpi .sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.callout {
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+  padding: 14px 18px;
+  border-radius: 0 10px 10px 0;
+  margin: 16px 0;
+}
+.callout.warn {
+  border-left-color: #d97706;
+  background: #fffbeb;
+}
+.callout.purple {
+  border-left-color: var(--ms-lock);
+  background: var(--ms-lock-bg);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin: 14px 0 8px;
+}
+th, td {
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: #f3f8fa;
+  font-weight: 700;
+  color: #103245;
+  white-space: nowrap;
+}
+tr:nth-child(even) td { background: #fbfdfe; }
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.b-good { background: var(--good-bg); color: var(--good); }
+.b-mid { background: var(--mid-bg); color: var(--mid); }
+.b-bad { background: var(--bad-bg); color: var(--bad); }
+.b-p0 { background: var(--p0-bg); color: var(--p0); }
+.b-p1 { background: var(--p1-bg); color: var(--p1); }
+.b-p2 { background: var(--p2-bg); color: var(--p2); }
+.wu-card {
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--accent);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  background: #fbfdfe;
+}
+.wu-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.wu-title { font-weight: 700; font-size: 16px; color: #0e2c3e; }
+.wu-meta { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.level-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 16px 0;
+}
+.level-step {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  background: #fbfdfe;
+  font-size: 13px;
+}
+.level-step.reached {
+  border-color: #7cccb9;
+  background: #effaf7;
+}
+.level-step.current {
+  border: 2px solid var(--accent);
+  background: linear-gradient(180deg, #dff5f1 0%, #ffffff 100%);
+}
+.level-step strong { display: block; color: #0b2d3f; margin-bottom: 4px; }
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; }
+  .level-bar { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">DynamicsCrm.DevKit MCP · Benchmark &amp; Wave 3 Strategy</div>
+  <h1>Đánh giá "Level" Thực tế của DevKit MCP &amp; Kế hoạch Wave 3 (Review 3)</h1>
+  <p>Đối chiếu năng lực hiện tại của <code>DynamicsCrm.DevKit</code> MCP (sau Wave 1, Wave 2 + B-03/B-07/B-08 và 78/78 ca test live trên Dataverse) với Microsoft Official Dataverse MCP, các repo GitHub cộng đồng và chuẩn MCP 2.0 (2025–2026).</p>
+  <div class="meta">
+    <span>Phiên bản: 4.44.44.44 (net10.0)</span>
+    <span>MCP SDK: ModelContextProtocol 2.4.0 (Latest)</span>
+    <span>14 Router Tools · 6 Prompts · 16 Resources</span>
+    <span>7,585 Unit Tests · 78/78 Live PASS (~91% live coverage)</span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav>
+    <div class="nav-title">Mục lục Review 3</div>
+    <a href="#level">1. DevKit MCP đang ở "Level" nào?</a>
+    <a href="#kpis">2. Kiểm kê năng lực đã đạt</a>
+    <a href="#benchmark">3. So sánh Microsoft Docs &amp; GitHub</a>
+    <a href="#gaps">4. Khoảng trống thực tế còn lại</a>
+    <a href="#roadmap">5. Đề xuất 6 Work Units (Wave 3)</a>
+    <a href="#guardrails">6. Nguyên tắc kiến trúc bất biến</a>
+  </nav>
+
+  <main>
+    <section id="level">
+      <h2>1. DevKit MCP hiện đang ở "Level" nào?</h2>
+      <p>Nếu phân hạng các Dataverse / Power Platform MCP Server trên thị trường theo 5 cấp độ trưởng thành kỹ thuật, <strong>DynamicsCrm.DevKit MCP hiện đang ở <span class="badge b-good">Level 4.5 / 5 — Tier 1 Enterprise Pro-Dev</span></strong>:</p>
+
+      <div class="level-bar">
+        <div class="level-step reached">
+          <strong>Level 1 · Basic Wrapper</strong>
+          CRUD record + FetchXML/SQL cơ bản (5–10 tool). Không có metadata authoring.
+        </div>
+        <div class="level-step reached">
+          <strong>Level 2 · Schema &amp; Query</strong>
+          Đọc/tạo bảng, cột, view cơ bản. Thiếu FormXML, Ribbon, Backup/Undo.
+        </div>
+        <div class="level-step reached">
+          <strong>Level 3 · Full MDA Authoring</strong>
+          14 Router Tools phủ FormXML AST, View/Grid, Ribbon/Command, App, Role, Report, Custom API.
+        </div>
+        <div class="level-step current">
+          <strong>Level 4.5 · Pro-Dev Intelligence ✅</strong>
+          Impact/Where-Used, Cross-Env Diff, Health Check, Effective Roles, Audit, Search Index, Query Export + GUID Migration, Elicitation, Prompts, 78/78 Live Verified.
+        </div>
+        <div class="level-step">
+          <strong>Level 5 · Full ALM + MCP 2.0</strong>
+          Khép kín Solution Import + Connection Refs, SLA/Duplicate Rules, Templates/Offline, và Streamable HTTP + MCP Tasks.
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>Kết luận thẳng thắn:</strong> Xét riêng về <strong>độ sâu kỹ thuật Dataverse (FormXML AST, XSD validation, Auto-Backup/Undo, Guardrails/Elicitation, Multi-env Diff, Impact Analysis, Live Regression Test)</strong>, <code>DynamicsCrm.DevKit</code> hiện đã <strong>vượt xa Microsoft Official Dataverse MCP</strong> cho nhóm Pro-Dev và <strong>vượt trội về chất lượng kiến trúc</strong> (14 router gọn nhẹ thay vì 67–290 tool phình token) so với các repo GitHub cộng đồng phổ biến.
+      </div>
+    </section>
+
+    <section id="kpis">
+      <h2>2. Kiểm kê năng lực đã đạt tính đến hiện tại</h2>
+      <div class="kpi-grid">
+        <div class="kpi highlight">
+          <div class="label">Router Architecture</div>
+          <div class="val">14 Tools</div>
+          <div class="sub">~230+ actions · RO schema &lt; 17k chars</div>
+        </div>
+        <div class="kpi highlight">
+          <div class="label">Unit Tests (CLI)</div>
+          <div class="val">7,585</div>
+          <div class="sub">100% PASS · 0 Warnings · 0 Errors</div>
+        </div>
+        <div class="kpi highlight">
+          <div class="label">Live Dataverse Suite</div>
+          <div class="val">78 / 78</div>
+          <div class="sub">~91% live action coverage · 3 envs</div>
+        </div>
+        <div class="kpi">
+          <div class="label">MCP 2026 Protocol</div>
+          <div class="val">SDK 2.4.0</div>
+          <div class="sub">Prompts (6) · Elicitation · Progress · Docs (16)</div>
+        </div>
+      </div>
+      <ul>
+        <li><strong>Wave 1 + Core MDA (~98–100%):</strong> Full Schema (12 kiểu cột, Alternate Keys, Global Choices, 1:N/N:N/Polymorphic, One-Way Capabilities), FormXML AST (13 họ thao tác + Copy/Roles/Order/State/Undo), View (System/Personal/PowerAppsOneGrid/Undo), Chart, Dashboard (Standard/Interactive/PowerBI), Theme (Classic/Modern), Model-Driven App (SiteMap/Components/Roles/Settings/Validate), Classic Ribbon &amp; Modern Command Bar (<code>appaction</code>), WebResource &amp; SSRS Report, Custom API, Bulk Upsert (giữ GUID + đọc file JSON/CSV), Bulk Delete (sync + async job), File/Image columns.</li>
+        <li><strong>Wave 2 + Backlog đã hoàn tất:</strong> Impact/Where-Used (<code>WU2-01</code>), Cross-Env Diff (<code>WU2-02</code>), Effective Privileges &amp; Role Compare (<code>WU2-03</code>), Pre-Release Health Check (<code>WU2-04</code>), 6 Built-in MCP Prompts + Progress Notifications (<code>WU2-05</code>), Audit Config + Elicitation (<code>WU2-06</code>), Record State Transition Validation (<code>WU2-07</code>), <strong>Virtual/Elastic &amp; AI Prompt Column Metadata (<code>B-07</code>)</strong>, <strong>Query Export CSV/JSON/<code>import_json</code> + auto &gt;500 rows (<code>B-03</code>)</strong>, <strong>Dataverse Search Index Config (<code>B-08</code>)</strong>.</li>
+      </ul>
+    </section>
+
+    <section id="benchmark">
+      <h2>3. Ma trận so sánh với Microsoft Docs, GitHub &amp; MCP 2026</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Tiêu chí</th>
+            <th>Microsoft Official Dataverse MCP<br><span style="font-weight:400"><code>/api/mcp</code> (Hosted)</span></th>
+            <th>GitHub Community Servers<br><span style="font-weight:400"><code>powerplatform-mcp</code> (67–290 tools)</span></th>
+            <th>DynamicsCrm.DevKit MCP<br><span style="font-weight:400"><code>devkit mcp</code> (.NET 10)</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Độ phủ Core Data &amp; Query</strong></td>
+            <td><span class="badge b-good">Tốt</span> CRUD, SQL <code>read_query</code>, Search</td>
+            <td><span class="badge b-good">Tốt</span> CRUD, FetchXML/SQL</td>
+            <td><span class="badge b-good">Xuất sắc</span> FetchXML/SQL/Search + Export CSV/JSON/<code>import_json</code> + Bulk Upsert giữ GUID + File/Image</td>
+          </tr>
+          <tr>
+            <td><strong>MDA Authoring (Form/View/App/Ribbon)</strong></td>
+            <td><span class="badge b-bad">Không có</span> Chỉ dừng ở tạo bảng cơ bản</td>
+            <td><span class="badge b-mid">Trung bình</span> Raw XML, ít XSD guard &amp; backup</td>
+            <td><span class="badge b-good">Dẫn đầu</span> 13 họ FormXML AST, PowerAppsOneGrid, Ribbon + Modern Command, Auto-Backup/Undo</td>
+          </tr>
+          <tr>
+            <td><strong>Token Efficiency (LLM Context)</strong></td>
+            <td><span class="badge b-good">Rất nhẹ</span> (~7–10 tools)</td>
+            <td><span class="badge b-bad">Nặng</span> 67–290 flat tools dễ loãng chọn tool</td>
+            <td><span class="badge b-good">Tối ưu</span> 14 Consolidated Routers, RO schema &lt; 17k chars, Auto-TOC docs</td>
+          </tr>
+          <tr>
+            <td><strong>Pro-Dev Intelligence</strong></td>
+            <td><span class="badge b-bad">Không có</span></td>
+            <td><span class="badge b-mid">Cơ bản</span> Cache metadata ra disk</td>
+            <td><span class="badge b-good">Dẫn đầu</span> Impact/Where-Used, Cross-Env Diff, Health Check, Effective Privileges, Role Diff</td>
+          </tr>
+          <tr>
+            <td><strong>Safety &amp; Governance</strong></td>
+            <td><span class="badge b-good">Cao</span> PPAC allowlist, OAuth, user role</td>
+            <td><span class="badge b-mid">Cơ bản</span> Read-only flag hoặc confirm text</td>
+            <td><span class="badge b-good">Rất cao</span> Multi-env <code>.env</code> dry-run policy, MCP Elicitation, System Admin gate, Auto-Backup</td>
+          </tr>
+          <tr>
+            <td><strong>ALM (Export / Import / ConnRefs)</strong></td>
+            <td><span class="badge b-bad">Không có</span></td>
+            <td><span class="badge b-good">Rộng</span> Có Solution Import, ConnRefs, Flows</td>
+            <td><span class="badge b-mid">Thiếu nửa sau</span> Đã có Export/Clone/Patch/ActiveLayer, <strong>chưa có ImportSolution &amp; Connection Refs</strong></td>
+          </tr>
+          <tr>
+            <td><strong>Enterprise CRM (SLA/Dup/Templates/Offline)</strong></td>
+            <td><span class="badge b-bad">Không có</span></td>
+            <td><span class="badge b-mid">Một phần</span></td>
+            <td><span class="badge b-bad">Chưa có</span> Đây là khoảng trống dễ bù nhất trong Wave 3</td>
+          </tr>
+          <tr>
+            <td><strong>MCP 2.0 Transport (2025–2026)</strong></td>
+            <td><span class="badge b-good">Streamable HTTP</span> (Cloud hosted)</td>
+            <td><span class="badge b-mid">stdio</span> (một số có SSE/HTTP)</td>
+            <td><span class="badge b-mid">stdio only</span> Đã có Prompts, Elicitation, Progress; <strong>chưa có Streamable HTTP / Tasks</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="gaps">
+      <h2>4. Phân tích 4 khoảng trống thực sự đáng giá cho Wave 3</h2>
+      <ol>
+        <li><strong>ALM chưa khép kín vòng đời (Export có, Import &amp; Connection References chưa có):</strong> Theo phản hồi thực tế của cộng đồng Power Platform ALM 2025–2026, nỗi đau lớn nhất sau khi export solution là <em>Import vào UAT/PROD (Stage for Upgrade)</em> và <em>phát hiện/gán Connection References bị rỗng (orphaned)</em>. Hiện DevKit đã có <code>export</code>, <code>clone_patch</code>, <code>clone_solution</code>, <code>remove_active_layer</code>, <code>env_diff</code> — chỉ cần bổ sung <code>solution import</code> (async + progress + Elicitation) và <code>connection_ref</code> là khép kín toàn bộ vòng ALM.</li>
+        <li><strong>Điểm mù khi AI debug logic nền Enterprise (SLA &amp; Duplicate Detection Rules):</strong> Khi AI chạy <code>debug_plugin_error</code> hoặc <code>pre_release_audit</code>, AI đã đọc được Plugin, Workflow, Cloud Flow, BPF, Business Rule — nhưng chưa thấy <code>sla</code>/<code>slaitem</code> và <code>duplicaterule</code>/<code>duplicaterulecondition</code> (hai nguồn hay gây chặn ghi hoặc đổi trạng thái ngầm trên CRM doanh nghiệp).</li>
+        <li><strong>Các tài sản Enterprise MDA còn thiếu:</strong> <code>Email/Document Templates</code>, <code>Access Team Templates</code> (<code>teamtemplate</code>), và <code>Mobile Offline Profiles</code> (<code>mobileofflineprofile</code>) cho dự án Field Service / Sales Enterprise.</li>
+        <li><strong>Hạ tầng MCP 2.0 (2026) &amp; Live Coverage ≥96%:</strong> Đẩy độ phủ test live từ ~91% lên ≥96% (bật Dataverse Search trên <code>mcp-0</code> bằng chính tool mới để test live <code>query_data(search)</code>, bổ sung case live cho Formula column, Business Rule, <code>manage_event</code>/<code>manage_navigation</code>), và chuẩn bị tùy chọn <code>--http</code> (Streamable HTTP) cho môi trường container/gateway nội bộ.</li>
+      </ol>
+      <div class="callout warn">
+        <strong>Những thứ KHÔNG nên làm trong Wave 3:</strong> Không cố thay thế Microsoft Maker Portal cho Canvas App visual layout, không cố xóa bảng/cột trực tiếp qua MCP (giữ nguyên guardrail an toàn), và không thêm tool mới vượt quá <strong>14 Consolidated Router Tools</strong>.
+      </div>
+    </section>
+
+    <section id="roadmap">
+      <h2>5. Đề xuất lộ trình Wave 3 — 6 Work Units (từ Level 4.5 → Level 5.0)</h2>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU3-01 · Solution Import Async &amp; Connection References Management</span>
+          <span class="badge b-good">Đợt 1 · P0 · DONE ✅</span>
+        </div>
+        <div class="wu-meta">Router: <code>manage_admin(resource='solution', action='import')</code> + <code>manage_admin(resource='connection_ref')</code></div>
+        <p>Hỗ trợ <code>ImportSolutionAsync</code> kèm <code>McpProgressHelper</code>, <code>dry_run=true</code> mặc định (đọc trước <code>solution.xml</code> từ file <code>.zip</code>), hỗ trợ Stage for Upgrade (<code>holding_solution</code>) và bắt buộc MCP Elicitation. Kèm quản lý <code>connectionreference</code> (<code>list | detail | bind</code>) để phát hiện và gán connection sau khi import.</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU3-02 · Read-Only Inspection: SLAs &amp; Duplicate Detection Rules</span>
+          <span class="badge b-good">Đợt 1 · P0 · DONE ✅</span>
+        </div>
+        <div class="wu-meta">Router: <code>inspect_automation(resource='slas' | 'duplicate_rules')</code></div>
+        <p>Đọc danh sách và chi tiết <code>sla</code>/<code>slaitem</code> và <code>duplicaterule</code>/<code>duplicaterulecondition</code> (kèm tích hợp cảnh báo vào <code>health_check</code> nếu phát hiện rule/SLA bất thường). Chi phí token cực nhỏ, hoàn thiện 100% tầm nhìn logic nền cho AI.</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU3-03 · Email/Document Templates &amp; Access Team Templates</span>
+          <span class="badge b-mid">Deferred</span>
+        </div>
+        <div class="wu-meta">Router: <code>manage_assets(resource='template')</code> + <code>manage_admin(resource='access_team')</code></div>
+        <p>Quản lý Email Templates (<code>template</code>: <code>list | detail | create | update | delete</code>), Word/Excel Document Templates (<code>documenttemplate</code>: <code>list | detail | download</code>), và Access Team Templates (<code>teamtemplate</code>: <code>list | detail | create | delete</code>).</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU3-04 · Mobile Offline Profiles (Offline-First MDA)</span>
+          <span class="badge b-good">Đợt 2 · P1 · DONE ✅</span>
+        </div>
+        <div class="wu-meta">Router: <code>manage_ui(resource='offline_profile')</code></div>
+        <p>Quản lý <code>mobileofflineprofile</code> và <code>mobileofflineprofileitem</code> (<code>list | detail | add_entity | remove_entity | publish</code>) cho các ứng dụng Model-Driven chạy offline.</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU3-05 · Live Automation Coverage Push (~91% → ≥96%)</span>
+          <span class="badge b-good">Đợt 2 · P1 · DONE ✅ (80/80 PASS)</span>
+        </div>
+        <div class="wu-meta">Target: <code>DynamicsCrm.DevKit.Tests/TestMCP/</code> &amp; <code>TestAllMcpCall3/</code></div>
+        <p>Bật Dataverse Search trên <code>mcp-0</code> bằng <code>manage_admin(search_index, set_org)</code> để test live <code>query_data(mode='search')</code>; bổ sung case live cho cột Calculated/Power Fx, <code>manage_event</code>/<code>manage_navigation</code>, <code>view share/unshare</code>, và các resource mới của Wave 3.</p>
+      </div>
+
+      <div class="wu-card">
+        <div class="wu-header">
+          <span class="wu-title">WU3-06 · Streamable HTTP Transport (<code>devkit mcp --http</code>)</span>
+          <span class="badge b-mid">Deferred</span>
+        </div>
+        <div class="wu-meta">Layer: <code>McpServerHost</code> + <code>McpCommand</code> (tùy chọn bên cạnh <code>stdio</code>)</div>
+        <p>Hỗ trợ chuẩn MCP 2026 Streamable HTTP (chỉ bind <code>127.0.0.1</code> mặc định, bắt buộc bearer token nếu mở mạng nội bộ) để dùng được với Docker, Web MCP Clients và CI/CD agent gateways.</p>
+      </div>
+    </section>
+
+    <section id="guardrails">
+      <h2>6. Nguyên tắc kiến trúc bất biến cho Wave 3</h2>
+      <ul>
+        <li><strong>Giữ đúng 14 Consolidated Router Tools:</strong> mọi năng lực mới đi qua <code>resource</code>/<code>action</code> hiện có, không tăng số lượng top-level tool.</li>
+        <li><strong>Ngân sách Read-Only schema &lt; 17,000 chars:</strong> được khóa tự động bởi <code>Phase1RouterTests</code>.</li>
+        <li><strong>An toàn mặc định (Safe-by-Default):</strong> mọi thao tác ảnh hưởng toàn org hoặc phá hủy (<code>solution import</code>, <code>delete</code>, tắt dịch vụ) đều có <code>dry_run=true</code> mặc định, System Admin gate, và MCP Elicitation.</li>
+        <li><strong>Kiểm chứng 2 tầng bắt buộc:</strong> 100% Unit Tests (<code>DynamicsCrm.DevKit.Cli.UnitTests</code>) + Live Dataverse Verification trên <code>mcp-0</code>/<code>mcp-1</code>/<code>mcp-2</code> (như đã phát hiện 5 bug Dataverse thật ở Wave 2 &amp; B-08).</li>
+      </ul>
+    </section>
+  </main>
+</div>
+</body>
+</html>

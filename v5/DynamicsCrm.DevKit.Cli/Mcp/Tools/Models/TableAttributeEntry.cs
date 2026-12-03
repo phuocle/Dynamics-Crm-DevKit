@@ -135,11 +135,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? IsSortable { get; set; }
 
-        // ── Formula-aware fields (Calculated / Rollup / Power Fx) ──
+        // ── Formula & AI Prompt / Virtual Table fields ──
 
         [JsonPropertyName("sourceType")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string SourceType { get; set; }
+
+        /// <summary>
+        /// True when the column is a Dataverse AI Prompt Column (<c>SourceType == 4</c>).
+        /// Omitted (null) for non-prompt columns.
+        /// </summary>
+        [JsonPropertyName("isPromptColumn")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsPromptColumn { get; set; }
+
+        /// <summary>
+        /// External column name mapped on Virtual Table attributes (<c>AttributeMetadata.ExternalName</c>).
+        /// Omitted (null) for standard and elastic tables.
+        /// </summary>
+        [JsonPropertyName("externalName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExternalName { get; set; }
 
         /// <summary>
         /// Default value emitted ONLY when the attribute actually has one. Applies to
@@ -175,8 +191,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string FormulaExpression { get; set; }
 
+        [JsonPropertyName("formulaDependencies")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public FormulaDependenciesInfo FormulaDependencies { get; set; }
+
         [JsonPropertyName("isAlternateKey")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? IsAlternateKey { get; set; }
+    }
+
+    internal sealed class FormulaDependenciesInfo
+    {
+        [JsonPropertyName("byTable")]
+        public List<FormulaTableDependency> ByTable { get; set; } = new();
+
+        [JsonPropertyName("timeDependent")]
+        public bool TimeDependent { get; set; }
+
+        [JsonPropertyName("hasCrossTableDependencies")]
+        public bool HasCrossTableDependencies { get; set; }
+    }
+
+    internal sealed class FormulaTableDependency
+    {
+        [JsonPropertyName("table")]
+        public string Table { get; set; }
+
+        [JsonPropertyName("viaLookup")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ViaLookup { get; set; }
+
+        [JsonPropertyName("columns")]
+        public List<string> Columns { get; set; } = new();
     }
 }

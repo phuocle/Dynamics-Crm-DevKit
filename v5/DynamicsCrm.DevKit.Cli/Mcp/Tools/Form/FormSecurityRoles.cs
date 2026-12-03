@@ -46,8 +46,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
         }
 
-        internal static async Task<CallToolResult> SetAsync(ConnectionBundle connection, Guid formId, HashSet<Guid> desiredIds,
-            bool dryRun, Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken)
+        internal static async Task<CallToolResult> SetAsync(ConnectionBundle connection, Guid formId, HashSet<Guid>? desiredIds,
+            bool dryRun, Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken, bool? isFallbackDesired = null)
         {
             var orgService = connection.OrgService;
             try
@@ -61,29 +61,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 if (string.IsNullOrWhiteSpace(entity))
                     return McpToolResults.Error($"Main Form '{formId:D}' has no table logical name to publish.");
                 var formName = form.GetAttributeValue<string>("name") ?? formId.ToString("D");
-                var names = ReadRoleNames(orgService, config.RoleIds.Union(desiredIds), cancellationToken);
-                var missing = desiredIds.Where(id => !names.ContainsKey(id)).ToArray();
+
+                var effectiveDesiredIds = desiredIds ?? config.RoleIds;
+                var names = ReadRoleNames(orgService, config.RoleIds.Union(effectiveDesiredIds), cancellationToken);
+                var missing = effectiveDesiredIds.Where(id => !names.ContainsKey(id)).ToArray();
                 if (missing.Length > 0)
                     return McpToolResults.Error($"Security role(s) not found: {string.Join(", ", missing)}.",
                         "Use manage_admin(resource='role', action='list') to find available role GUIDs.");
 
                 var rolesBefore = DescribeRoles(config.RoleIds, names);
-                var rolesDesired = DescribeRoles(desiredIds, names);
+                var rolesDesired = DescribeRoles(effectiveDesiredIds, names);
                 var rolesAdded = rolesDesired.Where(role => !config.RoleIds.Contains(role.roleId)).ToArray();
-                var rolesRemoved = rolesBefore.Where(role => !desiredIds.Contains(role.roleId)).ToArray();
+                var rolesRemoved = rolesBefore.Where(role => !effectiveDesiredIds.Contains(role.roleId)).ToArray();
                 var accessModeBefore = config.AccessMode;
-                var accessModeDesired = desiredIds.Count == 0 ? "everyone" : "specific_roles";
-                var isFallback = config.IsFallback;
+                var accessModeDesired = desiredIds == null
+                    ? config.AccessMode
+                    : (desiredIds.Count == 0 ? "everyone" : "specific_roles");
+                var isFallbackBefore = config.IsFallback;
+                var isFallback = isFallbackDesired ?? config.IsFallback;
+                var fallbackDesc = isFallbackBefore == isFallback
+                    ? ""
+                    : $", fallback {(isFallbackBefore == null ? "unset" : isFallbackBefore.Value ? "true" : "false")} → {(isFallback == true ? "true" : "false")}";
                 var change = $"role configuration for Main Form '{formName}' ({formId:D}) on '{entity}': " +
-                    $"{rolesAdded.Length} added, {rolesRemoved.Length} removed, access mode {accessModeBefore} → {accessModeDesired}.";
+                    $"{rolesAdded.Length} added, {rolesRemoved.Length} removed, access mode {accessModeBefore} → {accessModeDesired}{fallbackDesc}.";
                 object Details(string status, bool published = false, string? backupPath = null) => new
                 {
-                    action = "set_roles", status, formId, formName, entity, accessModeBefore, accessModeDesired, isFallback,
-                    rolesBefore, rolesDesired, rolesAdded, rolesRemoved, published, backupPath
+                    action = "set_roles", status, formId, formName, entity, accessModeBefore, accessModeDesired,
+                    isFallbackBefore, isFallback, rolesBefore, rolesDesired, rolesAdded, rolesRemoved, published, backupPath
                 };
 
-                if (accessModeBefore == accessModeDesired && config.RoleIds.SetEquals(desiredIds))
+                if (accessModeBefore == accessModeDesired && config.RoleIds.SetEquals(effectiveDesiredIds) && isFallbackBefore == isFallback)
                     return McpToolResults.Success($"No changes to {change}", Details("no_changes"));
+
+                if (isFallbackDesired == false && config.IsFallback == true)
+                {
+                    var allForms = MainFormRecords.ReadTable(orgService, entity, unpublished: false, 2, cancellationToken);
+                    var hasOtherActiveFallback = allForms.Values.Any(peer =>
+                        peer.Id != formId &&
+                        MainFormRecords.GetState(peer) == MainFormRecords.Active &&
+                        ReadConfiguration(peer, peer.Id).IsFallback == true);
+                    if (!hasOtherActiveFallback)
+                        return McpToolResults.Error($"Cannot disable fallback on the last active fallback Main Form for '{entity}'.",
+                            details: Details("blocked_last_fallback"));
+                }
 
                 var currentXml = form.GetAttributeValue<string>("formxml");
                 var draft = (RetrieveUnpublishedResponse)orgService.Execute(new RetrieveUnpublishedRequest
@@ -99,7 +119,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     return McpToolResults.Error("Dataverse did not return a usable row version for the Main Form.",
                         details: Details("row_version_missing"));
 
-                var updatedXml = ReplaceRoleSelectors(config, desiredIds);
+                var updatedXml = ReplaceRoleSelectors(config, desiredIds, isFallbackDesired);
                 var (errors, _) = ManageFormTool.ValidateFormXml(updatedXml);
                 if (errors.Count > 0)
                     return McpToolResults.Error($"FormXML validation failed: {errors[0]}", details: Details("blocked_validation"));
@@ -126,7 +146,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 try
                 {
                     var published = ReadConfiguration(ReadPublishedForm(orgService, formId), formId);
-                    if (published.AccessMode == accessModeDesired && published.RoleIds.SetEquals(desiredIds) &&
+                    if (published.AccessMode == accessModeDesired && published.RoleIds.SetEquals(effectiveDesiredIds) &&
                         published.IsFallback == isFallback && published.Order == config.Order)
                         return McpToolResults.Success($"Updated and verified {change}",
                             Details("updated", published: true, backupPath: backupPath));
@@ -221,16 +241,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return new(root, roleIds, accessMode, isFallback, displayConditions?.Attribute("Order")?.Value);
         }
 
-        private static string ReplaceRoleSelectors(FormConfiguration config, HashSet<Guid> desiredIds)
+        private static string ReplaceRoleSelectors(FormConfiguration config, HashSet<Guid>? desiredIds, bool? isFallbackDesired)
         {
             var ns = config.Root.Name.Namespace;
             var displayConditions = config.GetOrCreateDisplayConditions();
-            displayConditions.Elements(ns + "Role").Remove();
-            displayConditions.Elements(ns + "Everyone").Remove();
-            if (desiredIds.Count == 0)
-                displayConditions.Add(new XElement(ns + "Everyone"));
-            else
-                displayConditions.Add(desiredIds.Order().Select(id => new XElement(ns + "Role", new XAttribute("Id", id.ToString("B")))));
+            if (desiredIds != null)
+            {
+                displayConditions.Elements(ns + "Role").Remove();
+                displayConditions.Elements(ns + "Everyone").Remove();
+                if (desiredIds.Count == 0)
+                    displayConditions.Add(new XElement(ns + "Everyone"));
+                else
+                    displayConditions.Add(desiredIds.Order().Select(id => new XElement(ns + "Role", new XAttribute("Id", id.ToString("B")))));
+            }
+            if (isFallbackDesired.HasValue)
+                displayConditions.SetAttributeValue("FallbackForm", isFallbackDesired.Value ? "true" : "false");
             return config.Root.ToString(SaveOptions.DisableFormatting);
         }
 

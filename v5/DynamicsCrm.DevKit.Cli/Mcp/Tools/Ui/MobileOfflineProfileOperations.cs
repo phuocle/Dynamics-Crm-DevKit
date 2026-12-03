@@ -1,0 +1,324 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
+{
+    internal static class MobileOfflineProfileOperations
+    {
+        internal static CallToolResult Run(
+            ConnectionBundle conn,
+            string action,
+            string? entityName,
+            string? id,
+            string? name,
+            McpPayload payload,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
+                if (effectiveAction is not ("list" or "detail" or "add_entity" or "remove_entity" or "publish"))
+                    return McpToolResults.Error(
+                        $"Invalid action '{action}' for manage_ui(resource='offline_profile').",
+                        "Valid actions: 'list' (default), 'detail', 'add_entity', 'remove_entity', 'publish'.");
+
+                return effectiveAction switch
+                {
+                    "list" => HandleList(conn.OrgService, name, payload),
+                    "detail" => HandleDetail(conn.OrgService, id, name),
+                    "add_entity" => HandleAddEntity(conn, id, name, entityName, payload),
+                    "remove_entity" => HandleRemoveEntity(conn, id, name, entityName, payload),
+                    "publish" => HandlePublish(conn, id, name, payload),
+                    _ => McpToolResults.Error($"Unsupported offline_profile action '{effectiveAction}'.")
+                };
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static CallToolResult HandleList(IOrganizationService orgService, string? nameFilter, McpPayload payload)
+        {
+            var maxRecords = Math.Clamp(payload.GetInt("max_records", 50), 1, 500);
+            var query = new QueryExpression("mobileofflineprofile")
+            {
+                ColumnSet = new ColumnSet("mobileofflineprofileid", "name", "description", "ismanaged", "isvalidated", "publishedon")
+            };
+            if (!string.IsNullOrWhiteSpace(nameFilter))
+                query.Criteria.AddCondition("name", ConditionOperator.Like, $"%{nameFilter.Trim()}%");
+            query.AddOrder("name", OrderType.Ascending);
+
+            var all = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            var profiles = all.Take(maxRecords).Select(FormatProfile).ToArray();
+
+            return McpToolResults.Success(
+                $"Found {all.Count} mobile offline profile(s)" + (all.Count > profiles.Length ? $" (showing {profiles.Length})." : "."),
+                new { action = "list", totalCount = all.Count, truncated = all.Count > profiles.Length, profiles });
+        }
+
+        private static CallToolResult HandleDetail(IOrganizationService orgService, string? id, string? name)
+        {
+            var (profile, error) = ResolveProfile(orgService, id, name);
+            if (error != null || profile == null)
+                return error!;
+
+            var items = RetrieveProfileItems(orgService, profile.Id);
+            var formattedItems = items.Select(i => new
+            {
+                itemId = i.Id,
+                name = i.GetAttributeValue<string>("name"),
+                entityTypeCode = i.GetAttributeValue<int?>("selectedentitytypecode"),
+                criteria = MapCriteria(i.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
+                isVisibleInGrid = i.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
+                filterXml = i.GetAttributeValue<string>("profileitementityfilter")
+            }).ToArray();
+
+            var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
+            return McpToolResults.Success(
+                $"Mobile Offline Profile '{profileName}' ({profile.Id:D}) — {formattedItems.Length} table item(s).",
+                new { action = "detail", profile = FormatProfile(profile), items = formattedItems });
+        }
+
+        private static CallToolResult HandleAddEntity(ConnectionBundle conn, string? id, string? name, string? entityName, McpPayload payload)
+        {
+            if (string.IsNullOrWhiteSpace(entityName))
+                return McpToolResults.Error("entity_name is required for offline_profile add_entity.");
+
+            var (profile, error) = ResolveProfile(conn.OrgService, id, name);
+            if (error != null || profile == null)
+                return error!;
+
+            var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, entityName.Trim(), "manage_ui(offline_profile)");
+            if (!resolved.IsSuccess)
+                return McpToolResults.Error(resolved.Error ?? $"Table '{entityName}' not found.");
+
+            var metaResp = (RetrieveEntityResponse)conn.OrgService.Execute(new RetrieveEntityRequest
+            {
+                LogicalName = resolved.Value.LogicalName,
+                EntityFilters = EntityFilters.Entity,
+                RetrieveAsIfPublished = true
+            });
+            var meta = metaResp.EntityMetadata;
+            if (!meta.ObjectTypeCode.HasValue)
+                return McpToolResults.Error($"Table '{meta.LogicalName}' does not have an ObjectTypeCode.");
+
+            var existingItems = RetrieveProfileItems(conn.OrgService, profile.Id);
+            var existing = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == meta.ObjectTypeCode.Value);
+            if (existing != null)
+            {
+                return McpToolResults.Success(
+                    $"Table '{meta.LogicalName}' is already included in profile '{profile.GetAttributeValue<string>("name")}' (no changes).",
+                    new { action = "add_entity", status = "no_changes", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName });
+            }
+
+            var criteriaRaw = payload.GetNullableString("criteria") ?? "all_records";
+            if (!TryParseCriteria(criteriaRaw, out var criteriaCode))
+                return McpToolResults.Error(
+                    $"Invalid payload.criteria '{criteriaRaw}'.",
+                    "Valid values: 'related_only' (0), 'all_records' (1, default), 'other' (2), 'custom_filter' (3).");
+
+            var filterXml = payload.GetNullableString("filter_xml");
+            if (criteriaCode == 3 && string.IsNullOrWhiteSpace(filterXml))
+                return McpToolResults.Error("payload.filter_xml (FetchXML) is required when criteria='custom_filter'.");
+
+            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would add table '{meta.LogicalName}' (typeCode={meta.ObjectTypeCode.Value}, criteria={MapCriteria(criteriaCode)}) to offline profile '{profile.GetAttributeValue<string>("name")}'.",
+                    new { action = "add_entity", status = "not_executed", profileId = profile.Id, entity = meta.LogicalName, entityTypeCode = meta.ObjectTypeCode.Value, criteria = MapCriteria(criteriaCode) });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
+                return gate;
+
+            var item = new Entity("mobileofflineprofileitem")
+            {
+                ["name"] = meta.DisplayName?.UserLocalizedLabel?.Label ?? meta.LogicalName,
+                ["regardingobjectid"] = new EntityReference("mobileofflineprofile", profile.Id),
+                ["selectedentitytypecode"] = meta.ObjectTypeCode.Value,
+                ["recorddistributioncriteria"] = new OptionSetValue(criteriaCode),
+                ["isvisibleingrid"] = true
+            };
+            if (!string.IsNullOrWhiteSpace(filterXml))
+                item["profileitementityfilter"] = filterXml;
+
+            var itemId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, item);
+            return McpToolResults.Success(
+                $"Added table '{meta.LogicalName}' to Mobile Offline Profile '{profile.GetAttributeValue<string>("name")}' (itemId={itemId:D}).",
+                new { action = "add_entity", status = "added", profileId = profile.Id, itemId, entity = meta.LogicalName, entityTypeCode = meta.ObjectTypeCode.Value, criteria = MapCriteria(criteriaCode) });
+        }
+
+        private static CallToolResult HandleRemoveEntity(ConnectionBundle conn, string? id, string? name, string? entityName, McpPayload payload)
+        {
+            if (string.IsNullOrWhiteSpace(entityName))
+                return McpToolResults.Error("entity_name is required for offline_profile remove_entity.");
+
+            var (profile, error) = ResolveProfile(conn.OrgService, id, name);
+            if (error != null || profile == null)
+                return error!;
+
+            var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, entityName.Trim(), "manage_ui(offline_profile)");
+            if (!resolved.IsSuccess)
+                return McpToolResults.Error(resolved.Error ?? $"Table '{entityName}' not found.");
+
+            var metaResp = (RetrieveEntityResponse)conn.OrgService.Execute(new RetrieveEntityRequest
+            {
+                LogicalName = resolved.Value.LogicalName,
+                EntityFilters = EntityFilters.Entity,
+                RetrieveAsIfPublished = true
+            });
+            var meta = metaResp.EntityMetadata;
+
+            var existingItems = RetrieveProfileItems(conn.OrgService, profile.Id);
+            var existing = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == meta.ObjectTypeCode);
+            if (existing == null)
+            {
+                return McpToolResults.Success(
+                    $"Table '{meta.LogicalName}' is not in profile '{profile.GetAttributeValue<string>("name")}' (no changes).",
+                    new { action = "remove_entity", status = "no_changes", profileId = profile.Id, entity = meta.LogicalName });
+            }
+
+            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would remove table '{meta.LogicalName}' (itemId={existing.Id:D}) from offline profile '{profile.GetAttributeValue<string>("name")}'.",
+                    new { action = "remove_entity", status = "not_executed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
+                return gate;
+
+            DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, "mobileofflineprofileitem", existing.Id);
+            return McpToolResults.Success(
+                $"Removed table '{meta.LogicalName}' from Mobile Offline Profile '{profile.GetAttributeValue<string>("name")}'.",
+                new { action = "remove_entity", status = "removed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName });
+        }
+
+        private static CallToolResult HandlePublish(ConnectionBundle conn, string? id, string? name, McpPayload payload)
+        {
+            var (profile, error) = ResolveProfile(conn.OrgService, id, name);
+            if (error != null || profile == null)
+                return error!;
+
+            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
+
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would publish Mobile Offline Profile '{profileName}' ({profile.Id:D}).",
+                    new { action = "publish", status = "not_executed", profileId = profile.Id, name = profileName });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
+                return gate;
+
+            DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+            {
+                ParameterXml = $"<importexportxml><mobileofflineprofiles><mobileofflineprofile>{profile.Id:B}</mobileofflineprofile></mobileofflineprofiles></importexportxml>"
+            });
+
+            return McpToolResults.Success(
+                $"Published Mobile Offline Profile '{profileName}' ({profile.Id:D}).",
+                new { action = "publish", status = "published", profileId = profile.Id, name = profileName, published = true });
+        }
+
+        private static (Entity? Profile, CallToolResult? Error) ResolveProfile(IOrganizationService orgService, string? id, string? name)
+        {
+            if (string.IsNullOrWhiteSpace(id) && string.IsNullOrWhiteSpace(name))
+                return (null, McpToolResults.Error("id (GUID) or name is required to select a Mobile Offline Profile."));
+
+            var cols = new ColumnSet("mobileofflineprofileid", "name", "description", "ismanaged", "isvalidated", "publishedon");
+            var query = new QueryExpression("mobileofflineprofile") { ColumnSet = cols, TopCount = 2 };
+
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                if (!Guid.TryParse(id.Trim(), out var guid) || guid == Guid.Empty)
+                    return (null, McpToolResults.Error($"'{id}' is not a valid Mobile Offline Profile GUID."));
+                query.Criteria.AddCondition("mobileofflineprofileid", ConditionOperator.Equal, guid);
+            }
+            else
+            {
+                query.Criteria.AddCondition("name", ConditionOperator.Equal, name!.Trim());
+            }
+
+            var matches = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            if (matches.Count == 0)
+                return (null, McpToolResults.Error($"Mobile Offline Profile '{id ?? name}' not found."));
+            if (matches.Count > 1)
+                return (null, McpToolResults.Error($"Multiple Mobile Offline Profiles match '{name}'. Pass the exact GUID in id."));
+
+            return (matches[0], null);
+        }
+
+        private static List<Entity> RetrieveProfileItems(IOrganizationService orgService, Guid profileId)
+        {
+            var query = new QueryExpression("mobileofflineprofileitem")
+            {
+                ColumnSet = new ColumnSet("mobileofflineprofileitemid", "name", "selectedentitytypecode", "recorddistributioncriteria", "isvisibleingrid", "profileitementityfilter")
+            };
+            query.Criteria.AddCondition("regardingobjectid", ConditionOperator.Equal, profileId);
+            query.AddOrder("name", OrderType.Ascending);
+            return orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+        }
+
+        private static object FormatProfile(Entity e) => new
+        {
+            profileId = e.Id,
+            name = e.GetAttributeValue<string>("name"),
+            description = e.GetAttributeValue<string>("description"),
+            isManaged = e.GetAttributeValue<bool?>("ismanaged") ?? false,
+            isValidated = e.GetAttributeValue<bool?>("isvalidated") ?? false,
+            publishedOn = e.GetAttributeValue<DateTime?>("publishedon")
+        };
+
+        private static bool TryParseCriteria(string raw, out int code)
+        {
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "0":
+                case "related_only":
+                case "downloadrelateddataonly":
+                    code = 0; return true;
+                case "1":
+                case "all_records":
+                case "allrecords":
+                    code = 1; return true;
+                case "2":
+                case "other":
+                case "otherdatafilter":
+                    code = 2; return true;
+                case "3":
+                case "custom_filter":
+                case "customdatafilter":
+                    code = 3; return true;
+                default:
+                    code = 1; return false;
+            }
+        }
+
+        private static string MapCriteria(int? value) => value switch
+        {
+            0 => "DownloadRelatedDataOnly",
+            1 => "AllRecords",
+            2 => "OtherDataFilter",
+            3 => "CustomDataFilter",
+            _ => value?.ToString() ?? "Unknown"
+        };
+    }
+}

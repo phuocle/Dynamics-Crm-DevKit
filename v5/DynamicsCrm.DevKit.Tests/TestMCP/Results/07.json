@@ -1,0 +1,39 @@
+﻿{
+    "code":  "07",
+    "name":  "execute_webapi (GET, POST/PATCH/DELETE live, redirect guards, dry-run block)",
+    "pass":  4,
+    "fail":  0,
+    "total":  4,
+    "seconds":  6.4,
+    "timestamp":  "2026-12-02 18:44:25",
+    "cases":  [
+                  {
+                      "Id":  "07.01",
+                      "Name":  "GET organizations \u0026 systemusers top 2 (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  324,
+                      "Detail":  "GET organizations + systemusers OK"
+                  },
+                  {
+                      "Id":  "07.02",
+                      "Name":  "POST -\u003e PATCH -\u003e DELETE live account on mcp-0",
+                      "Status":  "PASS",
+                      "Ms":  4033,
+                      "Detail":  "POST/PATCH/DELETE account 8ce03cb5-45ee-f111-84e9-000d3a85386f OK"
+                  },
+                  {
+                      "Id":  "07.03",
+                      "Name":  "Redirect guard: EntityDefinitions blocked with inspect_metadata hint",
+                      "Status":  "PASS",
+                      "Ms":  4,
+                      "Detail":  "EntityDefinitions redirect guard OK"
+                  },
+                  {
+                      "Id":  "07.04",
+                      "Name":  "Dry-Run Guard: POST on mcp-1 (dryRun=True) blocked",
+                      "Status":  "PASS",
+                      "Ms":  508,
+                      "Detail":  "Blocked cleanly on mcp-1 ([DryRun])"
+                  }
+              ]
+}

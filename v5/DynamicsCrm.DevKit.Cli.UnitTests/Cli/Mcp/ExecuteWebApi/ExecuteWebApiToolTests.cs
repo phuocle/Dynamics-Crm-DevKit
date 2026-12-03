@@ -364,7 +364,7 @@ public class ExecuteWebApiToolTests
         var result = GetBlockedReason(HttpMethod.Delete, "solutions(00000000-0000-0000-0000-000000000001)");
         Assert.IsNotNull(result);
         Assert.IsTrue(result.Contains("not allowed via execute_webapi"));
-        Assert.IsTrue(result.Contains("Power Apps UI"), $"Expected UI redirect but got: {result}");
+        Assert.IsTrue(result.Contains("manage_admin(resource='solution')"), $"Expected solution redirect but got: {result}");
     }
 
     [TestMethod]
