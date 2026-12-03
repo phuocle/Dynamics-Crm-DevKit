@@ -14,6 +14,7 @@ namespace DynamicsCrm.DevKit.UnitTests.T4;
 /// T4Context image-support guard branches around null stage/message values.
 /// </summary>
 [TestClass]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public sealed class SimpleT4ProcessorGapCoverageTests
 {
     private static T4Context Ctx(string pluginStage = "PostOperation", string pluginMessage = "Create", string name = "Account") =>

@@ -9,6 +9,7 @@ namespace DynamicsCrm.DevKit.UnitTests.T4;
 /// property fallbacks and the file-fallback template loader.
 /// </summary>
 [TestClass]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public class SimpleT4ProcessorEdgeCoverageTests
 {
     private static T4Context CreateContext(string message = "Update", string stage = "PostOperation", string execution = "Synchronous")

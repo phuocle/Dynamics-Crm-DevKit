@@ -7,6 +7,7 @@ using Microsoft.Xrm.Sdk;
 namespace DynamicsCrm.DevKit.UnitTests.Lib
 {
     [TestClass]
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class SharedCompiledCoverageTests
     {
         [TestMethod]

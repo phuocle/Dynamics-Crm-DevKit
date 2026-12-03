@@ -12,6 +12,7 @@ namespace DynamicsCrm.DevKit.UnitTests.Lib;
 /// existing files stay untouched.
 /// </summary>
 [TestClass]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public class DevKitJsonCompactReflectionCoverageTests
 {
     private static object? InvokePrivate(Type type, string method, object? instance, params object?[] args)

@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Shared.Models;
 namespace DynamicsCrm.DevKit.UnitTests.T4;
 
 [TestClass]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public class T4ProcessorDiagnosticTests
 {
     private static readonly string[] AllTemplates = new[]

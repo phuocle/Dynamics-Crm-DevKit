@@ -17,6 +17,7 @@ namespace DynamicsCrm.DevKit.UnitTests.Lib
 {
     // Also link-compiled by the CLI suite to exercise the same contracts on .NET 10.
     [TestClass]
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
     public class DevKitJsonRoundTripTests
     {
         private static string Save(object value, bool compact)

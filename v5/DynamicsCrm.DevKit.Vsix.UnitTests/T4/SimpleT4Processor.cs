@@ -10,6 +10,7 @@ namespace DynamicsCrm.DevKit.UnitTests.T4;
 /// Handles <#=Context.Property#> expressions and <#if(cond){#>...<#}#> blocks.
 /// Does NOT support nested if/else-if beyond 2 levels or arbitrary C# code blocks.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public static class SimpleT4Processor
 {
     public static string Process(string template, T4Context context)

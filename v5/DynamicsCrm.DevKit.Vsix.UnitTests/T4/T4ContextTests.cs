@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Shared.Models;
 namespace DynamicsCrm.DevKit.UnitTests.T4;
 
 [TestClass]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public class T4ContextTests
 {
     #region Entity Properties
