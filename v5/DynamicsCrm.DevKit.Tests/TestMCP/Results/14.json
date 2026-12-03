@@ -1,0 +1,46 @@
+﻿{
+    "code":  "14",
+    "name":  "manage_admin (role, field_security, env_var, org_setting, publisher, solution, audit, publish)",
+    "pass":  5,
+    "fail":  0,
+    "total":  5,
+    "seconds":  48.3,
+    "timestamp":  "2026-12-02 18:42:14",
+    "cases":  [
+                  {
+                      "Id":  "14.01",
+                      "Name":  "publisher \u0026 solution: list, create, detail, update, export",
+                      "Status":  "PASS",
+                      "Ms":  6695,
+                      "Detail":  "pub=\u0027dksmoke151221\u0027, sol=\u0027DevKitAdmin_184125\u0027, zip=1692B"
+                  },
+                  {
+                      "Id":  "14.02",
+                      "Name":  "role: list -\u003e create -\u003e update -\u003e copy -\u003e compare -\u003e effective_privileges -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  7818,
+                      "Detail":  "Role full lifecycle + effective_privileges + compare OK"
+                  },
+                  {
+                      "Id":  "14.03",
+                      "Name":  "field_security: list -\u003e create -\u003e detail -\u003e update -\u003e cleanup",
+                      "Status":  "PASS",
+                      "Ms":  2190,
+                      "Detail":  "Field Security Profile create/detail/update/cleanup OK"
+                  },
+                  {
+                      "Id":  "14.04",
+                      "Name":  "env_var: create -\u003e detail -\u003e update -\u003e clear -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  3495,
+                      "Detail":  "env_var \u0027dks_AdminVar184125\u0027 full lifecycle OK"
+                  },
+                  {
+                      "Id":  "14.05",
+                      "Name":  "org_setting (list/detail), audit (status/set_org dry_run), publish (targeted)",
+                      "Status":  "PASS",
+                      "Ms":  25273,
+                      "Detail":  "org_setting + audit + targeted publish OK"
+                  }
+              ]
+}

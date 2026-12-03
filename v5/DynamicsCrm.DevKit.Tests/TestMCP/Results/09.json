@@ -1,0 +1,46 @@
+﻿{
+    "code":  "09",
+    "name":  "manage_schema (table, capabilities, all column types, relationships 1:N \u0026 N:N, global choice, alternate key)",
+    "pass":  5,
+    "fail":  0,
+    "total":  5,
+    "seconds":  425.5,
+    "timestamp":  "2026-12-03 07:43:24",
+    "cases":  [
+                  {
+                      "Id":  "09.01",
+                      "Name":  "Create solution + 2 custom tables (tableA, tableB) + update tableA",
+                      "Status":  "PASS",
+                      "Ms":  145058,
+                      "Detail":  "tableA=\u0027dks_scha073619\u0027, tableB=\u0027dks_schb073619\u0027 created \u0026 updated"
+                  },
+                  {
+                      "Id":  "09.02",
+                      "Name":  "Create diverse column types: string, memo, integer, decimal, money, boolean, datetime, picklist",
+                      "Status":  "PASS",
+                      "Ms":  143730,
+                      "Detail":  "Created 8 column types cleanly"
+                  },
+                  {
+                      "Id":  "09.03",
+                      "Name":  "Global Choice: list -\u003e create/reuse -\u003e detail -\u003e update (add/remove options)",
+                      "Status":  "PASS",
+                      "Ms":  24465,
+                      "Detail":  "Global choice \u0027dks_smoke_global_choice\u0027 list/create/detail/update + delete guard OK"
+                  },
+                  {
+                      "Id":  "09.04",
+                      "Name":  "Relationships: create_1n + create_nn + delete both",
+                      "Status":  "PASS",
+                      "Ms":  75945,
+                      "Detail":  "1:N \u0026 N:N relationships created \u0026 deleted OK"
+                  },
+                  {
+                      "Id":  "09.05",
+                      "Name":  "Alternate Key (create/list/detail/delete) \u0026 One-Way Capabilities (enable_capabilities)",
+                      "Status":  "PASS",
+                      "Ms":  28149,
+                      "Detail":  "Key CRUD + has_notes/change_tracking enabled OK"
+                  }
+              ]
+}

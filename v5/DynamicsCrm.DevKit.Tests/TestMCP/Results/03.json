@@ -1,0 +1,60 @@
+﻿{
+    "code":  "03",
+    "name":  "inspect_diagnostics (audit, plugin_traces, system_jobs, record_access, poa_report, health_check)",
+    "pass":  7,
+    "fail":  0,
+    "total":  7,
+    "seconds":  9.6,
+    "timestamp":  "2026-12-02 18:29:20",
+    "cases":  [
+                  {
+                      "Id":  "03.01",
+                      "Name":  "audit: browse recent events (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  901,
+                      "Detail":  "audit events read OK"
+                  },
+                  {
+                      "Id":  "03.02",
+                      "Name":  "plugin_traces: list recent traces (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  72,
+                      "Detail":  "plugin_traces read OK"
+                  },
+                  {
+                      "Id":  "03.03",
+                      "Name":  "system_jobs: list failed \u0026 all jobs (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  199,
+                      "Detail":  "system_jobs read OK"
+                  },
+                  {
+                      "Id":  "03.04",
+                      "Name":  "record_access: create temp account on mcp-0, inspect access, delete",
+                      "Status":  "PASS",
+                      "Ms":  5582,
+                      "Detail":  "record_access verified on temp account 385aef99-43ee-f111-84e9-6045bd5998e0"
+                  },
+                  {
+                      "Id":  "03.05",
+                      "Name":  "poa_report: activity POA counts (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  601,
+                      "Detail":  "poa_report OK"
+                  },
+                  {
+                      "Id":  "03.06",
+                      "Name":  "health_check: org audit \u0026 severity_filter=\u0027warning\u0027 (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  1159,
+                      "Detail":  "status=warnings, err=0, warn=92"
+                  },
+                  {
+                      "Id":  "03.07",
+                      "Name":  "Negative: missing resource \u0026 invalid resource",
+                      "Status":  "PASS",
+                      "Ms":  14,
+                      "Detail":  "Negative validations OK"
+                  }
+              ]
+}

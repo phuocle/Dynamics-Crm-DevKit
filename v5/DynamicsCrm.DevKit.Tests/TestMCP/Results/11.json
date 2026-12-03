@@ -1,0 +1,32 @@
+﻿{
+    "code":  "11",
+    "name":  "manage_commanding (ribbon \u0026 modern command bar appaction)",
+    "pass":  3,
+    "fail":  0,
+    "total":  3,
+    "seconds":  30.2,
+    "timestamp":  "2026-12-02 18:53:13",
+    "cases":  [
+                  {
+                      "Id":  "11.01",
+                      "Name":  "ribbon: list buttons on account (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  281,
+                      "Detail":  "ribbon list on account OK"
+                  },
+                  {
+                      "Id":  "11.02",
+                      "Name":  "command: list modern command bar actions (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  28354,
+                      "Detail":  "modern command bar list OK"
+                  },
+                  {
+                      "Id":  "11.03",
+                      "Name":  "Negative: invalid resource \u0026 dry-run block on mcp-1",
+                      "Status":  "PASS",
+                      "Ms":  3,
+                      "Detail":  "Negative check OK"
+                  }
+              ]
+}

@@ -1,0 +1,67 @@
+﻿{
+    "code":  "04",
+    "name":  "inspect_metadata (tables, solution_components, component_layers, custom_controls, dependencies, pages, impact, env_diff)",
+    "pass":  8,
+    "fail":  0,
+    "total":  8,
+    "seconds":  18.6,
+    "timestamp":  "2026-12-02 18:29:39",
+    "cases":  [
+                  {
+                      "Id":  "04.01",
+                      "Name":  "tables: list (custom_only), compact, standard, full on account",
+                      "Status":  "PASS",
+                      "Ms":  2743,
+                      "Detail":  "list + compact/standard/full OK"
+                  },
+                  {
+                      "Id":  "04.02",
+                      "Name":  "solution_components: list Active/Default solution components",
+                      "Status":  "PASS",
+                      "Ms":  3475,
+                      "Detail":  "solution=\u0027ALL_PROJECTS\u0027 inspected"
+                  },
+                  {
+                      "Id":  "04.03",
+                      "Name":  "custom_controls: discover installed PCF controls (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  168,
+                      "Detail":  "PowerAppsOneGrid discovered"
+                  },
+                  {
+                      "Id":  "04.04",
+                      "Name":  "component_layers \u0026 dependencies on Account Main Form",
+                      "Status":  "PASS",
+                      "Ms":  1767,
+                      "Detail":  "layers + dependencies OK on form cccff382-2b92-467e-bf1b-3db179512af8"
+                  },
+                  {
+                      "Id":  "04.05",
+                      "Name":  "pages: canvasapp discovery (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  169,
+                      "Detail":  "pages discovery OK"
+                  },
+                  {
+                      "Id":  "04.06",
+                      "Name":  "impact: table-level and column-level on account (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  4153,
+                      "Detail":  "tableRefs=185, colRefs=90"
+                  },
+                  {
+                      "Id":  "04.07",
+                      "Name":  "env_diff: table, env_vars, and roles across mcp-0 / mcp-1 / mcp-2",
+                      "Status":  "PASS",
+                      "Ms":  4941,
+                      "Detail":  "table + env_vars + roles cross-env diff OK"
+                  },
+                  {
+                      "Id":  "04.08",
+                      "Name":  "Negative: invalid resource \u0026 same-env env_diff",
+                      "Status":  "PASS",
+                      "Ms":  15,
+                      "Detail":  "Negative validations OK"
+                  }
+              ]
+}

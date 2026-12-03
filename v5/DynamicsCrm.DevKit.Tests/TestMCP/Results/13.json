@@ -1,0 +1,32 @@
+﻿{
+    "code":  "13",
+    "name":  "manage_assets (webresource CRUD, report list/detail)",
+    "pass":  3,
+    "fail":  0,
+    "total":  3,
+    "seconds":  19.1,
+    "timestamp":  "2026-12-02 18:41:25",
+    "cases":  [
+                  {
+                      "Id":  "13.01",
+                      "Name":  "webresource: list -\u003e create -\u003e detail -\u003e update -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  16225,
+                      "Detail":  "WebResource \u0027dks_/scripts/asset_184106.js\u0027 full CRUD OK"
+                  },
+                  {
+                      "Id":  "13.02",
+                      "Name":  "report: list \u0026 detail (mcp-0 \u0026 mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  305,
+                      "Detail":  "report list/detail OK (count=5)"
+                  },
+                  {
+                      "Id":  "13.03",
+                      "Name":  "Negative: invalid resource",
+                      "Status":  "PASS",
+                      "Ms":  12,
+                      "Detail":  "Negative check OK"
+                  }
+              ]
+}

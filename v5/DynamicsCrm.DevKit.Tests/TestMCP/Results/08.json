@@ -1,0 +1,53 @@
+﻿{
+    "code":  "08",
+    "name":  "manage_data (record CRUD/set_state/associate/share, bulk, file, deleted, demo)",
+    "pass":  6,
+    "fail":  0,
+    "total":  6,
+    "seconds":  68.7,
+    "timestamp":  "2026-12-02 18:45:34",
+    "cases":  [
+                  {
+                      "Id":  "08.01",
+                      "Name":  "Setup temp solution \u0026 table with String, Decimal, File, Image columns",
+                      "Status":  "PASS",
+                      "Ms":  47948,
+                      "Detail":  "table=\u0027dks_data184425\u0027 + file column ready"
+                  },
+                  {
+                      "Id":  "08.02",
+                      "Name":  "record: create -\u003e read -\u003e update -\u003e set_state (Inactive/Active) -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  3951,
+                      "Detail":  "CRUD + set_state OK (432803d5-45ee-f111-84e9-6045bd5998e0)"
+                  },
+                  {
+                      "Id":  "08.03",
+                      "Name":  "record: share -\u003e unshare with default team on account",
+                      "Status":  "PASS",
+                      "Ms":  5728,
+                      "Detail":  "share \u0026 unshare with team 20e4f029-7ae5-f111-84e8-002248eebb64 OK"
+                  },
+                  {
+                      "Id":  "08.04",
+                      "Name":  "file: upload -\u003e info -\u003e download -\u003e delete on file column",
+                      "Status":  "PASS",
+                      "Ms":  5397,
+                      "Detail":  "file upload/info/download/delete OK"
+                  },
+                  {
+                      "Id":  "08.05",
+                      "Name":  "bulk: upsert -\u003e delete preview -\u003e delete live \u0026 delete_job preview",
+                      "Status":  "PASS",
+                      "Ms":  1671,
+                      "Detail":  "bulk upsert + delete_job preview + bulk delete (2) OK"
+                  },
+                  {
+                      "Id":  "08.06",
+                      "Name":  "demo: generate 3 records -\u003e cleanup \u0026 deleted: status/list",
+                      "Status":  "PASS",
+                      "Ms":  1040,
+                      "Detail":  "demo generated \u0026 cleaned (0), deleted status OK"
+                  }
+              ]
+}

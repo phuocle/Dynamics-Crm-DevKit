@@ -1,0 +1,53 @@
+﻿{
+    "code":  "01",
+    "name":  "get_context (whoami, connections, parse_url)",
+    "pass":  6,
+    "fail":  0,
+    "total":  6,
+    "seconds":  7.8,
+    "timestamp":  "2026-12-02 18:29:01",
+    "cases":  [
+                  {
+                      "Id":  "01.01",
+                      "Name":  "Default action=\u0027whoami\u0027 on startup env (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  653,
+                      "Detail":  "org=devkit-mcp, ver=9.2.26111.149, dryRun=False"
+                  },
+                  {
+                      "Id":  "01.02",
+                      "Name":  "action=\u0027connections\u0027 lists all 3 .env groups offline",
+                      "Status":  "PASS",
+                      "Ms":  21,
+                      "Detail":  "groups=3, startup=default"
+                  },
+                  {
+                      "Id":  "01.03",
+                      "Name":  "action=\u0027whoami\u0027 on mcp-1 (dryRun=True) and mcp-2 (dryRun=True)",
+                      "Status":  "PASS",
+                      "Ms":  4272,
+                      "Detail":  "mcp-1=🟢DYNAMICS CRM DEVKIT, mcp-2=🟢DEVKITV4"
+                  },
+                  {
+                      "Id":  "01.04",
+                      "Name":  "action=\u0027parse_url\u0027 with main.aspx Dynamics 365 record URL",
+                      "Status":  "PASS",
+                      "Ms":  17,
+                      "Detail":  "entity=account, id=11111111-2222-3333-4444-555555555555"
+                  },
+                  {
+                      "Id":  "01.05",
+                      "Name":  "action=\u0027parse_url\u0027 with Web API URL and raw GUID",
+                      "Status":  "PASS",
+                      "Ms":  1437,
+                      "Detail":  "webapi=account/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee, rawGuid=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+                  },
+                  {
+                      "Id":  "01.06",
+                      "Name":  "Negative: invalid action \u0026 missing parse_url input",
+                      "Status":  "PASS",
+                      "Ms":  22,
+                      "Detail":  "Both negative cases rejected cleanly"
+                  }
+              ]
+}

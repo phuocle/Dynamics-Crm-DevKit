@@ -1,0 +1,46 @@
+﻿{
+    "code":  "10",
+    "name":  "manage_ui (form, view, chart, dashboard, theme, app)",
+    "pass":  5,
+    "fail":  0,
+    "total":  5,
+    "seconds":  141.8,
+    "timestamp":  "2026-12-02 19:00:48",
+    "cases":  [
+                  {
+                      "Id":  "10.01",
+                      "Name":  "Setup temp solution \u0026 table",
+                      "Status":  "PASS",
+                      "Ms":  39281,
+                      "Detail":  "table=\u0027dks_ui185826\u0027 ready"
+                  },
+                  {
+                      "Id":  "10.02",
+                      "Name":  "form: list -\u003e copy -\u003e update (props/spacer/iframe) -\u003e get_roles -\u003e set_order discovery -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  25773,
+                      "Detail":  "Form copy/update/roles/order/delete OK"
+                  },
+                  {
+                      "Id":  "10.03",
+                      "Name":  "view: system create + PowerAppsOneGrid bind/unbind + copy + personal view create/delete",
+                      "Status":  "PASS",
+                      "Ms":  26475,
+                      "Detail":  "System View + PowerAppsOneGrid + Personal View OK"
+                  },
+                  {
+                      "Id":  "10.04",
+                      "Name":  "chart \u0026 dashboard \u0026 theme full lifecycles",
+                      "Status":  "PASS",
+                      "Ms":  18017,
+                      "Detail":  "Chart + Dashboard + Classic/Modern Theme OK"
+                  },
+                  {
+                      "Id":  "10.05",
+                      "Name":  "app: list -\u003e create -\u003e detail -\u003e update_navigation -\u003e get_settings -\u003e validate -\u003e cleanup",
+                      "Status":  "PASS",
+                      "Ms":  29397,
+                      "Detail":  "App \u0027dks_UiApp185826\u0027 create/nav/settings/validate OK"
+                  }
+              ]
+}

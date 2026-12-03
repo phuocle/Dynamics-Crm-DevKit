@@ -1,0 +1,60 @@
+﻿{
+    "code":  "02",
+    "name":  "inspect_automation (plugins, workflows, flows, bpfs, business_rules, messages)",
+    "pass":  7,
+    "fail":  0,
+    "total":  7,
+    "seconds":  10.2,
+    "timestamp":  "2026-12-02 18:29:11",
+    "cases":  [
+                  {
+                      "Id":  "02.01",
+                      "Name":  "plugins: list on account (mcp-1) with active_only \u0026 images",
+                      "Status":  "PASS",
+                      "Ms":  3506,
+                      "Detail":  "plugins/steps inspected cleanly"
+                  },
+                  {
+                      "Id":  "02.02",
+                      "Name":  "workflows: list active workflows (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  765,
+                      "Detail":  "workflows listed cleanly"
+                  },
+                  {
+                      "Id":  "02.03",
+                      "Name":  "flows: list cloud flows (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  144,
+                      "Detail":  "flows listed cleanly"
+                  },
+                  {
+                      "Id":  "02.04",
+                      "Name":  "bpfs: list business process flows (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  340,
+                      "Detail":  "bpfs listed cleanly"
+                  },
+                  {
+                      "Id":  "02.05",
+                      "Name":  "business_rules: list on account (mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  487,
+                      "Detail":  "business_rules listed cleanly"
+                  },
+                  {
+                      "Id":  "02.06",
+                      "Name":  "messages: list on account + detail \u0027Update\u0027 (mcp-0)",
+                      "Status":  "PASS",
+                      "Ms":  3675,
+                      "Detail":  "messages list + Update detail OK"
+                  },
+                  {
+                      "Id":  "02.07",
+                      "Name":  "Negative: invalid resource \u0026 missing entity for business_rules",
+                      "Status":  "PASS",
+                      "Ms":  16,
+                      "Detail":  "Negative validations OK"
+                  }
+              ]
+}
