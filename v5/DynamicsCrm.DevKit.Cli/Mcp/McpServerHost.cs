@@ -113,13 +113,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     });
                 });
 
-            if (DisabledToolSet.Count > 0)
+            var allowedToolNames = DisabledToolSet.Count > 0
+                ? tools.Select(t => t.Name).ToHashSet()
+                : null;
+            var disabledResourceNames = DisabledToolSet.Count > 0
+                ? GetDisabledResourceNames()
+                : null;
+
+            builder.Services.PostConfigure<McpServerOptions>(options =>
             {
-                var allowedToolNames = tools.Select(t => t.Name).ToHashSet();
-                var disabledResourceNames = GetDisabledResourceNames();
-                builder.Services.PostConfigure<McpServerOptions>(options =>
+                if (options.ToolCollection != null)
                 {
-                    if (options.ToolCollection != null)
+                    if (allowedToolNames != null)
                     {
                         var toRemove = options.ToolCollection
                             .Where(t => !allowedToolNames.Contains(t.ProtocolTool.Name))
@@ -128,16 +133,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             options.ToolCollection.Remove(tool);
                     }
 
-                    if (disabledResourceNames.Count > 0 && options.ResourceCollection != null)
-                    {
-                        var toRemove = options.ResourceCollection
-                            .Where(r => disabledResourceNames.Contains(r.ProtocolResource.Name))
-                            .ToList();
-                        foreach (var resource in toRemove)
-                            options.ResourceCollection.Remove(resource);
-                    }
-                });
-            }
+                    foreach (var tool in options.ToolCollection)
+                        McpInputSchemaEnricher.Enrich(tool.ProtocolTool);
+                }
+
+                if (disabledResourceNames is { Count: > 0 } && options.ResourceCollection != null)
+                {
+                    var toRemove = options.ResourceCollection
+                        .Where(r => disabledResourceNames.Contains(r.ProtocolResource.Name))
+                        .ToList();
+                    foreach (var resource in toRemove)
+                        options.ResourceCollection.Remove(resource);
+                }
+            });
 
             using var host = builder.Build();
             await host.RunAsync();

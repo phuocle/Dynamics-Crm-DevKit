@@ -12,6 +12,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
@@ -66,8 +67,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("GET, POST, PUT, PATCH, or DELETE. Default GET.")] string? method = "GET",
             [Description("Relative path, e.g. 'accounts', 'contacts(guid)', '$metadata'. Writes require a Dataverse entity set or a single row. SDK adds base URL. Required.")] string? url = null,
-            [Description("JSON body for POST/PUT/PATCH. Default empty (no body).")] string? body = null,
-            [Description("Extra headers as JSON object, e.g. '{\"Prefer\":\"return=representation\"}'. Default empty.")] string? headers = null,
+            [Description("JSON body for POST/PUT/PATCH: accepts a JSON object/array directly or a JSON string. Default empty (no body).")] JsonNode? body = null,
+            [Description("Extra HTTP headers: accepts a JSON object directly (e.g. {\"Prefer\":\"return=representation\"}) or a JSON string. Default empty.")] JsonNode? headers = null,
             [Description("Include response headers in text output. Default false.")] bool? include_headers = null,
             [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200.")] int? max_response_lines = null,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string? env = null,
@@ -78,9 +79,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var worker = new ExecuteWebApiTool(conn.WebApi, conn.Options, conn.Context, conn.ConnectionInfo) { OrgService = conn.OrgService };
                 return System.Threading.Tasks.Task.FromResult(worker.execute_webapi(
-                    method ?? "GET", url ?? "", body ?? "", headers ?? "", include_headers ?? false, max_response_lines ?? 200));
+                    method ?? "GET", url ?? "", CoerceJsonNodeToString(body), CoerceJsonNodeToString(headers), include_headers ?? false, max_response_lines ?? 200));
             }, cancellationToken);
         }
+
+#nullable enable
+        internal static string CoerceJsonNodeToString(JsonNode? node)
+        {
+            if (node == null) return "";
+            if (node is JsonValue v && v.TryGetValue<string>(out var s)) return s ?? "";
+            return node.ToJsonString();
+        }
+#nullable restore
 
         public CallToolResult execute_webapi(
             [Description("GET, POST, PUT, PATCH, or DELETE. Default GET.")] string method = "GET",
