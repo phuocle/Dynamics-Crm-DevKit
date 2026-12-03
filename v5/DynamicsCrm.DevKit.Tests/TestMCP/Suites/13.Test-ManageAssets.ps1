@@ -2,7 +2,7 @@ param([string]$WorkDir = (Split-Path $PSScriptRoot -Parent), [string]$Env = "mcp
 $ErrorActionPreference = "Stop"
 . (Join-Path $WorkDir "TestHarness.ps1")
 
-Initialize-LiveSuite "13" "manage_assets (webresource CRUD, report list/detail)"
+Initialize-LiveSuite "13" "manage_assets (webresource CRUD & SSRS report list/detail/download/create/add_dataset/update_dataset)"
 $stamp = (Get-Date).ToString("HHmmss")
 $pubPrefix = "dks"
 $solUnique = "DevKitAssets_$stamp"
@@ -46,17 +46,62 @@ try {
         return "WebResource '$wrName' full CRUD OK"
     }
 
-    Invoke-LiveCase "13.02" "report: list & detail (mcp-0 & mcp-1)" {
+    Invoke-LiveCase "13.02" "report: list -> detail -> download existing SSRS report" {
         $r = Assert-ToolOk ($session.CallTool("manage_assets", @{ resource = "report"; action = "list"; env = $Env; payload = @{ max_records = 5 } }, 60)) "report list"
         $first = $r.reports | Select-Object -First 1
-        if ($first) {
-            $rid = if ($first.reportId) { $first.reportId } else { $first.id }
-            $null = Assert-ToolOk ($session.CallTool("manage_assets", @{ resource = "report"; action = "detail"; id = $rid; env = $Env }, 60)) "report detail"
+        if ($null -eq $first) { throw "No reports found in org" }
+        $rid = if ($first.reportId) { $first.reportId } else { $first.id }
+        $null = Assert-ToolOk ($session.CallTool("manage_assets", @{ resource = "report"; action = "detail"; id = $rid; env = $Env }, 60)) "report detail"
+
+        $dlDir = Join-Path $env:TEMP "devkit_rpt_dl_$stamp"
+        try {
+            $dl = Assert-ToolOk ($session.CallTool("manage_assets", @{
+                resource = "report"; action = "download"; id = $rid; env = $Env
+                payload  = @{ output_folder = $dlDir }
+            }, 90)) "report download"
+            $saved = if ($dl.savedPath) { $dl.savedPath } else { $dl.filePath }
+            if ($saved -and -not (Test-Path $saved)) { throw "Downloaded RDL not found at $saved" }
+            return "report list/detail/download OK (count=$(@($r.reports).Count))"
+        } finally {
+            if (Test-Path $dlDir) { Remove-Item $dlDir -Recurse -Force }
         }
-        return "report list/detail OK (count=$(@($r.reports).Count))"
     }
 
-    Invoke-LiveCase "13.03" "Negative: invalid resource" {
+    Invoke-LiveCase "13.03" "report: create local .rdl -> add_dataset -> update_dataset (FetchXML)" {
+        $rptDir = Join-Path $env:TEMP "devkit_rpt_local_$stamp"
+        try {
+            $cr = Assert-ToolOk ($session.CallTool("manage_assets", @{
+                resource = "report"; action = "create"; name = "SmokeReport_$stamp"; env = $Env
+                payload  = @{ output_folder = $rptDir }
+            }, 60)) "report create"
+            $rdlPath = if ($cr.filePath) { $cr.filePath } elseif ($cr.savedPath) { $cr.savedPath } else { Join-Path $rptDir "SmokeReport_$stamp.rdl" }
+            if (-not (Test-Path $rdlPath)) { throw "Created RDL not found at $rdlPath" }
+
+            $null = Assert-ToolOk ($session.CallTool("manage_assets", @{
+                resource = "report"; action = "add_dataset"; env = $Env
+                payload  = @{
+                    file_path    = $rdlPath
+                    dataset_name = "AccountsDS"
+                    fetchxml     = "<fetch><entity name='account'><attribute name='accountid' /><attribute name='name' /></entity></fetch>"
+                }
+            }, 60)) "add_dataset"
+
+            $null = Assert-ToolOk ($session.CallTool("manage_assets", @{
+                resource = "report"; action = "update_dataset"; env = $Env
+                payload  = @{
+                    file_path    = $rdlPath
+                    dataset_name = "AccountsDS"
+                    fetchxml     = "<fetch><entity name='account'><attribute name='accountid' /><attribute name='name' /><attribute name='telephone1' /></entity></fetch>"
+                }
+            }, 60)) "update_dataset"
+
+            return "Local RDL create + add_dataset + update_dataset OK"
+        } finally {
+            if (Test-Path $rptDir) { Remove-Item $rptDir -Recurse -Force }
+        }
+    }
+
+    Invoke-LiveCase "13.04" "Negative: invalid resource" {
         $null = Assert-ToolErr ($session.CallTool("manage_assets", @{ resource = "bogus" }, 30)) "bad resource"
         return "Negative check OK"
     }

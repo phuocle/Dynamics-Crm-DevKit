@@ -33,7 +33,7 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("| # | Tool / Suite | PASS | FAIL | Total | Time (s) | Capture |")
 [void]$sb.AppendLine("|---|---|---:|---:|---:|---:|---|")
 
-$sumPass = 0; $sumFail = 0; $sumTotal = 0
+$sumPass = 0; $sumFail = 0; $sumTotal = 0; $sumSeconds = 0.0
 $toolFileMap = @{
     "01" = "1.get_context.md"; "02" = "2.inspect_automation.md"; "03" = "3.inspect_diagnostics.md"
     "04" = "4.inspect_metadata.md"; "05" = "5.query_data.md"; "06" = "6.read_instruction.md"
@@ -41,14 +41,19 @@ $toolFileMap = @{
     "10" = "10.manage_ui.md"; "11" = "11.manage_commanding.md"; "12" = "12.manage_logic.md"
     "13" = "13.manage_assets.md"; "14" = "14.manage_admin.md"
 }
+$rows = @()
 foreach ($jsonFile in (Get-ChildItem $resultsDir -Filter "*.json" -ErrorAction SilentlyContinue | Sort-Object Name)) {
     $r = Get-Content $jsonFile.FullName -Raw | ConvertFrom-Json
-    $sumPass += [int]$r.pass; $sumFail += [int]$r.fail; $sumTotal += [int]$r.total
+    $sumPass += [int]$r.pass; $sumFail += [int]$r.fail; $sumTotal += [int]$r.total; $sumSeconds += [double]$r.seconds
     $mdLink = if ($toolFileMap.ContainsKey($r.code)) { "[$($toolFileMap[$r.code])](./$($toolFileMap[$r.code]))" } else { "-" }
     $statusIcon = if ($r.fail -eq 0) { "PASS" } else { "FAIL" }
-    [void]$sb.AppendLine("| $($r.code) | **$($r.name)** | $($r.pass) | $($r.fail) | $($r.total) | $($r.seconds) | $mdLink ($statusIcon) |")
+    $rows += "| $($r.code) | **$($r.name)** | $($r.pass) | $($r.fail) | $($r.total) | $($r.seconds) | $mdLink ($statusIcon) |"
 }
-[void]$sb.AppendLine("| **ALL** | **TOTAL** | **$sumPass** | **$sumFail** | **$sumTotal** | **$([Math]::Round($sw.Elapsed.TotalSeconds, 1))** | — |")
+$totalRounded = [Math]::Round($sumSeconds, 1)
+$sbText = $sb.ToString().Replace("- **Total Duration:** $([Math]::Round($sw.Elapsed.TotalSeconds, 1))s", "- **Total Duration (Sum of 14 Suites):** ${totalRounded}s")
+$sb = [System.Text.StringBuilder]::new($sbText)
+foreach ($row in $rows) { [void]$sb.AppendLine($row) }
+[void]$sb.AppendLine("| **ALL** | **TOTAL** | **$sumPass** | **$sumFail** | **$sumTotal** | **$totalRounded** | — |")
 [System.IO.File]::WriteAllText((Join-Path $captureDir "README.md"), $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
 
 Write-Host "`n======================================================================" -ForegroundColor Cyan

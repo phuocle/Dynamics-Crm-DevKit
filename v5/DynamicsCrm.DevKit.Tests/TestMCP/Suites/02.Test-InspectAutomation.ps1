@@ -1,48 +1,76 @@
-param([string]$WorkDir = (Split-Path $PSScriptRoot -Parent))
+﻿param([string]$WorkDir = (Split-Path $PSScriptRoot -Parent))
 $ErrorActionPreference = "Stop"
 . (Join-Path $WorkDir "TestHarness.ps1")
 
-Initialize-LiveSuite "02" "inspect_automation (plugins, workflows, flows, bpfs, business_rules, messages)"
+Initialize-LiveSuite "02" "inspect_automation (plugins, workflows, flows, bpfs, business_rules, messages — list + detail)"
 $session = [McpStdioSession]::new()
 try {
     $session.Start($WorkDir, @("devkit-live-02"))
     $null = $session.Initialize($true)
     Register-LiveSession $session
 
-    Invoke-LiveCase "02.01" "plugins: list on account (mcp-1) with active_only & images" {
-        $sc = Assert-ToolOk ($session.CallTool("inspect_automation", @{
+    Invoke-LiveCase "02.01" "plugins: list on account (mcp-1) with active_only & images & config" {
+        $null = Assert-ToolOk ($session.CallTool("inspect_automation", @{
             resource = "plugins"; entity_name = "account"; env = "mcp-1"
-            options  = @{ active_only = $true; include_images = $true }
+            options  = @{ active_only = $true; include_images = $true; include_config = $true }
         }, 60)) "plugins"
         return "plugins/steps inspected cleanly"
     }
 
-    Invoke-LiveCase "02.02" "workflows: list active workflows (mcp-1)" {
+    Invoke-LiveCase "02.02" "workflows: list all + detail first workflow (mcp-1)" {
         $sc = Assert-ToolOk ($session.CallTool("inspect_automation", @{
-            resource = "workflows"; state = "all"; max_records = 10; env = "mcp-1"
-        }, 60)) "workflows"
-        return "workflows listed cleanly"
+            resource = "workflows"; status = "all"; max_records = 10; env = "mcp-1"
+        }, 60)) "workflows list"
+        $first = @($sc.workflows) | Select-Object -First 1
+        if ($first -and $first.workflowId) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_automation", @{
+                resource = "workflows"; id = $first.workflowId; env = "mcp-1"
+            }, 60)) "workflows detail"
+            return "workflows listed + detail ($($first.workflowId)) OK"
+        }
+        return "workflows listed (0 found)"
     }
 
-    Invoke-LiveCase "02.03" "flows: list cloud flows (mcp-1)" {
+    Invoke-LiveCase "02.03" "flows: list all + detail with include_definition + runs (mcp-1)" {
         $sc = Assert-ToolOk ($session.CallTool("inspect_automation", @{
-            resource = "flows"; state = "all"; max_records = 10; env = "mcp-1"
-        }, 60)) "flows"
-        return "flows listed cleanly"
+            resource = "flows"; status = "all"; max_records = 10; env = "mcp-1"
+        }, 60)) "flows list"
+        $first = @($sc.flows) | Select-Object -First 1
+        if ($first -and $first.flowId) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_automation", @{
+                resource = "flows"; id = $first.flowId; env = "mcp-1"; options = @{ include_definition = $true }
+            }, 60)) "flows detail"
+            return "flows listed + detail ($($first.flowId)) OK"
+        }
+        return "flows listed (0 found)"
     }
 
-    Invoke-LiveCase "02.04" "bpfs: list business process flows (mcp-0)" {
+    Invoke-LiveCase "02.04" "bpfs: list all + detail with include_stages (mcp-0)" {
         $sc = Assert-ToolOk ($session.CallTool("inspect_automation", @{
-            resource = "bpfs"; state = "all"; max_records = 10; env = "mcp-0"
-        }, 60)) "bpfs"
-        return "bpfs listed cleanly"
+            resource = "bpfs"; status = "all"; max_records = 10; env = "mcp-0"
+        }, 60)) "bpfs list"
+        $first = @($sc.bpfs) | Select-Object -First 1
+        if ($first -and $first.bpfId) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_automation", @{
+                resource = "bpfs"; id = $first.bpfId; env = "mcp-0"; options = @{ include_stages = $true }
+            }, 60)) "bpfs detail"
+            return "bpfs listed + detail ($($first.bpfId)) OK"
+        }
+        return "bpfs listed (0 found)"
     }
 
-    Invoke-LiveCase "02.05" "business_rules: list on account (mcp-1)" {
+    Invoke-LiveCase "02.05" "business_rules: list on account + detail if present (mcp-1)" {
         $sc = Assert-ToolOk ($session.CallTool("inspect_automation", @{
             resource = "business_rules"; entity_name = "account"; max_records = 10; env = "mcp-1"
-        }, 60)) "business_rules"
-        return "business_rules listed cleanly"
+        }, 60)) "business_rules list"
+        $first = @($sc.businessRules) | Select-Object -First 1
+        if ($first -and $first.ruleId) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_automation", @{
+                resource = "business_rules"; entity_name = "account"; id = $first.ruleId; env = "mcp-1"
+            }, 60)) "business_rules detail"
+            return "business_rules listed + detail ($($first.ruleId)) OK"
+        }
+        return "business_rules listed (0 on account)"
     }
 
     Invoke-LiveCase "02.06" "messages: list on account + detail 'Update' (mcp-0)" {
@@ -63,3 +91,4 @@ try {
 }
 finally { $session.Stop() }
 Complete-LiveSuite $WorkDir
+exit 0

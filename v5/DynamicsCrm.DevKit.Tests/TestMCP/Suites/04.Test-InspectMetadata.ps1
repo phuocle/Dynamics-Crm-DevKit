@@ -21,25 +21,27 @@ try {
         $sols = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "solution"; action = "list"; env = "mcp-1"; payload = @{ max_records = 5 } }, 60)) "sol list"
         $solName = ($sols.solutions | Select-Object -First 1).uniqueName
         if (-not $solName) { $solName = "Default" }
-        $sc = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "solution_components"; name = $solName; env = "mcp-1" }, 60)) "sol_comps"
+        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "solution_components"; name = $solName; env = "mcp-1" }, 60)) "sol_comps"
         return "solution='$solName' inspected"
     }
 
     Invoke-LiveCase "04.03" "custom_controls: discover installed PCF controls (mcp-0)" {
-        $sc = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "custom_controls"; name = "PowerAppsOneGrid"; env = "mcp-0" }, 60)) "custom_controls"
+        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "custom_controls"; name = "PowerAppsOneGrid"; env = "mcp-0" }, 60)) "custom_controls"
         return "PowerAppsOneGrid discovered"
     }
 
-    Invoke-LiveCase "04.04" "component_layers & dependencies on Account Main Form" {
+    Invoke-LiveCase "04.04" "component_layers & dependencies (for_delete, dependent, required) on Account Main Form" {
         $forms = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "form"; action = "list"; entity_name = "account"; env = "mcp-0" }, 60)) "form list"
         $fid = ($forms.forms | Select-Object -First 1).formId
         $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{
             resource = "component_layers"; env = "mcp-0"; options = @{ component_type = 60; object_id = $fid }
         }, 60)) "component_layers"
-        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{
-            resource = "dependencies"; env = "mcp-0"; options = @{ component_type = 60; object_id = $fid; mode = "for_delete" }
-        }, 60)) "dependencies"
-        return "layers + dependencies OK on form $fid"
+        foreach ($mode in @("for_delete", "dependent", "required")) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{
+                resource = "dependencies"; env = "mcp-0"; options = @{ component_type = 60; object_id = $fid; mode = $mode }
+            }, 60)) "dependencies $mode"
+        }
+        return "layers + dependencies (for_delete/dependent/required) OK on form $fid"
     }
 
     Invoke-LiveCase "04.05" "pages: canvasapp discovery (mcp-1)" {
@@ -53,11 +55,12 @@ try {
         return "tableRefs=$($t.riskSummary.totalReferences), colRefs=$($c.riskSummary.totalReferences)"
     }
 
-    Invoke-LiveCase "04.07" "env_diff: table, env_vars, and roles across mcp-0 / mcp-1 / mcp-2" {
+    Invoke-LiveCase "04.07" "env_diff: table, env_vars, roles, and solution across mcp-0 / mcp-1 / mcp-2" {
         $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "env_diff"; name = "account"; env = "mcp-0"; options = @{ compare_env = "mcp-1"; scope = "table" } }, 90)) "diff table"
         $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "env_diff"; env = "mcp-1"; options = @{ compare_env = "mcp-2"; scope = "env_vars" } }, 90)) "diff env_vars"
         $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "env_diff"; name = "System Customizer"; env = "mcp-0"; options = @{ compare_env = "mcp-1"; scope = "roles" } }, 90)) "diff roles"
-        return "table + env_vars + roles cross-env diff OK"
+        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "env_diff"; name = "Active"; env = "mcp-0"; options = @{ compare_env = "mcp-1"; scope = "solution" } }, 90)) "diff solution"
+        return "table + env_vars + roles + solution cross-env diff OK"
     }
 
     Invoke-LiveCase "04.08" "Negative: invalid resource & same-env env_diff" {
@@ -68,3 +71,4 @@ try {
 }
 finally { $session.Stop() }
 Complete-LiveSuite $WorkDir
+exit 0

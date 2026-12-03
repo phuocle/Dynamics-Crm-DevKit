@@ -2,15 +2,17 @@ param([string]$WorkDir = (Split-Path $PSScriptRoot -Parent))
 $ErrorActionPreference = "Stop"
 . (Join-Path $WorkDir "TestHarness.ps1")
 
-Initialize-LiveSuite "06" "read_instruction (catalog, Auto-TOC, section filters, schemas)"
+Initialize-LiveSuite "06" "read_instruction (catalog, Auto-TOC, section filters, full 100% resource sweep)"
 $session = [McpStdioSession]::new()
 try {
     $session.Start($WorkDir, @("devkit-live-06"))
     $null = $session.Initialize($true)
     Register-LiveSession $session
 
+    $script:catalog = $null
     Invoke-LiveCase "06.01" "Empty name returns full instruction & schema catalog" {
         $cat = Assert-ToolOk ($session.CallTool("read_instruction", @{}, 30)) "catalog"
+        $script:catalog = $cat
         $total = @($cat.instructions).Count + @($cat.schemas).Count
         if ($total -lt 10) { throw "Expected >=10 catalog entries, got $total" }
         return "instructions=$(@($cat.instructions).Count), schemas=$(@($cat.schemas).Count)"
@@ -24,11 +26,19 @@ try {
         return "toc->section($($sec.mode))->all($($all.mode)) OK"
     }
 
-    Invoke-LiveCase "06.03" "Read key docs:// and schema:// resources" {
-        foreach ($r in @("instructions_for_manage_admin", "instructions_for_views", "instructions_for_formxml", "schema://fetchxml")) {
-            $null = Assert-ToolOk ($session.CallTool("read_instruction", @{ name = $r }, 30)) $r
+    Invoke-LiveCase "06.03" "Sweep 100% of catalog docs:// and schema:// resources" {
+        $count = 0
+        foreach ($inst in @($script:catalog.instructions)) {
+            $n = if ($inst.name) { $inst.name } elseif ($inst.uri) { $inst.uri } else { "$inst" }
+            $null = Assert-ToolOk ($session.CallTool("read_instruction", @{ name = $n }, 30)) "doc $n"
+            $count++
         }
-        return "4 key docs & schemas read cleanly"
+        foreach ($sch in @($script:catalog.schemas)) {
+            $n = if ($sch.uri) { $sch.uri } elseif ($sch.name) { $sch.name } else { "$sch" }
+            $null = Assert-ToolOk ($session.CallTool("read_instruction", @{ name = $n }, 30)) "schema $n"
+            $count++
+        }
+        return "Swept all $count/$count catalog docs & schemas cleanly"
     }
 
     Invoke-LiveCase "06.04" "Negative: unknown resource name" {
@@ -38,3 +48,4 @@ try {
 }
 finally { $session.Stop() }
 Complete-LiveSuite $WorkDir
+exit 0

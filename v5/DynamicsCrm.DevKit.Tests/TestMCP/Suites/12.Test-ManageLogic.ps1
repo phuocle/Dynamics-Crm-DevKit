@@ -49,10 +49,15 @@ try {
         return "Custom API '$apiName' full CRUD + params OK"
     }
 
-    Invoke-LiveCase "12.02" "function: list Power Fx functions (mcp-0 & mcp-1)" {
-        $null = Assert-ToolOk ($session.CallTool("manage_logic", @{ resource = "function"; action = "list"; env = $Env }, 60)) "fn mcp-0"
-        $null = Assert-ToolOk ($session.CallTool("manage_logic", @{ resource = "function"; action = "list"; env = "mcp-1" }, 60)) "fn mcp-1"
-        return "function list OK on mcp-0 & mcp-1"
+    Invoke-LiveCase "12.02" "function: list Power Fx functions + detail if present (mcp-0 & mcp-1)" {
+        $f0 = Assert-ToolOk ($session.CallTool("manage_logic", @{ resource = "function"; action = "list"; env = $Env }, 60)) "fn mcp-0"
+        $f1 = Assert-ToolOk ($session.CallTool("manage_logic", @{ resource = "function"; action = "list"; env = "mcp-1" }, 60)) "fn mcp-1"
+        $first = @($f1.functions) | Select-Object -First 1
+        if ($first -and $first.uniqueName) {
+            $null = Assert-ToolOk ($session.CallTool("manage_logic", @{ resource = "function"; action = "detail"; name = $first.uniqueName; env = "mcp-1" }, 60)) "fn detail"
+            return "function list + detail ($($first.uniqueName)) OK"
+        }
+        return "function list OK on mcp-0 & mcp-1 (0 functions present)"
     }
 
     Invoke-LiveCase "12.03" "Negative: invalid resource & invalid automation action" {
@@ -70,3 +75,4 @@ finally {
     $session.Stop()
 }
 Complete-LiveSuite $WorkDir
+exit 0

@@ -9,25 +9,38 @@ try {
     $null = $session.Initialize($true)
     Register-LiveSession $session
 
-    Invoke-LiveCase "03.01" "audit: browse recent events (mcp-1)" {
+    Invoke-LiveCase "03.01" "audit: browse recent events & entity filter (mcp-1)" {
         $null = Assert-ToolOk ($session.CallTool("inspect_diagnostics", @{
             resource = "audit"; minutes_ago = 1440; max_records = 10; env = "mcp-1"
-        }, 60)) "audit"
-        return "audit events read OK"
-    }
-
-    Invoke-LiveCase "03.02" "plugin_traces: list recent traces (mcp-1)" {
+        }, 60)) "audit browse"
         $null = Assert-ToolOk ($session.CallTool("inspect_diagnostics", @{
-            resource = "plugin_traces"; minutes_ago = 1440; max_records = 10; env = "mcp-1"
-        }, 60)) "plugin_traces"
-        return "plugin_traces read OK"
+            resource = "audit"; entity_name = "account"; minutes_ago = 1440; max_records = 5; env = "mcp-1"
+        }, 60)) "audit account"
+        return "audit browse & entity filter OK"
     }
 
-    Invoke-LiveCase "03.03" "system_jobs: list failed & all jobs (mcp-0)" {
+    Invoke-LiveCase "03.02" "plugin_traces: list recent traces + detail if present (mcp-1)" {
+        $sc = Assert-ToolOk ($session.CallTool("inspect_diagnostics", @{
+            resource = "plugin_traces"; minutes_ago = 1440; max_records = 10; env = "mcp-1"
+        }, 60)) "plugin_traces list"
+        $first = @($sc.traces) | Select-Object -First 1
+        if ($first -and $first.traceLogId) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_diagnostics", @{
+                resource = "plugin_traces"; record_id = $first.traceLogId; env = "mcp-1"
+            }, 60)) "plugin_traces detail"
+            return "plugin_traces list + detail ($($first.traceLogId)) OK"
+        }
+        return "plugin_traces read OK (0 recent traces)"
+    }
+
+    Invoke-LiveCase "03.03" "system_jobs: list all & failed jobs (mcp-0)" {
         $null = Assert-ToolOk ($session.CallTool("inspect_diagnostics", @{
             resource = "system_jobs"; max_records = 10; env = "mcp-0"; options = @{ status = "all" }
-        }, 60)) "system_jobs"
-        return "system_jobs read OK"
+        }, 60)) "system_jobs all"
+        $null = Assert-ToolOk ($session.CallTool("inspect_diagnostics", @{
+            resource = "system_jobs"; max_records = 10; env = "mcp-0"; options = @{ status = "failed" }
+        }, 60)) "system_jobs failed"
+        return "system_jobs all + failed read OK"
     }
 
     Invoke-LiveCase "03.04" "record_access: create temp account on mcp-0, inspect access, delete" {
@@ -70,3 +83,4 @@ try {
 }
 finally { $session.Stop() }
 Complete-LiveSuite $WorkDir
+exit 0
