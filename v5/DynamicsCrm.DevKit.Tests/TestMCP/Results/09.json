@@ -1,46 +1,46 @@
 ﻿{
     "code":  "09",
-    "name":  "manage_schema (table, capabilities, all column types, relationships 1:N \u0026 N:N, global choice, alternate key)",
+    "name":  "manage_schema (table, capabilities, 12 column types + update, relationships 1:N/N:N + update, global choice, alternate key)",
     "pass":  5,
     "fail":  0,
     "total":  5,
-    "seconds":  425.5,
-    "timestamp":  "2026-12-03 07:43:24",
+    "seconds":  522.3,
+    "timestamp":  "2026-12-03 08:45:22",
     "cases":  [
                   {
                       "Id":  "09.01",
                       "Name":  "Create solution + 2 custom tables (tableA, tableB) + update tableA",
                       "Status":  "PASS",
-                      "Ms":  145058,
-                      "Detail":  "tableA=\u0027dks_scha073619\u0027, tableB=\u0027dks_schb073619\u0027 created \u0026 updated"
+                      "Ms":  89539,
+                      "Detail":  "tableA=\u0027dks_scha083639\u0027, tableB=\u0027dks_schb083639\u0027 created \u0026 updated"
                   },
                   {
                       "Id":  "09.02",
-                      "Name":  "Create diverse column types: string, memo, integer, decimal, money, boolean, datetime, picklist",
+                      "Name":  "Create 12 column types (incl. lookup, multipicklist, image, autonumber) + column update",
                       "Status":  "PASS",
-                      "Ms":  143730,
-                      "Detail":  "Created 8 column types cleanly"
+                      "Ms":  235895,
+                      "Detail":  "Created 12 column types + updated dks_code cleanly"
                   },
                   {
                       "Id":  "09.03",
-                      "Name":  "Global Choice: list -\u003e create/reuse -\u003e detail -\u003e update (add/remove options)",
+                      "Name":  "Global Choice: list -\u003e create/reuse -\u003e detail -\u003e update (add options) + delete guard",
                       "Status":  "PASS",
-                      "Ms":  24465,
+                      "Ms":  23242,
                       "Detail":  "Global choice \u0027dks_smoke_global_choice\u0027 list/create/detail/update + delete guard OK"
                   },
                   {
                       "Id":  "09.04",
-                      "Name":  "Relationships: create_1n + create_nn + delete both",
+                      "Name":  "Relationships: create_1n -\u003e update -\u003e create_nn -\u003e delete both",
                       "Status":  "PASS",
-                      "Ms":  75945,
-                      "Detail":  "1:N \u0026 N:N relationships created \u0026 deleted OK"
+                      "Ms":  123677,
+                      "Detail":  "1:N (create+update) \u0026 N:N relationships created \u0026 deleted OK"
                   },
                   {
                       "Id":  "09.05",
                       "Name":  "Alternate Key (create/list/detail/delete) \u0026 One-Way Capabilities (enable_capabilities)",
                       "Status":  "PASS",
-                      "Ms":  28149,
-                      "Detail":  "Key CRUD + has_notes/change_tracking enabled OK"
+                      "Ms":  44032,
+                      "Detail":  "Key CRUD (create/list/detail/delete) + has_notes/change_tracking enabled OK"
                   }
               ]
 }

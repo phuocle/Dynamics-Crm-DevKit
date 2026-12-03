@@ -1,53 +1,53 @@
 ﻿{
     "code":  "08",
-    "name":  "manage_data (record CRUD/set_state/associate/share, bulk, file, deleted, demo)",
+    "name":  "manage_data (record CRUD/set_state/associate/share, bulk/delete_job, file/image, deleted, demo)",
     "pass":  6,
     "fail":  0,
     "total":  6,
-    "seconds":  68.7,
-    "timestamp":  "2026-12-02 18:45:34",
+    "seconds":  106.6,
+    "timestamp":  "2026-12-03 08:36:39",
     "cases":  [
                   {
                       "Id":  "08.01",
-                      "Name":  "Setup temp solution \u0026 table with String, Decimal, File, Image columns",
+                      "Name":  "Setup temp solution \u0026 table with File and Image columns",
                       "Status":  "PASS",
-                      "Ms":  47948,
-                      "Detail":  "table=\u0027dks_data184425\u0027 + file column ready"
+                      "Ms":  68781,
+                      "Detail":  "table=\u0027dks_data083452\u0027 + file \u0026 image columns ready"
                   },
                   {
                       "Id":  "08.02",
                       "Name":  "record: create -\u003e read -\u003e update -\u003e set_state (Inactive/Active) -\u003e delete",
                       "Status":  "PASS",
-                      "Ms":  3951,
-                      "Detail":  "CRUD + set_state OK (432803d5-45ee-f111-84e9-6045bd5998e0)"
+                      "Ms":  3780,
+                      "Detail":  "CRUD + set_state OK (affefde3-b9ee-f111-84e9-6045bd5998e0)"
                   },
                   {
                       "Id":  "08.03",
-                      "Name":  "record: share -\u003e unshare with default team on account",
+                      "Name":  "record: associate -\u003e disassociate (account/contact) \u0026 share -\u003e unshare (default team)",
                       "Status":  "PASS",
-                      "Ms":  5728,
-                      "Detail":  "share \u0026 unshare with team 20e4f029-7ae5-f111-84e8-002248eebb64 OK"
+                      "Ms":  16617,
+                      "Detail":  "associate/disassociate + share/unshare OK"
                   },
                   {
                       "Id":  "08.04",
-                      "Name":  "file: upload -\u003e info -\u003e download -\u003e delete on file column",
+                      "Name":  "file \u0026 image columns: upload -\u003e info -\u003e download -\u003e delete",
                       "Status":  "PASS",
-                      "Ms":  5397,
-                      "Detail":  "file upload/info/download/delete OK"
+                      "Ms":  8863,
+                      "Detail":  "File + Image columns upload/info/download/delete OK"
                   },
                   {
                       "Id":  "08.05",
-                      "Name":  "bulk: upsert -\u003e delete preview -\u003e delete live \u0026 delete_job preview",
+                      "Name":  "bulk: upsert -\u003e delete preview/live -\u003e async delete_job preview/live + delete_job_status",
                       "Status":  "PASS",
-                      "Ms":  1671,
-                      "Detail":  "bulk upsert + delete_job preview + bulk delete (2) OK"
+                      "Ms":  3894,
+                      "Detail":  "bulk upsert + sync delete + async delete_job (e4fb50f9-b9ee-f111-84e9-6045bd5998e0) + status OK"
                   },
                   {
                       "Id":  "08.06",
                       "Name":  "demo: generate 3 records -\u003e cleanup \u0026 deleted: status/list",
                       "Status":  "PASS",
-                      "Ms":  1040,
-                      "Detail":  "demo generated \u0026 cleaned (0), deleted status OK"
+                      "Ms":  1500,
+                      "Detail":  "demo generated \u0026 cleaned (2), deleted status OK"
                   }
               ]
 }

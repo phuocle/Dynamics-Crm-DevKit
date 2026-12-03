@@ -1,59 +1,59 @@
 ﻿{
     "code":  "02",
-    "name":  "inspect_automation (plugins, workflows, flows, bpfs, business_rules, messages)",
+    "name":  "inspect_automation (plugins, workflows, flows, bpfs, business_rules, messages — list + detail)",
     "pass":  7,
     "fail":  0,
     "total":  7,
-    "seconds":  10.2,
-    "timestamp":  "2026-12-02 18:29:11",
+    "seconds":  21.7,
+    "timestamp":  "2026-12-03 08:49:17",
     "cases":  [
                   {
                       "Id":  "02.01",
-                      "Name":  "plugins: list on account (mcp-1) with active_only \u0026 images",
+                      "Name":  "plugins: list on account (mcp-1) with active_only \u0026 images \u0026 config",
                       "Status":  "PASS",
-                      "Ms":  3506,
+                      "Ms":  14347,
                       "Detail":  "plugins/steps inspected cleanly"
                   },
                   {
                       "Id":  "02.02",
-                      "Name":  "workflows: list active workflows (mcp-1)",
+                      "Name":  "workflows: list all + detail first workflow (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  765,
-                      "Detail":  "workflows listed cleanly"
+                      "Ms":  626,
+                      "Detail":  "workflows listed + detail (e17fa90b-3495-f011-b41c-000d3aa25840) OK"
                   },
                   {
                       "Id":  "02.03",
-                      "Name":  "flows: list cloud flows (mcp-1)",
+                      "Name":  "flows: list all + detail with include_definition + runs (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  144,
-                      "Detail":  "flows listed cleanly"
+                      "Ms":  150,
+                      "Detail":  "flows listed (0 found)"
                   },
                   {
                       "Id":  "02.04",
-                      "Name":  "bpfs: list business process flows (mcp-0)",
+                      "Name":  "bpfs: list all + detail with include_stages (mcp-0)",
                       "Status":  "PASS",
-                      "Ms":  340,
-                      "Detail":  "bpfs listed cleanly"
+                      "Ms":  418,
+                      "Detail":  "bpfs listed (0 found)"
                   },
                   {
                       "Id":  "02.05",
-                      "Name":  "business_rules: list on account (mcp-1)",
+                      "Name":  "business_rules: list on account + detail if present (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  487,
-                      "Detail":  "business_rules listed cleanly"
+                      "Ms":  501,
+                      "Detail":  "business_rules listed (0 on account)"
                   },
                   {
                       "Id":  "02.06",
                       "Name":  "messages: list on account + detail \u0027Update\u0027 (mcp-0)",
                       "Status":  "PASS",
-                      "Ms":  3675,
+                      "Ms":  4059,
                       "Detail":  "messages list + Update detail OK"
                   },
                   {
                       "Id":  "02.07",
                       "Name":  "Negative: invalid resource \u0026 missing entity for business_rules",
                       "Status":  "PASS",
-                      "Ms":  16,
+                      "Ms":  20,
                       "Detail":  "Negative validations OK"
                   }
               ]
