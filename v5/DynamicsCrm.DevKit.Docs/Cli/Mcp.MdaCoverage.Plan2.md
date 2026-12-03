@@ -144,12 +144,12 @@
 |---|---|---|---|
 | **B-01** | **Metadata ERD & Technical Spec Export** | `inspect_metadata(resource='erd')` | Sinh file `.md` (Mermaid `erDiagram` + bảng Columns/Choices/Keys/Formulas/Relationships) vào `.devkit/{envId}/docs/`. |
 | **B-02** | **Data Record `assign` & `merge`** | `manage_data(resource='record')` | Đổi Owner User/Team (`assign`) và `MergeRequest` có `dry_run=true` + MCP Elicitation (`merge`). |
-| **B-03** | **Query Export ra CSV / JSON local file** | `query_data(fetchxml \| sql)` | Xuất kết quả truy vấn lớn (`all_pages=true`) ra `.devkit/{envId}/exports/` thay vì cắt cụt ở context window. |
+| **B-03** | **Query Export ra CSV / JSON / Import-ready JSON local file** *(DONE ✅)* | `query_data(fetchxml \| sql)` | Xuất kết quả truy vấn (`export_format='auto'|'none'|'csv'|'json'|'import_json'`, `include_id=true|false`) ra `.devkit/{envId}/exports/` (auto-export khi `>500` dòng; `import_json` tương thích trực tiếp `manage_data(bulk, upsert)` giữ GUID). |
 | **B-04** | **Email Templates (`template`) CRUD** | `manage_assets(resource='email_template')` | List/Detail/Create/Update/Delete Email Templates kèm backup XML/HTML. |
 | **B-05** | **Word / Excel Document Templates (`documenttemplate`)** | `manage_assets(resource='document_template')` | List/Detail/Download/Upload/Delete file `.docx/.xlsx` trực tiếp trên local disk. |
 | **B-06** | **SLA & Duplicate Detection Rules (Read-Only Inspect)** | `inspect_automation(resource='slas' \| 'duplicate_rules')` | Đọc `sla`/`slaitem` và `duplicaterule`/`duplicaterulecondition` để AI hiểu đủ logic nền khi debug. |
-| **B-07** | **Virtual / Elastic Tables & AI Prompt Columns Metadata** | `inspect_metadata(resource='tables')` | Hiển thị `tableType` (`Standard|Virtual|Elastic`), `dataSourceId`, và nhận diện AI Prompt Columns. |
-| **B-08** | **Dataverse Search (Relevance Search) Index Config** | `manage_admin` / `manage_ui` | Bật/tắt Dataverse Search ở Org + thêm/bớt bảng và Find Columns vào Quick Find View. |
+| **B-07** | **Virtual / Elastic Tables & AI Prompt Columns Metadata** *(DONE ✅)* | `inspect_metadata(resource='tables')` | Hiển thị `tableType` (`Standard|Virtual|Elastic|Activity`), `dataSourceId`/`dataProviderId`/`externalName`/`externalCollectionName`, filter `options.table_type`, và AI Prompt Columns (`sourceType='Prompt'`, `isPromptColumn=true`). |
+| **B-08** | **Dataverse Search (Relevance Search) Index Config** *(DONE ✅)* | `manage_admin(resource='search_index')` | `status`, `set_org` (`isexternalsearchindexenabled`, Elicitation khi tắt), `set_table` (`SyncToExternalSearchIndex`), và `set_find_columns` (Quick Find View `<filter isquickfindfields="1">`). |
 | **B-09** | **Mobile Offline Profiles (`mobileofflineprofile`)** | `manage_ui(resource='offline_profile')` | Quản lý bảng & FetchXML filter cho Offline-First Model-Driven Apps. |
 | **B-10** | **Access Team Templates (`teamtemplate`)** | `manage_admin(resource='access_team')` | List/Detail/Create/Delete Access Team Templates. |
 

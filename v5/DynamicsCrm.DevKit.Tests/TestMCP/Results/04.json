@@ -4,63 +4,63 @@
     "pass":  8,
     "fail":  0,
     "total":  8,
-    "seconds":  34.4,
-    "timestamp":  "2026-12-03 08:50:04",
+    "seconds":  38.9,
+    "timestamp":  "2026-12-03 10:01:35",
     "cases":  [
                   {
                       "Id":  "04.01",
-                      "Name":  "tables: list (custom_only), compact, standard, full on account",
+                      "Name":  "tables: list (table_type filter), compact, standard, full on account + tableType check",
                       "Status":  "PASS",
-                      "Ms":  2719,
-                      "Detail":  "list + compact/standard/full OK"
+                      "Ms":  6125,
+                      "Detail":  "list (table_type=activity/virtual) + compact/standard/full (tableType=Standard) OK"
                   },
                   {
                       "Id":  "04.02",
                       "Name":  "solution_components: list Active/Default solution components",
                       "Status":  "PASS",
-                      "Ms":  3183,
+                      "Ms":  1622,
                       "Detail":  "solution=\u0027ALL_PROJECTS\u0027 inspected"
                   },
                   {
                       "Id":  "04.03",
                       "Name":  "custom_controls: discover installed PCF controls (mcp-0)",
                       "Status":  "PASS",
-                      "Ms":  207,
+                      "Ms":  528,
                       "Detail":  "PowerAppsOneGrid discovered"
                   },
                   {
                       "Id":  "04.04",
                       "Name":  "component_layers \u0026 dependencies (for_delete, dependent, required) on Account Main Form",
                       "Status":  "PASS",
-                      "Ms":  1668,
+                      "Ms":  3861,
                       "Detail":  "layers + dependencies (for_delete/dependent/required) OK on form cccff382-2b92-467e-bf1b-3db179512af8"
                   },
                   {
                       "Id":  "04.05",
                       "Name":  "pages: canvasapp discovery (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  228,
+                      "Ms":  155,
                       "Detail":  "pages discovery OK"
                   },
                   {
                       "Id":  "04.06",
                       "Name":  "impact: table-level and column-level on account (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  4873,
+                      "Ms":  6079,
                       "Detail":  "tableRefs=185, colRefs=90"
                   },
                   {
                       "Id":  "04.07",
                       "Name":  "env_diff: table, env_vars, roles, and solution across mcp-0 / mcp-1 / mcp-2",
                       "Status":  "PASS",
-                      "Ms":  20223,
+                      "Ms":  18204,
                       "Detail":  "table + env_vars + roles + solution cross-env diff OK"
                   },
                   {
                       "Id":  "04.08",
                       "Name":  "Negative: invalid resource \u0026 same-env env_diff",
                       "Status":  "PASS",
-                      "Ms":  20,
+                      "Ms":  21,
                       "Detail":  "Negative validations OK"
                   }
               ]

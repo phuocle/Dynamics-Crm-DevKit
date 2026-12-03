@@ -9,12 +9,17 @@ try {
     $null = $session.Initialize($true)
     Register-LiveSession $session
 
-    Invoke-LiveCase "04.01" "tables: list (custom_only), compact, standard, full on account" {
-        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; max_records = 20; env = "mcp-0" }, 60)) "tables list"
-        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; name = "account"; detail_level = "compact"; env = "mcp-0" }, 60)) "compact"
+    Invoke-LiveCase "04.01" "tables: list (table_type filter), compact, standard, full on account + tableType check" {
+        $list = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; max_records = 20; env = "mcp-0" }, 60)) "tables list"
+        $firstTbl = @($list.tables) | Select-Object -First 1
+        if (-not $firstTbl.tableType) { throw "Expected tableType on list item" }
+        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; max_records = 10; env = "mcp-0"; options = @{ table_type = "activity" } }, 60)) "tables activity"
+        $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; max_records = 10; env = "mcp-0"; options = @{ table_type = "virtual" } }, 60)) "tables virtual"
+        $comp = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; name = "account"; detail_level = "compact"; env = "mcp-0" }, 60)) "compact"
+        if ($comp.table.tableType -ne "Standard") { throw "Expected account tableType=Standard, got $($comp.table.tableType)" }
         $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; name = "account"; detail_level = "standard"; env = "mcp-0" }, 60)) "standard"
         $null = Assert-ToolOk ($session.CallTool("inspect_metadata", @{ resource = "tables"; name = "account"; detail_level = "full"; env = "mcp-0" }, 60)) "full"
-        return "list + compact/standard/full OK"
+        return "list (table_type=activity/virtual) + compact/standard/full (tableType=$($comp.table.tableType)) OK"
     }
 
     Invoke-LiveCase "04.02" "solution_components: list Active/Default solution components" {

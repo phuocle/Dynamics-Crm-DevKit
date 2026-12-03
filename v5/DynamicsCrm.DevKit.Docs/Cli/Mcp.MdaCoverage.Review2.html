@@ -701,11 +701,11 @@ tr:nth-child(even) td { background: #fbfdfe; }
       <ul>
         <li><strong>Metadata ERD &amp; Technical Spec Export:</strong> <code>inspect_metadata(resource='erd')</code> xuất <code>.md</code> kèm Mermaid ERD vào <code>.devkit/{envId}/docs/</code>.</li>
         <li><strong>Data Record <code>assign</code> &amp; <code>merge</code>:</strong> Đổi Owner User/Team và <code>MergeRequest</code> có MCP Elicitation.</li>
-        <li><strong>Query Export CSV / JSON Local File:</strong> Xuất kết quả FetchXML/SQL lớn ra <code>.devkit/{envId}/exports/</code>.</li>
+        <li><strong>Query Export CSV / JSON Local File:</strong> Xuất kết quả FetchXML/SQL lớn ra <code>.devkit/{envId}/exports/</code> (hỗ trợ <code>auto &gt;500 rows</code>, <code>csv</code>, <code>json</code>, <code>import_json</code> + <code>include_id</code> tương thích <code>bulk upsert</code>) <span class="badge b-good">DONE ✅</span>.</li>
         <li><strong>Email Templates (<code>template</code>) &amp; Word/Excel Document Templates (<code>documenttemplate</code>):</strong> Quản lý trên <code>manage_assets</code>.</li>
         <li><strong>SLA &amp; Duplicate Detection Rules (Read-Only Inspect):</strong> Đọc <code>sla</code>/<code>slaitem</code> và <code>duplicaterule</code> trên <code>inspect_automation</code>.</li>
-        <li><strong>Virtual / Elastic Tables &amp; AI Prompt Column Metadata:</strong> Hiển thị chi tiết trên <code>inspect_metadata(tables)</code>.</li>
-        <li><strong>Dataverse Search Index Config, Mobile Offline Profiles &amp; Access Team Templates:</strong> Các mở rộng quản trị chuyên biệt.</li>
+        <li><strong>Virtual / Elastic Tables &amp; AI Prompt Column Metadata:</strong> Hiển thị chi tiết trên <code>inspect_metadata(tables)</code> <span class="badge b-good">DONE ✅</span>.</li>
+        <li><strong>Dataverse Search Index Config</strong> <span class="badge b-good">DONE ✅</span>, <strong>Mobile Offline Profiles &amp; Access Team Templates:</strong> Các mở rộng quản trị chuyên biệt.</li>
       </ul>
     </section>
 

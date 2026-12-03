@@ -172,7 +172,7 @@ try {
         return "env_var '$schema' full lifecycle OK"
     }
 
-    Invoke-LiveCase "14.05" "org_setting (list/detail), audit (status/set_org/set_table/set_column dry_run), publish (targeted)" {
+    Invoke-LiveCase "14.05" "org_setting (list/detail), audit (status/set_org/set_table/set_column dry_run), search_index (status/set_org/set_table/set_find_columns live), publish" {
         $os = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "org_setting"; action = "list"; env = $Env }, 60)) "org_setting list"
         $firstKey = ($os.settings | Select-Object -First 1).key
         if ($firstKey) {
@@ -183,8 +183,26 @@ try {
         $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "audit"; action = "set_org"; env = $Env; payload = @{ is_audit_enabled = $true; dry_run = $true } }, 60)) "audit set_org dry_run"
         $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "audit"; action = "set_table"; entity_name = "account"; env = $Env; payload = @{ is_audit_enabled = $true; dry_run = $true } }, 60)) "audit set_table dry_run"
         $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "audit"; action = "set_column"; entity_name = "account"; env = $Env; payload = @{ columns = @("name"); is_audit_enabled = $true; dry_run = $true } }, 60)) "audit set_column dry_run"
+
+        # Dataverse Search Index Config (B-08)
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "publish"; target = $fspTable; env = $Env }, 90)) "publish fspTable"
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "search_index"; action = "status"; env = $Env }, 60)) "search_index status org"
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "search_index"; action = "status"; entity_name = "account"; env = $Env }, 60)) "search_index status account"
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "search_index"; action = "set_org"; env = $Env; payload = @{ enabled = $true; dry_run = $true } }, 60)) "search_index set_org dry_run"
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "search_index"; action = "set_table"; entity_name = $fspTable; env = $Env; payload = @{ enabled = $true; dry_run = $true } }, 60)) "search_index set_table dry_run"
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{
+            resource = "search_index"; action = "set_find_columns"; entity_name = $fspTable; env = $Env
+            payload  = @{ add_columns = @("${pubPrefix}_secret"); publish = $true; dry_run = $false }
+        }, 90)) "search_index add find_column live"
+        $siCheck = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "search_index"; action = "status"; entity_name = $fspTable; env = $Env }, 60)) "search_index status verify"
+        if (@($siCheck.table.findColumns) -notcontains "${pubPrefix}_secret") { throw "Expected ${pubPrefix}_secret in findColumns" }
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{
+            resource = "search_index"; action = "set_find_columns"; entity_name = $fspTable; env = $Env
+            payload  = @{ remove_columns = @("${pubPrefix}_secret"); publish = $false; dry_run = $false }
+        }, 90)) "search_index remove find_column live"
+
         $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "publish"; target = "account"; env = $Env }, 90)) "publish account"
-        return "org_setting + audit (status/org/table/column) + targeted publish OK"
+        return "org_setting + audit + search_index (status/org/table/find_columns live) + publish OK"
     }
 }
 finally {
