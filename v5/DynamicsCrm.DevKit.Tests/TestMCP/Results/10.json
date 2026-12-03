@@ -1,67 +1,74 @@
 ﻿{
     "code":  "10",
     "name":  "manage_ui (form, view, chart, dashboard, theme, app)",
-    "pass":  8,
+    "pass":  9,
     "fail":  0,
-    "total":  8,
-    "seconds":  484.1,
-    "timestamp":  "2026-12-03 08:31:31",
+    "total":  9,
+    "seconds":  491.1,
+    "timestamp":  "2026-12-03 11:00:30",
     "cases":  [
                   {
                       "Id":  "10.01",
                       "Name":  "Setup temp solution, table, columns (decimal/datetime/lookup) \u0026 HTML webresource",
                       "Status":  "PASS",
-                      "Ms":  113359,
-                      "Detail":  "table=\u0027dks_ui082327\u0027, wr=\u0027dks_/ui_smoke_082327.html\u0027 ready"
+                      "Ms":  112107,
+                      "Detail":  "table=\u0027dks_ui105219\u0027, wr=\u0027dks_/ui_smoke_105219.html\u0027 ready"
                   },
                   {
                       "Id":  "10.02",
                       "Name":  "form: list -\u003e detail -\u003e navigation_list -\u003e copy -\u003e rename -\u003e set_roles/get_roles -\u003e set_order -\u003e set_state -\u003e create/delete QuickView",
                       "Status":  "PASS",
-                      "Ms":  75772,
+                      "Ms":  79850,
                       "Detail":  "Form lifecycle (list/detail/nav/copy/rename/roles/order/state/create-qv) OK"
                   },
                   {
                       "Id":  "10.03",
                       "Name":  "form AST: tab/section/fields/header/spacer/iframe/webresource/lookup/timer/kb_search/quick_view + undo + delete",
                       "Status":  "PASS",
-                      "Ms":  42508,
+                      "Ms":  42595,
                       "Detail":  "FormXML AST (13 operation families) + undo + delete OK"
                   },
                   {
                       "Id":  "10.04",
                       "Name":  "view (system): list -\u003e create -\u003e detail -\u003e update(cell_updates_json) -\u003e rename -\u003e copy -\u003e set_default -\u003e set_state -\u003e bind/update/unbind_control -\u003e undo -\u003e delete",
                       "Status":  "PASS",
-                      "Ms":  115977,
+                      "Ms":  114719,
                       "Detail":  "System View full lifecycle (12 actions) OK"
                   },
                   {
                       "Id":  "10.05",
                       "Name":  "view (personal): create -\u003e list -\u003e detail -\u003e copy -\u003e delete (Elicitation)",
                       "Status":  "PASS",
-                      "Ms":  2737,
-                      "Detail":  "Personal View create/list/detail/copy/delete OK"
+                      "Ms":  5939,
+                      "Detail":  "Personal View create/list/detail/copy/share/unshare/delete OK"
                   },
                   {
                       "Id":  "10.06",
                       "Name":  "chart: create -\u003e list -\u003e detail -\u003e update -\u003e rename -\u003e delete",
                       "Status":  "PASS",
-                      "Ms":  2869,
+                      "Ms":  2965,
                       "Detail":  "Chart create/list/detail/update/rename/delete OK"
                   },
                   {
                       "Id":  "10.07",
                       "Name":  "dashboard (standard + interactive_single dry_run) \u0026 theme (list/detail/clone/update/delete/apply_modern)",
                       "Status":  "PASS",
-                      "Ms":  20634,
+                      "Ms":  22012,
                       "Detail":  "Dashboard (std+interactive) \u0026 Theme (list/detail/clone/update/delete/modern) OK"
                   },
                   {
                       "Id":  "10.08",
                       "Name":  "app: list -\u003e create -\u003e detail -\u003e update -\u003e update_navigation -\u003e add/remove_components -\u003e get/set_roles -\u003e get/set_setting -\u003e validate -\u003e undo",
                       "Status":  "PASS",
-                      "Ms":  105409,
+                      "Ms":  106037,
                       "Detail":  "App full lifecycle (12 actions) OK"
+                  },
+                  {
+                      "Id":  "10.09",
+                      "Name":  "offline_profile: list -\u003e detail -\u003e add_entity (dry_run) -\u003e publish (dry_run)",
+                      "Status":  "PASS",
+                      "Ms":  87,
+                      "Detail":  "offline_profile list OK (0 profiles provisioned)"
                   }
               ]
 }

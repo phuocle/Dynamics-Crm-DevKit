@@ -83,7 +83,23 @@ try {
         return "messages list + Update detail OK"
     }
 
-    Invoke-LiveCase "02.07" "Negative: invalid resource & missing entity for business_rules" {
+    Invoke-LiveCase "02.07" "slas & duplicate_rules: list + detail (mcp-0 & mcp-1)" {
+        $slas = Assert-ToolOk ($session.CallTool("inspect_automation", @{ resource = "slas"; status = "all"; max_records = 10; env = "mcp-0" }, 60)) "slas list"
+        $firstSla = @($slas.slas) | Select-Object -First 1
+        if ($firstSla -and $firstSla.slaId) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_automation", @{ resource = "slas"; id = $firstSla.slaId; env = "mcp-0" }, 60)) "slas detail"
+        }
+        $dups = Assert-ToolOk ($session.CallTool("inspect_automation", @{ resource = "duplicate_rules"; status = "all"; max_records = 10; env = "mcp-0" }, 60)) "dup list"
+        $firstDup = @($dups.duplicateRules) | Select-Object -First 1
+        $dupNote = "0 rules"
+        if ($firstDup -and $firstDup.ruleId) {
+            $null = Assert-ToolOk ($session.CallTool("inspect_automation", @{ resource = "duplicate_rules"; id = $firstDup.ruleId; env = "mcp-0" }, 60)) "dup detail"
+            $dupNote = "list+detail ($($firstDup.ruleId))"
+        }
+        return "slas=$($slas.totalCount), duplicate_rules=$($dups.totalCount) ($dupNote) OK"
+    }
+
+    Invoke-LiveCase "02.08" "Negative: invalid resource & missing entity for business_rules" {
         $null = Assert-ToolErr ($session.CallTool("inspect_automation", @{ resource = "bogus" }, 30)) "bad resource"
         $null = Assert-ToolErr ($session.CallTool("inspect_automation", @{ resource = "business_rules"; env = "mcp-0" }, 30)) "missing entity"
         return "Negative validations OK"

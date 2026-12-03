@@ -267,10 +267,21 @@ try {
             payload  = @{ is_personal_view = $true; new_name = "Personal UI Copy $stamp"; dry_run = $false }
         }, 60)) "pv copy"
 
+        # Share & Unshare Personal View with default team
+        $tq = Assert-ToolOk ($session.CallTool("query_data", @{
+            mode = "fetchxml"; max_records = 1; env = $Env
+            query = "<fetch><entity name='team'><attribute name='teamid' /><filter><condition attribute='isdefault' operator='eq' value='1' /></filter></entity></fetch>"
+        }, 60)) "default team"
+        $teamId = $tq.records[0].teamid
+        if ($teamId) {
+            $null = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "view"; action = "share"; id = $pv.viewId; env = $Env; payload = @{ team_id = $teamId } }, 60)) "pv share"
+            $null = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "view"; action = "unshare"; id = $pv.viewId; env = $Env; payload = @{ team_id = $teamId } }, 60)) "pv unshare"
+        }
+
         $session.ElicitationMode = "accept"
         $null = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "view"; action = "delete"; entity_name = $tableLogical; id = $pvCopy.viewId; env = $Env; payload = @{ is_personal_view = $true } }, 60)) "pv copy delete"
         $null = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "view"; action = "delete"; entity_name = $tableLogical; id = $pv.viewId; env = $Env; payload = @{ is_personal_view = $true } }, 60)) "pv delete"
-        return "Personal View create/list/detail/copy/delete OK"
+        return "Personal View create/list/detail/copy/share/unshare/delete OK"
     }
 
     Invoke-LiveCase "10.06" "chart: create -> list -> detail -> update -> rename -> delete" {
@@ -388,6 +399,18 @@ try {
         }
 
         return "App full lifecycle (12 actions) OK"
+    }
+
+    Invoke-LiveCase "10.09" "offline_profile: list -> detail -> add_entity (dry_run) -> publish (dry_run)" {
+        $profs = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "offline_profile"; action = "list"; env = $Env }, 60)) "offline list"
+        $first = @($profs.profiles) | Select-Object -First 1
+        if ($first -and $first.profileId) {
+            $null = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "offline_profile"; action = "detail"; id = $first.profileId; env = $Env }, 60)) "offline detail"
+            $null = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "offline_profile"; action = "add_entity"; id = $first.profileId; entity_name = $tableLogical; env = $Env; payload = @{ criteria = "all_records"; dry_run = $true } }, 60)) "offline add dry_run"
+            $null = Assert-ToolOk ($session.CallTool("manage_ui", @{ resource = "offline_profile"; action = "publish"; id = $first.profileId; env = $Env; payload = @{ dry_run = $true } }, 60)) "offline publish dry_run"
+            return "offline_profile list/detail/add_entity(dry_run)/publish(dry_run) OK ($($first.name))"
+        }
+        return "offline_profile list OK (0 profiles provisioned)"
     }
 }
 finally {

@@ -1,59 +1,66 @@
 ﻿{
     "code":  "02",
     "name":  "inspect_automation (plugins, workflows, flows, bpfs, business_rules, messages — list + detail)",
-    "pass":  7,
+    "pass":  8,
     "fail":  0,
-    "total":  7,
-    "seconds":  21.7,
-    "timestamp":  "2026-12-03 08:49:17",
+    "total":  8,
+    "seconds":  11.7,
+    "timestamp":  "2026-12-03 10:39:39",
     "cases":  [
                   {
                       "Id":  "02.01",
                       "Name":  "plugins: list on account (mcp-1) with active_only \u0026 images \u0026 config",
                       "Status":  "PASS",
-                      "Ms":  14347,
+                      "Ms":  3027,
                       "Detail":  "plugins/steps inspected cleanly"
                   },
                   {
                       "Id":  "02.02",
                       "Name":  "workflows: list all + detail first workflow (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  626,
+                      "Ms":  473,
                       "Detail":  "workflows listed + detail (e17fa90b-3495-f011-b41c-000d3aa25840) OK"
                   },
                   {
                       "Id":  "02.03",
                       "Name":  "flows: list all + detail with include_definition + runs (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  150,
+                      "Ms":  173,
                       "Detail":  "flows listed (0 found)"
                   },
                   {
                       "Id":  "02.04",
                       "Name":  "bpfs: list all + detail with include_stages (mcp-0)",
                       "Status":  "PASS",
-                      "Ms":  418,
+                      "Ms":  563,
                       "Detail":  "bpfs listed (0 found)"
                   },
                   {
                       "Id":  "02.05",
                       "Name":  "business_rules: list on account + detail if present (mcp-1)",
                       "Status":  "PASS",
-                      "Ms":  501,
+                      "Ms":  516,
                       "Detail":  "business_rules listed (0 on account)"
                   },
                   {
                       "Id":  "02.06",
                       "Name":  "messages: list on account + detail \u0027Update\u0027 (mcp-0)",
                       "Status":  "PASS",
-                      "Ms":  4059,
+                      "Ms":  4855,
                       "Detail":  "messages list + Update detail OK"
                   },
                   {
                       "Id":  "02.07",
+                      "Name":  "slas \u0026 duplicate_rules: list + detail (mcp-0 \u0026 mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  615,
+                      "Detail":  "slas=0, duplicate_rules=8 (list+detail (d8d2e6cc-3a9b-48f8-a0c6-b9a1f10b9fb4)) OK"
+                  },
+                  {
+                      "Id":  "02.08",
                       "Name":  "Negative: invalid resource \u0026 missing entity for business_rules",
                       "Status":  "PASS",
-                      "Ms":  20,
+                      "Ms":  19,
                       "Detail":  "Negative validations OK"
                   }
               ]

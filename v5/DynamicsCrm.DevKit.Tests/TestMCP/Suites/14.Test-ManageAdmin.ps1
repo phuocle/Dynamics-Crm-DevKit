@@ -44,7 +44,26 @@ try {
 
         $exp = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "solution"; action = "export"; target = $solUnique; env = $Env; payload = @{ managed = $false } }, 120)) "sol export"
         if (-not (Test-Path $exp.savedPath)) { throw "Export zip missing" }
-        return "pub='$pub', sol='$solUnique' (list/create/detail/update/clone_patch/clone_solution/export $($exp.sizeBytes)B)"
+
+        # WU3-01: solution import (dry_run preview + live Elicitation accept) & connection_ref list
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{
+            resource = "solution"; action = "import"; env = $Env
+            payload  = @{ file_path = $exp.savedPath; dry_run = $true }
+        }, 60)) "sol import dry_run"
+        $session.ElicitationMode = "accept"
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{
+            resource = "solution"; action = "import"; env = $Env
+            payload  = @{ file_path = $exp.savedPath; overwrite_unmanaged_customizations = $true; dry_run = $false }
+        }, 120)) "sol import live"
+
+        $crs = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "connection_ref"; action = "list"; env = $Env; payload = @{ max_records = 10 } }, 60)) "conn_ref list"
+        $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "connection_ref"; action = "list"; env = $Env; payload = @{ unbound_only = $true; max_records = 10 } }, 60)) "conn_ref unbound"
+        $firstCr = @($crs.connectionReferences) | Select-Object -First 1
+        if ($firstCr -and $firstCr.id) {
+            $null = Assert-ToolOk ($session.CallTool("manage_admin", @{ resource = "connection_ref"; action = "detail"; target = $firstCr.id; env = $Env }, 60)) "conn_ref detail"
+        }
+
+        return "pub='$pub', sol='$solUnique' (export+import live $($exp.sizeBytes)B), conn_refs=$($crs.totalCount)"
     }
 
     Invoke-LiveCase "14.02" "role: list -> user -> effective_privileges -> create -> detail -> update -> restore -> assign/unassign -> copy -> compare -> delete" {
