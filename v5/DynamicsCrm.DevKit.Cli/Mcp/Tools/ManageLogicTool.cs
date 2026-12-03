@@ -27,7 +27,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "definition_json", "arguments_json", "record_id", "max_records", "include_managed"
         ];
-        private static readonly string[] AutomationStateKeys = ["dry_run"];
+        private static readonly string[] AutomationStateKeys = [];
 
         [McpServerTool(
             Name = "manage_logic",
@@ -42,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES & ACTIONS:\n" +
             "- 'custom_api': list | detail | create | update | delete\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n\n" +
-            "- 'flow' | 'workflow' | 'business_rule' | 'bpf': activate | deactivate by definition GUID in id (dry-run by default)\n\n" +
+            "- 'flow' | 'workflow' | 'business_rule' | 'bpf': activate | deactivate by definition GUID in id\n\n" +
             "Read docs://server_logic_guide for payload contracts. For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', or 'bpf'.")] string? resource = null,
@@ -50,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Target name: api_name or function_name (Display Name, unique name, or GUID).")] string? name = null,
             [Description("custom_api only: bound entity Display or logical name.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. For custom_api, supply request_parameters and response_properties as arrays of objects. For function, supply definition_json and arguments_json as objects. For automation, dry_run defaults to true. See docs://server_logic_guide.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. For custom_api, supply request_parameters and response_properties as arrays of objects. For function, supply definition_json and arguments_json as objects. See docs://server_logic_guide.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             [Description("Automation only: workflowid (definition GUID) for flow, workflow, business_rule, or bpf. Omit name, entity_name, and solution_name.")] string? id = null,
             CancellationToken cancellationToken = default)
@@ -73,12 +73,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var automationKeyError = p.ValidateAllowedKeys(AutomationStateKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide");
                 if (automationKeyError != null)
                     return Task.FromResult(automationKeyError);
-                var dryRun = p.GetJsonElement("dry_run");
-                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
-
                 return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
-                    AutomationState.Set(conn, normalizedResource, workflowId, stateAction, dryRun?.ValueKind != JsonValueKind.False,
+                    AutomationState.Set(conn, normalizedResource, workflowId, stateAction, false,
                         cancellationToken)), cancellationToken);
             }
 

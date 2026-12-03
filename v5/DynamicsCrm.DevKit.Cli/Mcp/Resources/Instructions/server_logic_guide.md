@@ -34,14 +34,14 @@ An unambiguous top-level `name` can select one result for plugins, workflows, or
 Use `manage_logic` with `flow` (solution-aware Cloud Flow), `workflow` (Classic Workflow), `business_rule`, or `bpf`. Pass the definition `workflowid` from `inspect_automation` in top-level `id`. Each call targets one GUID in the selected `env`.
 
 ```json
-{"resource":"flow","action":"activate","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+{"resource":"flow","action":"activate","id":"11111111-1111-1111-1111-111111111111"}
 ```
 
 ```json
-{"resource":"business_rule","action":"deactivate","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+{"resource":"business_rule","action":"deactivate","id":"11111111-1111-1111-1111-111111111111"}
 ```
 
-`dry_run` defaults to `true`. Preview shows the current and requested state and status reason. Set `dry_run:false` to apply the change, subject to server dry-run and Dataverse permissions. The tool checks the definition's category, rejects suspended processes, and verifies the state and status reason after applying. An already matching state returns `no_changes`.
+Server-level dry-run previews the current and requested state and status reason without writing. Live execution checks the definition's category, rejects suspended processes, and verifies the state and status reason after applying. An already matching state returns `no_changes`.
 
 Activation can enable triggers and can provision the instance table for a BPF. Deactivation changes the definition state. It does not cancel runs already in progress or update existing BPF instances.
 

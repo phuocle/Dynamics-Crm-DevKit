@@ -114,7 +114,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     environmentHost = envHost
                 };
 
-                var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+                var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
                 if (dryRun)
                     return McpToolResults.DryRun(
                         $"Would permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}'.",
@@ -123,7 +123,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 if (askUser == null || string.IsNullOrWhiteSpace(envHost))
                     return McpToolResults.Error(
                         "Deleting a Personal View requires interactive MCP form confirmation.",
-                        "Use payload.dry_run=true to preview, then run from an MCP client supporting Elicitation.",
+                        "Run from an MCP client supporting Elicitation.",
                         Details("confirmation_unavailable"));
 
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
@@ -132,7 +132,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
 
                 if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                     return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
-                        "Use payload.dry_run=true to preview.", Details("confirmation_unavailable"));
+                        "Run from an MCP client supporting Elicitation.", Details("confirmation_unavailable"));
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return McpToolResults.Success($"Deletion of Personal View '{viewName}' cancelled by user.", Details("cancelled"));
 

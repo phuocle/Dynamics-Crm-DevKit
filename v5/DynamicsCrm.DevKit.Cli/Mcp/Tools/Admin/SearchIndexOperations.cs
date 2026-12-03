@@ -140,7 +140,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.Error("payload.enabled (Boolean) is required for search_index set_org.");
 
             var desired = payload.GetBool("enabled", false);
-            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
 
             var org = ReadOrganization(conn.OrgService);
             if (org == null)
@@ -197,7 +197,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var desired = payload.GetBool("enabled", false);
             var publish = payload.GetBool("publish", true);
-            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
 
             var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, tableSelector, "manage_admin(search_index)");
             if (!resolved.IsSuccess)
@@ -269,12 +269,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (!hasReplace && !hasDelta)
                 return McpToolResults.Error(
                     "Provide payload.columns (full replacement) or payload.add_columns / payload.remove_columns.",
-                    "Example: {\"add_columns\": [\"emailaddress1\", \"telephone1\"], \"dry_run\": false}");
+                    "Example: {\"add_columns\": [\"emailaddress1\", \"telephone1\"]}");
             if (hasReplace && hasDelta)
                 return McpToolResults.Error("Do not combine payload.columns with payload.add_columns or payload.remove_columns.");
 
             var publish = payload.GetBool("publish", true);
-            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
 
             var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, tableSelector, "manage_admin(search_index)");
             if (!resolved.IsSuccess)

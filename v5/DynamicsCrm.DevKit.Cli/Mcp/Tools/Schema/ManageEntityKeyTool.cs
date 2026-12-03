@@ -213,7 +213,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (existingKeys.Any(k => string.Equals(k.LogicalName, effectiveLogical, StringComparison.OrdinalIgnoreCase)))
                 return McpToolResults.Error($"Alternate key '{effectiveLogical}' already exists on '{entityLogical}'.");
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -280,7 +280,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (match == null)
                 return McpToolResults.Error($"Alternate key '{selector}' was not found on '{entityLogical}'.");
 
-            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -316,7 +316,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (string.IsNullOrWhiteSpace(selector))
                 return McpToolResults.Error("name (or payload.logical_name) is required for key reactivate.");
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(

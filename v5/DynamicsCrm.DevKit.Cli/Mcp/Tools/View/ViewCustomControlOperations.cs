@@ -57,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 if (string.IsNullOrWhiteSpace(layoutXml))
                     return McpToolResults.Error($"System view '{viewName}' ({viewId:D}) has no LayoutXML.");
 
-                var dryRun = payload.GetBool("dry_run", false);
+                var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
                 var publish = payload.GetBool("publish", true);
 
                 XDocument doc;

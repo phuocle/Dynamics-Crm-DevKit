@@ -34,24 +34,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "include_global_optionset", "include_sitemap", "appmodules"
         ];
 
-        private static readonly string[] RemoveActiveLayerKeys = ["component_type", "dry_run"];
+        private static readonly string[] RemoveActiveLayerKeys = ["component_type"];
         private static readonly string[] PublisherKeys =
         [
-            "unique_name", "display_name", "description", "prefix", "option_value_prefix", "max_records", "include_microsoft", "dry_run"
+            "unique_name", "display_name", "description", "prefix", "option_value_prefix", "max_records", "include_microsoft"
         ];
         private static readonly string[] SolutionLifecycleKeys =
         [
             "unique_name", "display_name", "description", "version", "publisher", "managed",
-            "include_managed", "max_records", "output_path", "target_version", "dry_run",
+            "include_managed", "max_records", "output_path", "target_version",
             "file_path", "overwrite_unmanaged_customizations", "publish_workflows", "holding_solution", "async"
         ];
-        private static readonly string[] ConnectionRefKeys = ["unbound_only", "connection_id", "max_records", "dry_run"];
-        private static readonly string[] OrganizationSettingKeys = ["value", "dry_run"];
-        private static readonly string[] FieldSecurityProfileKeys = ["name", "description", "dry_run"];
-        private static readonly string[] FieldSecurityPermissionKeys = ["permissions", "dry_run"];
-        private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id", "dry_run"];
-        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "dry_run"];
-        private static readonly string[] SearchIndexKeys = ["enabled", "columns", "add_columns", "remove_columns", "custom_only", "publish", "dry_run"];
+        private static readonly string[] ConnectionRefKeys = ["unbound_only", "connection_id", "max_records"];
+        private static readonly string[] OrganizationSettingKeys = ["value"];
+        private static readonly string[] FieldSecurityProfileKeys = ["name", "description"];
+        private static readonly string[] FieldSecurityPermissionKeys = ["permissions"];
+        private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id"];
+        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish"];
+        private static readonly string[] SearchIndexKeys = ["enabled", "columns", "add_columns", "remove_columns", "custom_only", "publish"];
 
         [McpServerTool(
             Name = "manage_admin",
@@ -65,14 +65,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse administration, security, and deployment operations: security roles & privileges, field security, environment variables, organization settings, publishers, solutions, and PublishXml / PublishAll.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'role': list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | restore\n" +
-            "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign (dry-run by default)\n" +
+            "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign\n" +
             "- 'env_var': list | detail | create | update | delete | clear\n" +
-            "- 'org_setting': list (default) | detail (setting key as target) | set (typed value, dry-run by default)\n" +
+            "- 'org_setting': list (default) | detail (setting key as target) | set (typed value)\n" +
             "- 'publisher': list (default) | detail | create | update\n" +
-            "- 'solution': list (default) | detail | create | update | export | import (file_path .zip, dry-run default, Elicitation) | clone_patch | clone_solution | delete (unmanaged, Elicitation) | remove_active_layer (component GUID in target, Elicitation)\n" +
-            "- 'connection_ref': list (default, optional solution_name/unbound_only) | detail | bind (payload.connection_id, dry-run default)\n" +
-            "- 'audit': status (default) | set_org | set_table | set_column (dry-run by default; Elicitation when disabling audit)\n" +
-            "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; dry-run by default; Elicitation when disabling org search)\n" +
+            "- 'solution': list (default) | detail | create | update | export | import (file_path .zip, Elicitation) | clone_patch | clone_solution | delete (unmanaged, Elicitation) | remove_active_layer (component GUID in target, Elicitation)\n" +
+            "- 'connection_ref': list (default, optional solution_name/unbound_only) | detail | bind (payload.connection_id)\n" +
+            "- 'audit': status (default) | set_org | set_table | set_column (Elicitation when disabling audit)\n" +
+            "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; Elicitation when disabling org search)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
             "Read docs://instructions_for_manage_admin for payload examples. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
@@ -82,7 +82,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, org_setting key, publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. Read docs://instructions_for_manage_admin for full keys. publisher: {unique_name, display_name, description, prefix, option_value_prefix, max_records, include_microsoft, dry_run}. solution lifecycle: {unique_name, display_name, description, version, publisher, managed, include_managed, max_records, output_path, target_version, dry_run}. solution remove_active_layer: {component_type, dry_run}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. Read docs://instructions_for_manage_admin for full keys. publisher: {unique_name, display_name, description, prefix, option_value_prefix, max_records, include_microsoft}. solution lifecycle: {unique_name, display_name, description, version, publisher, managed, include_managed, max_records, output_path, target_version}. solution remove_active_layer: {component_type}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -140,12 +140,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     if (principal?.ValueKind != JsonValueKind.String ||
                         !Guid.TryParse(principal.Value.GetString(), out var principalId) || principalId == Guid.Empty)
                         return Task.FromResult(Error($"payload.{key} must be a non-empty GUID string."));
-                    var dryRun = p.GetJsonElement("dry_run");
-                    if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                        return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
                     return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
                         FieldSecurityMembership.Set(conn, profileId, key == "user_id" ? "systemuser" : "team",
-                            principalId, readAction == "assign", dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+                            principalId, readAction == "assign", false, cancellationToken)), cancellationToken);
                 }
                 if (readAction is "create" or "update" or "set_permissions")
                 {
@@ -170,13 +167,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Task.FromResult(Error("Organization settings apply to the selected environment. Omit entity_name and solution_name."));
                 if (settingAction == "list" && !string.IsNullOrWhiteSpace(target))
                     return Task.FromResult(Error("Omit target for org_setting list. Use detail to read one setting."));
-                var dryRun = p.GetJsonElement("dry_run");
-                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
-
                 return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
                     OrganizationSettings.Run(conn, settingAction, target, p.GetJsonElement("value"),
-                        dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+                        false, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "publisher")
@@ -199,12 +192,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     if (p.GetJsonElement("component_type") is not { ValueKind: JsonValueKind.Number } type ||
                         !type.TryGetInt32(out var componentType) || componentType <= 0)
                         return Task.FromResult(Error("payload.component_type must be a positive 32-bit integer."));
-                    var dryRun = p.GetJsonElement("dry_run");
-                    if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                        return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
-
                     return McpToolInvocation.InvokeAsync(connections, env, conn => ActiveLayerRemoval.RunAsync(conn, componentType, objectId,
-                        dryRun?.ValueKind != JsonValueKind.False, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+                        false, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
                 }
 
                 if (!string.IsNullOrWhiteSpace(entity_name))

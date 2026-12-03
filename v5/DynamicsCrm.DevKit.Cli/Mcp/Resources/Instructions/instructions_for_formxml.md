@@ -14,40 +14,40 @@ Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors 
 ## Set Main Form security roles
 
 ```json
-{"resource":"form","action":"set_roles","id":"11111111-1111-1111-1111-111111111111","payload":{"role_ids":["22222222-2222-2222-2222-222222222222"],"dry_run":true}}
+{"resource":"form","action":"set_roles","id":"11111111-1111-1111-1111-111111111111","payload":{"role_ids":["22222222-2222-2222-2222-222222222222"]}}
 ```
 
-Pass the complete desired list of role GUIDs from `manage_admin(resource='role', action='list')`. An explicit empty array selects `Everyone`. Check `rolesAdded`, `rolesRemoved` and the desired access mode. `dry_run` defaults to `true`, and server-level dry-run also previews only. A live update requires System Administrator. The tool preserves the form's fallback and order, blocks existing unpublished FormXML changes, and returns `backupPath` after saving the original FormXML. It publishes the selected table and verifies the published role configuration. Table publishing can include other pending customizations on that table.
+Pass the complete desired list of role GUIDs from `manage_admin(resource='role', action='list')`. An explicit empty array selects `Everyone`. Check `rolesAdded`, `rolesRemoved` and the desired access mode. Server-level dry-run previews without writing. A live update requires System Administrator. The tool preserves the form's fallback and order, blocks existing unpublished FormXML changes, and returns `backupPath` after saving the original FormXML. It publishes the selected table and verifies the published role configuration. Table publishing can include other pending customizations on that table.
 
 ## Set the Main Form order
 
 ```json
-{"resource":"form","action":"set_order","entity_name":"account","payload":{"form_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"],"dry_run":true}}
+{"resource":"form","action":"set_order","entity_name":"account","payload":{"form_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"]}}
 ```
 
-Use the table logical name. Omit `form_ids` to discover `currentOrder`, including inactive Main Forms. A missing stored order is shown as `null`. Ties and missing orders are listed by GUID within their group. Pass every Main Form GUID on that table once in the desired sequence. Positions start at 1. Check `currentOrder`, `desiredOrder`, and `changedCount` before applying. `dry_run` defaults to `true` and the server dry-run still applies when set to `false`.
+Use the table logical name. Omit `form_ids` to discover `currentOrder`, including inactive Main Forms. A missing stored order is shown as `null`. Ties and missing orders are listed by GUID within their group. Pass every Main Form GUID on that table once in the desired sequence. Positions start at 1. Check `currentOrder`, `desiredOrder`, and `changedCount`. Server-level dry-run previews without writing.
 
 A live update requires System Administrator. It blocks pre-existing unpublished Main Form XML or state changes and changes to protected forms. It preserves security roles and fallback, backs up each changed FormXML in `backups[].backupPath`, and saves the order in one transaction with row-version checks. It publishes and verifies the table. Table publishing can include other pending customizations on that table.
 
 ## Activate or deactivate a Main Form
 
 ```json
-{"resource":"form","action":"set_state","id":"11111111-1111-1111-1111-111111111111","payload":{"state":"inactive","dry_run":true}}
+{"resource":"form","action":"set_state","id":"11111111-1111-1111-1111-111111111111","payload":{"state":"inactive"}}
 ```
 
-Use the Main Form GUID. To find an inactive form, call `set_order` with the table logical name and omit `form_ids`. Pass `state` as `active` or `inactive`. `dry_run` defaults to `true` and server dry-run always applies. The preview returns `previousState`, `requestedState`, and `isFallback`. Deactivation keeps at least one active Main Form and preserves the last active fallback.
+Use the Main Form GUID. To find an inactive form, call `set_order` with the table logical name and omit `form_ids`. Pass `state` as `active` or `inactive`. Server-level dry-run previews without writing (`previousState`, `requestedState`, `isFallback`). Deactivation keeps at least one active Main Form and preserves the last active fallback.
 
 A live change requires System Administrator. The tool blocks protected forms and pre-existing unpublished Main Form XML or state changes on the table. It updates only `formactivationstate` with a row-version check, publishes the table, and verifies the published state and FormXML. Table publishing can include other pending customizations on that table.
 
 ## Delete an unmanaged Main Form
 
 ```json
-{"resource":"form","action":"delete","id":"11111111-1111-1111-1111-111111111111","payload":{"dry_run":true}}
+{"resource":"form","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Use the Main Form GUID as the sole selector. Dry-run is the default and shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last Main Forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Main Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
+Use the Main Form GUID as the sole selector. Server-level dry-run shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last Main Forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Main Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
 
-To apply, set `dry_run:false` with System Administrator access and server dry-run disabled. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
+Live execution requires System Administrator access with server dry-run disabled. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
 
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
@@ -79,10 +79,10 @@ To apply, set `dry_run:false` with System Administrator access and server dry-ru
 
 ```json
 {"resource":"form","action":"create","entity_name":"account","name":"Account Main",
- "payload":{"form_type":2,"formxml":"C:/customizations/account-main.formxml","dry_run":true}}
+ "payload":{"form_type":2,"formxml":"C:/customizations/account-main.formxml"}}
 ```
 
-Main, Quick View, and Card default to dry-run. Set `dry_run:false` to create the form and publish the table. Server dry-run always takes precedence. Quick Create supports explicit dry-run and otherwise uses the server setting. Enable Quick Create on the table to use that form in the app.
+Server-level dry-run previews creation without writing. Enable Quick Create on the table to use that form in the app.
 
 Supply `solution_name` to add the form to an unmanaged solution. Check `formId`, `published`, and `isAddToSolution` when a solution was supplied. For Main, Quick View, and Card, the tool checks for a duplicate name on the same table and type, including unpublished forms, and reads back the new form after publish. If publish failed after creation, use the returned `formId` to identify the existing form and retry publish with `manage_admin(resource='publish')`.
 
@@ -92,7 +92,7 @@ Call `manage_ui(resource='form', action='list', payload={form_type:0})` with `en
 
 Call `manage_ui(resource='form', action='detail', id=..., payload={form_type:0})` to inspect one dashboard. Use top-level `name` when the substring identifies a single dashboard. If several match, use a candidate `formId` from the response.
 
-For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. Explicit `payload.dry_run:true` previews creation. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
+For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. Server-level dry-run previews creation without writing. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
 
 To replace dashboard FormXML, call `update` with the dashboard `id`, `payload.form_type=0`, and the complete XML or file path in `payload.formxml`. Update saves a backup under `.devkit/{envId}/form/dashboard/`. Restore it with `action='undo'`, the same `id`, and the returned `backupPath` in `payload.formxml`.
 
@@ -606,7 +606,7 @@ Use these operation families in `payload.operations` to manage specialized MDA c
 - **Section `cell_label_alignment` & `is_reference_panel`**: pass `"cell_label_alignment": "Left"|"Right"|"Center"` and `"is_reference_panel": true|false` on `manage_section` (`add` or `update`).
 - **Subgrid enhancements**: `relationship_name` is now optional on `manage_subgrid` (`add`) — omit it for **All Record Types** subgrids. Also supports `auto_expand` (`Fixed`|`Auto`), `chart_grid_mode` (`Grid`|`Chart`|`All`), `enable_chart_picker` (bool), `visualization_id` (GUID), `team_template_id` (GUID), `show_label` (bool), `colspan` (int), `view_ids`, and `manage_action: "move"` (`control_id`, `target_tab`, `target_section`, `position`).
 - **Fallback Form flag**: pass `"is_fallback": true|false` in `manage_ui(resource='form', action='set_roles', id=<guid>, payload={...})` (with or without `role_ids`). Disabling fallback on the last active fallback Main Form is blocked.
-- **Copy / Save As Form**: `manage_ui(resource='form', action='copy', id=<sourceFormGuid>, solution_name=<optional>, payload={"new_name": "Account Copy", "description": "...", "dry_run": false})` clones a Main (2), Quick View (6), Quick Create (7), or Card (11) form cleanly.
+- **Copy / Save As Form**: `manage_ui(resource='form', action='copy', id=<sourceFormGuid>, solution_name=<optional>, payload={"new_name": "Account Copy", "description": "..."})` clones a Main (2), Quick View (6), Quick Create (7), or Card (11) form cleanly.
 
 ## After Making Changes
 - Use the dedicated manage_ui(resource='form') tool to apply changes

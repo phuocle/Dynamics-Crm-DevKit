@@ -142,7 +142,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (reqAudit == null && reqUserAccess == null)
                 return McpToolResults.Error("Provide at least one of payload.is_audit_enabled or payload.is_user_access_audit_enabled (boolean).");
 
-            var dryRun = GetDryRun(payload);
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             var org = ReadOrganization(conn.OrgService);
             if (org == null)
                 return McpToolResults.Error("Could not read organization record.");
@@ -165,11 +165,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var isDisabling = (auditChanges && reqAudit == false) || (userAccessChanges && reqUserAccess == false);
             if (dryRun)
             {
-                return McpToolResults.Success(
-                    $"DRY-RUN preview: organization audit update{(isDisabling ? " (DISABLING AUDIT — requires MCP Elicitation when dry_run=false)" : "")}.",
+                return McpToolResults.DryRun(
+                    $"Would update organization audit settings{(isDisabling ? " (DISABLING AUDIT — requires MCP Elicitation)" : "")}.",
                     new
                     {
-                        status = "dry_run",
+                        status = "not_executed",
                         dryRun = true,
                         requiresConfirmation = isDisabling,
                         current = new { isAuditEnabled = curAudit, isUserAccessAuditEnabled = curUserAccess },
@@ -219,7 +219,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (reqAudit == null)
                 return McpToolResults.Error("payload.is_audit_enabled (boolean) is required for set_table.");
 
-            var dryRun = GetDryRun(payload);
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             var publish = payload.GetBool("publish", true);
 
             var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, tableSelector, "manage_admin(audit)");
@@ -245,9 +245,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var isDisabling = !reqAudit.Value;
             if (dryRun)
             {
-                return McpToolResults.Success(
-                    $"DRY-RUN preview: set table '{meta.LogicalName}' IsAuditEnabled {current} -> {reqAudit.Value}{(isDisabling ? " (requires MCP Elicitation when dry_run=false)" : "")}.",
-                    new { status = "dry_run", dryRun = true, requiresConfirmation = isDisabling, table = meta.LogicalName, current, requested = reqAudit.Value, publish });
+                return McpToolResults.DryRun(
+                    $"Would set table '{meta.LogicalName}' IsAuditEnabled {current} -> {reqAudit.Value}{(isDisabling ? " (requires MCP Elicitation)" : "")}.",
+                    new { status = "not_executed", dryRun = true, requiresConfirmation = isDisabling, table = meta.LogicalName, current, requested = reqAudit.Value, publish });
             }
 
             var gateError = CheckLiveMutationGate(conn, "manage_admin(audit, set_table)");
@@ -301,7 +301,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (columns == null || columns.Length == 0)
                 return McpToolResults.Error("payload.columns (non-empty string array of column logical names) is required for set_column.");
 
-            var dryRun = GetDryRun(payload);
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             var publish = payload.GetBool("publish", true);
 
             var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, tableSelector, "manage_admin(audit)");
@@ -337,9 +337,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var colNames = toUpdate.Select(a => a.LogicalName).ToArray();
             if (dryRun)
             {
-                return McpToolResults.Success(
-                    $"DRY-RUN preview: set IsAuditEnabled={reqAudit.Value} on {colNames.Length} column(s) of '{meta.LogicalName}'{(isDisabling ? " (requires MCP Elicitation when dry_run=false)" : "")}.",
-                    new { status = "dry_run", dryRun = true, requiresConfirmation = isDisabling, table = meta.LogicalName, columns = colNames, requested = reqAudit.Value, publish });
+                return McpToolResults.DryRun(
+                    $"Would set IsAuditEnabled={reqAudit.Value} on {colNames.Length} column(s) of '{meta.LogicalName}'{(isDisabling ? " (requires MCP Elicitation)" : "")}.",
+                    new { status = "not_executed", dryRun = true, requiresConfirmation = isDisabling, table = meta.LogicalName, columns = colNames, requested = reqAudit.Value, publish });
             }
 
             var gateError = CheckLiveMutationGate(conn, "manage_admin(audit, set_column)");
@@ -397,14 +397,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (el?.ValueKind == JsonValueKind.True) return true;
             if (el?.ValueKind == JsonValueKind.False) return false;
             throw new ArgumentException($"payload.{key} must be a JSON Boolean.");
-        }
-
-        private static bool GetDryRun(McpPayload payload)
-        {
-            var el = payload.GetJsonElement("dry_run");
-            if (payload.HasKey("dry_run") && el?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                throw new ArgumentException("payload.dry_run must be a JSON Boolean.");
-            return el?.ValueKind != JsonValueKind.False;
         }
 
         private static CallToolResult? CheckLiveMutationGate(ConnectionBundle conn, string operation)

@@ -21,12 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         internal static Request Parse(string action, JsonObject? payload)
         {
             payload ??= new JsonObject();
-            var dryRun = true;
-            if (payload.TryGetPropertyValue("dry_run", out var flag))
-            {
-                if (flag is not JsonValue value || !value.TryGetValue<bool>(out dryRun))
-                    throw new ArgumentException("payload.dry_run must be a JSON Boolean.");
-            }
+            var dryRun = false;
             string? Text(string key, int maxLength)
             {
                 if (!payload.TryGetPropertyValue(key, out var node)) return null;

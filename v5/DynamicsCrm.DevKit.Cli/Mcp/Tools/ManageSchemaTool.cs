@@ -59,12 +59,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] TableCapabilityKeys =
         [
             "has_notes", "has_activities", "has_feedback", "change_tracking",
-            "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled", "dry_run"
+            "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled"
         ];
 
         private static readonly string[] KeyPayloadKeys =
         [
-            "display_name", "schema_name", "logical_name", "key_attributes", "dry_run"
+            "display_name", "schema_name", "logical_name", "key_attributes"
         ];
 
         [McpServerTool(
@@ -78,10 +78,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Create or update Dataverse schema metadata: tables, columns (including lookups, choices, autonumbers, alternate keys, Power Fx/Calculated/Rollup formulas), 1:N/N:N/polymorphic relationships, composite alternate keys, and global choices.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; dry_run default true + MCP Elicitation)\n" +
+            "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; MCP Elicitation)\n" +
             "- 'column': upsert (default — auto-detects create vs update), create, or update\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
-            "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete (dry_run default true) | reactivate\n" +
+            "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | reactivate\n" +
             "- 'choice': list | detail | create | update\n\n" +
             "(Table and column deletion are intentionally unsupported — remove dependencies first and delete in Power Apps Maker Portal.)\n\n" +
             "Read docs://schema_tools_guide (sections: table, key, column, relationship, choice) for full payload properties. Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]

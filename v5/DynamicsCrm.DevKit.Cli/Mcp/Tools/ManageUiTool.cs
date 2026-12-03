@@ -26,21 +26,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "form_type", "include_formxml", "formxml", "operations"
         ];
 
-        private static readonly string[] FormCreateKeys = [.. FormKeys, "dry_run"];
-        private static readonly string[] FormSetRoleKeys = ["role_ids", "is_fallback", "dry_run"];
-        private static readonly string[] FormSetOrderKeys = ["form_ids", "form_type", "dry_run"];
-        private static readonly string[] FormSetStateKeys = ["state", "dry_run"];
-        private static readonly string[] FormDeleteKeys = ["dry_run"];
-        private static readonly string[] FormCopyKeys = ["new_name", "description", "dry_run"];
+        private static readonly string[] FormCreateKeys = [.. FormKeys];
+        private static readonly string[] FormSetRoleKeys = ["role_ids", "is_fallback"];
+        private static readonly string[] FormSetOrderKeys = ["form_ids", "form_type"];
+        private static readonly string[] FormSetStateKeys = ["state"];
+        private static readonly string[] FormDeleteKeys = [];
+        private static readonly string[] FormCopyKeys = ["new_name", "description"];
 
         private static readonly string[] ViewKeys =
         [
             "is_personal_view", "fetchxml", "layoutxml", "cell_updates_json", "include_layoutjson", "description", "state"
         ];
 
-        private static readonly string[] ViewDeleteKeys = ["is_personal_view", "publish", "dry_run"];
+        private static readonly string[] ViewDeleteKeys = ["is_personal_view", "publish"];
 
-        private static readonly string[] ViewCopyKeys = ["new_name", "description", "is_personal_view", "dry_run"];
+        private static readonly string[] ViewCopyKeys = ["new_name", "description", "is_personal_view"];
 
         private static readonly string[] ViewSharingKeys = ["user_id", "team_id"];
 
@@ -48,7 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "custom_control_name", "form_factors", "enable_editing", "enable_filtering",
             "enable_grouping", "enable_aggregation", "enable_jump_bar", "nested_grid",
-            "parameters", "publish", "dry_run"
+            "parameters", "publish"
         ];
 
         private static readonly string[] ChartKeys =
@@ -67,7 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] DashboardKeys =
         [
             "kind", "layout", "tiles", "formxml", "include_formxml",
-            "filter_by_column", "timeframe", "powerbi_group_id", "powerbi_dashboard_id", "embed_url", "dry_run"
+            "filter_by_column", "timeframe", "powerbi_group_id", "powerbi_dashboard_id", "embed_url"
         ];
 
         private static readonly string[] ThemeKeys =
@@ -80,13 +80,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "global_link_color", "header_color", "page_header_background_color",
             "panel_header_background_color", "hover_link_effect", "selected_link_effect",
             "process_control_color", "default_entity_color", "default_custom_entity_color",
-            "control_border", "control_shade", "background_color", "dry_run"
+            "control_border", "control_shade", "background_color"
         ];
 
         private static readonly string[] AppRoleKeys = ["role_ids"];
         private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
         private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
-        private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records", "dry_run"];
+        private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records"];
 
         [McpServerTool(
             Name = "manage_ui",
@@ -238,12 +238,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Task.FromResult(Error("payload.role_ids must be an array of role GUIDs. Pass [] to select Everyone."));
                 }
 
-                var dryRun = p.GetJsonElement("dry_run");
-                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
-
                 return McpToolInvocation.InvokeAsync(connections, env,
-                    conn => FormSecurityRoles.SetAsync(conn, formId, desiredIds, dryRun?.ValueKind != JsonValueKind.False,
+                    conn => FormSecurityRoles.SetAsync(conn, formId, desiredIds, false,
                         () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken, isFallback), cancellationToken);
             }
 
@@ -254,10 +250,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!string.IsNullOrWhiteSpace(id) || !string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(solution_name))
                     return Task.FromResult(Error("Form set_order uses entity_name and payload.form_ids. Omit id, name, and solution_name."));
 
-                var dryRun = p.GetJsonElement("dry_run");
-                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
-                var preview = dryRun?.ValueKind != JsonValueKind.False;
                 List<Guid>? desiredIds = null;
                 if (p.HasKey("form_ids"))
                 {
@@ -273,8 +265,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         desiredIds.Add(guid);
                     }
                 }
-                else if (!preview)
-                    return Task.FromResult(Error("payload.form_ids is required when payload.dry_run is false."));
 
                 var orderFormType = 2;
                 if (p.HasKey("form_type"))
@@ -286,7 +276,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var entity = entity_name.Trim().ToLowerInvariant();
                 return McpToolInvocation.InvokeAsync(connections, env,
-                    conn => FormOrder.SetAsync(conn, entity, desiredIds, preview,
+                    conn => FormOrder.SetAsync(conn, entity, desiredIds, false,
                         () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken, orderFormType), cancellationToken);
             }
 
@@ -301,13 +291,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ? requested.GetString()?.Trim().ToLowerInvariant() : null;
                 if (state is not ("active" or "inactive"))
                     return Task.FromResult(Error("payload.state must be 'active' or 'inactive' for form set_state."));
-                var dryRun = p.GetJsonElement("dry_run");
-                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
 
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => Task.FromResult(FormState.Set(conn, formId, state == "active",
-                        dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+                        false, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "form" && normalizedAction == "delete")
@@ -317,12 +304,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Use manage_ui(resource='form', action='set_order', entity_name=<table>) to discover active and inactive forms."));
                 if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(solution_name))
                     return Task.FromResult(Error("Form delete selects by GUID in id. Omit entity_name, name, and solution_name."));
-                var dryRun = p.GetJsonElement("dry_run");
-                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
 
                 return McpToolInvocation.InvokeAsync(connections, env,
-                    conn => FormDelete.RunAsync(conn, formId, dryRun?.ValueKind != JsonValueKind.False,
+                    conn => FormDelete.RunAsync(conn, formId, false,
                         () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
             }
 
@@ -337,13 +321,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (string.IsNullOrWhiteSpace(newName))
                     return Task.FromResult(Error("payload.new_name is required for form copy."));
                 var description = p.GetNullableString("description");
-                var dryRun = p.GetJsonElement("dry_run");
-                if (p.HasKey("dry_run") && dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
 
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => Task.FromResult(FormCopy.Run(conn, sourceFormId, newName!, description, solution_name,
-                        dryRun?.ValueKind != JsonValueKind.False, cancellationToken)), cancellationToken);
+                        false, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "view" && normalizedAction == "copy")
@@ -355,10 +336,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (string.IsNullOrWhiteSpace(newName))
                     return Task.FromResult(Error("payload.new_name is required for view copy."));
                 var isPersonal = p.GetBool("is_personal_view", false);
-                var dryRun = p.GetBool("dry_run", true);
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => Task.FromResult(ViewPersonalAndCopyOperations.CopyView(conn, sourceViewId, newName!,
-                        p.GetNullableString("description"), isPersonal, solution_name, dryRun, cancellationToken)), cancellationToken);
+                        p.GetNullableString("description"), isPersonal, solution_name, false, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "view" && normalizedAction == "create" && p.GetBool("is_personal_view", false))
@@ -392,14 +372,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var isFormCreate = normalizedResource == "form" && normalizedAction == "create";
-            bool? formCreateDryRun = null;
-            if (isFormCreate && p.HasKey("dry_run"))
-            {
-                var dryRun = p.GetJsonElement("dry_run");
-                if (dryRun?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return Task.FromResult(Error("payload.dry_run must be a JSON Boolean."));
-                formCreateDryRun = dryRun.Value.GetBoolean();
-            }
 
             if (normalizedResource == "app" && normalizedAction == "set_roles" &&
                 p.GetJsonElement("role_ids") is { ValueKind: not System.Text.Json.JsonValueKind.Array })
@@ -422,8 +394,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetBool("include_formxml", normalizedAction == "detail"),
                                 p.GetString("formxml"),
                                 p.GetJsonString("operations"),
-                                solution_name ?? "",
-                                formCreateDryRun).ConfigureAwait(false);
+                                solution_name ?? "").ConfigureAwait(false);
 
                         case "view":
                             return await new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi) { _envFolder = conn.EnvFolderName }.manage_view(

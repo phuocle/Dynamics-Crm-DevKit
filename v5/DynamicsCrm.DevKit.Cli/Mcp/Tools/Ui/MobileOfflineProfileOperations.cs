@@ -134,7 +134,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             if (criteriaCode == 3 && string.IsNullOrWhiteSpace(filterXml))
                 return McpToolResults.Error("payload.filter_xml (FetchXML) is required when criteria='custom_filter'.");
 
-            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -192,7 +192,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     new { action = "remove_entity", status = "no_changes", profileId = profile.Id, entity = meta.LogicalName });
             }
 
-            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -215,7 +215,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             if (error != null || profile == null)
                 return error!;
 
-            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
 
             if (dryRun)

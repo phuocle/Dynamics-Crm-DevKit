@@ -117,7 +117,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (string.IsNullOrWhiteSpace(connectionId))
                 return McpToolResults.Error("payload.connection_id is required for connection_ref bind.");
 
-            var dryRun = payload.GetBool("dry_run", true) || conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             var entity = ResolveConnectionRef(conn.OrgService, target.Trim());
             if (entity == null)
                 return McpToolResults.Error($"Connection reference '{target.Trim()}' not found.");

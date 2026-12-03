@@ -11,7 +11,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
 {
     internal static class ActiveLayerRemoval
     {
-        private const string ConfirmationHint = "Use payload.dry_run=true to inspect the layer, then use an MCP client with interactive form confirmation.";
+        private const string ConfirmationHint = "Run from an MCP client with interactive form confirmation (Elicitation).";
 
         internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, int componentType, Guid objectId,
             bool dryRun, Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, CancellationToken cancellationToken)

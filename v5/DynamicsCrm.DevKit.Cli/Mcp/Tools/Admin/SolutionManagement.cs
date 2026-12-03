@@ -181,7 +181,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (existing is { Count: > 0 })
                 return McpToolResults.Error($"A solution with unique name '{uniqueName}' already exists.");
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             var publisherPrefix = publisher!.GetAttributeValue<string>("customizationprefix");
             if (dryRun)
             {
@@ -291,7 +291,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     uniqueName = solution.GetAttributeValue<string>("uniquename")
                 });
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -343,7 +343,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var managed = payload.GetBool("managed", false);
             var version = solution.GetAttributeValue<string>("version") ?? "1.0.0.0";
-            var dryRun = payload.GetBool("dry_run", false);
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -443,7 +443,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.Error($"Invalid payload.target_version '{targetVersion}'.",
                     "Version must follow four-part numeric format 'major.minor.build.revision'.");
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -549,7 +549,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 componentCount = compCount
             };
 
-            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -560,7 +560,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
                 return McpToolResults.Error(
                     "Deleting a solution requires an identifiable environment and interactive MCP form confirmation.",
-                    "Use payload.dry_run=true to preview, then use an MCP client with interactive form confirmation.",
+                    "Run from an MCP client with interactive form confirmation (Elicitation).",
                     Details("confirmation_unavailable"));
 
             if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } roleError)
@@ -572,7 +572,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                 return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
-                    "Use payload.dry_run=true to preview.", Details("confirmation_unavailable"));
+                    "Run from an MCP client with interactive form confirmation (Elicitation).", Details("confirmation_unavailable"));
             if (confirmation.Decision != ConfirmationDecision.Accepted)
                 return McpToolResults.Success("Solution deletion was not confirmed. No delete request was sent.", Details("not_confirmed"));
 

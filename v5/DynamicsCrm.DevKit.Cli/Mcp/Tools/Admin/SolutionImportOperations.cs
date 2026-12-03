@@ -57,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var publishWorkflows = payload.GetBool("publish_workflows", true);
             var holdingSolution = payload.GetBool("holding_solution", false);
             var runAsync = payload.GetBool("async", false);
-            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
 
             var existing = FindExistingSolution(connection.OrgService, zipInfo.UniqueName);
             var existingInfo = existing == null ? null : new

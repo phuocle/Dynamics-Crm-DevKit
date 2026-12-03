@@ -61,11 +61,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         "Specify at least one capability set to true in payload.",
                         "Supported capabilities: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled.");
 
-                var dryRunElem = payload.GetJsonElement("dry_run");
-                if (payload.HasKey("dry_run") && dryRunElem?.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-                    return McpToolResults.Error("payload.dry_run must be a JSON Boolean.");
-                var dryRun = dryRunElem?.ValueKind != JsonValueKind.False;
-
                 var orgService = connection.OrgService;
                 var logicalName = entityName.Trim().ToLowerInvariant();
 
@@ -112,7 +107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         $"Table '{metadata.LogicalName ?? logicalName}' already has all requested capabilities enabled.",
                         Details("no_changes"));
 
-                var preview = dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked;
+                var preview = connection.Options.DryRun || connection.Context.MutationsBlocked;
                 var capListText = string.Join(", ", toEnable.Select(c => c.Label));
                 if (preview)
                 {
@@ -124,7 +119,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
                     return McpToolResults.Error(
                         "Enabling irreversible table capabilities requires an identifiable environment and interactive MCP form confirmation.",
-                        "Use payload.dry_run=true to preview, then use an MCP client with interactive form confirmation.",
+                        "Run from an MCP client with interactive form confirmation (Elicitation).",
                         Details("confirmation_unavailable"));
 
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } roleError)
@@ -140,7 +135,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                     return McpToolResults.Error(
                         "Interactive confirmation did not complete. No metadata update was sent.",
-                        "Use payload.dry_run=true to preview.",
+                        "Run from an MCP client with interactive form confirmation (Elicitation).",
                         Details("confirmation_unavailable"));
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return McpToolResults.Success(

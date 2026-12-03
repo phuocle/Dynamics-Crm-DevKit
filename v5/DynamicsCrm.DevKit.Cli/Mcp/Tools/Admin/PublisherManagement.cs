@@ -172,7 +172,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 optionValuePrefix = PickUnusedOptionValuePrefix(existingPublishers);
             }
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
@@ -282,7 +282,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     uniqueName = publisher.GetAttributeValue<string>("uniquename")
                 });
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(

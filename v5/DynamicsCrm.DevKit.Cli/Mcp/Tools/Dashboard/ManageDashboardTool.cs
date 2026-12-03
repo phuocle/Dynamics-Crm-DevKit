@@ -149,8 +149,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                     payload.GetNullableString("filter_by_column"),
                     payload.GetNullableString("timeframe"));
 
-            var dryRun = payload.GetBool("dry_run", false);
-            if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return Task.FromResult(McpToolResults.DryRun(
                     $"Would create {kind} dashboard '{name.Trim()}' (type={formType}).",
                     new { action = "create", status = "not_executed", kind, name = name.Trim(), formType, entity = entityName?.Trim().ToLowerInvariant(), formXml }));
@@ -212,8 +211,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                         payload.GetNullableString("timeframe"))
                     : throw new InvalidOperationException("Dashboard update requires payload.formxml or payload.layout / payload.tiles.");
 
-            var dryRun = payload.GetBool("dry_run", false);
-            if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun(
                     $"Would update dashboard '{existingName}' ({dashboardId:D}).",
                     new { action = "update", status = "not_executed", dashboardId, name = existingName, formXml = newXml });
@@ -250,7 +248,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 return McpToolResults.Error($"Dashboard '{dashboardId:D}' not found.");
 
             var oldName = existing.GetAttributeValue<string>("name") ?? dashboardId.ToString("D");
-            if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun($"Would rename dashboard '{oldName}' ({dashboardId:D}) to '{name.Trim()}'.",
                     new { action = "rename", status = "not_executed", dashboardId, oldName, newName = name.Trim() });
 
@@ -275,7 +273,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 return McpToolResults.Error($"Dashboard '{dashboardId:D}' not found.");
 
             var existingName = existing.GetAttributeValue<string>("name") ?? dashboardId.ToString("D");
-            if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun($"Would set dashboard '{existingName}' ({dashboardId:D}) as default.",
                     new { action = "set_default", status = "not_executed", dashboardId, name = existingName });
 
@@ -310,8 +308,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             if (deps.Entities.Count > 0 || deps.MoreRecords)
                 return McpToolResults.Error($"Dashboard '{existingName}' ({dashboardId:D}) has deletion dependencies ({deps.Entities.Count}).");
 
-            var dryRun = payload.GetBool("dry_run", true);
-            if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun(
                     $"Would back up and delete dashboard '{existingName}' ({dashboardId:D}). No deletion blockers found.",
                     new { action = "delete", status = "not_executed", dashboardId, name = existingName });
@@ -340,7 +337,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 return McpToolResults.Error("payload.formxml must be an existing .dashboard.xml backup file path.");
 
             var xml = await File.ReadAllTextAsync(backupPath, cancellationToken).ConfigureAwait(false);
-            if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun($"Would restore dashboard '{dashboardId:D}' from '{backupPath}'.",
                     new { action = "undo", status = "not_executed", dashboardId, backupPath });
 
@@ -384,7 +381,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                     if (string.IsNullOrWhiteSpace(groupId) || string.IsNullOrWhiteSpace(pbiDashId))
                         return McpToolResults.Error("payload.powerbi_group_id and payload.powerbi_dashboard_id are required for kind='powerbi' create.");
 
-                    if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                         return McpToolResults.DryRun($"Would create Power BI dashboard '{name.Trim()}'.",
                             new { action = "create", kind = "powerbi", status = "not_executed", name = name.Trim(), groupId, powerBiDashboardId = pbiDashId });
 
@@ -404,7 +401,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 {
                     if (!Guid.TryParse(id, out var pbiId) || pbiId == Guid.Empty)
                         return McpToolResults.Error("id (non-empty Power BI dashboard GUID) is required for delete.");
-                    if (payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                         return McpToolResults.DryRun($"Would delete Power BI dashboard '{pbiId:D}'.",
                             new { action = "delete", kind = "powerbi", status = "not_executed", dashboardId = pbiId });
                     DataverseMutationExecutor.Delete(connection.Context, orgService, "powerbidashboard", pbiId);

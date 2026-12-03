@@ -37,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         "Provide payload.state and/or payload.status (integer value or label).",
                         "Example: payload={state:'Inactive'} or payload={state:1, status:2}.");
 
-                var dryRun = payload.GetBool("dry_run", false);
+                var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
                 var bypassCustomLogic = payload.GetBool("bypass_custom_logic", false);
 
                 var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, entityName.Trim(), "manage_data(record, set_state)");

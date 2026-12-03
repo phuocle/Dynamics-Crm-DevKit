@@ -482,7 +482,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Fix the FormXML errors and retry. Read schema://formxml and docs://instructions_for_formxml.", result);
             }
 
-            if (_options.DryRun || (dryRun ?? verifyPublished) || (verifyPublished && _context.MutationsBlocked))
+            if (_options.DryRun || _context.MutationsBlocked)
             {
                 result.Status = "not_executed";
                 return DryRun($"Would CREATE {kind} '{formName}'{scope}.", result);

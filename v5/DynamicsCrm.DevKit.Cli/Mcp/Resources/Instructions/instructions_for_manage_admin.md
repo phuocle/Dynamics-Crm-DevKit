@@ -71,31 +71,31 @@ Both actions are read-only. Omit payload, entity_name and solution_name. List re
 Create a profile with a name of up to 100 characters and optional description of up to 2000 characters.
 
 ```json
-{"resource":"field_security","action":"create","payload":{"name":"Finance","description":"Finance column grants","dry_run":true}}
+{"resource":"field_security","action":"create","payload":{"name":"Finance","description":"Finance column grants"}}
 ```
 
 Update by profile GUID. Omitted fields keep their current values. An empty description clears it.
 
 ```json
-{"resource":"field_security","action":"update","target":"11111111-1111-1111-1111-111111111111","payload":{"description":"Reviewed grants","dry_run":true}}
+{"resource":"field_security","action":"update","target":"11111111-1111-1111-1111-111111111111","payload":{"description":"Reviewed grants"}}
 ```
 
 Set permission tuples for 1–100 distinct secured columns by profile GUID. All three flags are required JSON Booleans. Each tuple replaces the selected column's Read/Create/Update grants. Columns omitted from the list keep their grants. Use table and column logical names.
 
 ```json
-{"resource":"field_security","action":"set_permissions","target":"11111111-1111-1111-1111-111111111111","payload":{"permissions":[{"entity_name":"account","attribute_name":"prefix_secret","can_read":true,"can_create":false,"can_update":false}],"dry_run":true}}
+{"resource":"field_security","action":"set_permissions","target":"11111111-1111-1111-1111-111111111111","payload":{"permissions":[{"entity_name":"account","attribute_name":"prefix_secret","can_read":true,"can_create":false,"can_update":false}]}}
 ```
 
-Mutations default to dry-run and show previous/requested values. Live calls require `dry_run:false` and System Administrator. Managed profiles and the System Administrator profile are protected. The tool validates secured-column capabilities before submitting a transaction, uses row versions for updates, and reads back the affected rows. Existing User/Team assignments are preserved.
+Server-level dry-run previews previous/requested values without writing. Live calls require System Administrator. Managed profiles and the System Administrator profile are protected. The tool validates secured-column capabilities before submitting a transaction, uses row versions for updates, and reads back the affected rows. Existing User/Team assignments are preserved.
 
-Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` and exactly one of `user_id` or `team_id` in payload. Dry-run defaults to true and shows the current and requested direct membership. Repeating an already matching assignment returns `no_changes`. Live changes require System Administrator and are verified by reading the direct relationship again.
+Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` and exactly one of `user_id` or `team_id` in payload. Server-level dry-run previews the current and requested direct membership. Repeating an already matching assignment returns `no_changes`. Live changes require System Administrator and are verified by reading the direct relationship again.
 
 ```json
-{"resource":"field_security","action":"assign","target":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222","dry_run":true}}
+{"resource":"field_security","action":"assign","target":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222"}}
 ```
 
 ```json
-{"resource":"field_security","action":"unassign","target":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"22222222-2222-2222-2222-222222222222","dry_run":true}}
+{"resource":"field_security","action":"unassign","target":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"22222222-2222-2222-2222-222222222222"}}
 ```
 
 ## Organization settings
@@ -103,7 +103,7 @@ Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` a
 Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
 
 ```json
-{"resource":"org_setting","action":"set","target":"is_audit_enabled","payload":{"value":true,"dry_run":true}}
+{"resource":"org_setting","action":"set","target":"is_audit_enabled","payload":{"value":true}}
 ```
 
 | Setting key | JSON value |
@@ -121,12 +121,12 @@ Use `resource='org_setting'`. Call `list` without a target to read the supported
 | `max_upload_file_size_bytes` | Integer from 1 to 131072000, in bytes. Applies to attachment and note uploads. |
 | `form_fill_assistance` | String. `"on"`, `"off"`, or `"default"`. Environment overrides for automatic suggestions, smart paste, file upload and toolbar. |
 
-`set` defaults to dry-run and shows the previous and requested values. Live updates require System Administrator and `dry_run:false`. Server dry-run still takes precedence. Organization-column targets update one column and read the organization row again. Setting the same value returns `no_changes`.
+Server-level dry-run previews previous and requested values without writing. Live updates require System Administrator. Organization-column targets update one column and read the organization row again. Setting the same value returns `no_changes`.
 
 Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), On (1) and Off (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
 
 ```json
-{"resource":"org_setting","action":"set","target":"form_fill_assistance","payload":{"value":"off","dry_run":true}}
+{"resource":"org_setting","action":"set","target":"form_fill_assistance","payload":{"value":"off"}}
 ```
 
 Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Form fill assistance uses the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respects [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
@@ -145,7 +145,7 @@ Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'
 
 ## Solution Lifecycle
 
-Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`. Solution import remains intentionally blocked via MCP.
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
 
 ```json
 {"resource":"solution","action":"create",
@@ -154,17 +154,17 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 
 - `list` returns unmanaged visible solutions by default (`payload.include_managed=true` includes managed).
 - `export` saves the `.zip` archive to `{workspace}/.devkit/{envId}/solution/` (or a workspace-scoped `payload.output_path`) and returns `savedPath`, `sizeBytes`, and `sha256`.
-- `delete` targets unmanaged custom solutions only, defaults to `dry_run:true`, and requires interactive MCP form confirmation + System Administrator when `dry_run:false`.
+- `delete` targets unmanaged custom solutions only and requires interactive MCP form confirmation + System Administrator. Server-level dry-run previews without writing.
 
 ## Remove an unmanaged Active layer
 
 ```json
-{"resource":"solution","action":"remove_active_layer","target":"11111111-1111-1111-1111-111111111111","payload":{"component_type":1,"dry_run":true}}
+{"resource":"solution","action":"remove_active_layer","target":"11111111-1111-1111-1111-111111111111","payload":{"component_type":1}}
 ```
 
-Pass the component's `objectId` in `target` and its integer type in `payload.component_type`. Use `inspect_metadata(resource='component_layers')` to inspect the stack. Dry-run defaults to `true` and shows the Active layer and the next layer. A server-level dry-run also allows preview only. The only-layer/base case is blocked.
+Pass the component's `objectId` in `target` and its integer type in `payload.component_type`. Use `inspect_metadata(resource='component_layers')` to inspect the stack. Server-level dry-run previews the Active layer and the next layer without writing. The only-layer/base case is blocked.
 
-Set `dry_run:false` to request removal as a System Administrator. The server opens one interactive MCP form showing the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
+Live removal requires System Administrator. The server opens one interactive MCP form showing the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
 
 ## Publish
 
@@ -179,4 +179,4 @@ Use `resource='publish'` with `action='publish'` or omit the action. Payload tar
 
 Actions: `status` (default), `set_org`, `set_table`, `set_column`.
 - `status`: inspect org-level `isAuditEnabled`/`isUserAccessAuditEnabled` and audited tables (optional `payload.custom_only`), or pass `entity_name`/`target` to list audited columns on a specific table.
-- `set_org` / `set_table` / `set_column`: default `payload.dry_run=true`. Disabling audit (`is_audit_enabled=false` or `is_user_access_audit_enabled=false`) with `dry_run=false` requires System Administrator and **MCP Elicitation** confirmation.
+- `set_org` / `set_table` / `set_column`: server-level dry-run previews without writing. Disabling audit (`is_audit_enabled=false` or `is_user_access_audit_enabled=false`) requires System Administrator and **MCP Elicitation** confirmation.

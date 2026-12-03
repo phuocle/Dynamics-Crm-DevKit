@@ -198,7 +198,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             var xml = new XDocument(root).ToString(SaveOptions.DisableFormatting);
             var appUniqueName = payload.GetNullableString("app_unique_name")?.Trim();
 
-            var dryRun = payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
                 return McpToolResults.DryRun(
                     $"Would upsert XML web resource '{wrName}' and bind it to setting '{settingName}'{(string.IsNullOrWhiteSpace(appUniqueName) ? " (environment-wide)" : $" (app '{appUniqueName}')")}.",
@@ -270,7 +270,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 return McpToolResults.Error("Source theme not found.");
 
             var sourceName = source.GetAttributeValue<string>("name") ?? source.Id.ToString("D");
-            if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun($"Would clone theme '{sourceName}' ({source.Id:D}) to new custom theme '{newName}'.",
                     new { action = "clone", status = "not_executed", sourceThemeId = source.Id, sourceName, newName });
 
@@ -352,7 +352,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 return McpToolResults.Error("No updatable theme properties were provided.");
 
             var themeName = theme.GetAttributeValue<string>("name") ?? theme.Id.ToString("D");
-            if (payload.GetBool("dry_run", false) || connection.Options.DryRun || connection.Context.MutationsBlocked)
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun($"Would update theme '{themeName}' ({theme.Id:D}): {string.Join(", ", changed)}.",
                     new { action = "update", status = "not_executed", themeId = theme.Id, name = themeName, changed });
 
@@ -372,7 +372,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 return McpToolResults.Error($"Theme '{id ?? name}' not found.");
 
             var themeName = theme.GetAttributeValue<string>("name") ?? theme.Id.ToString("D");
-            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
                 return McpToolResults.DryRun($"Would publish classic theme '{themeName}' ({theme.Id:D}) as the active organization theme.",
                     new { action = "publish", status = "not_executed", themeId = theme.Id, name = themeName });
@@ -407,14 +407,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             var envHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
             object Details(string status) => new { action = "delete", status, themeId = theme.Id, name = themeName, environment = connection.EnvFolderName, environmentHost = envHost };
 
-            var dryRun = payload.GetBool("dry_run", true) || connection.Options.DryRun || connection.Context.MutationsBlocked;
+            var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
                 return McpToolResults.DryRun($"Would permanently delete custom theme '{themeName}' ({theme.Id:D}).", Details("not_executed"));
 
             if (askUser == null || string.IsNullOrWhiteSpace(envHost))
                 return McpToolResults.Error(
                     "Deleting a theme requires interactive MCP form confirmation.",
-                    "Use payload.dry_run=true to preview, then run from an MCP client supporting Elicitation.",
+                    "Run from an MCP client supporting Elicitation.",
                     Details("confirmation_unavailable"));
 
             if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
@@ -426,7 +426,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
 
             if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                 return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
-                    "Use payload.dry_run=true to preview.", Details("confirmation_unavailable"));
+                    "Run from an MCP client supporting Elicitation.", Details("confirmation_unavailable"));
             if (confirmation.Decision != ConfirmationDecision.Accepted)
                 return McpToolResults.Success($"Deletion of theme '{themeName}' cancelled by user.", Details("cancelled"));
 

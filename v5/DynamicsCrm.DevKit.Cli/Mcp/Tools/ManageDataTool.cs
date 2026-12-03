@@ -22,7 +22,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] RecordShareKeys = ["user_id", "team_id", "access_rights"];
         private static readonly string[] RecordUnshareKeys = ["user_id", "team_id"];
-        private static readonly string[] RecordSetStateKeys = ["state", "status", "dry_run", "bypass_custom_logic"];
+        private static readonly string[] RecordSetStateKeys = ["state", "status", "bypass_custom_logic"];
 
         private static readonly string[] BulkKeys =
         [

@@ -98,10 +98,10 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
 
 ```json
 {"resource":"table","action":"enable_capabilities","entity_name":"prefix_ticket","solution_name":"MySolution",
- "payload":{"has_notes":true,"change_tracking":true,"dry_run":true}}
+ "payload":{"has_notes":true,"change_tracking":true}}
 ```
 
-- `dry_run` defaults to `true`. Setting `dry_run:false` requires System Administrator and one interactive MCP form confirmation (Elicitation). Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
+- Requires System Administrator and one interactive MCP form confirmation (Elicitation). Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
 - `execute_webapi` allows writes to verified row CRUD endpoints only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
 
 ## manage_schema(resource='key') — Composite Alternate Keys
@@ -113,7 +113,7 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
  "payload":{"display_name":"External Code + Year","key_attributes":["prefix_code","prefix_year"]}}
 ```
 
-- `delete` defaults to `dry_run:true`. Use `reactivate` when an alternate key index enters `Failed` state.
+- Use `reactivate` when an alternate key index enters `Failed` state. Server-level dry-run previews without writing.
 
 ### Post-Create Workflow
 1. `manage_schema(resource='table')` -- create entity

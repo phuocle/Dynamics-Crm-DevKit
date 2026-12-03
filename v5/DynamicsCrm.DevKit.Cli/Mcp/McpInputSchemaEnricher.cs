@@ -341,7 +341,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_queues_enabled"] = Bool("table enable_capabilities. Enable queues."),
                     ["is_sending_email_enabled"] = Bool("table enable_capabilities. Enable email."),
                     ["key_attributes"] = StrArray("key. Column logical names in the alternate key."),
-                    ["dry_run"] = Bool("table enable_capabilities or key mutation. Preview changes without writing."),
                 }),
 
             ["manage_ui"] = new(
@@ -361,7 +360,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["dry_run"] = Bool("Preview changes. The default depends on the resource and action."),
                     ["form_type"] = Int("form. 2 Main, 6 Quick View, 7 Quick Create, or 11 Card. Use dashboard for dashboards."),
                     ["include_formxml"] = Bool("form or dashboard. Include raw FormXML. Typically true for detail and false for list."),
                     ["formxml"] = Str("form or dashboard. Inline FormXML or a backup file path where supported."),
@@ -566,7 +564,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["record_id"] = Str("function invoke. Bound record GUID for an entity-bound function."),
                     ["max_records"] = Int("custom_api or function list. Limit results. Defaults to 100 and 50, respectively."),
                     ["include_managed"] = Bool("function list. Include managed functions.", false),
-                    ["dry_run"] = Bool("flow, workflow, business_rule, or bpf. Preview a state change.", true),
                 }),
 
             ["manage_assets"] = new(
@@ -626,7 +623,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["access_rights"] = StrArray("record share. Access rights such as Read or Write. Defaults to Read."),
                     ["state"] = StringOrInt("record set_state. Desired Dataverse state label or integer code."),
                     ["status"] = StringOrInt("record set_state. Desired status reason label or integer code."),
-                    ["dry_run"] = Bool("record set_state. Preview without writing.", false),
                     ["key_fields"] = StrArray("bulk upsert. Logical names of alternate-key columns."),
                     ["record_ids"] = StrArray("bulk delete or deleted restore. Record GUIDs."),
                     ["preview"] = Bool("bulk delete or delete_job. Preview without deleting.", true),
@@ -676,7 +672,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["dry_run"] = Bool("Preview changes when the action supports it. Defaults vary by action."),
                     ["value"] = TypedValue("env_var or org_setting. Value matching the variable or setting type."),
                     ["privileges"] = ArrayOf("role update. Security privilege changes.",
                         ObjectWith("Security privilege.", new JsonObject
