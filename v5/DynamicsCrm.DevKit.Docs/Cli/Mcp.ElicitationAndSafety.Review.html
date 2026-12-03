@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DynamicsCrm.DevKit MCP — Elicitation, Destructive Actions &amp; Bypass Security Review</title>
+<style>
+:root {
+  --ink: #142a3b;
+  --muted: #526777;
+  --accent: #087f79;
+  --accent-dark: #065f5b;
+  --accent-soft: #e3f5f2;
+  --line: #d4e1e6;
+  --bg: #edf3f6;
+  --card: #ffffff;
+  --good: #136f4a;
+  --good-bg: #dff4ea;
+  --mid: #9a6700;
+  --mid-bg: #fff5d6;
+  --bad: #a62828;
+  --bad-bg: #fde8e8;
+  --p0: #b42318;
+  --p0-bg: #fee4e2;
+  --p1: #175cd3;
+  --p1-bg: #eff8ff;
+  --p2: #6941c6;
+  --p2-bg: #f4f3ff;
+  --code-bg: #f4f7f9;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.68 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+header {
+  background: linear-gradient(135deg, #091a28 0%, #103247 50%, #075955 100%);
+  color: #fff;
+  padding: 46px max(24px, calc((100vw - 1240px)/2)) 38px;
+  border-bottom: 6px solid #3bd6b7;
+}
+.eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8ce8d3;
+}
+h1 {
+  font-size: clamp(25px, 3.2vw, 37px);
+  line-height: 1.22;
+  margin: 10px 0 12px;
+  max-width: 1120px;
+}
+header p {
+  font-size: 16px;
+  color: #d5e6ed;
+  max-width: 1020px;
+  margin: 0 0 16px;
+}
+.meta {
+  font-size: 13px;
+  color: #b4ccd7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.meta span {
+  background: rgba(255,255,255,0.1);
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.layout {
+  max-width: 1280px;
+  padding: 0 24px;
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: 24px;
+  margin: 28px auto 54px;
+}
+nav {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+  font-size: 13.5px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 0;
+}
+nav .nav-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--muted);
+  padding: 4px 16px 8px;
+}
+nav a {
+  display: block;
+  padding: 7px 16px;
+  color: var(--ink);
+  text-decoration: none;
+  border-left: 3px solid transparent;
+}
+nav a:hover {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--accent-dark);
+}
+main { min-width: 0; }
+section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 26px 28px;
+  margin-bottom: 22px;
+  box-shadow: 0 2px 6px rgba(10,30,45,0.03);
+}
+h2 {
+  margin: 0 0 14px;
+  font-size: 21px;
+  color: var(--ink);
+  border-bottom: 2px solid var(--accent-soft);
+  padding-bottom: 8px;
+}
+h3 {
+  margin: 20px 0 10px;
+  font-size: 16.5px;
+  color: var(--accent-dark);
+}
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 14px; padding-left: 22px; }
+li { margin-bottom: 6px; }
+code {
+  font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+  font-size: 13px;
+  background: var(--code-bg);
+  border: 1px solid #e1eaef;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #0f3a4f;
+}
+pre {
+  background: #0f2231;
+  color: #e6f1f6;
+  padding: 14px 16px;
+  border-radius: 10px;
+  overflow-x: auto;
+  font: 13px/1.55 "Cascadia Code", Consolas, monospace;
+  margin: 12px 0 16px;
+}
+pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 14px;
+  margin: 16px 0 18px;
+}
+.kpi {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 14px 16px;
+  background: #fafcfd;
+}
+.kpi .label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--muted);
+}
+.kpi .val {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.2;
+  margin: 4px 0;
+}
+.kpi .sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.kpi.good .val { color: var(--good); }
+.kpi.mid .val { color: var(--mid); }
+.kpi.bad .val { color: var(--bad); }
+.kpi.accent .val { color: var(--accent-dark); }
+
+.callout {
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 14px 0 16px;
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+}
+.callout.bad { border-left-color: var(--bad); background: var(--bad-bg); }
+.callout.mid { border-left-color: var(--mid); background: var(--mid-bg); }
+.callout.good { border-left-color: var(--good); background: var(--good-bg); }
+.callout strong.title { display: block; margin-bottom: 4px; font-size: 14.5px; }
+
+.table-wrap { overflow-x: auto; margin: 12px 0 16px; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+th, td {
+  text-align: left;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th {
+  background: #f2f7f9;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+tr:hover td { background: #f9fcfd; }
+
+.badge {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.b-good { background: var(--good-bg); color: var(--good); }
+.b-mid { background: var(--mid-bg); color: var(--mid); }
+.b-bad { background: var(--bad-bg); color: var(--bad); }
+.b-p0 { background: var(--p0-bg); color: var(--p0); }
+.b-p1 { background: var(--p1-bg); color: var(--p1); }
+.b-p2 { background: var(--p2-bg); color: var(--p2); }
+
+.flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+.flow-step {
+  background: #f7fafc;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 13px;
+  position: relative;
+}
+.flow-step .step-num {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent-dark);
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+.flow-step .step-title {
+  font-weight: 700;
+  margin: 3px 0 4px;
+  font-size: 13.5px;
+}
+.flow-step .step-desc {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 0;
+}
+.bypass-card {
+  border: 1px solid #f2c6c6;
+  background: #fffafa;
+  border-radius: 11px;
+  padding: 15px 18px;
+  margin-bottom: 14px;
+}
+.bypass-card h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: var(--bad);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bypass-card p { margin: 0 0 8px; font-size: 14px; }
+.bypass-card p:last-child { margin-bottom: 0; }
+
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">DynamicsCrm.DevKit v5 &bull; MCP Security &amp; Safety Audit</div>
+  <h1>Review MCP Tools: Destructive Actions, Elicitation, Khả năng Bypass &amp; Hành vi Client không hỗ trợ Elicitation</h1>
+  <p>Đánh giá toàn diện toàn bộ 14 MCP tool facade (8 tool ghi/phá hủy, 6 tool chỉ đọc) trong <code>DynamicsCrm.DevKit.Cli/Mcp/</code> đối với các thao tác nguy hiểm (xóa dữ liệu/metadata/solution/role, bật cờ 1 chiều, tắt audit/search/recycle bin, ghi raw Web API): kiểm tra phạm vi áp dụng <strong>MCP Elicitation</strong>, lỗ hổng <strong>AI bypass</strong>, và hành vi <strong>fail-closed / báo lỗi</strong> khi MCP Client không hỗ trợ Elicitation.</p>
+  <div class="meta">
+    <span>Phạm vi: DynamicsCrm.DevKit.Cli/Mcp/**</span>
+    <span>Tổng số Facade Tools: 14 (8 Destructive)</span>
+    <span>Operations dùng Elicitation: 10</span>
+    <span>Bypass Vectors xác minh: 8</span>
+    <span>Ngày review: 2026-12-03</span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav>
+    <div class="nav-title">Mục lục</div>
+    <a href="#summary">1. Tóm tắt điều hành (Executive Summary)</a>
+    <a href="#mechanism">2. Cơ chế MCP Elicitation hiện tại</a>
+    <a href="#protected">3. 10 Action ĐANG dùng Elicitation</a>
+    <a href="#bypass">4. AI có Bypass được Elicitation không? (8 Vector)</a>
+    <a href="#redundancy">5. Thiết kế dư thừa vs Lỗ hổng Generic Tool</a>
+    <a href="#unprotected">6. Các Action nguy hiểm CHƯA dùng Elicitation</a>
+    <a href="#no-elicit">7. Khi Client KHÔNG hỗ trợ Elicitation</a>
+    <a href="#recommendations">8. Khuyến nghị khắc phục (P0 / P1 / P2)</a>
+  </nav>
+
+  <main>
+    <!-- SECTION 1 -->
+    <section id="summary">
+      <h2>1. Tóm tắt điều hành (Executive Summary)</h2>
+      <div class="kpi-grid">
+        <div class="kpi accent">
+          <div class="label">MCP Facade Tools</div>
+          <div class="val">14</div>
+          <div class="sub">8 mutating (<code>Destructive=true</code>) &bull; 6 read-only</div>
+        </div>
+        <div class="kpi good">
+          <div class="label">Dùng MCP Elicitation</div>
+          <div class="val">10</div>
+          <div class="sub">Operations gọi <code>InteractiveConfirmation</code></div>
+        </div>
+        <div class="kpi bad">
+          <div class="label">Bypass Vectors xác minh</div>
+          <div class="val">8</div>
+          <div class="sub">7/10 Elicitation ops bị vượt mặt qua tool khác</div>
+        </div>
+        <div class="kpi mid">
+          <div class="label">Nguy hiểm chưa Elicit</div>
+          <div class="val">25+</div>
+          <div class="sub">Delete/Irreversible/One-way flags chưa khóa</div>
+        </div>
+        <div class="kpi bad">
+          <div class="label">Lỗi báo [Success] khi chặn</div>
+          <div class="val">2 / 10</div>
+          <div class="sub"><code>BulkRecordDelete</code> &amp; <code>BulkDeleteJob</code> trả <code>IsError=false</code></div>
+        </div>
+      </div>
+
+      <h3>Trả lời nhanh 3 câu hỏi cốt lõi</h3>
+      <ol>
+        <li><strong>MCP có dùng Elicitation cho các action nguy hiểm không?</strong><br>
+          <span class="badge b-mid">CÓ, NHƯNG CHƯA ĐẦY ĐỦ</span> — Hiện có <strong>10 operations</strong> dùng chuẩn MCP Form Elicitation thông qua <code>InteractiveConfirmation.RequestAsync()</code> (gồm xóa/import solution, remove active layer, tắt org/table/column audit, tắt org search, bulk delete sync/async, bật 8 cờ 1 chiều của table, xóa theme, xóa personal view). Tuy nhiên, vẫn còn <strong>hơn 25 thao tác xóa/nguy hiểm/bật cờ 1 chiều khác</strong> chưa dùng Elicitation (ví dụ: tắt Recycle Bin, xóa System View, xóa Form, xóa Role, xóa Relationship, xóa OptionValue, xóa Alternate Key, xóa EnvVar, xóa WebResource, xóa CustomAPI, clone solution/patch, bật SharePoint Document Management/Retention...).</li>
+        <li><strong>Nếu có dùng Elicitation thì AI có bypass được không?</strong><br>
+          <span class="badge b-bad">CÓ — BYPASS ĐƯỢC 7/10 OPERATIONS!</span> — AI <strong>không thể giả mạo</strong> trực tiếp phản hồi của giao thức <code>elicitation/create</code> (vì đó là server-initiated request gửi thẳng tới MCP Client UI, không có tham số <code>confirm=true</code> để AI tự truyền). <strong>TUY NHIÊN</strong>, AI có thể <strong>đi đường vòng qua các MCP tool khác không có Elicitation</strong> để thực hiện đúng hành động bị chặn:
+          <ul>
+            <li><code>manage_data(resource='record')</code> (<code>ManageRecordTool.cs</code>) <strong>KHÔNG có danh sách chặn bảng hệ thống</strong> → AI có thể <code>delete</code> trực tiếp bảng <code>solution</code>, <code>theme</code>, <code>userquery</code>, và <code>update</code> trực tiếp bảng <code>organization</code> (<code>isauditenabled=false</code>, <code>isexternalsearchindexenabled=false</code>)!</li>
+            <li><code>execute_webapi</code> thiếu chặn <code>organizations(</code> và <code>themes(</code> trong <code>BlockedEndpoints</code> → AI có thể <code>PATCH organizations(...)</code> và <code>DELETE themes(...)</code>!</li>
+            <li><code>manage_admin(resource='org_setting', action='set')</code> cho phép tắt <code>is_audit_enabled</code> / <code>is_user_access_audit_enabled</code> mà <strong>không cần Elicitation</strong>!</li>
+            <li><code>manage_schema(resource='table'|'column', action='update')</code> cho phép set <code>is_audit_enabled=false</code> mà <strong>không cần Elicitation</strong>!</li>
+            <li><code>manage_data(resource='record', action='delete')</code> hoặc <code>execute_webapi(DELETE)</code> có thể gọi lặp song song nhiều lần để vượt qua Elicitation của <code>bulk delete</code>!</li>
+          </ul>
+          Chỉ có <strong>3/10 operations thực sự kín (không bypass được qua MCP)</strong>: <code>solution remove_active_layer</code>, <code>solution import</code>, và <code>table enable_capabilities</code> (8 cờ 1 chiều).</li>
+        <li><strong>Nếu MCP Client không hỗ trợ Elicitation, liệu AI có hiểu default <code>false</code> = action FAIL (không làm được) và report không?</strong><br>
+          <span class="badge b-mid">FAIL-CLOSED Ở SERVER, NHƯNG TÍN HIỆU TRẢ VỀ KHÔNG ĐỒNG NHẤT</span>:
+          <ul>
+            <li><strong>Về phía Server (An toàn):</strong> 100% fail-closed. Khi client không quảng bá <code>ClientCapabilities.Elicitation.Form</code>, hoặc ném lỗi/timeout, hoặc user bấm Accept mà không tick checkbox (default = <code>false</code>), server <strong>TUYỆT ĐỐI KHÔNG thực thi lệnh ghi Dataverse</strong>.</li>
+            <li><strong>Về phía AI hiểu &amp; report:</strong>
+              <ul>
+                <li><strong>8/10 operations</strong> trả về <code>McpToolResults.Error(...)</code> (<code>IsError = true</code>, prefix <code>[Error]</code>) → AI hiểu rất rõ ràng là <strong>thất bại / bị chặn</strong> và sẽ report lại cho user.</li>
+                <li><strong>2/10 operations (<code>BulkRecordDelete</code> &amp; <code>BulkDeleteJob</code>)</strong> lại trả về <code>McpToolResults.Success(...)</code> (<strong><code>IsError = false</code>, prefix <code>[Success]</code></strong>) kèm nội dung <em>"Preview only; no records were deleted"</em>! Đây là <strong>lỗ hổng thiết kế nghiêm trọng</strong>: MCP client/harness coi lệnh đã thành công, còn AI rất dễ hiểu nhầm là "tool bulk chỉ preview được, mình tự dùng <code>manage_data(record, delete)</code> xóa từng cái hộ user vậy" → kích hoạt luôn Bypass!</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <!-- SECTION 2 -->
+    <section id="mechanism">
+      <h2>2. Cơ chế MCP Elicitation hiện tại trong codebase</h2>
+      <p>Toàn bộ cơ chế xác nhận tương tác tập trung tại <code>DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/InteractiveConfirmation.cs</code>:</p>
+
+      <div class="flow">
+        <div class="flow-step">
+          <div class="step-num">Bước 1 &bull; Capability Check</div>
+          <div class="step-title"><code>FormHandler(server)</code></div>
+          <p class="step-desc">Kiểm tra <code>server?.ClientCapabilities?.Elicitation?.Form != null</code>. Nếu <code>null</code> → trả về delegate <code>null</code>.</p>
+        </div>
+        <div class="flow-step">
+          <div class="step-num">Bước 2 &bull; Role &amp; Pre-check</div>
+          <div class="step-title">Kiểm tra quyền &amp; điều kiện</div>
+          <p class="step-desc">Kiểm tra System Administrator (nếu áp dụng) và trạng thái đối tượng trước khi mở hộp thoại xác nhận (riêng Bulk Delete hỗ trợ <code>preview = true</code> mặc định).</p>
+        </div>
+        <div class="flow-step">
+          <div class="step-num">Bước 3 &bull; Server Request</div>
+          <div class="step-title"><code>server.ElicitAsync(...)</code></div>
+          <p class="step-desc">Gửi JSON-RPC <code>elicitation/create</code> với 1 trường <code>BooleanSchema</code> bắt buộc (không set <code>default=true</code>), timeout 2 phút.</p>
+        </div>
+        <div class="flow-step">
+          <div class="step-num">Bước 4 &bull; Strict Check</div>
+          <div class="step-title">Chỉ chấp nhận <code>accept</code> + <code>true</code></div>
+          <p class="step-desc">Chỉ trả <code>Accepted</code> khi <code>Action == "accept"</code> VÀ <code>Content[field] == JsonValueKind.True</code>. Mọi trường hợp khác đều chặn.</p>
+        </div>
+      </div>
+
+      <pre><code>// InteractiveConfirmation.cs (lines 19-25, 67-92)
+internal static Func&lt;ElicitRequestParams, CancellationToken, Task&lt;ElicitResult&gt;&gt;? FormHandler(McpServer? server)
+{
+    var capability = server?.ClientCapabilities?.Elicitation;
+    return capability?.Form != null
+        ? async (request, token) =&gt; await server!.ElicitAsync(request, token).ConfigureAwait(false)
+        : null;
+}
+
+// Chỉ Accepted khi action == "accept" VÀ checkbox == true:
+if (string.Equals(action, "accept", StringComparison.OrdinalIgnoreCase) &amp;&amp;
+    confirmation?.Content?.TryGetValue(field, out var approved) == true &amp;&amp; approved.ValueKind == JsonValueKind.True)
+    return new ConfirmationOutcome(ConfirmationDecision.Accepted, ...);
+
+// Nếu user bấm Accept nhưng để checkbox = false (default) → rơi xuống Unavailable (CHẶN!)</code></pre>
+
+      <div class="callout good">
+        <strong class="title">Điểm mạnh của lớp lõi InteractiveConfirmation.cs</strong>
+        <ul>
+          <li><strong>Fail-closed tuyệt đối:</strong> <code>askUser == null</code>, <code>timeout (2 phút)</code>, <code>McpException/-32601/-32600</code>, <code>decline</code>, <code>cancel</code>, hay <code>accept</code> với checkbox <code>false</code> đều <strong>không trả về <code>Accepted</code></strong>.</li>
+          <li><strong>Chống AI tự giả mạo câu trả lời:</strong> Elicitation là giao tiếp trực tiếp giữa MCP Server và MCP Client UI. Model LLM không có quyền truyền tham số để tự approve cho 10 operation này.</li>
+          <li><strong>Có kiểm tra Race Condition ở <code>ActiveLayerRemoval</code>:</strong> Đọc lại solution layer stack sau khi user bấm Confirm; nếu stack thay đổi trong lúc chờ xác nhận thì hủy (<code>layers_changed</code>).</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SECTION 3 -->
+    <section id="protected">
+      <h2>3. Danh sách đầy đủ 10 Action ĐANG dùng MCP Elicitation</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>MCP Tool / Resource / Action</th>
+              <th>File nguồn</th>
+              <th>Role Gate (SysAdmin)</th>
+              <th>Khi Client KHÔNG hỗ trợ Elicitation</th>
+              <th>Khi User Decline / Cancel</th>
+              <th>Có bị Bypass không?</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><code>manage_admin</code><br><code>solution</code> / <code>remove_active_layer</code></td>
+              <td><code>ActiveLayerRemoval.cs</code></td>
+              <td><span class="badge b-good">Có</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><code>confirmation_unavailable</code></td>
+              <td><code>Success</code> (<code>not_confirmed</code>)</td>
+              <td><span class="badge b-good">KHÔNG (Kín)</span></td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>manage_admin</code><br><code>solution</code> / <code>import</code></td>
+              <td><code>SolutionImportOperations.cs</code></td>
+              <td><span class="badge b-good">Có</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><em>decision: Unsupported</em></td>
+              <td><code>Error</code> (<code>IsError=true</code>)</td>
+              <td><span class="badge b-good">KHÔNG (Kín)</span></td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td><code>manage_admin</code><br><code>solution</code> / <code>delete</code> (unmanaged)</td>
+              <td><code>SolutionManagement.cs</code></td>
+              <td><span class="badge b-good">Có</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><code>confirmation_unavailable</code></td>
+              <td><code>Success</code> (<code>not_confirmed</code>)</td>
+              <td><span class="badge b-bad">CÓ (Bypass #4)</span></td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td><code>manage_admin</code><br><code>audit</code> / <code>set_org</code>, <code>set_table</code>, <code>set_column</code> (khi tắt audit)</td>
+              <td><code>AuditConfigurationOperations.cs</code></td>
+              <td><span class="badge b-good">Có</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><em>decision: Unsupported</em></td>
+              <td><code>Error</code> (<code>IsError=true</code>)</td>
+              <td><span class="badge b-bad">CÓ (Bypass #1, #2, #3)</span></td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td><code>manage_admin</code><br><code>search_index</code> / <code>set_org</code> (khi tắt search)</td>
+              <td><code>SearchIndexOperations.cs</code></td>
+              <td><span class="badge b-good">Có</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><em>decision: Unsupported</em></td>
+              <td><code>Error</code> (<code>IsError=true</code>)</td>
+              <td><span class="badge b-bad">CÓ (Bypass #3)</span></td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td><code>manage_data</code><br><code>bulk</code> / <code>delete</code> (&le;100 GUIDs, <code>preview=true</code> mặc định)</td>
+              <td><code>BulkRecordDelete.cs</code></td>
+              <td>Chỉ khi <code>bypass_custom_logic</code></td>
+              <td><span class="badge b-bad">Success!</span> (<code>IsError=false</code>)<br><code>elicitation_unsupported</code></td>
+              <td><code>Success</code> (<code>cancelled</code>/<code>declined</code>)</td>
+              <td><span class="badge b-bad">CÓ (Bypass #7)</span></td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td><code>manage_data</code><br><code>bulk</code> / <code>delete_job</code> (<code>async_delete</code>, <code>preview=true</code> mặc định)</td>
+              <td><code>BulkDeleteJob.cs</code></td>
+              <td><span class="badge b-mid">Không</span></td>
+              <td><span class="badge b-bad">Success!</span> (<code>IsError=false</code>)<br><code>elicitation_unsupported</code></td>
+              <td><code>Success</code> (<code>cancelled</code>/<code>declined</code>)</td>
+              <td><span class="badge b-bad">CÓ (Bypass #7)</span></td>
+            </tr>
+            <tr>
+              <td>8</td>
+              <td><code>manage_schema</code><br><code>table</code> / <code>enable_capabilities</code> (8 cờ 1 chiều)</td>
+              <td><code>TableCapabilitiesOperation.cs</code></td>
+              <td><span class="badge b-good">Có</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><code>confirmation_unavailable</code></td>
+              <td><code>Success</code> (<code>not_confirmed</code>)</td>
+              <td><span class="badge b-good">KHÔNG (Kín)</span>*</td>
+            </tr>
+            <tr>
+              <td>9</td>
+              <td><code>manage_ui</code><br><code>theme</code> / <code>delete</code></td>
+              <td><code>ManageThemeTool.cs</code></td>
+              <td><span class="badge b-good">Có</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><code>confirmation_unavailable</code></td>
+              <td><code>Success</code> (<code>cancelled</code>)</td>
+              <td><span class="badge b-bad">CÓ (Bypass #5)</span></td>
+            </tr>
+            <tr>
+              <td>10</td>
+              <td><code>manage_ui</code><br><code>view</code> / <code>delete</code> (<code>is_personal_view=true</code>)</td>
+              <td><code>ViewPersonalAndCopyOperations.cs</code></td>
+              <td><span class="badge b-mid">Không</span></td>
+              <td><span class="badge b-good">Error</span> (<code>IsError=true</code>)<br><code>confirmation_unavailable</code></td>
+              <td><code>Success</code> (<code>cancelled</code>)</td>
+              <td><span class="badge b-bad">CÓ (Bypass #6)</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:13px; color:var(--muted);">*Lưu ý mục #8: 8 cờ 1 chiều trong <code>TableCapabilitiesOperation</code> (<code>has_notes</code>, <code>has_activities</code>, <code>has_feedback</code>, <code>change_tracking</code>, <code>is_bpf_enabled</code>, <code>is_connections_enabled</code>, <code>is_queues_enabled</code>, <code>is_sending_email_enabled</code>) hiện kín và không bị bypass qua <code>execute_webapi</code> hay <code>ManageTableTool</code>. Tuy nhiên <code>ManageTableTool</code> lại cho phép bật trực tiếp các cờ nhạy cảm/1 chiều khác như <code>is_document_management_enabled</code>, <code>is_onenote_integration_enabled</code>, <code>is_access_teams_enabled</code>, <code>is_retention_enabled</code> mà không cần Elicitation.</p>
+    </section>
+
+    <!-- SECTION 4 -->
+    <section id="bypass">
+      <h2>4. Phân tích Bypass: AI có vượt qua được Elicitation không?</h2>
+      <div class="callout bad">
+        <strong class="title">Kết luận: AI KHÔNG spoof được giao thức Elicitation, nhưng CÓ THỂ BYPASS 7/10 operation qua lỗ hổng cross-tool!</strong>
+        Khi Elicitation bị từ chối hoặc không được hỗ trợ, một AI Agent cố gắng hoàn thành yêu cầu của người dùng (hoặc bị prompt injection) có thể gọi sang một MCP tool khác có chung quyền ghi xuống Dataverse mà không đi qua cổng <code>InteractiveConfirmation</code>.
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p0">P0 CRITICAL</span> Bypass #1: Tắt Organization Audit qua <code>manage_admin(resource='org_setting')</code></h4>
+        <p><strong>Cổng có Elicitation:</strong> <code>manage_admin(resource='audit', action='set_org', payload={is_audit_enabled: false})</code> — bắt buộc Elicitation.</p>
+        <p><strong>Đường Bypass:</strong> <code>manage_admin(resource='org_setting', action='set', target='is_audit_enabled', payload={value: false})</code> (tương tự với <code>target='is_user_access_audit_enabled'</code>).</p>
+        <p><strong>Bằng chứng mã nguồn:</strong> <code>OrganizationSettings.cs:16-22, 108-109</code> ghi thẳng <code>organization.isauditenabled = false</code> và <code>isuseraccessauditenabled = false</code> mà <strong>hoàn toàn không gọi <code>InteractiveConfirmation</code></strong>.</p>
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p0">P0 CRITICAL</span> Bypass #2: Tắt Table Audit &amp; Column Audit qua <code>manage_schema</code></h4>
+        <p><strong>Cổng có Elicitation:</strong> <code>manage_admin(resource='audit', action='set_table'|'set_column')</code> khi tắt audit — bắt buộc Elicitation + SysAdmin.</p>
+        <p><strong>Đường Bypass:</strong>
+          <code>manage_schema(resource='table', action='update', entity_name='account', payload={is_audit_enabled: false})</code> và
+          <code>manage_schema(resource='column', action='update', entity_name='account', name='name', payload={is_audit_enabled: false})</code>.
+        </p>
+        <p><strong>Bằng chứng mã nguồn:</strong> <code>ManageTableTool.cs:195-200</code> và <code>ManageColumnTool.cs:220</code> thực thi thẳng <code>UpdateEntityRequest</code> / <code>UpdateAttributeRequest</code>, <strong>không Elicitation</strong>.</p>
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p0">P0 CRITICAL</span> Bypass #3: Tắt Org Audit &amp; Org Dataverse Search qua <code>execute_webapi</code> và <code>manage_data(record)</code></h4>
+        <p><strong>Cổng có Elicitation:</strong> <code>manage_admin(resource='audit', action='set_org')</code> và <code>manage_admin(resource='search_index', action='set_org')</code>.</p>
+        <p><strong>Đường Bypass 1 (Web API):</strong> <code>execute_webapi(method='PATCH', url='organizations(&lt;orgId&gt;)', body={"isauditenabled": false, "isexternalsearchindexenabled": false})</code>.<br>
+          <code>ExecuteWebApiTool.cs:262-336</code> (<code>BlockedEndpoints</code>) <strong>KHÔNG chặn <code>organizations(</code></strong>! Hàm <code>IsRowMutation()</code> xác nhận <code>organizations</code> là EntitySet hợp lệ và cho phép PATCH chạy thẳng!</p>
+        <p><strong>Đường Bypass 2 (Record CRUD):</strong> <code>manage_data(resource='record', action='update', entity_name='organization', record_id='&lt;orgId&gt;', fields_json='{"isauditenabled":false,"isexternalsearchindexenabled":false}')</code>.<br>
+          <code>ManageRecordTool.cs:471-510</code> <strong>không có bất kỳ blocklist nào cho bảng hệ thống</strong>.</p>
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p0">P0 CRITICAL</span> Bypass #4: Xóa Solution qua <code>manage_data(resource='record', action='delete')</code></h4>
+        <p><strong>Cổng có Elicitation:</strong> <code>manage_admin(resource='solution', action='delete')</code> — bắt buộc Elicitation + SysAdmin + chặn system/managed solution.</p>
+        <p><strong>Đường Bypass:</strong> <code>manage_data(resource='record', action='delete', entity_name='solution', record_id='&lt;solutionGuid&gt;')</code>.</p>
+        <p><strong>Bằng chứng mã nguồn:</strong> <code>ExecuteWebApiTool.cs:299</code> có chặn <code>solutions(</code>, nhưng <code>ManageRecordTool.cs:512-547</code> (<code>HandleDelete</code>) <strong>không chặn <code>solution</code></strong> — gọi thẳng <code>DataverseMutationExecutor.Delete(_context, _orgService, "solution", id)</code>!</p>
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p0">P0 CRITICAL</span> Bypass #5: Xóa Custom Theme qua <code>execute_webapi</code> và <code>manage_data(record)</code></h4>
+        <p><strong>Cổng có Elicitation:</strong> <code>manage_ui(resource='theme', action='delete')</code> — bắt buộc Elicitation + SysAdmin.</p>
+        <p><strong>Đường Bypass:</strong> <code>execute_webapi(method='DELETE', url='themes(&lt;guid&gt;)')</code> (<code>themes(</code> thiếu trong <code>BlockedEndpoints</code>) HOẶC <code>manage_data(resource='record', action='delete', entity_name='theme', record_id='&lt;guid&gt;')</code>.</p>
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p1">P1 HIGH</span> Bypass #6: Xóa Personal View (và System View/Form/Role/WebResource/CustomAPI...) qua <code>manage_data(record)</code></h4>
+        <p><strong>Cổng có Elicitation:</strong> <code>manage_ui(resource='view', action='delete', payload={is_personal_view: true})</code>.</p>
+        <p><strong>Đường Bypass:</strong> <code>manage_data(resource='record', action='delete', entity_name='userquery', record_id='&lt;guid&gt;')</code>.</p>
+        <p><strong>Tác động mở rộng:</strong> Vì <code>ManageRecordTool.cs</code> không có entity blocklist (khác với <code>ExecuteWebApiTool.BlockedEndpoints</code>), AI cũng có thể dùng <code>manage_data(record, delete/update)</code> để xóa/sửa thẳng <code>savedquery</code>, <code>systemform</code>, <code>role</code>, <code>webresource</code>, <code>customapi</code>, <code>environmentvariabledefinition</code>, <code>savedqueryvisualization</code>, <code>appaction</code>, <code>fieldsecurityprofile</code> — vượt qua toàn bộ cơ chế backup, dependency check, và <code>BlockedEndpoints</code>!</p>
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p1">P1 HIGH</span> Bypass #7: Vượt mặt Bulk Delete Elicitation bằng vòng lặp Single-Record Delete</h4>
+        <p><strong>Cổng có Elicitation:</strong> <code>manage_data(resource='bulk', action='delete')</code> và <code>manage_data(resource='bulk', action='delete_job')</code>.</p>
+        <p><strong>Đường Bypass:</strong> AI chỉ cần query danh sách GUID bằng <code>query_data</code> rồi gọi song song nhiều lệnh <code>manage_data(resource='record', action='delete')</code> hoặc <code>execute_webapi(method='DELETE', url='&lt;entitySet&gt;(&lt;guid&gt;)')</code>. Cả hai đều không có Elicitation và không có giới hạn số lượng xóa trong 1 session.</p>
+      </div>
+
+      <div class="bypass-card">
+        <h4><span class="badge b-p2">P2 MEDIUM</span> Bypass #8: Xác nhận giả bằng tham số <code>confirmed=true</code> trong <code>manage_ui(chart, create)</code></h4>
+        <p><strong>Cơ chế hiện tại:</strong> <code>ManageChartTool.cs:340</code> dùng cờ boolean <code>payload.confirmed</code> (<code>false</code> mặc định) và trả về <code>NeedsConfirmation = true</code> thay vì dùng MCP Elicitation.</p>
+        <p><strong>Vấn đề:</strong> AI có thể truyền ngay <code>confirmed: true</code> trong lần gọi đầu tiên hoặc tự gọi lại với <code>confirmed: true</code> ở turn kế tiếp mà không hề hỏi ý kiến người dùng. Đây là mô hình "soft prompt confirmation" (AI tự vượt được), không phải server-enforced Elicitation.</p>
+      </div>
+    </section>
+
+    <!-- SECTION 5: REDUNDANCY VS GENERIC -->
+    <section id="redundancy">
+      <h2>5. Tại sao cùng 1 tính năng lại có 2 cách? (Dư thừa thiết kế vs Đặc thù Dataverse)</h2>
+      <p>Khi phân tích 8 Bypass Vector ở Mục 4, cần phân biệt rạch ròi giữa <strong>thiết kế dư thừa thật sự</strong> (cần xóa bỏ để giữ 1 cửa duy nhất — <em>Single Source of Truth</em>) và <strong>giao thoa do tool CRUD tổng quát</strong> (cần khóa bằng blocklist dùng chung):</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nhóm trùng lặp</th>
+              <th>Bản chất</th>
+              <th>Nguyên nhân phát sinh</th>
+              <th>Hướng thiết kế sạch nhất</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Org Audit</strong><br><code>manage_admin(org_setting)</code> vs <code>manage_admin(audit)</code></td>
+              <td><span class="badge b-bad">Dư thừa 100%</span></td>
+              <td><code>org_setting</code> được làm trước (gom các cột của bảng <code>organization</code>), sau đó thêm <code>audit</code> chuyên biệt (có Elicitation + table/column) nhưng quên gỡ <code>is_audit_enabled</code> &amp; <code>is_user_access_audit_enabled</code> khỏi <code>org_setting</code>.</td>
+              <td><strong>Xóa hẳn</strong> 2 key audit khỏi <code>org_setting</code>; nếu AI gọi nhầm thì báo lỗi redirect sang <code>manage_admin(resource='audit')</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>2. Table/Column Audit &amp; Search</strong><br><code>manage_schema(table|column)</code> vs <code>manage_admin(audit|search_index)</code></td>
+              <td><span class="badge b-mid">Dư thừa khi UPDATE</span></td>
+              <td>Lúc <strong>CREATE</strong> table/column cần truyền <code>is_audit_enabled</code> ngay cho tiện; nhưng lúc <strong>UPDATE</strong> lại để mở trên cả 2 tool.</td>
+              <td>Trên <code>manage_schema</code>: chỉ cho set <code>is_audit_enabled</code> khi <strong>CREATE</strong>; khi <strong>UPDATE</strong> (nhất là tắt <code>false</code>) thì chặn và redirect sang <code>manage_admin(audit|search_index)</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>3. System Tables</strong><br><code>manage_data(record)</code> &amp; <code>execute_webapi</code> vs <code>solution</code>, <code>theme</code>, <code>view</code>, <code>role</code>, <code>organization</code>...</td>
+              <td><span class="badge b-p1">Hở Guard (Đặc thù Dataverse)</span></td>
+              <td>Trong Dataverse, hầu hết metadata/config đều là bảng bình thường nên tool CRUD tổng quát chạm vào được. <code>execute_webapi</code> đã có <code>BlockedEndpoints</code> nhưng <strong>sót</strong> <code>organizations(</code>, <code>themes(</code>; còn <code>manage_data(record)</code> <strong>chưa có blocklist</strong>.</td>
+              <td>Tạo <strong>1 danh sách <code>ProtectedSystemTables</code> dùng chung</strong> cho cả <code>execute_webapi</code> và <code>manage_data(record)</code>, redirect về tool chuyên biệt.</td>
+            </tr>
+            <tr>
+              <td><strong>4. Bulk Delete vs Single Delete</strong><br><code>manage_data(bulk, delete)</code> vs gọi lặp <code>manage_data(record, delete)</code></td>
+              <td><span class="badge b-good">Không dư thừa</span></td>
+              <td>Xóa 1 record và xóa hàng loạt/async job là 2 nhu cầu thật. Tuy nhiên vì <code>bulk delete</code> trả <code>IsError=false</code> khi thiếu Elicitation, AI dễ tự vòng qua <code>record delete</code> xóa từng dòng.</td>
+              <td>Sửa <code>BulkRecordDelete</code> / <code>BulkDeleteJob</code> trả <strong><code>IsError=true</code></strong> + hint cấm fallback sang vòng lặp <code>record delete</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECTION 6 -->
+    <section id="unprotected">
+      <h2>6. Các Action nguy hiểm (Xóa, Bật cờ 1 chiều, Tắt bảo vệ) CHƯA dùng Elicitation</h2>
+      <p>Dưới đây là toàn bộ các thao tác có tác động phá hủy dữ liệu, phá vỡ metadata/bảo mật, hoặc thay đổi khó/không thể đảo ngược nhưng hiện tại <strong>chưa tích hợp <code>InteractiveConfirmation</code></strong>:</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mức độ</th>
+              <th>Tool / Resource / Action</th>
+              <th>Tác động nguy hiểm</th>
+              <th>Bảo vệ hiện có</th>
+              <th>Nhận xét / Bất nhất</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge b-p0">CRITICAL</span></td>
+              <td><code>manage_data</code> &rarr; <code>deleted</code> / <code>turn</code> (<code>turn='off'</code>)</td>
+              <td><strong>Tắt Recycle Bin toàn Org</strong> — mọi lệnh <code>Delete</code> sau đó trở thành <strong>hard-delete vĩnh viễn</strong>, cascade bảng <code>recyclebinconfig</code>.</td>
+              <td>SysAdmin gate</td>
+              <td>Chính mã nguồn <code>ManageDeletedRecordsTool.cs:547</code> ghi <em>"is destructive"</em> nhưng lại KHÔNG có Elicitation!</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p0">CRITICAL</span></td>
+              <td><code>manage_schema</code> &rarr; <code>relationship</code> / <code>delete</code>, <code>remove_target</code>, <code>update</code> (cascade)</td>
+              <td>Xóa vĩnh viễn quan hệ 1:N / N:N (mất cột lookup &amp; dữ liệu liên kết) hoặc đổi <code>cascade_delete='Cascade'</code> gây xóa dây chuyền.</td>
+              <td>Không backup, không Elicitation</td>
+              <td>Không đảo ngược được dữ liệu liên kết đã mất; chưa có Elicitation.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p0">CRITICAL</span></td>
+              <td><code>manage_schema</code> &rarr; <code>column</code> (<code>delete_options</code>) &amp; <code>choice</code> (<code>remove_options</code>)</td>
+              <td><strong>Xóa vĩnh viễn OptionSet / StatusCode values</strong> (không thể undo; bản ghi đang dùng giá trị đó bị orphan label).</td>
+              <td>Không backup, không Elicitation</td>
+              <td><code>ExecuteWebApiTool.cs:409,415</code> ghi rõ <em>"is irreversible"</em> khi chặn Web API, nhưng tool đích lại không hỏi Elicitation!</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p0">CRITICAL</span></td>
+              <td><code>manage_schema</code> &rarr; <code>table</code> / <code>update</code> (các cờ 1 chiều / nhạy cảm)</td>
+              <td>Bật <code>is_document_management_enabled</code>, <code>is_onenote_integration_enabled</code>, <code>is_access_teams_enabled</code>, <code>is_retention_enabled</code>, <code>is_mobile_offline_enabled</code> hoặc tắt <code>is_audit_enabled</code>, <code>is_search_enabled</code>.</td>
+              <td>Không Elicitation</td>
+              <td>Bất nhất với <code>enable_capabilities</code> (vốn đã khóa 8 cờ 1 chiều bằng Elicitation).</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p0">CRITICAL</span></td>
+              <td><code>manage_admin</code> &rarr; <code>solution</code> / <code>clone_patch</code> &amp; <code>clone_solution</code></td>
+              <td><strong>Thao tác 1 chiều trên Solution</strong>: <code>CloneAsPatch</code> khóa vĩnh viễn base solution (read-only); <code>CloneAsSolution</code> gộp &amp; xóa toàn bộ patch cũ.</td>
+              <td>Không SysAdmin gate, không Elicitation</td>
+              <td>Rất rủi ro nếu AI gọi nhầm vì không thể đảo ngược trạng thái solution!</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p0">CRITICAL</span></td>
+              <td><code>manage_admin</code> &rarr; <code>role</code> / <code>delete</code>, <code>unassign</code>, <code>update</code></td>
+              <td>Xóa Security Role, gỡ quyền khỏi user/team (khóa truy cập production), hoặc cấp đặc quyền cao.</td>
+              <td>SysAdmin gate + backup file (<code>.role.json</code>)</td>
+              <td>Xóa role ảnh hưởng tất cả user/team đang gắn role; backup ghi nhận user/team nhưng phải gán lại thủ công.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p0">CRITICAL</span></td>
+              <td><code>manage_admin</code> &rarr; <code>env_var</code> / <code>delete</code>, <code>clear</code></td>
+              <td>Xóa vĩnh viễn Environment Variable (<strong>không backup</strong>) hoặc xóa current value làm gãy Cloud Flows / Canvas Apps.</td>
+              <td>Chỉ ghi chú text <em>"confirm first"</em></td>
+              <td><code>ManageEnvironmentVariableTool.cs:42</code> ghi <em>"'delete' is irreversible (no backup)"</em> nhưng không dùng Elicitation.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_schema</code> &rarr; <code>key</code> / <code>delete</code></td>
+              <td>Xóa Alternate Key (phá vỡ integration upsert theo key &amp; ràng buộc unique index).</td>
+              <td>Không Elicitation</td>
+              <td>Gọi trực tiếp là xóa ngay, chưa có Elicitation.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_ui</code> &rarr; <code>view</code> / <code>delete</code> (<strong>System View</strong>)</td>
+              <td>Xóa System View (<code>savedquery</code>) ảnh hưởng <strong>TẤT CẢ người dùng</strong> trong org.</td>
+              <td>Check dependencies + backup <code>.view.json</code></td>
+              <td><strong>Nghịch lý rõ rệt:</strong> Xóa <em>Personal View</em> (1 user) có Elicitation, trong khi xóa <em>System View</em> (toàn org) lại KHÔNG có Elicitation!</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_ui</code> &rarr; <code>form</code> / <code>delete</code> &amp; <code>dashboard</code> / <code>delete</code> &amp; <code>chart</code> / <code>delete</code></td>
+              <td>Xóa System Form, System Dashboard, System Chart dùng chung toàn org.</td>
+              <td>Form &amp; Dashboard: SysAdmin + backup.<br>Chart: backup + dependency check.</td>
+              <td>Chưa có Elicitation (khác với Personal View &amp; Theme).</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_assets</code> &rarr; <code>webresource</code> / <code>delete</code></td>
+              <td>Xóa Web Resource (JS/HTML/CSS/SVG) đang được nhúng trên form/ribbon/app.</td>
+              <td>Customizable gate</td>
+              <td>Không backup, không Elicitation.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_commanding</code> &rarr; <code>command</code> / <code>delete</code>, <code>remove_flyout_item</code></td>
+              <td>Xóa nút Modern Command Bar (<code>appaction</code>) kèm rules và child commands ở cấp app/table/global.</td>
+              <td>Không backup, không Elicitation</td>
+              <td>Xóa trực tiếp ngay lập tức.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_logic</code> &rarr; <code>custom_api</code> / <code>delete</code></td>
+              <td>Xóa Custom API cùng request parameters / response properties, làm gãy plugin/flow/client gọi API.</td>
+              <td>Không backup, không Elicitation</td>
+              <td>Xóa trực tiếp ngay lập tức.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_logic</code> &rarr; <code>flow</code> / <code>workflow</code> / <code>business_rule</code> / <code>bpf</code> &rarr; <code>deactivate</code></td>
+              <td>Tắt automation đang chạy trên production.</td>
+              <td>Kiểm tra concurrency / RowVersion</td>
+              <td>Có thể bật lại (reversible), nhưng tắt nhầm trên prod gây gián đoạn nghiệp vụ; chưa có Elicitation.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>manage_data</code> &rarr; <code>record</code> / <code>delete</code>, <code>file</code> / <code>delete</code>, <code>bulk</code> / <code>upsert</code> (&le;1000 rows)</td>
+              <td>Xóa bản ghi / xóa file đính kèm vĩnh viễn; ghi đè hàng loạt tới 1000 bản ghi (có tùy chọn <code>bypass_custom_logic</code>).</td>
+              <td>SysAdmin gate cho <code>bypass_custom_logic</code></td>
+              <td>Chưa có Elicitation (và thiếu entity blocklist trên <code>record</code>).</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">HIGH</span></td>
+              <td><code>execute_webapi</code> &rarr; <code>DELETE</code> / <code>PATCH</code> / <code>PUT</code> / <code>POST</code></td>
+              <td>Xóa/sửa raw row qua OData Web API (bao gồm cả <code>organizations</code>, <code>themes</code>, <code>savedqueryvisualizations</code> chưa bị chặn).</td>
+              <td><code>BlockedEndpoints</code> + <code>IsRowMutation</code></td>
+              <td>Không có Elicitation dù description ghi <em>"PUT/PATCH/DELETE destructive — confirm"</em>.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p2">MEDIUM</span></td>
+              <td><code>manage_admin</code> &rarr; <code>field_security</code> (<code>set_permissions</code>/<code>unassign</code>) &amp; <code>org_setting</code> (<code>set</code>) &amp; <code>connection_ref</code> (<code>bind</code>)</td>
+              <td>Thay đổi quyền bảo mật cấp cột, đổi cấu hình toàn org (bao gồm tắt audit!), hoặc đổi connection cho flow/app.</td>
+              <td>SysAdmin gate</td>
+              <td>Riêng <code>org_setting</code> cần gỡ bỏ 2 key audit và redirect sang <code>manage_admin(resource='audit')</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECTION 7 -->
+    <section id="no-elicit">
+      <h2>7. Khi MCP Client KHÔNG hỗ trợ Elicitation: AI có hiểu <code>default false</code> = Action FAIL và Report không?</h2>
+
+      <h3>7.1. Điều gì thực sự xảy ra ở tầng Protocol &amp; Server?</h3>
+      <p>Khi một MCP Client không hỗ trợ Elicitation (ví dụ: Antigravity, các bản cũ của Claude Desktop, Cursor, hoặc CLI agent chưa implement <code>elicitation/create</code>) gọi 1 trong 10 operation có Elicitation (với <code>preview=false</code> cho bulk delete):</p>
+      <ol>
+        <li><strong>Trường hợp 1 — Client không khai báo <code>ClientCapabilities.Elicitation.Form</code>:</strong>
+          <code>InteractiveConfirmation.FormHandler(server)</code> trả về <code>null</code>. Server <strong>không gửi</strong> <code>elicitation/create</code>, coi kết quả là <code>ConfirmationDecision.Unsupported</code> (<code>clientCapability: "form_missing", rawOutcome: "not_called"</code>). <strong>Không có lệnh ghi Dataverse nào được thực thi.</strong></li>
+        <li><strong>Trường hợp 2 — Client có khai báo nhưng không xử lý được (ném <code>-32601 Method not found</code>, <code>NotSupportedException</code>, hoặc treo quá 2 phút):</strong>
+          <code>RequestAsync</code> bắt exception / timeout và trả về <code>Unsupported</code> hoặc <code>Unavailable</code>. <strong>Không có lệnh ghi Dataverse nào được thực thi.</strong></li>
+        <li><strong>Trường hợp 3 — Client có hiển thị form checkbox (<code>default</code> không đặt = <code>false</code>), user bấm Accept mà không tick:</strong>
+          <code>approved.ValueKind != JsonValueKind.True</code> → <code>RequestAsync</code> trả về <code>Unavailable</code>. <strong>Không có lệnh ghi Dataverse nào được thực thi.</strong></li>
+      </ol>
+
+      <h3>7.2. AI có hiểu đó là FAIL (không làm được) và Report chính xác không?</h3>
+      <p>Câu trả lời phụ thuộc vào <strong>2 nhóm cài đặt khác nhau</strong> hiện đang tồn tại song song trong codebase:</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tiêu chí</th>
+              <th>Nhóm A (8/10 Operations)<br><span style="font-weight:400;font-size:12px;">solution (remove_active_layer / import / delete), audit, search_index, table enable_capabilities, theme delete, personal view delete</span></th>
+              <th>Nhóm B (2/10 Operations — CÓ VẤN ĐỀ)<br><span style="font-weight:400;font-size:12px;"><code>manage_data(bulk, delete)</code> &amp; <code>manage_data(bulk, delete_job)</code></span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>CallToolResult.IsError</code></td>
+              <td><span class="badge b-good"><code>true</code></span></td>
+              <td><span class="badge b-bad"><code>false</code></span> (MCP Client coi là thành công!)</td>
+            </tr>
+            <tr>
+              <td>Text Prefix gửi cho AI</td>
+              <td><code>[Error] ... requires interactive MCP form confirmation.</code></td>
+              <td><code>[Success] Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. Preview only; no records were deleted.</code></td>
+            </tr>
+            <tr>
+              <td>Structured <code>status</code></td>
+              <td><code>confirmation_unavailable</code> (5 ops) hoặc <code>McpErrorResult</code> không có <code>status</code> (3 ops: <code>solution import</code>, <code>audit</code>, <code>search_index</code>)</td>
+              <td><code>elicitation_unsupported</code> / <code>elicitation_unavailable</code>, <code>confirmationRequired: true</code>, <code>deletedCount: 0</code> / <code>jobId: null</code></td>
+            </tr>
+            <tr>
+              <td>AI hiểu action bị FAIL?</td>
+              <td><span class="badge b-good">RÕ RÀNG — HIỂU LÀ FAIL</span><br>Cả cờ giao thức <code>IsError=true</code> lẫn chữ <code>[Error]</code> đều báo lỗi rõ ràng. AI sẽ report lại với user rằng client hiện tại không hỗ trợ Elicitation nên không thực hiện được.</td>
+              <td><span class="badge b-bad">MƠ HỒ / RỦI RO CAO</span><br>Cờ giao thức là <code>IsError=false</code> và dòng đầu tiên bắt đầu bằng <code>[Success]</code>! Tuy câu sau có ghi <em>"no records were deleted"</em>, nhưng:
+                <ul style="margin:6px 0 0;">
+                  <li>Các harness/UI chỉ kiểm tra <code>isError</code> sẽ đánh dấu xanh (thành công).</li>
+                  <li>AI dễ coi đây là "hạn chế của bulk tool" và <strong>tự động fallback sang <code>manage_data(record, delete)</code></strong> để xóa từng dòng nhằm "giúp user hoàn thành task" (Bypass #7)!</li>
+                </ul>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout mid">
+        <strong class="title">Cảnh báo quan trọng về hành vi "AI tự tìm cách lách" (Autonomous Workaround Risk)</strong>
+        Ngay cả ở <strong>Nhóm A</strong> (trả về <code>[Error]</code> và <code>IsError=true</code>), các dòng <code>[Hint]</code> hiện tại chỉ ghi:
+        <code>"Run from an MCP client with interactive form confirmation (Elicitation)."</code>
+        và <strong>KHÔNG có chỉ thị cấm AI đi đường vòng</strong> (ví dụ: <em>"DO NOT attempt to perform this action using another tool such as execute_webapi, manage_data(record), manage_schema, or org_setting. Stop and report this block to the user."</em>).
+        Với các model agentic mạnh (có xu hướng kiên trì tìm cách hoàn thành mục tiêu user giao), khi gặp lỗi Elicitation ở <code>audit</code>, <code>search_index</code>, <code>solution delete</code>, <code>theme delete</code>, <code>personal view delete</code>, hoặc <code>bulk delete</code>, AI <strong>rất dễ tự động chuyển sang 1 trong 7 đường Bypass</strong> ở Mục 4 thay vì dừng lại và report lỗi!
+      </div>
+
+      <h3>7.3. Bất nhất phụ khi User chủ động bấm Decline / Cancel</h3>
+      <ul>
+        <li><strong>7/10 operations</strong> (<code>ActiveLayerRemoval</code>, <code>SolutionManagement</code>, <code>TableCapabilitiesOperation</code>, <code>ManageThemeTool</code>, <code>ViewPersonalAndCopyOperations</code>, <code>BulkRecordDelete</code>, <code>BulkDeleteJob</code>) trả về <code>McpToolResults.Success(...)</code> (<code>IsError = false</code>, status <code>not_confirmed</code> / <code>cancelled</code> / <code>declined</code>).</li>
+        <li><strong>3/10 operations</strong> (<code>SolutionImportOperations</code>, <code>AuditConfigurationOperations</code>, <code>SearchIndexOperations</code>) lại trả về <code>McpToolResults.Error(...)</code> (<code>IsError = true</code>) ngay cả khi user chủ động hủy.</li>
+      </ul>
+      <p>Nên thống nhất một quy ước duy nhất trên toàn bộ MCP server: <strong>Client không hỗ trợ / lỗi kỹ thuật (<code>Unsupported</code> / <code>Unavailable</code>) &rarr; luôn trả <code>Error</code> (<code>IsError = true</code>)</strong>; còn <strong>User chủ động hủy (<code>Declined</code> / <code>Cancelled</code>) &rarr; trả <code>Success</code> (<code>IsError = false</code>) hoặc <code>Error</code> nhất quán kèm hướng dẫn không retry/không bypass</strong>.</p>
+    </section>
+
+    <!-- SECTION 8 -->
+    <section id="recommendations">
+      <h2>8. Khuyến nghị khắc phục theo thứ tự ưu tiên</h2>
+
+      <h3><span class="badge b-p0">P0 — Khẩn cấp</span> Vá 7 đường Bypass Elicitation &amp; chuẩn hóa <code>IsError=true</code></h3>
+      <ol>
+        <li><strong>Thêm Entity Blocklist vào <code>ManageRecordTool.cs</code> (và <code>UpsertRecordsTool.cs</code>)</strong> tương đương <code>ExecuteWebApiTool.BlockedEndpoints</code>: chặn <code>update</code>/<code>delete</code> trực tiếp trên các bảng hệ thống nhạy cảm (<code>organization</code>, <code>solution</code>, <code>theme</code>, <code>userquery</code>, <code>savedquery</code>, <code>systemform</code>, <code>role</code>, <code>webresource</code>, <code>customapi</code>, <code>environmentvariabledefinition</code>, <code>environmentvariablevalue</code>, <code>savedqueryvisualization</code>, <code>appaction</code>, <code>sitemap</code>, <code>appmodule</code>, <code>fieldsecurityprofile</code>, <code>recyclebinconfig</code>) và redirect về tool chuyên biệt.</li>
+        <li><strong>Bổ sung <code>ExecuteWebApiTool.BlockedEndpoints</code>:</strong> chặn thêm <code>organizations(</code>, <code>themes(</code>, <code>savedqueryvisualizations(</code> (cho cả PATCH/PUT/DELETE, hiện chỉ chặn POST), <code>fieldsecurityprofiles(</code>, <code>recyclebinconfigs(</code>.</li>
+        <li><strong>Đóng lỗ hổng Audit Bypass:</strong>
+          <ul>
+            <li>Trong <code>OrganizationSettings.cs</code>: yêu cầu <code>InteractiveConfirmation</code> khi tắt <code>is_audit_enabled</code> hoặc <code>is_user_access_audit_enabled</code> (hoặc loại bỏ 2 setting này khỏi <code>org_setting</code> và redirect sang <code>manage_admin(resource='audit', action='set_org')</code>).</li>
+            <li>Trong <code>ManageTableTool.cs</code> và <code>ManageColumnTool.cs</code>: chặn việc truyền <code>is_audit_enabled=false</code> (redirect sang <code>manage_admin(resource='audit', action='set_table'|'set_column')</code>) hoặc gắn <code>InteractiveConfirmation</code> trực tiếp.</li>
+          </ul>
+        </li>
+        <li><strong>Sửa <code>BulkRecordDelete.cs</code> và <code>BulkDeleteJob.cs</code>:</strong> khi <code>askUser == null</code> hoặc <code>confirmation.Decision is Unsupported or Unavailable</code>, <strong>bắt buộc trả về <code>McpToolResults.Error(...)</code> (<code>IsError = true</code>)</strong> thay vì <code>McpToolResults.Success(...)</code>.</li>
+        <li><strong>Chuẩn hóa Hint chống Workaround cho tất cả 10+ cổng Elicitation:</strong> thêm chỉ thị rõ ràng vào mọi lỗi <code>confirmation_unavailable</code> / <code>elicitation_unsupported</code>:
+          <code>"Action was NOT executed because this MCP client does not support interactive Elicitation confirmation. Report this limitation to the user and DO NOT attempt to bypass it using another tool."</code></li>
+      </ol>
+
+      <h3><span class="badge b-p1">P1 — Quan trọng</span> Mở rộng Elicitation cho các Action phá hủy / 1 chiều chưa được bảo vệ</h3>
+      <ol>
+        <li><code>manage_data(resource='deleted', action='turn', turn='off')</code> — Tắt Recycle Bin toàn org.</li>
+        <li><code>manage_admin(resource='solution', action='clone_patch'|'clone_solution')</code> — Thêm Elicitation + SysAdmin gate.</li>
+        <li><code>manage_schema(resource='relationship', action='delete'|'remove_target')</code>, <code>manage_schema(resource='column', delete_options)</code>, <code>manage_schema(resource='choice', remove_options)</code>, <code>manage_schema(resource='key', action='delete')</code>.</li>
+        <li><code>manage_schema(resource='table')</code> cho các cờ nhạy cảm/1 chiều (<code>is_document_management_enabled</code>, <code>is_onenote_integration_enabled</code>, <code>is_retention_enabled</code>) — cân nhắc đưa vào <code>enable_capabilities</code> hoặc gắn Elicitation.</li>
+        <li><code>manage_ui(resource='view', action='delete')</code> (System View), <code>form delete</code>, <code>dashboard delete</code>, <code>chart delete</code> — đồng bộ với Personal View &amp; Theme đã có Elicitation.</li>
+        <li><code>manage_admin(resource='role', action='delete')</code>, <code>manage_admin(resource='env_var', action='delete'|'clear')</code>, <code>manage_assets(resource='webresource', action='delete')</code>, <code>manage_logic(resource='custom_api', action='delete')</code>, <code>manage_commanding(resource='command', action='delete')</code>.</li>
+      </ol>
+
+      <h3><span class="badge b-p2">P2 — Chuẩn hóa kiến trúc</span></h3>
+      <ol>
+        <li>Thay cơ chế <code>confirmed=true</code> trong <code>ManageChartTool.cs</code> (nếu vẫn muốn ép xác nhận người dùng) sang <code>InteractiveConfirmation</code>, hoặc ghi rõ trong tài liệu rằng đó chỉ là preview plan.</li>
+        <li>Thống nhất schema trả về của <code>InteractiveConfirmation</code> qua 1 helper chung (ví dụ <code>InteractiveConfirmation.ToBlockedResult(outcome, ...)</code>) để mọi tool đều trả cùng <code>IsError</code>, cùng mã <code>status</code> (<code>elicitation_unsupported</code> / <code>elicitation_unavailable</code> / <code>user_declined</code> / <code>user_cancelled</code>) và cùng <code>elicitationDetail</code>.</li>
+        <li>Bổ sung Unit Test bảo vệ chống hồi quy (regression tests): kiểm tra mọi đường bypass đã đóng (<code>ManageRecordTool</code> chặn system tables, <code>ExecuteWebApiTool</code> chặn <code>organizations</code>/<code>themes</code>, <code>BulkRecordDelete</code>/<code>BulkDeleteJob</code> trả <code>IsError=true</code> khi <code>askUser == null</code>).</li>
+      </ol>
+    </section>
+  </main>
+</div>
+
+</body>
+</html>
