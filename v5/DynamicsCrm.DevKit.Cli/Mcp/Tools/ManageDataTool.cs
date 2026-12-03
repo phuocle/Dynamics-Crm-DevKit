@@ -5,6 +5,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
 using System.ComponentModel;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,7 +26,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] BulkKeys =
         [
-            "records_json", "max_parallelism", "bypass_custom_logic", "key_fields"
+            "records_json", "records_file_path", "max_parallelism", "bypass_custom_logic", "key_fields"
         ];
 
         private static readonly string[] BulkDeleteKeys = ["record_ids", "importsequencenumber", "preview", "batch_size", "max_parallelism", "bypass_custom_logic"];
@@ -78,7 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Record GUID for record and file actions or deleted detail. For bulk delete_job_status, supply the job GUID here.")]
             string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Options for the selected resource and action. Pass a field object in fields_json or an array of rows in records_json. Serialized JSON remains accepted. For record sharing, provide either user_id or team_id. See docs://data_operations_guide.")] JsonObject? payload = null,
+            [Description("Options for the selected resource and action. Pass a field object in fields_json. For bulk upsert, choose inline rows in records_json or a local JSON or CSV file in records_file_path. For record sharing, provide either user_id or team_id. See docs://data_operations_guide.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -151,6 +152,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "demo" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "generate")
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'demo'.", "Valid action: 'generate' (or omit action)."));
 
+            string? recordsFilePath = null;
+            if (p.HasKey("records_file_path"))
+            {
+                if (p.HasKey("records_json"))
+                    return Task.FromResult(Error("Provide either payload.records_json or payload.records_file_path for bulk upsert."));
+
+                recordsFilePath = p.GetJsonElement("records_file_path") is { ValueKind: JsonValueKind.String } filePath
+                    ? filePath.GetString()?.Trim()
+                    : null;
+                if (recordsFilePath == null || !(recordsFilePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+                                                recordsFilePath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)))
+                    return Task.FromResult(Error("payload.records_file_path must be a local .json or .csv file path."));
+            }
+
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {
                 try
@@ -193,7 +208,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         "bulk" => await new UpsertRecordsTool(conn.Client, conn.Options, conn.Context).upsert_records(
                             entity_name ?? "",
-                            p.GetJsonString("records_json"),
+                            recordsFilePath ?? p.GetJsonString("records_json"),
                             p.GetInt("max_parallelism", 0),
                             p.GetBool("bypass_custom_logic", false),
                             p.GetJsonString("key_fields")).ConfigureAwait(false),

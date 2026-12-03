@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Single-record CRUD, associations, solution membership, and sharing → manage_data(resource='record', ...). Bulk upsert → manage_data(resource='bulk', entity_name=..., payload={records_json, max_parallelism, bypass_custom_logic, key_fields}). Files/images → manage_data(resource='file', ...). Deleted records → manage_data(resource='deleted', ...). Demo data → manage_data(resource='demo', ...). Read-only queries → query_data(mode='fetchxml'|'sql'|'search'|'search_status', ...).
+> **Consolidated MCP Routing:** Single-record CRUD, associations, solution membership, and sharing → manage_data(resource='record', ...). Bulk upsert → manage_data(resource='bulk', entity_name=..., payload={records_json or records_file_path, max_parallelism, bypass_custom_logic, key_fields}). Files/images → manage_data(resource='file', ...). Deleted records → manage_data(resource='deleted', ...). Demo data → manage_data(resource='demo', ...). Read-only queries → query_data(mode='fetchxml'|'sql'|'search'|'search_status', ...).
 
 
 # Data Operations Guide
@@ -40,11 +40,11 @@ Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to co
 `poaRows` is the sum of four disjoint counts: `directOnlyRows`, `inheritedOnlyRows`, `bothRows`, and `noRightsRows`. A single activity can have several POA rows. The report uses aggregate counts and falls back to paged reads if the aggregate limit is reached. `max_records` applies to other diagnostics resources and does not cap this report.
 
 ## manage_data(resource='bulk') -- Batch create and upsert
-- Input is an inline JSON array, a `.json` file, or a `.csv` file (max 5000 records). A batch can partially succeed; successful records are not rolled back.
+- Provide inline rows as a JSON array in `payload.records_json` or the path to a local `.json` or `.csv` file in `payload.records_file_path`. Use one field per request. A batch accepts up to 5000 records and can partially succeed.
 - Per-record execution mode:
   - Without primary key (`<entity>id`) and without `key_fields`: runs `CreateRequest` (Dataverse generates the GUID and stamps the shared `importSequenceNumber`).
   - With primary key (`<entity>id` as a GUID string): runs `UpsertRequest` with `Entity(logicalName, id)` to create with that exact GUID or update if the record already exists. Duplicate primary keys in one batch are rejected per item.
-  - With `key_fields` (comma-separated field names or JSON array of strings): runs `UpsertRequest` using `KeyAttributeCollection`. Each record must include all specified alternate key fields.
+  - With `key_fields` as an array of column logical names, the tool runs `UpsertRequest` using `KeyAttributeCollection`. Each record must include all specified alternate key fields.
 - Supply `statecode` and `statuscode` as integers or labels from the destination table (in JSON or CSV). For example, `{"accountid":"b2235a9f-2f65-49b2-9f84-548344f98c6a","name":"Contoso","statecode":"Inactive"}` upserts the account with its GUID and applies the Inactive state in step 2. The tool uses the state's default status reason when only a state is supplied; if only an inactive status reason is supplied, the tool uses its associated state.
 - Records that require a non-active state or status change are updated in a follow-up parallel `ExecuteMultiple` `UpdateRequest` batch using the same `max_parallelism` and `bypass_custom_logic`. Check `items[].stateUpdate.status`, `items[].stateUpdate.error`, and top-level `stateUpdated` for the outcome. If step 2 fails, the step 1 record stays committed and the batch reports `partial`.
 - Activity party fields use arrays of `{ "id": "<guid>", "type": "<entity>" }`; a single object is wrapped automatically. Do not supply `participationtypemask`.

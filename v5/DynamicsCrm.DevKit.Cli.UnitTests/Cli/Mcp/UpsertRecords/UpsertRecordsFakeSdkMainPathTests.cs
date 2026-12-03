@@ -8,11 +8,14 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
+using FakeItEasy;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
@@ -843,6 +846,48 @@ public sealed class UpsertRecordsFakeSdkMainPathTests
     // ──────────────────────────────────────────────
     // CSV end-to-end
     // ──────────────────────────────────────────────
+
+    [TestMethod]
+    [DataRow("records_file_path", ".json", """[{"name":"Contoso"}]""", "json-file")]
+    [DataRow("records_file_path", ".csv", "Name\nContoso", "csv")]
+    [DataRow("records_json", ".json", """[{"name":"Contoso"}]""", "json-file")]
+    public async Task ManageData_Upsert_AcceptsNewAndLegacyFileInputs(string key, string extension, string contents, string format)
+    {
+        var entity = UniqueEntity();
+        var path = Path.Combine(Path.GetTempPath(), $"devkit-upsert-{Guid.NewGuid():N}{extension}");
+        using var bundle = new ConnectionBundle("default", _fake.Client, false);
+        var resolver = A.Fake<IMcpConnectionResolver>();
+        A.CallTo(() => resolver.StartupEnvId).Returns(bundle.EnvId);
+        A.CallTo(() => resolver.ResolveAsync(null!, A<CancellationToken>._)).Returns(Task.FromResult(bundle));
+        var tool = new ManageDataTool(resolver);
+
+        try
+        {
+            await File.WriteAllTextAsync(path, contents);
+            var result = await tool.InvokeAsync(resource: "bulk", action: "upsert", entity_name: entity,
+                payload: new JsonObject { [key] = path, ["max_parallelism"] = 1 });
+
+            Assert.IsFalse(result.IsError == true, result.GetText());
+            Assert.AreEqual(format, Structured(result).GetProperty("inputFormat").GetString());
+            Assert.AreEqual("Contoso", _capturedCreates.Single().Target.GetAttributeValue<string>("name"));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
+    [DataRow("""{"records_file_path":"rows.json","records_json":[]}""", "Provide either payload.records_json or payload.records_file_path")]
+    [DataRow("""{"records_file_path":[]}""", "must be a local .json or .csv file path")]
+    [DataRow("""{"records_file_path":"rows.txt"}""", "must be a local .json or .csv file path")]
+    public async Task ManageData_Upsert_RejectsConflictingOrInvalidFileInput(string payload, string error)
+    {
+        var resolver = A.Fake<IMcpConnectionResolver>();
+        var result = await new ManageDataTool(resolver).InvokeAsync(resource: "bulk", action: "upsert",
+            entity_name: "account", payload: JsonNode.Parse(payload)!.AsObject());
+
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), error);
+        A.CallTo(() => resolver.BeginInvocation()).MustNotHaveHappened();
+    }
 
     [TestMethod]
     public async Task Upsert_FromCsv_TypedColumns_LookupByName_AndWarnings()

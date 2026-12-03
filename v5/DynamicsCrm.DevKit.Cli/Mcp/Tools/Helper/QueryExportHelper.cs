@@ -272,7 +272,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal static string BuildImportHint(string? entityName, string exportPath)
         {
             var entity = string.IsNullOrWhiteSpace(entityName) ? "<entity_logical_name>" : entityName;
-            return $"To import into a target environment, call manage_data(resource='bulk', action='upsert', entity_name='{entity}', payload={{records_json:'{exportPath}'}}).";
+            return $"To import into a target environment, call manage_data(resource='bulk', action='upsert', entity_name='{entity}', payload={{records_file_path:'{exportPath}'}}).";
         }
 
         private static List<Dictionary<string, string>> StripIdFromStringRows(List<Dictionary<string, string>> rows, string? entity)

@@ -23,6 +23,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public class ExecuteWebApiTool : McpToolBase
     {
+        internal const string BodyDescription = "Dataverse row fields as a JSON object for POST, PUT, or PATCH. Use the logical column names for the target table.";
+
         private readonly IWebApiExecutor _webApi;
         private readonly IMcpConnectionInfo _connectionInfo;
         private readonly McpDryRunOptions _options;
@@ -67,7 +69,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("GET, POST, PUT, PATCH, or DELETE. Default GET.")] string? method = "GET",
             [Description("Relative path, e.g. 'accounts', 'contacts(guid)', '$metadata'. Writes require a Dataverse entity set or a single row. SDK adds base URL. Required.")] string? url = null,
-            [Description("JSON body for POST/PUT/PATCH: accepts a JSON object/array directly or a JSON string. Default empty (no body).")] JsonNode? body = null,
+            [Description(BodyDescription)] JsonNode? body = null,
             [Description("Extra HTTP headers: accepts a JSON object directly (e.g. {\"Prefer\":\"return=representation\"}) or a JSON string. Default empty.")] JsonNode? headers = null,
             [Description("Include response headers in text output. Default false.")] bool? include_headers = null,
             [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200.")] int? max_response_lines = null,

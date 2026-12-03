@@ -99,6 +99,29 @@ public sealed class McpInputSchemaEnricherTests
             Assert.IsFalse(payload.ContainsKey("job_id"));
             Assert.IsFalse(payload.ContainsKey("record_id"));
             Assert.IsTrue(payload["preview"]!["default"]!.GetValue<bool>());
+            Assert.AreEqual("array", payload["records_json"]!["type"]!.GetValue<string>());
+            Assert.AreEqual("object", payload["records_json"]!["items"]!["type"]!.GetValue<string>());
+            Assert.AreEqual("string", payload["records_file_path"]!["type"]!.GetValue<string>());
+            Assert.AreEqual("array", payload["key_fields"]!["type"]!.GetValue<string>());
+            Assert.AreEqual("string", payload["key_fields"]!["items"]!["type"]!.GetValue<string>());
+
+            var body = ParseSchema(response.Tools.Single(tool => tool.Name == "execute_webapi"))["properties"]!["body"]!.AsObject();
+            Assert.AreEqual("object", body["type"]!.GetValue<string>());
+            Assert.IsFalse(body.ContainsKey("items"));
+            Assert.IsFalse(body.ContainsKey("oneOf"));
+            Assert.IsFalse(body.ContainsKey("anyOf"));
+            Assert.IsFalse(body.ContainsKey("required"));
+            Assert.IsTrue(body["additionalProperties"]!.GetValue<bool>());
+            Assert.IsFalse(body["properties"]!.AsObject().ContainsKey("reason"));
+
+            var logic = ParseSchema(response.Tools.Single(tool => tool.Name == "manage_logic"))["properties"]!["payload"]!["properties"]!.AsObject();
+            Assert.AreEqual("object", logic["definition_json"]!["type"]!.GetValue<string>());
+            Assert.AreEqual("object", logic["arguments_json"]!["type"]!.GetValue<string>());
+            foreach (var field in new[] { "request_parameters", "response_properties" })
+            {
+                Assert.AreEqual("array", logic[field]!["type"]!.GetValue<string>());
+                Assert.AreEqual("object", logic[field]!["items"]!["type"]!.GetValue<string>());
+            }
 
             var path = Path.Combine(TestContext.ResultsDirectory!, "mcp-tools-list.json");
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
@@ -118,6 +141,7 @@ public sealed class McpInputSchemaEnricherTests
 
     private static void AssertPopulatedObjects(JsonObject schema, string path)
     {
+        Assert.IsTrue(schema.Count > 0, $"{path} has an empty schema.");
         var type = schema["type"];
         if (type is JsonValue value && value.GetValue<string>() == "object" ||
             type is JsonArray types && types.Any(item => item!.GetValue<string>() == "object"))
@@ -239,31 +263,27 @@ public sealed class McpInputSchemaEnricherTests
     }
 
     [TestMethod]
-    public void Enrich_ExecuteWebApi_BodyAndHeadersAcceptObjectsOrStrings()
+    public void Enrich_ExecuteWebApi_HeadersAcceptObjectsOrStrings()
     {
         var tools = BuildEnrichedTools();
         var props = ParseSchema(tools["execute_webapi"])["properties"]!.AsObject();
-
-        CollectionAssert.AreEquivalent(
-            new[] { "object", "array", "string" },
-            GetStringArray(props["body"]!.AsObject(), "type"));
-        Assert.IsNull(props["body"]!["items"]!["type"], "Request arrays can contain any JSON value.");
 
         CollectionAssert.AreEquivalent(
             new[] { "object", "string" },
             GetStringArray(props["headers"]!.AsObject(), "type"));
     }
 
-    [DataRow("manage_data", "fields_json", "object", """{"name":"Contoso"}""")]
-    [DataRow("manage_data", "records_json", "array", """[{"name":"Contoso"}]""")]
-    [DataRow("manage_logic", "definition_json", "object", """{"displayName":"Contoso","formula":"{result:1}"}""")]
-    [DataRow("manage_logic", "arguments_json", "object", """{"count":1}""")]
-    [DataRow("manage_ui", "cell_updates_json", "array", """[{"cell_name":"name","set_attributes":{"width":"125"}}]""")]
+    [DataRow("fields_json", """{"name":"Contoso"}""")]
+    [DataRow("records_json", """[{"name":"Contoso"}]""")]
+    [DataRow("key_fields", """["accountnumber"]""")]
+    [DataRow("definition_json", """{"displayName":"Contoso","formula":"{result:1}"}""")]
+    [DataRow("arguments_json", """{"count":1}""")]
+    [DataRow("request_parameters", """[{"name":"count","type":"Integer"}]""")]
+    [DataRow("response_properties", """[{"name":"result","type":"Boolean"}]""")]
+    [DataRow("cell_updates_json", """[{"cell_name":"name","set_attributes":{"width":"125"}}]""")]
     [TestMethod]
-    public void PayloadJson_NativeAndSerializedInputsUseTheSameParser(string toolName, string key, string type, string json)
+    public void PayloadJson_NativeAndSerializedInputsUseTheSameParser(string key, string json)
     {
-        var props = ParseSchema(BuildEnrichedTools()[toolName])["properties"]!["payload"]!["properties"]!.AsObject();
-        CollectionAssert.AreEquivalent(new[] { type, "string" }, GetStringArray(props[key]!.AsObject(), "type"));
         Assert.AreEqual(json, McpPayload.From(new JsonObject { [key] = JsonNode.Parse(json) }).GetJsonString(key));
         Assert.AreEqual(json, McpPayload.From(new JsonObject { [key] = JsonValue.Create(json) }).GetJsonString(key));
     }

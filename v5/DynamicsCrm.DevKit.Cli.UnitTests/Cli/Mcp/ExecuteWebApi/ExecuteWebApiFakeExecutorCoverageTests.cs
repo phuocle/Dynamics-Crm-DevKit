@@ -15,6 +15,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 
@@ -100,6 +103,28 @@ public sealed class ExecuteWebApiFakeExecutorCoverageTests
         Assert.IsFalse(result.IsError == true, result.GetText());
         var json = Structured(result);
         Assert.AreEqual("POST", json.GetProperty("method").GetString());
+    }
+
+    [TestMethod]
+    [DataRow("""{"name":"A"}""", false)]
+    [DataRow("""[{"name":"A"}]""", false)]
+    [DataRow("""{"name":"A"}""", true)]
+    [DataRow("""[{"name":"A"}]""", true)]
+    public async Task Post_McpEntry_ForwardsNativeAndSerializedBody(string expectedBody, bool serialized)
+    {
+        using var bundle = new ConnectionBundle("default", null!, false, null!, _orgService, null!, _connectionInfo, _webApi, null!);
+        var resolver = A.Fake<IMcpConnectionResolver>();
+        A.CallTo(() => resolver.StartupEnvId).Returns(bundle.EnvId);
+        A.CallTo(() => resolver.ResolveAsync(null!, A<CancellationToken>._)).Returns(Task.FromResult(bundle));
+        var tool = new ExecuteWebApiTool(_webApi, bundle.Options, bundle.Context, _connectionInfo, resolver);
+        var body = serialized ? JsonValue.Create(expectedBody) : JsonNode.Parse(expectedBody);
+
+        var result = await tool.InvokeAsync("POST", "accounts", body: body);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        A.CallTo(() => _webApi.ExecuteWebRequest(HttpMethod.Post, "accounts", expectedBody,
+            A<Dictionary<string, List<string>>>._, A<string>._, A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
     }
 
     [TestMethod]

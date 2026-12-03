@@ -104,7 +104,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ["is_optional"] = Bool("Whether a request parameter is optional."),
                 ["description"] = Str("Description."),
                 ["action"] = Str("Change to make to an existing item.")
-            }), acceptString: true);
+            }));
 
         private static JsonObject FunctionParameters(string desc) =>
             ArrayOf(desc, ObjectWith("Function parameter.", new JsonObject
@@ -191,7 +191,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_images"] = Bool("plugins. Include step images.", true),
                     ["include_config"] = Bool("plugins. Include step configuration.", false),
                     ["download"] = Bool("plugins. Download an assembly or package.", false),
-                    ["assembly_id"] = Str("plugins. Assembly GUID."),
+                    ["assembly_id"] = Str("plugins. Legacy assembly GUID selector. Prefer top-level id for assembly downloads."),
                     ["package_id"] = Str("plugins. Package GUID."),
                     ["package_name"] = Str("plugins. Package name."),
                     ["trigger_field"] = Str("workflows. Filter by the triggering column logical name."),
@@ -260,7 +260,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["ownership_type"] = Str("table. Record ownership model."),
                     ["table_type"] = Str("table. Dataverse table type."),
                     ["schema_name"] = Str("Table, column, or key schema name."),
-                    ["logical_name"] = Str("Table, column, or key logical name. Prefer top-level name when selecting the target."),
+                    ["logical_name"] = Str("Legacy logical name for a table, column, or key. Use top-level name."),
                     ["icon_vector_name"] = Str("table. SVG web resource name."),
                     ["is_quick_create_enabled"] = Bool("table. Enable Quick Create."),
                     ["is_audit_enabled"] = Bool("table or column. Enable auditing."),
@@ -309,7 +309,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_alternate_key"] = Bool("column. Create an alternate key for this column."),
                     ["formula_expression"] = Str("column. Power Fx formula expression."),
                     ["raw_formula_definition"] = Str("column. Raw formula definition."),
-                    ["relationship_name"] = Str("relationship. Schema name. Prefer top-level name when selecting the target."),
+                    ["relationship_name"] = Str("relationship. Legacy schema name selector. Use top-level name."),
                     ["referenced_entity"] = Str("relationship. Referenced table."),
                     ["referencing_entity"] = Str("relationship. Referencing table."),
                     ["entity1"] = Str("relationship create_nn. First participating table."),
@@ -328,7 +328,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["menu_order"] = Int("relationship. Associated menu order.", 10000),
                     ["lookup_display_name"] = Str("relationship. Display label for the generated lookup."),
                     ["is_hierarchical"] = Bool("relationship. Enable hierarchy.", false),
-                    ["optionset_name"] = Str("choice. Global choice unique name. Prefer top-level name when selecting the target."),
+                    ["optionset_name"] = Str("choice. Legacy global choice selector. Use top-level name."),
                     ["filter"] = Str("choice list. Filter by name or label."),
                     ["remove_options"] = Str("choice. Comma-separated option labels or integer values."),
                     ["option_colors"] = Str("choice. Semicolon-separated label:#RRGGBB or value:#RRGGBB entries."),
@@ -406,7 +406,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["presentationdescription"] = Str("chart. Presentation XML or backup path where supported."),
                     ["validate"] = Bool("chart. Validate the chart before writing.", true),
                     ["confirmed"] = Bool("chart create. Confirm the planned write.", false),
-                    ["app_name"] = Str("app list. Filter by app name."),
+                    ["app_name"] = Str("app list. Legacy app name filter. Use top-level name."),
                     ["display_name"] = Str("app create or update. Display name."),
                     ["unique_name"] = Str("app create. Unique name."),
                     ["icon_webresource"] = Str("app. Icon web resource name."),
@@ -558,11 +558,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["inputs"] = FunctionParameters("Declared inputs."),
                         ["outputs"] = FunctionParameters("Declared outputs."),
                         ["tableReferences"] = StrArray("Referenced table logical names.")
-                    }, acceptString: true),
+                    }),
                     ["arguments_json"] = ObjectWith("function invoke. Map declared input names to argument values.", new JsonObject
                     {
                         ["inputName"] = TypedValue("Example key. Use the real input name and type from function detail.")
-                    }, acceptString: true),
+                    }),
                     ["record_id"] = Str("function invoke. Bound record GUID for an entity-bound function."),
                     ["max_records"] = Int("custom_api or function list. Limit results. Defaults to 100 and 50, respectively."),
                     ["include_managed"] = Bool("function list. Include managed functions.", false),
@@ -612,7 +612,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectProperties: new()
                 {
                     ["fields_json"] = ObjectWith("record create or update. Map logical column names to values.", RowProperties(), acceptString: true),
-                    ["records_json"] = ArrayOf("bulk upsert. Rows, serialized JSON, or a local JSON or CSV path.", ObjectWith("Row fields keyed by logical column name.", RowProperties()), acceptString: true),
+                    ["records_json"] = ArrayOf("bulk upsert. Inline rows. Supply exactly one of records_json or records_file_path.",
+                        ObjectWith("Row fields keyed by logical column name.", RowProperties())),
+                    ["records_file_path"] = Str("bulk upsert. Local .json or .csv file path. Supply exactly one of records_file_path or records_json."),
                     ["columns"] = Str("record read. Comma-separated column logical names."),
                     ["related_entity_name"] = Str("record associate or disassociate. Related table logical name."),
                     ["related_record_id"] = Str("record associate or disassociate. Related record GUID."),
@@ -625,7 +627,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["state"] = StringOrInt("record set_state. Desired Dataverse state label or integer code."),
                     ["status"] = StringOrInt("record set_state. Desired status reason label or integer code."),
                     ["dry_run"] = Bool("record set_state. Preview without writing.", false),
-                    ["key_fields"] = ArrayOf("bulk upsert. Alternate-key column names or a comma-separated string.", new JsonObject { ["type"] = "string" }, acceptString: true),
+                    ["key_fields"] = StrArray("bulk upsert. Logical names of alternate-key columns."),
                     ["record_ids"] = StrArray("bulk delete or deleted restore. Record GUIDs."),
                     ["preview"] = Bool("bulk delete or delete_job. Preview without deleting.", true),
                     ["fetchxml"] = Str("bulk delete_job. FetchXML selecting the matching rows."),
@@ -654,7 +656,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         {
                             ["logicalname"] = Str("Column logical name."),
                             ["operator"] = Str("Generation operator, such as eq or in."),
-                            ["values"] = ArrayOf("Values to use for the selected operator.", new JsonObject())
+                            ["values"] = ArrayOf("Values to use for the selected operator.", TypedValue("Value for the target Dataverse field."))
                         }), acceptString: true),
                 }),
 
@@ -685,18 +687,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         }), acceptString: true),
                     ["user_id"] = Str("role or field_security. User GUID."),
                     ["team_id"] = Str("role or field_security. Team GUID."),
-                    ["role_id"] = Str("role. Security role GUID."),
-                    ["role_name"] = Str("role. Security role name."),
+                    ["role_id"] = Str("role. Legacy security role GUID selector. Use top-level target."),
+                    ["role_name"] = Str("role. Name for a new or renamed role, or a name filter. Use top-level target to select an existing role when supported."),
                     ["business_unit_id"] = Str("role. Business unit GUID."),
                     ["backup_path"] = Str("role restore. Local role backup path."),
                     ["compare_role"] = Str("role compare. Second role GUID or name."),
                     ["only_differences"] = Bool("role compare. Return only differences.", true),
-                    ["variable_name"] = Str("env_var. Environment variable schema name."),
+                    ["variable_name"] = Str("env_var. Legacy environment variable schema name. Use top-level target."),
                     ["display_name"] = Str("Display label for the variable, publisher, or solution."),
                     ["type"] = Str("env_var. Environment variable type."),
                     ["default_value"] = TypedValue("env_var. Default value matching the variable type."),
                     ["description"] = Str("Description of the selected component."),
-                    ["entities"] = Str("publish. Comma-separated table logical names. Prefer top-level target."),
+                    ["entities"] = Str("publish. Legacy comma-separated table selector. Use top-level target."),
                     ["optionset_names"] = Str("publish. Comma-separated Global choice unique names."),
                     ["include_ribbons"] = Bool("publish. Include ribbons."),
                     ["dashboards"] = Str("publish. Comma-separated Dashboard GUIDs."),
@@ -705,7 +707,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_sitemap"] = Bool("publish. Include the sitemap."),
                     ["appmodules"] = Str("publish. Comma-separated Model-driven app GUIDs."),
                     ["component_type"] = Int("solution remove_active_layer. Solution component type code."),
-                    ["unique_name"] = Str("publisher or solution. Unique name."),
+                    ["unique_name"] = Str("publisher or solution. Unique name when creating. Use top-level target to select an existing publisher or solution."),
                     ["prefix"] = Str("publisher create or update. Customization prefix."),
                     ["option_value_prefix"] = Int("publisher create or update. Numeric choice value prefix."),
                     ["max_records"] = Int("List result limit. Default depends on resource."),
@@ -805,10 +807,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
 
             if (protocolTool.Name == "execute_webapi")
             {
-                var body = ObjectWith("JSON request body for POST, PUT, or PATCH. Accepts an object, an array, or serialized JSON.", RowProperties());
-                body["type"] = new JsonArray("object", "array", "string");
-                body["items"] = TypedValue("JSON array item.");
-                properties["body"] = body;
+                // Advertise one public type so function schema converters retain the row object.
+                // InvokeAsync still binds JsonNode for existing callers that send arrays or serialized JSON.
+                var rowProperties = RowProperties();
+                rowProperties["@odata.type"] = Str("Optional OData type annotation.");
+                properties["body"] = ObjectWith(Tools.ExecuteWebApiTool.BodyDescription, rowProperties);
                 properties["headers"] = ObjectWith("Extra HTTP headers. Accepts a header map or serialized JSON.", new JsonObject
                 {
                     ["Prefer"] = Str("OData preference, for example return=representation."),
