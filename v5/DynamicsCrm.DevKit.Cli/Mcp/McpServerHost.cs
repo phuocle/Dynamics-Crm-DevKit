@@ -113,6 +113,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     });
                 });
 
+            builder.Services.PostConfigure<McpServerOptions>(options => ConfigureToolCatalog(options, tools));
+
+            using var host = builder.Build();
+            await host.RunAsync();
+        }
+
+        internal static void ConfigureToolCatalog(McpServerOptions options, List<McpToolInfo> tools)
+        {
             var allowedToolNames = DisabledToolSet.Count > 0
                 ? tools.Select(t => t.Name).ToHashSet()
                 : null;
@@ -120,35 +128,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ? GetDisabledResourceNames()
                 : null;
 
-            builder.Services.PostConfigure<McpServerOptions>(options =>
+            if (options.ToolCollection != null)
             {
-                if (options.ToolCollection != null)
+                if (allowedToolNames != null)
                 {
-                    if (allowedToolNames != null)
-                    {
-                        var toRemove = options.ToolCollection
-                            .Where(t => !allowedToolNames.Contains(t.ProtocolTool.Name))
-                            .ToList();
-                        foreach (var tool in toRemove)
-                            options.ToolCollection.Remove(tool);
-                    }
-
-                    foreach (var tool in options.ToolCollection)
-                        McpInputSchemaEnricher.Enrich(tool.ProtocolTool);
-                }
-
-                if (disabledResourceNames is { Count: > 0 } && options.ResourceCollection != null)
-                {
-                    var toRemove = options.ResourceCollection
-                        .Where(r => disabledResourceNames.Contains(r.ProtocolResource.Name))
+                    var toRemove = options.ToolCollection
+                        .Where(t => !allowedToolNames.Contains(t.ProtocolTool.Name))
                         .ToList();
-                    foreach (var resource in toRemove)
-                        options.ResourceCollection.Remove(resource);
+                    foreach (var tool in toRemove)
+                        options.ToolCollection.Remove(tool);
                 }
-            });
 
-            using var host = builder.Build();
-            await host.RunAsync();
+                foreach (var tool in options.ToolCollection)
+                    McpInputSchemaEnricher.Enrich(tool.ProtocolTool);
+            }
+
+            if (disabledResourceNames is { Count: > 0 } && options.ResourceCollection != null)
+            {
+                var toRemove = options.ResourceCollection
+                    .Where(r => disabledResourceNames.Contains(r.ProtocolResource.Name))
+                    .ToList();
+                foreach (var resource in toRemove)
+                    options.ResourceCollection.Remove(resource);
+            }
         }
 
         internal static string BuildConnectionInstructions(IMcpConnectionResolver connections)

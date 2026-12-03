@@ -1,35 +1,43 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 
 [TestClass]
 public sealed class McpInputSchemaEnricherTests
 {
-    private static Dictionary<string, Tool> BuildEnrichedTools()
+    public TestContext TestContext { get; set; } = null!;
+
+    private static ServiceProvider BuildServerServices()
     {
         var services = new ServiceCollection();
         services.AddMcpServer()
             .WithToolsFromAssembly(typeof(McpServerHost).Assembly);
-
         services.PostConfigure<McpServerOptions>(options =>
-        {
-            if (options.ToolCollection == null) return;
-            foreach (var tool in options.ToolCollection)
-                McpInputSchemaEnricher.Enrich(tool.ProtocolTool);
-        });
+            McpServerHost.ConfigureToolCatalog(options, McpServerHost.GetToolCatalog()));
+        return services.BuildServiceProvider();
+    }
 
-        using var sp = services.BuildServiceProvider();
+    private static Dictionary<string, Tool> BuildEnrichedTools()
+    {
+        using var sp = BuildServerServices();
         var serverOptions = sp.GetRequiredService<IOptions<McpServerOptions>>().Value;
         Assert.IsNotNull(serverOptions.ToolCollection);
 
@@ -50,6 +58,79 @@ public sealed class McpInputSchemaEnricherTests
         var arr = obj[propertyName] as JsonArray;
         Assert.IsNotNull(arr, $"Expected array property '{propertyName}'.");
         return arr.Select(x => x!.GetValue<string>()).ToArray();
+    }
+
+    [TestMethod]
+    public async Task ToolsList_AdvertisesAndExportsAllFourteenSchemas()
+    {
+        using var services = BuildServerServices();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pipeName = Guid.NewGuid().ToString("N");
+        using var serverPipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var clientPipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(serverPipe.WaitForConnectionAsync(timeout.Token), clientPipe.ConnectAsync(timeout.Token));
+
+        var options = services.GetRequiredService<IOptions<McpServerOptions>>().Value;
+        await using var server = McpServer.Create(new StreamServerTransport(serverPipe, serverPipe), options, serviceProvider: services);
+        var serverRun = server.RunAsync(timeout.Token);
+        try
+        {
+            await using var client = await McpClient.CreateAsync(new StreamClientTransport(clientPipe, clientPipe), cancellationToken: timeout.Token);
+            var response = await client.ListToolsAsync(new ListToolsRequestParams(), timeout.Token);
+            Assert.HasCount(14, response.Tools);
+            Assert.IsNull(response.NextCursor);
+            foreach (var tool in response.Tools)
+            {
+                Assert.IsFalse(string.IsNullOrWhiteSpace(tool.Description), tool.Name);
+                var schema = ParseSchema(tool);
+                AssertPopulatedObjects(schema, tool.Name);
+                var props = schema["properties"]!.AsObject();
+                foreach (var field in new[] { "resource", "action", "mode", "method", "detail_level", "export_format" })
+                {
+                    if (props[field] is JsonObject property)
+                        Assert.IsTrue(GetStringArray(property, "enum").Length > 0, $"{tool.Name}.{field}");
+                }
+            }
+
+            var data = ParseSchema(response.Tools.Single(tool => tool.Name == "manage_data"))["properties"]!.AsObject();
+            CollectionAssert.Contains(GetStringArray(data["action"]!.AsObject(), "enum"), "async_delete");
+            var payload = data["payload"]!["properties"]!.AsObject();
+            Assert.IsFalse(payload.ContainsKey("entity_name"));
+            Assert.IsFalse(payload.ContainsKey("job_id"));
+            Assert.IsFalse(payload.ContainsKey("record_id"));
+            Assert.IsTrue(payload["preview"]!["default"]!.GetValue<bool>());
+
+            var path = Path.Combine(TestContext.ResultsDirectory!, "mcp-tools-list.json");
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
+            {
+                tools = response.Tools.OrderBy(tool => tool.Name, StringComparer.Ordinal)
+                    .Select(tool => new { name = tool.Name, description = tool.Description, inputSchema = tool.InputSchema })
+            }, new JsonSerializerOptions { WriteIndented = true }), timeout.Token);
+            TestContext.AddResultFile(path);
+            TestContext.WriteLine(path);
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await serverRun; } catch (OperationCanceledException) { }
+        }
+    }
+
+    private static void AssertPopulatedObjects(JsonObject schema, string path)
+    {
+        var type = schema["type"];
+        if (type is JsonValue value && value.GetValue<string>() == "object" ||
+            type is JsonArray types && types.Any(item => item!.GetValue<string>() == "object"))
+        {
+            Assert.IsTrue(schema["properties"] is JsonObject { Count: > 0 }, $"{path} has no declared properties.");
+        }
+        if (schema["properties"] is JsonObject properties)
+        {
+            foreach (var (key, property) in properties)
+                AssertPopulatedObjects(property!.AsObject(), $"{path}.{key}");
+        }
+        if (schema["items"] is JsonObject items)
+            AssertPopulatedObjects(items, $"{path}[]");
     }
 
     [TestMethod]
@@ -166,10 +247,25 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.AreEquivalent(
             new[] { "object", "array", "string" },
             GetStringArray(props["body"]!.AsObject(), "type"));
+        Assert.IsNull(props["body"]!["items"]!["type"], "Request arrays can contain any JSON value.");
 
         CollectionAssert.AreEquivalent(
             new[] { "object", "string" },
             GetStringArray(props["headers"]!.AsObject(), "type"));
+    }
+
+    [DataRow("manage_data", "fields_json", "object", """{"name":"Contoso"}""")]
+    [DataRow("manage_data", "records_json", "array", """[{"name":"Contoso"}]""")]
+    [DataRow("manage_logic", "definition_json", "object", """{"displayName":"Contoso","formula":"{result:1}"}""")]
+    [DataRow("manage_logic", "arguments_json", "object", """{"count":1}""")]
+    [DataRow("manage_ui", "cell_updates_json", "array", """[{"cell_name":"name","set_attributes":{"width":"125"}}]""")]
+    [TestMethod]
+    public void PayloadJson_NativeAndSerializedInputsUseTheSameParser(string toolName, string key, string type, string json)
+    {
+        var props = ParseSchema(BuildEnrichedTools()[toolName])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { type, "string" }, GetStringArray(props[key]!.AsObject(), "type"));
+        Assert.AreEqual(json, McpPayload.From(new JsonObject { [key] = JsonNode.Parse(json) }).GetJsonString(key));
+        Assert.AreEqual(json, McpPayload.From(new JsonObject { [key] = JsonValue.Create(json) }).GetJsonString(key));
     }
 
     [TestMethod]

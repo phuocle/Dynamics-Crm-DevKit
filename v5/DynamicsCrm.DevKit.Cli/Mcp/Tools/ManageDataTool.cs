@@ -67,12 +67,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
-            [Description("Action for the selected resource (e.g. 'create', 'update', 'delete', 'upsert', 'delete_job', 'delete_job_status', 'upload', 'list', 'restore', 'generate').")] string? action = null,
-            [Description("Entity Display Name or logical name (e.g. 'Account' or 'account'). Bulk delete_job requires an exact table logical name; it may be supplied here or in payload.entity_name.")] string? entity_name = null,
-            [Description("Record GUID (required for record read/update/delete/associate/disassociate/share/unshare, file actions, deleted detail/restore; also accepts an async bulk delete job GUID for bulk delete_job_status).")]
+            [Description(
+                "Actions by resource\n" +
+                "- record — create, read, update, delete, associate, disassociate, share, unshare, set_state, add_to_solution, remove_from_solution, list_solutions, add_solution_component\n" +
+                "- bulk — upsert (default), delete, delete_job (alias async_delete), delete_job_status\n" +
+                "- file — info, upload, download, delete\n" +
+                "- deleted — list (default), detail, restore, status, turn\n" +
+                "- demo — generate (default)")] string? action = null,
+            [Description("Table display or logical name. For bulk delete_job and async_delete, supply the exact table logical name here.")] string? entity_name = null,
+            [Description("Record GUID for record and file actions or deleted detail. For bulk delete_job_status, supply the job GUID here.")]
             string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Resource-specific JSON object (fields_json and records_json accept a JSON object/array directly or a JSON string). record: {fields_json, columns, related_entity_name, related_record_id, relationship_name, component_type, bypass_custom_logic}. For record share/unshare, use exactly one of {user_id, team_id}; share also accepts access_rights (array, defaults to Read). bulk upsert: {records_json, max_parallelism, bypass_custom_logic, key_fields}. bulk delete: {record_ids (GUID array), importsequencenumber (positive integer), preview (default true), batch_size (default 25), max_parallelism (default 4), bypass_custom_logic (default false)}. bulk delete_job/async_delete: {entity_name (exact logical name), fetchxml, job_name, preview (default true), send_email (default false)}. bulk delete_job_status: {job_id} or {record_id}. Use delete for at most 100 explicit GUIDs; use delete_job for large or filtered server-side deletion. file: {column_name, file_path, content_base64, file_name, full_size}. deleted: {record_ids, name_filter, max_records, turn, retention_days, name_prefix}. demo: {from_date, to_date, count, fields, seed, field_overrides}.")] JsonObject? payload = null,
+            [Description("Options for the selected resource and action. Pass a field object in fields_json or an array of rows in records_json. Serialized JSON remains accepted. For record sharing, provide either user_id or team_id. See docs://data_operations_guide.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

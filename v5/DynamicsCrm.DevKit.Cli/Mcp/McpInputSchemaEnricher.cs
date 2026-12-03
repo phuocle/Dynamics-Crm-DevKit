@@ -8,12 +8,8 @@ using System.Text.Json.Nodes;
 namespace DynamicsCrm.DevKit.Cli.Mcp
 {
     /// <summary>
-    /// Enriches MCP tool InputSchema definitions after SDK reflection generation:
-    /// 1. Marks truly mandatory parameters as required.
-    /// 2. Adds JSON Schema enum constraints for fixed-value string parameters.
-    /// 3. Adds additionalProperties: true and common optional property type hints
-    ///    to dynamic payload/options objects so strict MCP clients do not inject
-    ///    synthetic placeholder fields (such as required: ["reason"]).
+    /// Publishes the router contracts alongside the SDK-generated parameters while
+    /// leaving argument parsing and resource/action validation to the tools.
     /// </summary>
     internal static class McpInputSchemaEnricher
     {
@@ -21,46 +17,102 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             string[] Required,
             Dictionary<string, string[]> Enums,
             string? ObjectParamName = null,
-            Dictionary<string, Func<JsonObject>>? ObjectProperties = null);
+            JsonObject? ObjectProperties = null);
 
-        private static JsonObject Str(string? desc = null) => Prop("string", desc);
-        private static JsonObject Bool(string? desc = null) => Prop("boolean", desc);
-        private static JsonObject Int(string? desc = null) => Prop("integer", desc);
-        private static JsonObject StrArray(string? desc = null)
+        private static JsonObject Str(string desc, string? defaultValue = null) => Prop("string", desc, defaultValue);
+        private static JsonObject Bool(string desc, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
+        private static JsonObject Int(string desc, int? defaultValue = null) => Prop("integer", desc, defaultValue);
+        private static JsonObject StrArray(string desc) => ArrayOf(desc, new JsonObject { ["type"] = "string" });
+        private static JsonObject ArrayOf(string desc, JsonObject items, bool acceptString = false) => new()
         {
-            var obj = new JsonObject
+            ["type"] = acceptString ? new JsonArray("array", "string") : JsonValue.Create("array"),
+            ["description"] = desc,
+            ["items"] = items
+        };
+
+        private static JsonObject ObjectWith(string desc, JsonObject properties, bool acceptString = false) => new()
+        {
+            ["type"] = acceptString ? new JsonArray("object", "string") : JsonValue.Create("object"),
+            ["description"] = desc,
+            ["properties"] = properties,
+            ["additionalProperties"] = true
+        };
+
+        private static JsonObject Prop(string type, string desc, object? defaultValue = null)
+        {
+            var obj = new JsonObject { ["type"] = type, ["description"] = desc };
+            if (defaultValue != null)
+                obj["default"] = JsonSerializer.SerializeToNode(defaultValue);
+            return obj;
+        }
+
+        // Row fields are tenant-specific. These are real examples and additional column names are allowed.
+        private static JsonObject RowProperties() => new()
+        {
+            ["name"] = new JsonObject { ["description"] = "Example field. The value type depends on table metadata." },
+            ["description"] = new JsonObject { ["description"] = "Example description field." }
+        };
+
+        private static JsonObject TypedValue(string desc) => new() { ["description"] = desc };
+
+        private static JsonObject SettingValue(string desc) => new()
+        {
+            ["type"] = new JsonArray("boolean", "integer", "string"),
+            ["description"] = desc
+        };
+
+        private static JsonObject StringOrInt(string desc) => new()
+        {
+            ["type"] = new JsonArray("string", "integer"),
+            ["description"] = desc
+        };
+
+        private static JsonObject Operations(string desc) =>
+            ArrayOf(desc, ObjectWith("Operation parameters depend on the action.", new JsonObject
             {
-                ["type"] = "array",
-                ["items"] = new JsonObject { ["type"] = "string" }
-            };
-            if (!string.IsNullOrWhiteSpace(desc)) obj["description"] = desc;
-            return obj;
-        }
-        private static JsonObject AnyJson(string? desc = null)
-        {
-            var obj = new JsonObject
+                ["action"] = Str("Operation to perform.")
+            }), acceptString: true);
+
+        private static JsonObject CellUpdates() =>
+            ArrayOf("view update. Patch cells in an existing or regenerated LayoutXML grid.", ObjectWith("Layout cell patch.", new JsonObject
             {
-                ["type"] = new JsonArray("object", "array", "string")
-            };
-            if (!string.IsNullOrWhiteSpace(desc)) obj["description"] = desc;
-            return obj;
-        }
-        private static JsonObject Obj(string? desc = null)
-        {
-            var obj = new JsonObject
+                ["cell_name"] = Str("Name of the cell to patch."),
+                ["set_attributes"] = ObjectWith("Attributes to set.", new JsonObject
+                {
+                    ["width"] = Str("Example width in pixels, encoded as XML attribute text."),
+                    ["imageproviderwebresource"] = Str("Icon provider web resource."),
+                    ["imageproviderfunctionname"] = Str("Icon provider function.")
+                }),
+                ["remove_attributes"] = StrArray("Attribute names to remove.")
+            }), acceptString: true);
+
+        private static JsonObject ChoiceOptions(string desc) =>
+            ArrayOf(desc, ObjectWith("Choice option.", new JsonObject
             {
-                ["type"] = "object",
-                ["additionalProperties"] = true
-            };
-            if (!string.IsNullOrWhiteSpace(desc)) obj["description"] = desc;
-            return obj;
-        }
-        private static JsonObject Prop(string type, string? desc)
-        {
-            var obj = new JsonObject { ["type"] = type };
-            if (!string.IsNullOrWhiteSpace(desc)) obj["description"] = desc;
-            return obj;
-        }
+                ["label"] = Str("Option label."),
+                ["value"] = Int("Numeric option value."),
+                ["state"] = Int("Linked state code for a Status Reason option.")
+            }), acceptString: true);
+
+        private static JsonObject CustomApiItems(string desc) =>
+            ArrayOf(desc, ObjectWith("Custom API parameter or property.", new JsonObject
+            {
+                ["name"] = Str("Unique name."),
+                ["display_name"] = Str("Display label."),
+                ["type"] = StringOrInt("Dataverse type name or code."),
+                ["logical_entity_name"] = Str("Logical name for an entity reference or entity value."),
+                ["is_optional"] = Bool("Whether a request parameter is optional."),
+                ["description"] = Str("Description."),
+                ["action"] = Str("Change to make to an existing item.")
+            }), acceptString: true);
+
+        private static JsonObject FunctionParameters(string desc) =>
+            ArrayOf(desc, ObjectWith("Function parameter.", new JsonObject
+            {
+                ["name"] = Str("Parameter name."),
+                ["type"] = Str("Declared Power Fx parameter type."),
+                ["description"] = Str("Description.")
+            }));
 
         private static readonly Dictionary<string, ToolSchemaSpec> Specs = new(StringComparer.Ordinal)
         {
@@ -95,20 +147,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["detail_level"] = ["compact", "standard", "full"]
                 },
                 ObjectParamName: "options",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["custom_only"] = () => Bool("tables: filter custom tables only."),
-                    ["include_intersect"] = () => Bool("tables: include N:N intersect tables."),
-                    ["names"] = () => StrArray("tables: list of table logical names."),
-                    ["table_type"] = () => Str("tables: 'standard', 'virtual', 'elastic', or 'activity'."),
-                    ["include_active_layers"] = () => Bool("solution_components/env_diff: check unmanaged ActiveLayer."),
-                    ["active_layers_only"] = () => Bool("solution_components: return only active-layer components."),
-                    ["component_type"] = () => Str("component_layers/dependencies: component type name or integer code."),
-                    ["object_id"] = () => Str("component_layers/dependencies: target component GUID."),
-                    ["mode"] = () => Str("dependencies: 'for_delete', 'dependent', or 'required'."),
-                    ["compare_env"] = () => Str("env_diff: target .env group ID or alias to compare against."),
-                    ["scope"] = () => Str("env_diff: 'solution', 'table', 'env_vars', or 'roles'."),
-                    ["max_items_per_category"] = () => Int("impact: cap items returned per category.")
+                    ["custom_only"] = Bool("tables. Include only custom tables.", false),
+                    ["include_intersect"] = Bool("tables. Include many-to-many intersect tables.", false),
+                    ["names"] = Str("tables. Comma-separated table logical names."),
+                    ["table_type"] = Str("tables. Filter by standard, virtual, elastic, or activity."),
+                    ["include_active_layers"] = Bool("solution_components or env_diff. Inspect unmanaged active layers.", false),
+                    ["active_layers_only"] = Bool("solution_components. Return only components with an active layer.", false),
+                    ["component_type"] = Int("component_layers or dependencies. Positive component type code."),
+                    ["object_id"] = Str("component_layers or dependencies. Component GUID."),
+                    ["mode"] = Str("dependencies. Use for_delete, dependent, or required.", "for_delete"),
+                    ["name_match"] = Str("custom_controls. How to match a PCF control name.", "contains"),
+                    ["kind"] = Str("custom_controls or pages. Filter by control or page kind."),
+                    ["data_type"] = Str("custom_controls. Filter by supported column type."),
+                    ["solution_name"] = Str("pages. Solution display or unique name."),
+                    ["include_sdk_dependencies"] = Bool("impact. Include Dataverse SDK dependencies.", true),
+                    ["include_forms"] = Bool("impact. Include form references.", true),
+                    ["include_views"] = Bool("impact. Include view references.", true),
+                    ["include_formulas"] = Bool("impact. Include formula references.", true),
+                    ["include_plugins"] = Bool("impact. Include plug-in step references.", true),
+                    ["include_workflows"] = Bool("impact. Include workflow references.", true),
+                    ["max_items_per_category"] = Int("impact. Limit results per category.", 50),
+                    ["compare_env"] = Str("env_diff. Destination environment group ID or alias."),
+                    ["scope"] = Str("env_diff. Use solution, table, env_vars, or roles."),
+                    ["target"] = Str("env_diff. Solution, table, or role selector for the selected scope."),
                 }),
 
             ["inspect_automation"] = new(
@@ -118,16 +181,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["resource"] = ["plugins", "workflows", "flows", "bpfs", "business_rules", "slas", "duplicate_rules", "messages"]
                 },
                 ObjectParamName: "options",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["mode"] = () => Str("workflows: inspection mode."),
-                    ["action"] = () => Str("flows: flow inspection action."),
-                    ["include_definition"] = () => Bool("flows: include full flow JSON definition."),
-                    ["include_stages"] = () => Bool("bpfs: include BPF stage details."),
-                    ["include_custom_actions"] = () => Bool("messages: include custom actions/APIs."),
-                    ["minutes_ago"] = () => Int("flows: filter recent runs within N minutes."),
-                    ["owner_filter"] = () => Str("flows: filter by owner name."),
-                    ["status_filter"] = () => Str("flows: filter by run status.")
+                    ["message_name"] = Str("plugins. Filter steps by SDK message name."),
+                    ["type_name"] = Str("plugins. Filter by plug-in class name."),
+                    ["stage"] = StringOrInt("plugins. Filter by pipeline stage name or numeric code."),
+                    ["mode"] = Str("plugins or workflows. Select the resource's inspection mode."),
+                    ["active_only"] = Bool("plugins. Include only active steps.", true),
+                    ["include_images"] = Bool("plugins. Include step images.", true),
+                    ["include_config"] = Bool("plugins. Include step configuration.", false),
+                    ["download"] = Bool("plugins. Download an assembly or package.", false),
+                    ["assembly_id"] = Str("plugins. Assembly GUID."),
+                    ["package_id"] = Str("plugins. Package GUID."),
+                    ["package_name"] = Str("plugins. Package name."),
+                    ["trigger_field"] = Str("workflows. Filter by the triggering column logical name."),
+                    ["action"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JsonArray("list", "runs"),
+                        ["default"] = "list",
+                        ["description"] = "flows. List flows or inspect runs by flow GUID."
+                    },
+                    ["owner_filter"] = Str("flows. Filter by owner."),
+                    ["status_filter"] = Str("flows. Filter runs by status."),
+                    ["minutes_ago"] = Int("flows. Run lookback in minutes.", 1440),
+                    ["include_definition"] = Bool("flows. Include the full definition for detail by GUID.", false),
+                    ["include_stages"] = Bool("bpfs. Include process stage details.", false),
+                    ["include_custom_actions"] = Bool("messages. Include custom actions and APIs.", true),
                 }),
 
             ["inspect_diagnostics"] = new(
@@ -137,179 +217,530 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["resource"] = ["audit", "plugin_traces", "system_jobs", "record_access", "poa_report", "health_check"]
                 },
                 ObjectParamName: "options",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["user_filter"] = () => Str("audit: filter by user name or GUID."),
-                    ["operation"] = () => Str("audit: filter by audit operation."),
-                    ["attribute_name"] = () => Str("audit: filter by attribute logical name."),
-                    ["from_date"] = () => Str("audit: ISO-8601 start date."),
-                    ["to_date"] = () => Str("audit: ISO-8601 end date."),
-                    ["type_name"] = () => Str("plugin_traces: plugin class/type name filter."),
-                    ["message_name"] = () => Str("plugin_traces: SDK message name filter."),
-                    ["status"] = () => Str("system_jobs: job status filter."),
-                    ["user_id"] = () => Str("record_access: user GUID."),
-                    ["team_id"] = () => Str("record_access: team GUID."),
-                    ["solution_name"] = () => Str("health_check: solution unique or display name."),
-                    ["checks"] = () => StrArray("health_check: subset of check names to run.")
+                    ["user_filter"] = Str("audit. Filter by user name or GUID."),
+                    ["operation"] = Str("audit. Filter by operation."),
+                    ["attribute_name"] = Str("audit. Filter by column logical name."),
+                    ["from_date"] = Str("audit. ISO 8601 start date."),
+                    ["to_date"] = Str("audit. ISO 8601 end date."),
+                    ["type_name"] = Str("plugin_traces. Filter by plug-in class name."),
+                    ["message_name"] = Str("plugin_traces. Filter by SDK message name."),
+                    ["mode"] = Str("plugin_traces. Filter synchronous or asynchronous execution using sync or async."),
+                    ["status"] = Str("system_jobs. Filter by job status.", "failed"),
+                    ["operation_type"] = Str("system_jobs. Filter by operation type."),
+                    ["name_filter"] = Str("system_jobs. Filter by job name."),
+                    ["user_id"] = Str("record_access. User GUID."),
+                    ["team_id"] = Str("record_access. Team GUID."),
+                    ["solution_name"] = Str("health_check. Solution display or unique name."),
+                    ["checks"] = StrArray("health_check. Check names to run."),
+                    ["severity_filter"] = Str("health_check. Filter findings by severity.", "all"),
                 }),
 
             ["manage_schema"] = new(
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["table", "column", "relationship", "key", "choice"]
+                    ["resource"] = ["table", "column", "relationship", "key", "choice"],
+                    ["action"] =
+                    [
+                        "upsert", "create", "update", "enable_capabilities", "create_1n", "create_nn", "delete",                        "add_target", "remove_target", "list", "detail", "reactivate"
+                    ]
                 },
                 ObjectParamName: "payload",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["display_name"] = () => Str("Display name for table/column/choice."),
-                    ["description"] = () => Str("Description text."),
-                    ["data_type"] = () => Str("column: Dataverse column data type."),
-                    ["required_level"] = () => Str("column: 'None', 'Recommended', or 'ApplicationRequired'."),
-                    ["max_length"] = () => Int("column: maximum string/memo length."),
-                    ["options"] = () => AnyJson("choice/column: option items array or JSON string."),
-                    ["key_attributes"] = () => StrArray("key: logical names of alternate key columns."),
-                    ["dry_run"] = () => Bool("Preview changes without mutating Dataverse."),
-                    ["publish"] = () => Bool("Publish customizations after change.")
+                    ["display_name"] = Str("Display label for a table, column, key, or global choice."),
+                    ["display_collection_name"] = Str("table. Plural display label."),
+                    ["description"] = Str("Table, column, or choice description."),
+                    ["primary_attribute_name"] = Str("table. Primary column logical name."),
+                    ["primary_attribute_display_name"] = Str("table. Primary column display label."),
+                    ["primary_attribute_max_length"] = Int("table. Primary text column maximum length."),
+                    ["primary_attribute_schema_name"] = Str("table. Primary column schema name."),
+                    ["ownership_type"] = Str("table. Record ownership model."),
+                    ["table_type"] = Str("table. Dataverse table type."),
+                    ["schema_name"] = Str("Table, column, or key schema name."),
+                    ["logical_name"] = Str("Table, column, or key logical name. Prefer top-level name when selecting the target."),
+                    ["icon_vector_name"] = Str("table. SVG web resource name."),
+                    ["is_quick_create_enabled"] = Bool("table. Enable Quick Create."),
+                    ["is_audit_enabled"] = Bool("table or column. Enable auditing."),
+                    ["is_search_enabled"] = Bool("table. Include the table in Dataverse search."),
+                    ["is_duplicate_detection_enabled"] = Bool("table. Enable duplicate detection."),
+                    ["is_access_teams_enabled"] = Bool("table. Enable access teams."),
+                    ["is_document_management_enabled"] = Bool("table. Enable document management."),
+                    ["is_onenote_integration_enabled"] = Bool("table. Enable OneNote integration."),
+                    ["is_mail_merge_enabled"] = Bool("table. Enable mail merge."),
+                    ["is_custom_help_enabled"] = Bool("table. Enable custom help."),
+                    ["custom_help_url"] = Str("table. URL for custom help."),
+                    ["is_mobile_offline_enabled"] = Bool("table. Enable mobile offline support."),
+                    ["is_available_offline"] = Bool("table. Make the table available offline."),
+                    ["is_visible_in_mobile"] = Bool("table. Show the table in mobile."),
+                    ["is_visible_in_mobile_client"] = Bool("table. Show the table in the mobile client."),
+                    ["is_read_only_in_mobile_client"] = Bool("table. Make the table read-only on mobile."),
+                    ["is_retention_enabled"] = Bool("table. Enable long-term retention."),
+                    ["attribute_type"] = Str("column. Dataverse column data type."),
+                    ["required_level"] = Str("column. Requirement level such as None, Recommended, or ApplicationRequired."),
+                    ["max_length"] = Int("column. Maximum text length."),
+                    ["min_value"] = Prop("number", "column. Minimum numeric value."),
+                    ["max_value"] = Prop("number", "column. Maximum numeric value."),
+                    ["precision"] = Int("column. Number of decimal places."),
+                    ["format"] = Str("column. Text, numeric, or date/time format."),
+                    ["behavior"] = Str("column. Date/time behavior."),
+                    ["precision_source"] = Int("column. Money precision source code."),
+                    ["options"] = ChoiceOptions("Initial options. For a column use an array; for a global choice use semicolon-separated labels or value:label pairs."),
+                    ["global_optionset_name"] = Str("column. Global choice unique name."),
+                    ["lookup_target"] = Str("column. Target table logical name."),
+                    ["lookup_relationship_name"] = Str("column. Lookup relationship schema name."),
+                    ["true_label"] = Str("column. Label for true."),
+                    ["false_label"] = Str("column. Label for false."),
+                    ["add_options"] = ChoiceOptions("Options to add. Use the same format as options."),
+                    ["update_options"] = ChoiceOptions("Options to update. For a column use an array; for a global choice use semicolon-separated Old:New pairs."),
+                    ["delete_options"] = ArrayOf("column. Option values to delete.", new JsonObject { ["type"] = "integer" }, acceptString: true),
+                    ["is_valid_for_advanced_find"] = Bool("column. Expose the column in Advanced Find."),
+                    ["is_secured"] = Bool("column. Enable field-level security."),
+                    ["is_sortable"] = Bool("column. Allow sorting where supported."),
+                    ["default_value"] = TypedValue("column. Default value in the format accepted for the selected column type."),
+                    ["formula_definition"] = Str("column. Formula definition."),
+                    ["formula_source_type"] = Str("column. Formula source type."),
+                    ["can_store_full_image"] = Bool("column. Store the full-size image."),
+                    ["auto_number_format"] = Str("column. Autonumber template."),
+                    ["clear_auto_number"] = Bool("column. Remove the autonumber template."),
+                    ["auto_number_seed"] = Int("column. Next autonumber sequence seed."),
+                    ["is_alternate_key"] = Bool("column. Create an alternate key for this column."),
+                    ["formula_expression"] = Str("column. Power Fx formula expression."),
+                    ["raw_formula_definition"] = Str("column. Raw formula definition."),
+                    ["relationship_name"] = Str("relationship. Schema name. Prefer top-level name when selecting the target."),
+                    ["referenced_entity"] = Str("relationship. Referenced table."),
+                    ["referencing_entity"] = Str("relationship. Referencing table."),
+                    ["entity1"] = Str("relationship create_nn. First participating table."),
+                    ["entity2"] = Str("relationship create_nn. Second participating table."),
+                    ["intersect_entity_name"] = Str("relationship create_nn. Intersect table name."),
+                    ["attribute_name"] = Str("relationship. Lookup column logical name."),
+                    ["cascade_preset"] = Str("relationship. Preset for cascading operations."),
+                    ["cascade_assign"] = Str("relationship. Cascade behavior for assign."),
+                    ["cascade_delete"] = Str("relationship. Cascade behavior for delete."),
+                    ["cascade_merge"] = Str("relationship. Cascade behavior for merge."),
+                    ["cascade_reparent"] = Str("relationship. Cascade behavior for reparent."),
+                    ["cascade_share"] = Str("relationship. Cascade behavior for share."),
+                    ["cascade_unshare"] = Str("relationship. Cascade behavior for unshare."),
+                    ["menu_behavior"] = Str("relationship. Associated menu behavior."),
+                    ["menu_group"] = Str("relationship. Associated menu group."),
+                    ["menu_order"] = Int("relationship. Associated menu order.", 10000),
+                    ["lookup_display_name"] = Str("relationship. Display label for the generated lookup."),
+                    ["is_hierarchical"] = Bool("relationship. Enable hierarchy.", false),
+                    ["optionset_name"] = Str("choice. Global choice unique name. Prefer top-level name when selecting the target."),
+                    ["filter"] = Str("choice list. Filter by name or label."),
+                    ["remove_options"] = Str("choice. Comma-separated option labels or integer values."),
+                    ["option_colors"] = Str("choice. Semicolon-separated label:#RRGGBB or value:#RRGGBB entries."),
+                    ["has_notes"] = Bool("table enable_capabilities. Enable notes."),
+                    ["has_activities"] = Bool("table enable_capabilities. Enable activities."),
+                    ["has_feedback"] = Bool("table enable_capabilities. Enable feedback."),
+                    ["change_tracking"] = Bool("table enable_capabilities. Enable change tracking."),
+                    ["is_bpf_enabled"] = Bool("table enable_capabilities. Enable business process flows."),
+                    ["is_connections_enabled"] = Bool("table enable_capabilities. Enable connections."),
+                    ["is_queues_enabled"] = Bool("table enable_capabilities. Enable queues."),
+                    ["is_sending_email_enabled"] = Bool("table enable_capabilities. Enable email."),
+                    ["key_attributes"] = StrArray("key. Column logical names in the alternate key."),
+                    ["dry_run"] = Bool("table enable_capabilities or key mutation. Preview changes without writing."),
                 }),
 
             ["manage_ui"] = new(
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["form", "dashboard", "theme", "view", "chart", "app", "offline_profile"]
+                    ["resource"] = ["form", "dashboard", "theme", "view", "chart", "app", "offline_profile"],
+                    ["action"] =
+                    [
+                        "list", "detail", "navigation_list", "get_roles", "set_roles", "set_order", "set_state",
+                        "copy", "delete", "create", "update", "rename", "undo", "set_default", "apply_modern",
+                        "clone", "publish", "share", "unshare", "bind_control", "update_control",
+                        "unbind_control", "update_navigation", "add_components", "remove_components",
+                        "get_settings", "set_setting", "validate", "add_entity", "remove_entity"
+                    ]
                 },
                 ObjectParamName: "payload",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["dry_run"] = () => Bool("Preview without writing (defaults true on destructive/high-impact UI actions)."),
-                    ["form_type"] = () => Int("form: 2 (Main), 6 (Quick View), 7 (Quick Create), 11 (Card)."),
-                    ["include_formxml"] = () => Bool("form/dashboard: include raw FormXML in detail response."),
-                    ["formxml"] = () => Str("form/dashboard: inline FormXML or file path."),
-                    ["operations"] = () => AnyJson("form/app: structured edit operations array or JSON string."),
-                    ["role_ids"] = () => StrArray("form/app set_roles: desired Security Role GUIDs."),
-                    ["is_fallback"] = () => Bool("form set_roles: enable fallback for everyone."),
-                    ["form_ids"] = () => StrArray("form set_order / app components: Form GUID array."),
-                    ["state"] = () => Str("form/view set_state: 'active' or 'inactive'."),
-                    ["new_name"] = () => Str("form/view/theme copy: new artifact name."),
-                    ["is_personal_view"] = () => Bool("view: true for personal userquery, false for system savedquery."),
-                    ["fetchxml"] = () => Str("view: FetchXML query."),
-                    ["layoutxml"] = () => Str("view: LayoutXML definition."),
-                    ["cell_updates_json"] = () => AnyJson("view: column cell updates array/object or JSON string."),
-                    ["publish"] = () => Bool("view/chart: publish after change."),
-                    ["view_ids"] = () => StrArray("app components: View GUID array."),
-                    ["dashboard_ids"] = () => StrArray("app components: Dashboard GUID array."),
-                    ["chart_ids"] = () => StrArray("app components: Chart GUID array."),
-                    ["setting_name"] = () => Str("app get_settings/set_setting: setting unique name."),
-                    ["max_records"] = () => Int("app/offline_profile: max items to return.")
+                    ["dry_run"] = Bool("Preview changes. The default depends on the resource and action."),
+                    ["form_type"] = Int("form. 2 Main, 6 Quick View, 7 Quick Create, or 11 Card. Use dashboard for dashboards."),
+                    ["include_formxml"] = Bool("form or dashboard. Include raw FormXML. Typically true for detail and false for list."),
+                    ["formxml"] = Str("form or dashboard. Inline FormXML or a backup file path where supported."),
+                    ["operations"] = Operations("form or app. Structured edit operations. See the corresponding instructions."),
+                    ["role_ids"] = StrArray("form or app set_roles. Desired role GUIDs. An empty form array selects Everyone."),
+                    ["is_fallback"] = Bool("form set_roles. Set whether the form is available as a fallback."),
+                    ["form_ids"] = StrArray("form set_order or app components. Form GUIDs, ordered for set_order."),
+                    ["state"] = Str("form or view set_state. Use active or inactive."),
+                    ["new_name"] = Str("form or view copy, or theme clone. Name of the new artifact."),
+                    ["description"] = Str("Description of the UI artifact."),
+                    ["is_personal_view"] = Bool("view. Use a personal view instead of a system view.", false),
+                    ["fetchxml"] = Str("view. FetchXML defining the data query."),
+                    ["layoutxml"] = Str("view undo. LayoutXML backup file path."),
+                    ["cell_updates_json"] = CellUpdates(),
+                    ["include_layoutjson"] = Bool("view. Include the layout as JSON.", false),
+                    ["user_id"] = Str("view share or unshare. User GUID. Provide one principal."),
+                    ["team_id"] = Str("view share or unshare. Team GUID. Provide one principal."),
+                    ["publish"] = Bool("view or chart. Publish the customization when the action supports it.", true),
+                    ["custom_control_name"] = Str("view grid binding. PCF control name."),
+                    ["form_factors"] = ArrayOf("view grid binding. Device codes 0 Phone, 1 Tablet, 2 Web.", new JsonObject { ["type"] = "integer" }),
+                    ["enable_editing"] = Bool("view grid binding. Enable inline editing."),
+                    ["enable_filtering"] = Bool("view grid binding. Enable filtering."),
+                    ["enable_grouping"] = Bool("view grid binding. Enable grouping."),
+                    ["enable_aggregation"] = Bool("view grid binding. Enable aggregation."),
+                    ["enable_jump_bar"] = Bool("view grid binding. Enable the jump bar."),
+                    ["nested_grid"] = ObjectWith("view grid binding. Nested grid configuration.", new JsonObject
+                    {
+                        ["target_entity"] = Str("Related table logical name."),
+                        ["view_id"] = Str("Nested view GUID."),
+                        ["relationship_name"] = Str("Relationship schema name.")
+                    }),
+                    ["parameters"] = ObjectWith("view grid binding. Additional PCF parameter names and string values.", new JsonObject
+                    {
+                        ["EnableEditing"] = Str("Example Power Apps grid parameter.")
+                    }),
+                    ["chart_type"] = Str("chart. Series type such as column, bar, or pie."),
+                    ["group_by_column"] = Str("chart. Logical name of the grouping column."),
+                    ["aggregate_column"] = Str("chart. Logical name of the aggregate column."),
+                    ["aggregate_type"] = Str("chart. Aggregation such as count, sum, avg, min, or max."),
+                    ["measures"] = Str("chart. Semicolon-separated column:aggregate_type[:label] definitions."),
+                    ["filter"] = Str("chart. FetchXML filter."),
+                    ["presentationdescription"] = Str("chart. Presentation XML or backup path where supported."),
+                    ["validate"] = Bool("chart. Validate the chart before writing.", true),
+                    ["confirmed"] = Bool("chart create. Confirm the planned write.", false),
+                    ["app_name"] = Str("app list. Filter by app name."),
+                    ["display_name"] = Str("app create or update. Display name."),
+                    ["unique_name"] = Str("app create. Unique name."),
+                    ["icon_webresource"] = Str("app. Icon web resource name."),
+                    ["view_ids"] = StrArray("app components. View GUIDs."),
+                    ["dashboard_ids"] = StrArray("app components. Dashboard GUIDs."),
+                    ["chart_ids"] = StrArray("app components. Chart GUIDs."),
+                    ["page_ids"] = StrArray("app components. Custom page GUIDs."),
+                    ["bpf_ids"] = StrArray("app components. Business process flow GUIDs."),
+                    ["setting_name"] = Str("app settings. Setting unique name."),
+                    ["value"] = SettingValue("app set_setting. JSON value matching the setting type."),
+                    ["max_records"] = Int("app or offline_profile. Limit results. Default 100 for apps and 50 for offline profiles."),
+                    ["kind"] = Str("dashboard. standard, interactive_multi, interactive_single, powerbi, or all for list.", "standard"),
+                    ["layout"] = Str("dashboard. Layout preset for the tile builder."),
+                    ["tiles"] = ArrayOf("dashboard. Tiles for the dashboard layout.",
+                        ObjectWith("Dashboard tile.", new JsonObject
+                        {
+                            ["kind"] = Str("Use chart, view, webresource, or iframe."),
+                            ["label"] = Str("Tile label."),
+                            ["column"] = Int("Layout column index."),
+                            ["rowspan"] = Int("Number of rows to span."),
+                            ["control_id"] = Str("Control identifier."),
+                            ["entity"] = Str("Chart or view table logical name."),
+                            ["view_id"] = Str("Chart or view GUID for the backing view."),
+                            ["chart_id"] = Str("Chart GUID."),
+                            ["rows_per_page"] = Int("Number of rows to display in a view.", 10),
+                            ["enable_view_picker"] = Bool("Show the view picker.", true),
+                            ["enable_quick_find"] = Bool("Enable Quick Find for a view.", true),
+                            ["webresource"] = Str("Web resource name or path."),
+                            ["url"] = Str("URL for an iframe."),
+                            ["pass_parameters"] = Bool("Pass parameters to the web resource or iframe.", false),
+                            ["border"] = Bool("Show the tile border."),
+                            ["security"] = Bool("Restrict iframe scripting.", true)
+                        })),
+                    ["filter_by_column"] = Str("dashboard. Logical name of the interactive filter column."),
+                    ["timeframe"] = Str("dashboard. Interactive dashboard timeframe."),
+                    ["powerbi_group_id"] = Str("dashboard. Power BI workspace GUID."),
+                    ["powerbi_dashboard_id"] = Str("dashboard. Power BI dashboard GUID."),
+                    ["embed_url"] = Str("dashboard. Power BI embed URL."),
+                    ["webresource_name"] = Str("theme apply_modern. Custom theme XML web resource name."),
+                    ["base_palette_color"] = Str("theme apply_modern. Base palette color."),
+                    ["font"] = Str("theme apply_modern. Font family."),
+                    ["background"] = Str("theme apply_modern. Default background color."),
+                    ["foreground"] = Str("theme apply_modern. Default foreground color."),
+                    ["background_hover"] = Str("theme apply_modern. Background color on hover."),
+                    ["foreground_hover"] = Str("theme apply_modern. Foreground color on hover."),
+                    ["background_pressed"] = Str("theme apply_modern. Background color when pressed."),
+                    ["foreground_pressed"] = Str("theme apply_modern. Foreground color when pressed."),
+                    ["background_selected"] = Str("theme apply_modern. Selected background color."),
+                    ["foreground_selected"] = Str("theme apply_modern. Selected foreground color."),
+                    ["app_unique_name"] = Str("theme apply_modern. Target app unique name."),
+                    ["logo_webresource"] = Str("classic theme. Logo web resource name."),
+                    ["logo_tooltip"] = Str("classic theme. Logo tooltip."),
+                    ["navbar_background_color"] = Str("classic theme. Navigation bar background color."),
+                    ["navbar_shelf_color"] = Str("classic theme. Navigation shelf color."),
+                    ["main_color"] = Str("classic theme. Main color."),
+                    ["accent_color"] = Str("classic theme. Accent color."),
+                    ["global_link_color"] = Str("classic theme. Global link color."),
+                    ["header_color"] = Str("classic theme. Header color."),
+                    ["page_header_background_color"] = Str("classic theme. Page header background color."),
+                    ["panel_header_background_color"] = Str("classic theme. Panel header background color."),
+                    ["hover_link_effect"] = Str("classic theme. Hover link color."),
+                    ["selected_link_effect"] = Str("classic theme. Selected link color."),
+                    ["process_control_color"] = Str("classic theme. Process control color."),
+                    ["default_entity_color"] = Str("classic theme. Default system table color."),
+                    ["default_custom_entity_color"] = Str("classic theme. Default custom table color."),
+                    ["control_border"] = Str("classic theme. Control border color."),
+                    ["control_shade"] = Str("classic theme. Control shade color."),
+                    ["background_color"] = Str("classic theme. Background color."),
+                    ["criteria"] = StringOrInt("offline_profile add_entity. Record download criterion."),
+                    ["filter_xml"] = Str("offline_profile. FetchXML for the custom filter criterion."),
                 }),
 
             ["manage_commanding"] = new(
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["ribbon", "command"]
+                    ["resource"] = ["ribbon", "command"],
+                    ["action"] =
+                    [
+                        "list", "buttons", "detail", "update", "undo", "create", "delete", "hide", "show",
+                        "add_flyout", "update_flyout", "add_flyout_item", "remove_flyout_item",
+                        "add_split_button", "update_split_button"
+                    ]
                 },
                 ObjectParamName: "payload",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["dry_run"] = () => Bool("Preview without mutating Dataverse."),
-                    ["operations"] = () => AnyJson("ribbon update: operations array or JSON string."),
-                    ["items"] = () => AnyJson("command: flyout/split items array or JSON string."),
-                    ["app_unique_name"] = () => Str("command: target Model-Driven App unique name."),
-                    ["location"] = () => Str("ribbon/command: command bar location (e.g. Form, MainGrid, SubGrid)."),
-                    ["label"] = () => Str("Button display label."),
-                    ["publish"] = () => Bool("Publish customizations after change.")
+                    ["operations"] = Operations("ribbon update. RibbonDiffXml operations. See docs://instructions_for_manage_ribbon."),
+                    ["ribbonxml"] = Str("ribbon undo. RibbonDiffXml backup."),
+                    ["location"] = Str("command. Command bar location such as Form, MainGrid, or SubGrid."),
+                    ["app_id"] = Str("command. Model-driven app GUID."),
+                    ["label"] = Str("command. Button label."),
+                    ["onclick_type"] = Str("command. On-click implementation type."),
+                    ["javascript_webresource"] = Str("command. JavaScript web resource name."),
+                    ["javascript_function"] = Str("command. JavaScript function name."),
+                    ["font_icon"] = Str("command. Font icon name."),
+                    ["icon_webresource"] = Str("command. Icon web resource name."),
+                    ["tooltip_title"] = Str("command. Tooltip title."),
+                    ["tooltip_description"] = Str("command. Tooltip description."),
+                    ["sequence"] = Int("command. Position on the command bar."),
+                    ["hidden"] = Bool("command. Hide the command."),
+                    ["app_name"] = Str("command. Model-driven app display or unique name."),
+                    ["origin"] = Str("command list. Filter by command origin."),
+                    ["action_type"] = Str("command list. Filter by action type."),
+                    ["name_filter"] = Str("command list. Filter by command name."),
+                    ["include_rules"] = Bool("command. Include command rules.", false),
+                    ["include_children"] = Bool("command. Include flyout children.", false),
+                    ["max_records"] = Int("command list. Limit results.", 50),
+                    ["items"] = ArrayOf("command. Flyout and split button items.",
+                        ObjectWith("Command item.", new JsonObject
+                        {
+                            ["label"] = Str("Menu item label."),
+                            ["onclick_type"] = Str("On-click implementation type."),
+                            ["javascript_webresource"] = Str("JavaScript web resource name."),
+                            ["javascript_function"] = Str("JavaScript function name.")
+                        }), acceptString: true),
+                    ["flyout_command_id"] = Str("command. Parent flyout command GUID."),
+                    ["scope"] = Str("command. Command scope."),
+                    ["uniquename"] = Str("command. Command unique name."),
                 }),
 
             ["manage_logic"] = new(
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["custom_api", "function", "flow", "workflow", "business_rule", "bpf"]
+                    ["resource"] = ["custom_api", "function", "flow", "workflow", "business_rule", "bpf"],
+                    ["action"] = ["list", "detail", "create", "update", "delete", "validate", "invoke", "activate", "deactivate"]
                 },
                 ObjectParamName: "payload",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["dry_run"] = () => Bool("Preview without mutating Dataverse."),
-                    ["display_name"] = () => Str("custom_api/function: display name."),
-                    ["description"] = () => Str("Description text."),
-                    ["request_parameters"] = () => AnyJson("custom_api: request parameters array or JSON string."),
-                    ["response_properties"] = () => AnyJson("custom_api: response properties array or JSON string."),
-                    ["definition_json"] = () => AnyJson("function: definition object or JSON string."),
-                    ["arguments_json"] = () => AnyJson("function invoke: arguments object or JSON string.")
+                    ["display_name"] = Str("custom_api. Display label."),
+                    ["description"] = Str("custom_api. Description."),
+                    ["binding_type"] = Str("custom_api. Binding type."),
+                    ["is_function"] = Bool("custom_api. Expose the API as a function."),
+                    ["is_private"] = Bool("custom_api. Mark the API private."),
+                    ["allowed_custom_processing_step_type"] = Str("custom_api. Allowed custom processing step type."),
+                    ["workflow_sdk_step_enabled"] = Bool("custom_api. Allow use as a workflow SDK step."),
+                    ["execute_privilege_name"] = Str("custom_api. Privilege required for execution."),
+                    ["request_parameters"] = CustomApiItems("custom_api. Request parameter definitions."),
+                    ["response_properties"] = CustomApiItems("custom_api. Response property definitions."),
+                    ["include_microsoft"] = Bool("custom_api list. Include Microsoft APIs.", false),
+                    ["status"] = Str("custom_api list. Filter by status.", "active"),
+                    ["definition_json"] = ObjectWith("function validate. DevKit function definition.", new JsonObject
+                    {
+                        ["displayName"] = Str("Function display name."),
+                        ["formula"] = Str("Power Fx record expression."),
+                        ["description"] = Str("Function description."),
+                        ["inputs"] = FunctionParameters("Declared inputs."),
+                        ["outputs"] = FunctionParameters("Declared outputs."),
+                        ["tableReferences"] = StrArray("Referenced table logical names.")
+                    }, acceptString: true),
+                    ["arguments_json"] = ObjectWith("function invoke. Map declared input names to argument values.", new JsonObject
+                    {
+                        ["inputName"] = TypedValue("Example key. Use the real input name and type from function detail.")
+                    }, acceptString: true),
+                    ["record_id"] = Str("function invoke. Bound record GUID for an entity-bound function."),
+                    ["max_records"] = Int("custom_api or function list. Limit results. Defaults to 100 and 50, respectively."),
+                    ["include_managed"] = Bool("function list. Include managed functions.", false),
+                    ["dry_run"] = Bool("flow, workflow, business_rule, or bpf. Preview a state change.", true),
                 }),
 
             ["manage_assets"] = new(
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["webresource", "report"]
+                    ["resource"] = ["webresource", "report"],
+                    ["action"] = ["list", "detail", "create", "update", "delete", "download", "add_dataset", "update_dataset"]
                 },
                 ObjectParamName: "payload",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["file_path"] = () => Str("Local file path for upload/download."),
-                    ["content"] = () => Str("Inline text or base64 content."),
-                    ["display_name"] = () => Str("Display name."),
-                    ["description"] = () => Str("Description text."),
-                    ["webresource_type"] = () => Str("webresource: type (e.g. 'js', 'html', 'css', 'xml', 'png', 'svg')."),
-                    ["publish"] = () => Bool("Publish after create/update/delete."),
-                    ["dry_run"] = () => Bool("Preview without mutating Dataverse.")
+                    ["display_name"] = Str("webresource. Display label."),
+                    ["description"] = Str("Web resource or report description."),
+                    ["file_path"] = Str("Local source file path for the web resource or report."),
+                    ["type"] = Str("webresource. Type such as js, html, css, xml, png, or svg."),
+                    ["type_filter"] = Str("webresource list. Filter by resource type."),
+                    ["max_records"] = Int("List result limit.", 50),
+                    ["include_content"] = Bool("webresource detail. Include the stored content.", false),
+                    ["language"] = Str("report update. Report language."),
+                    ["name_filter"] = Str("report list. Filter by name."),
+                    ["dataset_name"] = Str("report. Name of the RDL dataset."),
+                    ["fetchxml"] = Str("report. FetchXML for the dataset."),
+                    ["entity_name"] = Str("report. Table logical name for the dataset."),
+                    ["output_folder"] = Str("report. Local output folder."),
+                    ["prefilter"] = Bool("report. Enable Dataverse prefiltering for the dataset.", true),
                 }),
 
             ["manage_data"] = new(
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["record", "bulk", "file", "deleted", "demo"]
+                    ["resource"] = ["record", "bulk", "file", "deleted", "demo"],
+                    ["action"] =
+                    [
+                        "create", "read", "update", "delete", "associate", "disassociate", "add_to_solution",
+                        "remove_from_solution", "list_solutions", "add_solution_component", "share", "unshare",
+                        "set_state", "upsert", "delete_job", "async_delete", "delete_job_status", "info",
+                        "upload", "download", "list", "detail", "restore", "status", "turn", "generate"
+                    ]
                 },
                 ObjectParamName: "payload",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["fields_json"] = () => AnyJson("record create/update: field map JSON object (or JSON string)."),
-                    ["records_json"] = () => AnyJson("bulk upsert: JSON array of records (or JSON string / .json / .csv file path)."),
-                    ["columns"] = () => StrArray("record read: column logical names to retrieve."),
-                    ["record_ids"] = () => StrArray("bulk delete / deleted restore: array of record GUIDs."),
-                    ["preview"] = () => Bool("bulk delete / delete_job: true (default) previews without deleting."),
-                    ["dry_run"] = () => Bool("record set_state: preview without mutating."),
-                    ["bypass_custom_logic"] = () => Bool("Skip custom sync/async plugins/workflows (requires System Administrator)."),
-                    ["fetchxml"] = () => Str("bulk delete_job: FetchXML filter for server-side async BulkDeleteRequest."),
-                    ["entity_name"] = () => Str("bulk delete_job: exact table logical name."),
-                    ["job_id"] = () => Str("bulk delete_job_status: async bulk delete job GUID."),
-                    ["batch_size"] = () => Int("bulk delete: batch size (default 25)."),
-                    ["max_parallelism"] = () => Int("bulk upsert/delete: concurrency level."),
-                    ["importsequencenumber"] = () => Int("bulk delete: positive integer import sequence number."),
-                    ["send_email"] = () => Bool("bulk delete_job: send completion email (default false)."),
-                    ["user_id"] = () => Str("record share/unshare: target User GUID."),
-                    ["team_id"] = () => Str("record share/unshare: target Team GUID."),
-                    ["access_rights"] = () => StrArray("record share: access rights array (defaults to Read)."),
-                    ["column_name"] = () => Str("file: file/image column logical name."),
-                    ["file_path"] = () => Str("file: local file path for upload/download."),
-                    ["count"] = () => Int("demo: number of demo records to generate."),
-                    ["max_records"] = () => Int("deleted list: max records to return.")
+                    ["fields_json"] = ObjectWith("record create or update. Map logical column names to values.", RowProperties(), acceptString: true),
+                    ["records_json"] = ArrayOf("bulk upsert. Rows, serialized JSON, or a local JSON or CSV path.", ObjectWith("Row fields keyed by logical column name.", RowProperties()), acceptString: true),
+                    ["columns"] = Str("record read. Comma-separated column logical names."),
+                    ["related_entity_name"] = Str("record associate or disassociate. Related table logical name."),
+                    ["related_record_id"] = Str("record associate or disassociate. Related record GUID."),
+                    ["relationship_name"] = Str("record associate or disassociate. Relationship schema name."),
+                    ["component_type"] = StringOrInt("record add_solution_component. Solution component name or code."),
+                    ["bypass_custom_logic"] = Bool("Skip custom plug-ins and workflows when supported. Requires System Administrator.", false),
+                    ["user_id"] = Str("record share or unshare. Target user GUID."),
+                    ["team_id"] = Str("record share or unshare. Target team GUID."),
+                    ["access_rights"] = StrArray("record share. Access rights such as Read or Write. Defaults to Read."),
+                    ["state"] = StringOrInt("record set_state. Desired Dataverse state label or integer code."),
+                    ["status"] = StringOrInt("record set_state. Desired status reason label or integer code."),
+                    ["dry_run"] = Bool("record set_state. Preview without writing.", false),
+                    ["key_fields"] = ArrayOf("bulk upsert. Alternate-key column names or a comma-separated string.", new JsonObject { ["type"] = "string" }, acceptString: true),
+                    ["record_ids"] = StrArray("bulk delete or deleted restore. Record GUIDs."),
+                    ["preview"] = Bool("bulk delete or delete_job. Preview without deleting.", true),
+                    ["fetchxml"] = Str("bulk delete_job. FetchXML selecting the matching rows."),
+                    ["job_name"] = Str("bulk delete_job. Asynchronous bulk delete job name."),
+                    ["batch_size"] = Int("bulk delete. Rows per batch.", 25),
+                    ["max_parallelism"] = Int("bulk upsert or delete. Parallelism limit. Bulk delete defaults to 4."),
+                    ["importsequencenumber"] = Int("bulk delete. Positive import sequence number."),
+                    ["send_email"] = Bool("bulk delete_job. Send an email when the job completes.", false),
+                    ["column_name"] = Str("file. File or image column logical name."),
+                    ["file_path"] = Str("file. Local path for upload."),
+                    ["content_base64"] = Str("file upload. Inline base64-encoded data."),
+                    ["file_name"] = Str("file upload. Name for inline data."),
+                    ["full_size"] = Bool("file download. Request the full-size image.", false),
+                    ["name_filter"] = Str("deleted list. Filter by record name."),
+                    ["max_records"] = Int("deleted list. Limit results.", 100),
+                    ["turn"] = Str("deleted turn. Use on or off."),
+                    ["retention_days"] = Int("deleted turn. Retention in days.", 30),
+                    ["name_prefix"] = Str("deleted restore. Prefix for restored record names.", "[RESTORE] "),
+                    ["from_date"] = Str("demo. ISO 8601 start date."),
+                    ["to_date"] = Str("demo. ISO 8601 end date."),
+                    ["count"] = Int("demo. Number of rows to generate.", 10),
+                    ["fields"] = Str("demo. Comma-separated column logical names."),
+                    ["seed"] = Int("demo. Seed for reproducible demo data."),
+                    ["field_overrides"] = ArrayOf("demo. Value-generation rules per column.",
+                        ObjectWith("Demo field override.", new JsonObject
+                        {
+                            ["logicalname"] = Str("Column logical name."),
+                            ["operator"] = Str("Generation operator, such as eq or in."),
+                            ["values"] = ArrayOf("Values to use for the selected operator.", new JsonObject())
+                        }), acceptString: true),
                 }),
 
             ["manage_admin"] = new(
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["role", "field_security", "env_var", "org_setting", "publisher", "solution", "connection_ref", "audit", "search_index", "publish"]
+                    ["resource"] = ["role", "field_security", "env_var", "org_setting", "publisher", "solution", "connection_ref", "audit", "search_index", "publish"],
+                    ["action"] =
+                    [
+                        "list", "detail", "create", "update", "set_permissions", "assign", "unassign", "user",
+                        "effective_privileges", "compare", "delete", "copy", "restore", "clear", "set", "export",
+                        "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "status",
+                        "set_org", "set_table", "set_column", "set_find_columns", "publish"
+                    ]
                 },
                 ObjectParamName: "payload",
-                ObjectProperties: new(StringComparer.Ordinal)
+                ObjectProperties: new()
                 {
-                    ["dry_run"] = () => Bool("Preview without mutating Dataverse."),
-                    ["value"] = () => AnyJson("env_var/org_setting: value to set."),
-                    ["privileges"] = () => AnyJson("role: privileges array/object or JSON string."),
-                    ["user_id"] = () => Str("role/field_security assign/unassign: User GUID."),
-                    ["team_id"] = () => Str("role/field_security assign/unassign: Team GUID."),
-                    ["file_path"] = () => Str("solution export/import: local .zip file path."),
-                    ["managed"] = () => Bool("solution export: true for managed, false for unmanaged."),
-                    ["all"] = () => Bool("publish: true to publish all customizations."),
-                    ["entities"] = () => StrArray("publish: logical names of entities to publish."),
-                    ["enabled"] = () => Bool("audit/search_index: enable or disable flag."),
-                    ["max_records"] = () => Int("list actions: max items to return.")
+                    ["dry_run"] = Bool("Preview changes when the action supports it. Defaults vary by action."),
+                    ["value"] = TypedValue("env_var or org_setting. Value matching the variable or setting type."),
+                    ["privileges"] = ArrayOf("role update. Security privilege changes.",
+                        ObjectWith("Security privilege.", new JsonObject
+                        {
+                            ["entity"] = Str("Table logical name."),
+                            ["right"] = Str("Access right such as Read."),
+                            ["depth"] = Str("Privilege depth such as User.")
+                        }), acceptString: true),
+                    ["user_id"] = Str("role or field_security. User GUID."),
+                    ["team_id"] = Str("role or field_security. Team GUID."),
+                    ["role_id"] = Str("role. Security role GUID."),
+                    ["role_name"] = Str("role. Security role name."),
+                    ["business_unit_id"] = Str("role. Business unit GUID."),
+                    ["backup_path"] = Str("role restore. Local role backup path."),
+                    ["compare_role"] = Str("role compare. Second role GUID or name."),
+                    ["only_differences"] = Bool("role compare. Return only differences.", true),
+                    ["variable_name"] = Str("env_var. Environment variable schema name."),
+                    ["display_name"] = Str("Display label for the variable, publisher, or solution."),
+                    ["type"] = Str("env_var. Environment variable type."),
+                    ["default_value"] = TypedValue("env_var. Default value matching the variable type."),
+                    ["description"] = Str("Description of the selected component."),
+                    ["entities"] = Str("publish. Comma-separated table logical names. Prefer top-level target."),
+                    ["optionset_names"] = Str("publish. Comma-separated Global choice unique names."),
+                    ["include_ribbons"] = Bool("publish. Include ribbons."),
+                    ["dashboards"] = Str("publish. Comma-separated Dashboard GUIDs."),
+                    ["webresources"] = Str("publish. Comma-separated Web resource GUIDs."),
+                    ["include_global_optionset"] = Bool("publish. Include global choices."),
+                    ["include_sitemap"] = Bool("publish. Include the sitemap."),
+                    ["appmodules"] = Str("publish. Comma-separated Model-driven app GUIDs."),
+                    ["component_type"] = Int("solution remove_active_layer. Solution component type code."),
+                    ["unique_name"] = Str("publisher or solution. Unique name."),
+                    ["prefix"] = Str("publisher create or update. Customization prefix."),
+                    ["option_value_prefix"] = Int("publisher create or update. Numeric choice value prefix."),
+                    ["max_records"] = Int("List result limit. Default depends on resource."),
+                    ["include_microsoft"] = Bool("publisher list. Include Microsoft publishers.", false),
+                    ["version"] = Str("solution create or update. Four-part version."),
+                    ["publisher"] = Str("solution create. Publisher GUID, unique name, or prefix."),
+                    ["managed"] = Bool("solution export. Export as managed.", false),
+                    ["include_managed"] = Bool("solution list. Include managed solutions.", false),
+                    ["output_path"] = Str("solution export. Local output path."),
+                    ["target_version"] = Str("solution clone. New four-part version."),
+                    ["file_path"] = Str("solution import. Local solution ZIP path."),
+                    ["overwrite_unmanaged_customizations"] = Bool("solution import. Overwrite unmanaged customizations.", true),
+                    ["publish_workflows"] = Bool("solution import. Activate imported workflows where applicable.", true),
+                    ["holding_solution"] = Bool("solution import. Stage a holding solution.", false),
+                    ["async"] = Bool("solution import. Run asynchronously.", false),
+                    ["unbound_only"] = Bool("connection_ref list. Include only unbound references.", false),
+                    ["connection_id"] = Str("connection_ref bind. Connection identifier."),
+                    ["name"] = Str("field_security create or update. Profile name."),
+                    ["permissions"] = ArrayOf("field_security set_permissions. Per-column permissions.",
+                        ObjectWith("Field security permissions.", new JsonObject
+                        {
+                            ["entity_name"] = Str("Table logical name."),
+                            ["attribute_name"] = Str("Column logical name."),
+                            ["can_read"] = Bool("Allow read."),
+                            ["can_create"] = Bool("Allow setting on create."),
+                            ["can_update"] = Bool("Allow update.")
+                        })),
+                    ["is_audit_enabled"] = Bool("audit. Enable auditing for the selected scope."),
+                    ["is_user_access_audit_enabled"] = Bool("audit set_org. Enable user access auditing."),
+                    ["columns"] = StrArray("audit set_column or search_index set_find_columns. Column logical names."),
+                    ["add_columns"] = StrArray("search_index set_find_columns. Columns to add."),
+                    ["remove_columns"] = StrArray("search_index set_find_columns. Columns to remove."),
+                    ["custom_only"] = Bool("audit or search_index status. Show only custom tables.", false),
+                    ["publish"] = Bool("audit or search_index. Publish after a supported change.", true),
+                    ["enabled"] = Bool("search_index. Enable or disable search."),
                 })
         };
 
@@ -362,37 +793,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 propObj["enum"] = enumArray;
             }
 
-            // 3. Enrich dynamic object parameters (payload / options) with additionalProperties + common property hints.
-            if (!string.IsNullOrEmpty(spec.ObjectParamName)
+            // Keep additionalProperties open for existing key aliases. Routers validate keys per action.
+            if (spec.ObjectParamName != null && spec.ObjectProperties != null
                 && properties[spec.ObjectParamName] is JsonObject objParam)
             {
                 objParam["type"] = "object";
                 objParam.Remove("default");
                 objParam["additionalProperties"] = true;
-
-                if (spec.ObjectProperties is { Count: > 0 })
-                {
-                    var objProps = new JsonObject();
-                    foreach (var (key, factory) in spec.ObjectProperties)
-                        objProps[key] = factory();
-                    objParam["properties"] = objProps;
-                }
+                objParam["properties"] = spec.ObjectProperties.DeepClone();
             }
 
-            // 4. Special-case execute_webapi body & headers so clients know object/array/string are supported.
             if (protocolTool.Name == "execute_webapi")
             {
-                if (properties["body"] is JsonObject bodyProp)
+                var body = ObjectWith("JSON request body for POST, PUT, or PATCH. Accepts an object, an array, or serialized JSON.", RowProperties());
+                body["type"] = new JsonArray("object", "array", "string");
+                body["items"] = TypedValue("JSON array item.");
+                properties["body"] = body;
+                properties["headers"] = ObjectWith("Extra HTTP headers. Accepts a header map or serialized JSON.", new JsonObject
                 {
-                    bodyProp["type"] = new JsonArray("object", "array", "string");
-                    bodyProp.Remove("default");
-                }
-                if (properties["headers"] is JsonObject headersProp)
-                {
-                    headersProp["type"] = new JsonArray("object", "string");
-                    headersProp["additionalProperties"] = new JsonObject { ["type"] = "string" };
-                    headersProp.Remove("default");
-                }
+                    ["Prefer"] = Str("OData preference, for example return=representation."),
+                    ["If-Match"] = Str("ETag precondition for an update or delete."),
+                    ["If-None-Match"] = Str("ETag precondition for a conditional request.")
+                }, acceptString: true);
             }
 
             protocolTool.InputSchema = JsonSerializer.SerializeToElement(root);

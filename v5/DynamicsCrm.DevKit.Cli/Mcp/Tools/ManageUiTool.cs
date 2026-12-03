@@ -97,33 +97,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Model-Driven App UI artifacts: table forms, system/interactive/Power BI dashboards, system/personal views, system charts, and model-driven apps (SiteMap navigation + app components).\n\n" +
-            "RESOURCES & ACTIONS:\n" +
-            "- 'form': Table forms only (2 Main, 6 Quick View, 7 Quick Create, 11 Card): list | detail | navigation_list | get_roles | set_roles (role_ids and/or is_fallback; dry-run default) | set_order (form_type 2/6/7/11; dry-run default) | set_state | copy (payload.new_name; dry-run default) | delete (unmanaged 2/6/7/11; dry-run default) | create | update | rename | undo (read docs://instructions_for_formxml [sections: roles, order, state, delete, create, tab, fields, subgrid, webresource, pcf, navigation, event, specialized] & schema://formxml)\n" +
-            "- 'dashboard': System Dashboards (kind='standard' type=0), Interactive Experience Dashboards (kind='interactive_multi'|'interactive_single' type=10), and Power BI Dashboards (kind='powerbi'): list | detail | create (layout + tiles builder or raw formxml) | update | rename | set_default | delete (dry-run default) | undo\n" +
-            "- 'theme': Modern Theme XML WebResource (apply_modern → CustomThemeDefinition / OverrideAppHeaderColor) and Classic Theme (list | detail | clone | update | publish | delete with MCP Elicitation)\n" +
-            "- 'view': list | detail | create (System savedquery or Personal userquery via is_personal_view=true) | update | rename | copy (Save As system/personal view; dry-run default) | set_default | set_state | delete (Public View or Personal View with MCP Elicitation) | share | unshare (Personal View GUID) | bind_control | update_control | unbind_control (PowerAppsOneGrid) | undo (read docs://instructions_for_views & schema://layoutxml)\n" +
-            "- 'chart': list | detail | create | update | rename | set_default | delete (GUID only, unmanaged, dependency check, backup) | undo (read docs://schema_tools_guide [section: chart] for chart examples)\n" +
-            "- 'app': list | detail (default) | create | update | update_navigation | add_components | remove_components | get_roles | set_roles (role_ids array) | get_settings (optional setting_name, max_records) | set_setting (setting_name, typed JSON value, dry-run supported) | validate | undo (read docs://instructions_for_manage_app & schema://sitemapxml)\n" +
-            "- 'offline_profile': list (default) | detail | add_entity | remove_entity | publish (Mobile Offline Profiles; dry-run default)\n\n" +
-            "Also see docs://schema_tools_guide. For buttons/command bars use manage_commanding.")]
+            "Manage model-driven app UI artifacts. Select a resource and its action.\n\n" +
+            "| Resource | Top-level parameters by action |\n" +
+            "| --- | --- |\n" +
+            "| form | Use entity_name for table forms and set_order. Use id alone for roles, set_state and delete. Copy uses id and payload.new_name. Detail accepts id or name. |\n" +
+            "| dashboard | Use name for create, id or name for detail, and id for other item actions. Rename also takes the new name. Interactive single-table create requires entity_name. |\n" +
+            "| theme | Use id or name for existing classic themes. apply_modern uses payload.webresource_name and may use solution_name. |\n" +
+            "| view | Use entity_name for list, create and standard editing. Create also takes name. Use id for copy, delete, sharing and grid binding. Detail accepts id or name. |\n" +
+            "| chart | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
+            "| app | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
+            "| offline_profile | Use id or name for an existing profile. add_entity and remove_entity also require entity_name. |\n\n" +
+            "For forms see docs://instructions_for_formxml (sections: create, roles, order, fields, subgrid, pcf, navigation) and schema://formxml.\n" +
+            "For views see docs://instructions_for_views and schema://layoutxml. For apps see docs://instructions_for_manage_app and schema://sitemapxml.\n" +
+            "See docs://schema_tools_guide (section: chart) for chart examples. Use manage_commanding for command bars.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', or 'offline_profile'.")] string? resource = null,
-            [Description("Action for the selected resource (e.g. 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'update_navigation', 'add_components', 'remove_components', 'validate', 'undo').")] string? action = null,
-            [Description("Entity Display or logical name (logical name for form set_order; omit for form get_roles/set_roles/set_state/delete, system dashboard form_type=0, or app list/create).")] string? entity_name = null,
-            [Description("Target GUID: form_id (required for form get_roles/set_roles/set_state/delete), view_id, chart_id, or app GUID.")] string? id = null,
-            [Description("Target name or filter: form_name, view_name, chart_name, or app name/unique_name.")] string? name = null,
-            [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
             [Description(
-                "Resource-specific JSON object (operations and cell_updates_json accept JSON arrays/objects directly or JSON strings):\n" +
-                "- form: {form_type (2/6/7/11), include_formxml, formxml, operations, dry_run}; set_roles: {role_ids, is_fallback, dry_run}; set_order: {form_ids, form_type, dry_run}; set_state: {state ('active'|'inactive'), dry_run}; copy: {new_name, description, dry_run}; delete: {dry_run}; get_roles: omit.\n" +
-                "- dashboard: {kind, layout, tiles, formxml, include_formxml, filter_by_column, timeframe, powerbi_group_id, powerbi_dashboard_id, embed_url, dry_run}.\n" +
-                "- theme: {webresource_name, base_palette_color, font, app_unique_name, new_name, logo_webresource, dry_run} (see docs://schema_tools_guide).\n" +
-                "- view: {is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state, publish, user_id|team_id, new_name, dry_run}.\n" +
-                "- chart: {chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, validate, publish, confirmed}.\n" +
-                "- app: {app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids, page_ids, bpf_ids}; set_roles: {role_ids}; get_roles: omit; get_settings: {setting_name, max_records}; set_setting: {setting_name, value}.\n" +
-                "- offline_profile: {criteria, filter_xml, max_records, dry_run}.")] JsonObject? payload = null,
+                "Actions by resource\n" +
+                "- form — list, detail, navigation_list, get_roles, set_roles, set_order, set_state, copy, delete, create, update, rename, undo\n" +
+                "- dashboard — list (default), detail, create, update, rename, set_default, delete, undo\n" +
+                "- theme — list (default), detail, apply_modern, clone, update, publish, delete\n" +
+                "- view — list, detail, create, update, rename, copy, set_default, set_state, delete, share, unshare, bind_control, update_control, unbind_control, undo\n" +
+                "- chart — list, detail, create, update, rename, set_default, delete, undo\n" +
+                "- app — list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, undo\n" +
+                "- offline_profile — list (default), detail, add_entity, remove_entity, publish")] string? action = null,
+            [Description("Table display or logical name. Use the logical name for form set_order.")] string? entity_name = null,
+            [Description("GUID of the existing UI artifact.")] string? id = null,
+            [Description("Artifact display or unique name, list filter, or new name for create and rename where supported.")] string? name = null,
+            [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
+            [Description("Options for the selected resource and action. Keys from other actions may be rejected.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
