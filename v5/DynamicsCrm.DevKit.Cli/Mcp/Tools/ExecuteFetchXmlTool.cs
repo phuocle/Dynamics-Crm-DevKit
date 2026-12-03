@@ -17,6 +17,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private readonly IOrganizationService _orgService;
         private const int DataversePageLimit = 5000;
+        internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -59,10 +60,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public CallToolResult execute_fetchxml(
             [Description("FetchXML starting with <fetch>. Lowercase logical names.")] string fetchxml = "",
             [Description("1-5000. Default 5000. Use 10-100 for samples.")] int max_records = 5000,
-            [Description("true = auto-page until max_records. false = first page only.")] bool get_all = false)
+            [Description("true = auto-page until max_records. false = first page only.")] bool get_all = false) =>
+            ExecuteWithExportAsync(null, fetchxml, max_records, get_all, "none", true).GetAwaiter().GetResult();
+
+        internal async System.Threading.Tasks.Task<CallToolResult> ExecuteWithExportAsync(
+            McpServer server,
+            string fetchxml,
+            int max_records,
+            bool get_all,
+            string export_format,
+            bool include_id,
+            System.Threading.CancellationToken cancellationToken = default)
         {
             try
             {
+                if (!QueryExportHelper.TryNormalizeExportFormat(export_format, out var normalizedExport, out var exportError))
+                    return Error(exportError, "Valid export_format values: 'auto' (default, exports JSON when >500 rows), 'none', 'csv', 'json', or 'import_json'.");
+
                 if (string.IsNullOrWhiteSpace(fetchxml))
                     return Error("fetchxml is required.",
                         "Read schema://fetchxml for FetchXML query structure and examples.");
@@ -97,9 +111,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (max_records > DataversePageLimit)
                     max_records = DataversePageLimit;
 
-                var structured = get_all
-                    ? ExecuteAllPages(fetchxml, max_records)
-                    : ExecuteSinglePage(fetchxml, max_records);
+                var (rawEntities, hasMore) = get_all
+                    ? ExecuteAllPagesRaw(fetchxml, max_records)
+                    : ExecuteSinglePageRaw(fetchxml, max_records);
+
+                var records = ConvertEntities(rawEntities);
+                var singleEntity = GetSingleEntity(records);
+                var structured = new FetchXmlResult
+                {
+                    Records = records,
+                    TotalReturned = records.Count,
+                    HasMore = hasMore,
+                    Entity = singleEntity
+                };
+
+                if (QueryExportHelper.ShouldExport(normalizedExport, records.Count, out var effectiveFormat, out var autoExported))
+                {
+                    var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                    var importRows = effectiveFormat == "import_json"
+                        ? QueryExportHelper.BuildImportReadyRecords(rawEntities, include_id)
+                        : null;
+                    var exportPath = QueryExportHelper.WriteExportFile(
+                        workspaceFolder,
+                        _envFolder,
+                        singleEntity ?? "fetchxml",
+                        effectiveFormat,
+                        effectiveFormat == "import_json" ? null : records,
+                        importRows,
+                        include_id);
+
+                    structured.ExportPath = exportPath;
+                    structured.ExportFormat = effectiveFormat;
+                    structured.ExportedRows = records.Count;
+                    if (autoExported)
+                        structured.AutoExported = true;
+                    if (effectiveFormat == "import_json")
+                        structured.ImportHint = QueryExportHelper.BuildImportHint(singleEntity, exportPath);
+                    if (records.Count > QueryExportHelper.InlinePreviewLimit)
+                        structured.Records = records.Take(QueryExportHelper.InlinePreviewLimit).ToList();
+
+                    var exportSummary = autoExported
+                        ? $"{structured.TotalReturned} records auto-exported ({effectiveFormat}) to '{exportPath}' (exceeded {QueryExportHelper.AutoExportRowThreshold}-row threshold; showing first {structured.Records.Count} preview rows)."
+                        : $"{structured.TotalReturned} records exported ({effectiveFormat}) to '{exportPath}' (showing {structured.Records.Count} preview rows).";
+                    return Success(exportSummary, structured);
+                }
 
                 var summary = structured.HasMore
                     ? $"{structured.TotalReturned} records returned (more available)."
@@ -112,36 +167,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private FetchXmlResult ExecuteSinglePage(string fetchxml, int maxRecords)
+        private (List<Entity> Entities, bool HasMore) ExecuteSinglePageRaw(string fetchxml, int maxRecords)
         {
             var effectiveFetchXml = FetchXmlPagingHelper.ApplyPaging(fetchxml, 1, maxRecords);
             var result = _orgService.RetrieveMultiple(new FetchExpression(effectiveFetchXml));
-            var records = ConvertEntities(result.Entities.Take(maxRecords));
-
-            return new FetchXmlResult
-            {
-                Records = records,
-                TotalReturned = records.Count,
-                HasMore = result.MoreRecords,
-                Entity = GetSingleEntity(records)
-            };
+            return (result.Entities.Take(maxRecords).ToList(), result.MoreRecords);
         }
 
-        private FetchXmlResult ExecuteAllPages(string fetchxml, int maxRecords)
+        private (List<Entity> Entities, bool HasMore) ExecuteAllPagesRaw(string fetchxml, int maxRecords)
         {
-            var allRecords = new List<Dictionary<string, string>>();
+            var allEntities = new List<Entity>();
             var page = 1;
             string pagingCookie = null;
             var hasMore = false;
 
-            while (allRecords.Count < maxRecords)
+            while (allEntities.Count < maxRecords)
             {
-                var remaining = maxRecords - allRecords.Count;
+                var remaining = maxRecords - allEntities.Count;
                 var count = Math.Min(DataversePageLimit, remaining);
                 var effectiveFetchXml = FetchXmlPagingHelper.ApplyPaging(fetchxml, page, count, pagingCookie);
 
                 var result = _orgService.RetrieveMultiple(new FetchExpression(effectiveFetchXml));
-                allRecords.AddRange(ConvertEntities(result.Entities));
+                allEntities.AddRange(result.Entities.Take(remaining));
 
                 hasMore = result.MoreRecords;
                 if (!result.MoreRecords || result.Entities.Count == 0)
@@ -151,13 +198,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 page++;
             }
 
-            return new FetchXmlResult
-            {
-                Records = allRecords,
-                TotalReturned = allRecords.Count,
-                HasMore = hasMore,
-                Entity = GetSingleEntity(allRecords)
-            };
+            return (allEntities, hasMore);
         }
 
         private static List<Dictionary<string, string>> ConvertEntities(IEnumerable<Entity> entities)

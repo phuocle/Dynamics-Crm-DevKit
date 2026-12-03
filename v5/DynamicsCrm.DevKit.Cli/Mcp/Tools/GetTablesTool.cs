@@ -69,7 +69,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("LIST: include N:N intersect entities.")] bool include_intersect = false,
             [Description("LIST: comma-separated logical names. Overrides filter/custom_only.")] string names = "",
             [Description("DETAIL: 'compact' (default), 'standard', or 'full'.")] string detail_level = "compact",
-            [Description("LIST: maximum 1-500 entities. Default 100.")] int max_records = 100)
+            [Description("LIST: maximum 1-500 entities. Default 100.")] int max_records = 100,
+            [Description("LIST: optional table type filter ('standard', 'virtual', 'elastic', 'activity').")] string table_type = "")
         {
             try
             {
@@ -78,12 +79,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (detailLevel is not ("compact" or "standard" or "full"))
                     return Error($"'{detail_level}' is not a valid detail_level.", "Valid values: compact, standard, full.");
 
+                var tableTypeFilter = string.IsNullOrWhiteSpace(table_type) ? "" : table_type.Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(tableTypeFilter) && tableTypeFilter is not ("standard" or "virtual" or "elastic" or "activity"))
+                    return Error($"'{table_type}' is not a valid table_type.", "Valid values: standard, virtual, elastic, activity.");
+
                 if (!string.IsNullOrWhiteSpace(entity_name))
                     return await GetEntityDetail(entity_name.Trim(), trimmedFilter, detailLevel);
 
                 if (max_records <= 0) max_records = 100;
                 if (max_records > 500) max_records = 500;
-                return await ListAllEntities(trimmedFilter, custom_only, include_intersect, names, max_records);
+                return await ListAllEntities(trimmedFilter, custom_only, include_intersect, names, max_records, tableTypeFilter);
             }
             catch (Exception ex)
             {
@@ -166,7 +171,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success(summary, structured);
         }
 
-        private async Task<CallToolResult> ListAllEntities(string filter, bool customOnly, bool includeIntersect, string names, int maxRecords)
+        private async Task<CallToolResult> ListAllEntities(string filter, bool customOnly, bool includeIntersect, string names, int maxRecords, string tableTypeFilter = "")
         {
             var entities = await _metadataService.GetEntitiesMetadataAsync(EntityFilters.Entity);
             var query = entities.AsEnumerable();
@@ -187,6 +192,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (customOnly)
                     query = query.Where(x => x.IsCustomEntity == true);
+
+                if (!string.IsNullOrWhiteSpace(tableTypeFilter))
+                    query = query.Where(x => ResolveTableType(x).Equals(tableTypeFilter, StringComparison.OrdinalIgnoreCase));
 
                 if (!string.IsNullOrWhiteSpace(filter))
                 {
@@ -224,10 +232,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             SchemaName = metadata.SchemaName,
             DisplayName = Norm(metadata.DisplayName?.UserLocalizedLabel?.Label),
             OwnershipType = Norm(metadata.OwnershipType?.ToString()),
+            TableType = ResolveTableType(metadata),
+            DataSourceId = NormalizeGuid(metadata.DataSourceId),
             IsCustom = metadata.IsCustomEntity == true,
             IsActivity = metadata.IsActivity == true,
             IsAuditEnabled = metadata.IsAuditEnabled?.Value == true
         };
+
+        internal static string ResolveTableType(EntityMetadata metadata)
+        {
+            var raw = metadata?.TableType?.Trim();
+            if (!string.IsNullOrEmpty(raw))
+            {
+                if (raw.Equals("Elastic", StringComparison.OrdinalIgnoreCase))
+                    return "Elastic";
+                if (raw.Equals("Virtual", StringComparison.OrdinalIgnoreCase))
+                    return "Virtual";
+                if (raw.Equals("Activity", StringComparison.OrdinalIgnoreCase))
+                    return "Activity";
+                if (!raw.Equals("Standard", StringComparison.OrdinalIgnoreCase))
+                    return raw;
+            }
+
+            if (NormalizeGuid(metadata?.DataSourceId).HasValue || NormalizeGuid(metadata?.DataProviderId).HasValue)
+                return "Virtual";
+
+            if (metadata?.IsActivity == true)
+                return "Activity";
+
+            return "Standard";
+        }
+
+        private static Guid? NormalizeGuid(Guid? value) =>
+            value.HasValue && value.Value != Guid.Empty ? value.Value : null;
 
         private static TableDetailEntry BuildTableDetail(EntityMetadata metadata, DetailFilterInfo filterInfo, string detailLevel)
         {
@@ -288,6 +325,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 SchemaName = summary.SchemaName,
                 DisplayName = summary.DisplayName,
                 OwnershipType = summary.OwnershipType,
+                TableType = summary.TableType,
+                DataSourceId = summary.DataSourceId,
+                DataProviderId = NormalizeGuid(metadata.DataProviderId),
+                ExternalName = Norm(metadata.ExternalName),
+                ExternalCollectionName = Norm(metadata.ExternalCollectionName),
                 IsCustom = summary.IsCustom,
                 IsActivity = summary.IsActivity,
                 IsAuditEnabled = summary.IsAuditEnabled,
@@ -519,6 +561,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     IsValidForCreate = attribute.IsValidForCreate == true,
                     IsValidForUpdate = attribute.IsValidForUpdate == true,
                     DisplayName = Norm(attribute.DisplayName?.UserLocalizedLabel?.Label),
+                    IsPromptColumn = attribute.SourceType == 4 ? true : null,
+                    ExternalName = Norm(attribute.ExternalName),
                 };
             }
 
@@ -538,7 +582,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsValidForAdvancedFind = attribute.IsValidForAdvancedFind?.Value,
                 IsSecured = attribute.IsSecured,
                 IsSortable = attribute.IsSortableEnabled?.Value,
-                SourceType = ResolveSourceTypeInfo(attribute)
+                SourceType = ResolveSourceTypeInfo(attribute),
+                IsPromptColumn = attribute.SourceType == 4 ? true : null,
+                ExternalName = Norm(attribute.ExternalName)
             };
 
             PopulateAttributeDetails(entry, attribute);
@@ -575,16 +621,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static string ResolveSourceTypeInfo(AttributeMetadata attribute)
         {
-            // AttributeMetadata.SourceType: 0/null = Simple, 1 = Calculated, 2 = Rollup, 3 = Power Fx.
+            // AttributeMetadata.SourceType: 0/null = Simple, 1 = Calculated, 2 = Rollup, 3 = Power Fx, 4 = AI Prompt.
             // Dataverse sets SourceType=null on system/legacy attributes (Memo, BigInt, Lookup,
             // File, Image, State, Status, ...). Treat null the same as 0 → "Simple" so the
             // `sourceType` property is ALWAYS present for every attribute (clients/AI rely on
-            // it to know whether a field is plain or formula-driven; missing = ambiguous).
+            // it to know whether a field is plain, formula-driven, or AI prompt-backed; missing = ambiguous).
             return attribute.SourceType switch
             {
                 1 => "Calculated",
                 2 => "Rollup",
                 3 => "PowerFx",
+                4 => "Prompt",
                 0 => "Simple",
                 null => "Simple",
                 _ => $"SourceType{attribute.SourceType}"
@@ -619,8 +666,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static void PopulateFormulaInfo(TableAttributeEntry entry, string entityLogicalName, AttributeMetadata attribute,
             IReadOnlyList<AttributeMetadata> allEntityAttributes = null)
         {
-            // Only Calculated (1), Rollup (2), Power Fx (3) carry a formula.
-            if (attribute.SourceType is not (1 or 2 or 3))
+            // Calculated (1), Rollup (2), Power Fx (3), and AI Prompt (4) carry a definition.
+            if (attribute.SourceType is not (1 or 2 or 3 or 4))
                 return;
 
             var rawFormula = FormulaColumnSpec.ReadDefinition(attribute);
@@ -633,7 +680,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrWhiteSpace(rawFormula))
             {
                 entry.FormulaExpression = rawFormula.Trim();
-                entry.FormulaDependencies = FormulaReferenceHelper.ExtractDependencies(entityLogicalName, attribute, allEntityAttributes);
+                if (attribute.SourceType is 1 or 2 or 3)
+                    entry.FormulaDependencies = FormulaReferenceHelper.ExtractDependencies(entityLogicalName, attribute, allEntityAttributes);
             }
         }
 

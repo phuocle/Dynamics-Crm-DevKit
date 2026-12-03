@@ -14,7 +14,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public sealed class InspectMetadataTool(IMcpConnectionResolver connections) : McpToolBase
     {
-        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names"];
+        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type"];
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
@@ -49,7 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("tables: list/attribute filter. impact: optional column logical/display name.")] string? filter = null,
             [Description("tables detail only: 'compact' (default), 'standard', or 'full'.")] string? detail_level = null,
             [Description("tables/pages list cap: 1-500 (default 100).")] int? max_records = null,
-            [Description("Resource options. tables: {custom_only, include_intersect, names}. solution_components: {include_active_layers, active_layers_only}. component_layers: {component_type, object_id}. custom_controls: {name_match, kind, data_type}. dependencies: {component_type, object_id, mode}. pages: {kind, solution_name}. impact: {include_sdk_dependencies, include_forms, include_views, include_formulas, include_plugins, include_workflows, max_items_per_category}. env_diff: {compare_env, scope, target, include_active_layers}.")] JsonObject? options = null,
+            [Description("Resource options. tables: {custom_only, include_intersect, names, table_type ('standard'|'virtual'|'elastic'|'activity')}. solution_components: {include_active_layers, active_layers_only}. component_layers: {component_type, object_id}. custom_controls: {name_match, kind, data_type}. dependencies: {component_type, object_id, mode}. pages: {kind, solution_name}. impact: {include_sdk_dependencies, include_forms, include_views, include_formulas, include_plugins, include_workflows, max_items_per_category}. env_diff: {compare_env, scope, target, include_active_layers}.")] JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -98,7 +98,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetBool("include_intersect", false),
                             payload.GetString("names", ""),
                             detail_level ?? "compact",
-                            max_records ?? 100).ConfigureAwait(false),
+                            max_records ?? 100,
+                            payload.GetString("table_type", "")).ConfigureAwait(false),
 
                         "solution_components" => new GetSolutionComponentsTool(conn.OrgService).get_solution_components(
                             name ?? "",
