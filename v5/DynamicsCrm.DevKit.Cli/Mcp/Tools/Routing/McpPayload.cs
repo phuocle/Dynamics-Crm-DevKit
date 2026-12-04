@@ -62,7 +62,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing
                 : "(none — this resource/action takes no extra options)";
             var docHint = string.IsNullOrWhiteSpace(docUri)
                 ? ""
-                : $" Read {docUri} (or call read_instruction) for full details.";
+                : $" See the tool description for optional {docUri} section keys to pass to read_instruction.";
 
             return McpToolResults.Error(
                 $"Unknown option/payload key(s) for {contextLabel}: {string.Join(", ", unknown)}.",

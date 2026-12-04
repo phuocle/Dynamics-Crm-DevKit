@@ -1,6 +1,6 @@
 # Roles, environment variables, organization settings, solution layers, and publishing with `manage_admin`
 
-## Role
+## `role` — Role
 
 For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `payload.user_id` and optionally filter by `entity_name`. For `effective_privileges`, pass a User GUID/email/domain name in `target` (or `payload.user_id`) and optional `entity_name` to compute merged Max Depth across direct and team roles with `grantedBy`. For `compare`, pass Role A in `target` and Role B in `payload.compare_role` (optional `entity_name`, `payload.only_differences` default `true`). The router uses `payload.role_id` as a fallback when `target` is empty.
 
@@ -29,7 +29,7 @@ Delete
 
 Role mutations require System Administrator. Live role deletion follows the MCP Elicitation confirmation policy. For `assign` or `unassign`, pass the role GUID in `target` and select the user or team in `payload.user_id` or `payload.team_id`. For `copy`, use the source role GUID as `target` and the new name in `payload.role_name`. For `restore`, pass the update or delete result's `backupPath` in `payload.backup_path`.
 
-## Environment variable
+## `env_var` — Environment variable
 
 For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target` or `payload.variable_name`. `clear` removes the current value so the default can take effect. Live `delete` and `clear` follow the MCP Elicitation confirmation policy. Optional `payload.description` is a string on create or update.
 
@@ -56,7 +56,7 @@ Delete
 {"resource":"env_var","action":"delete","target":"prefix_ReviewEnabled"}
 ```
 
-## Field Security Profiles
+## `field_security` — Field Security Profiles
 
 ```json
 {"resource":"field_security","action":"list"}
@@ -98,7 +98,7 @@ Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` a
 {"resource":"field_security","action":"unassign","target":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"22222222-2222-2222-2222-222222222222"}}
 ```
 
-## Organization settings
+## `org_settings` — Organization settings
 
 Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
 
@@ -131,7 +131,7 @@ Form fill assistance uses setting definitions and environment overrides. List ad
 
 Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Form fill assistance uses the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respects [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
 
-## Publisher
+## `publisher` — Publisher
 
 Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, or `'update'`.
 
@@ -143,7 +143,7 @@ Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'
 - `prefix` must be 2–8 lowercase ASCII letters/digits starting with a letter and cannot be a reserved prefix (`mscrm`, `crm`, `msdyn`, etc.). `prefix` and `unique_name` are immutable after creation.
 - `option_value_prefix` must be `10000`–`99999` (auto-selected when omitted).
 
-## Solution Lifecycle
+## `solution_lifecycle` — Solution Lifecycle
 
 Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
 
@@ -156,7 +156,7 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 - `export` saves the `.zip` archive to `{workspace}/.devkit/{envId}/solution/` (or a workspace-scoped `payload.output_path`) and returns `savedPath`, `sizeBytes`, and `sha256`.
 - Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only. Server-level dry-run previews without writing.
 
-## Remove an unmanaged Active layer
+## `remove_active_layer` — Remove an unmanaged Active layer
 
 ```json
 {"resource":"solution","action":"remove_active_layer","target":"11111111-1111-1111-1111-111111111111","payload":{"component_type":1}}
@@ -166,7 +166,7 @@ Pass the component's `objectId` in `target` and its integer type in `payload.com
 
 Live removal requires System Administrator and follows the MCP Elicitation confirmation policy. When the client supports forms, the server shows the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
 
-## Publish
+## `publish` — Publish
 
 Use `resource='publish'` with `action='publish'` or omit the action. Payload target lists (`entities`, `optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll.
 
@@ -175,7 +175,7 @@ Use `resource='publish'` with `action='publish'` or omit the action. Payload tar
 ```
 
 
-## Audit Configuration (`resource='audit'`)
+## `audit` — Audit Configuration (`resource='audit'`)
 
 Actions: `status` (default), `set_org`, `set_table`, `set_column`.
 - `status`: inspect org-level `isAuditEnabled`/`isUserAccessAuditEnabled` and audited tables (optional `payload.custom_only`), or pass `entity_name`/`target` to list audited columns on a specific table.

@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.Mcp.Resources;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -6,376 +7,288 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Reflection;
-using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
     [McpServerToolType]
-    public class ReadInstructionTool : McpToolBase
+    public class ReadInstructionTool
     {
-        // Single source of truth for the resource catalog: each entry delegates to the
-        // same method the matching [McpServerResource] serves, so the tool output and the
-        // resource content can never drift apart. Referencing tools are discovered by
-        // scanning tool descriptions at first use (never hand-maintained).
-        internal static readonly List<CatalogEntry> CatalogEntries = new()
+        internal sealed record GuideEntry(
+            string Name,
+            string Title,
+            string Uri,
+            Func<Task<string>> Load);
+
+        internal sealed record MarkdownSection(string Key, string Title, string Heading, string Content, int LineCount);
+
+        internal static readonly Regex SectionKeyRegex = new(
+            "^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+        internal static readonly HashSet<string> ReservedSectionKeys = new(StringComparer.OrdinalIgnoreCase)
         {
-            new("docs://data_operations_guide", "data_operations_guide", "Guide for Dataverse data operations (manage_data, query_data)", "instruction", () => Task.FromResult(InstructionResources.DataOperationsGuide())),
-            new("docs://instructions_for_sql", "instructions_for_sql", "Instructions for Dataverse SQL queries", "instruction", () => Task.FromResult(InstructionResources.SqlInstructions())),
-            new("docs://instructions_for_manage_ribbon", "instructions_for_manage_ribbon", "Instructions for classic ribbon operations (manage_commanding resource='ribbon')", "instruction", () => Task.FromResult(InstructionResources.ManageRibbonInstructions())),
-            new("docs://instructions_for_manage_command", "instructions_for_manage_command", "Instructions for modern command bar appactions (manage_commanding resource='command')", "instruction", () => Task.FromResult(InstructionResources.ManageCommandInstructions())),
-            new("docs://instructions_for_manage_report", "instructions_for_manage_report", "Instructions for SSRS reports and local RDL datasets (manage_assets resource='report')", "instruction", () => Task.FromResult(InstructionResources.ManageReportInstructions())),
-            new("docs://instructions_for_manage_webresource", "instructions_for_manage_webresource", "Instructions for Dataverse web resources (manage_assets resource='webresource')", "instruction", () => Task.FromResult(InstructionResources.ManageWebResourceInstructions())),
-            new("docs://instructions_for_manage_admin", "instructions_for_manage_admin", "Instructions for roles, environment variables, and publishing (manage_admin)", "instruction", () => Task.FromResult(InstructionResources.ManageAdminInstructions())),
-            new("docs://instructions_for_manage_app", "instructions_for_manage_app", "Instructions for model-driven apps (manage_ui resource='app')", "instruction", () => Task.FromResult(InstructionResources.ManageAppInstructions())),
-            new("docs://instructions_for_formxml", "instructions_for_formxml", "Instructions for manipulating Dataverse FormXML (manage_ui resource='form')", "instruction", () => Task.FromResult(InstructionResources.FormXmlInstructions()),
-                KeySections: ["roles", "order", "state", "delete", "create", "tab", "fields", "subgrid", "webresource", "pcf", "navigation", "event", "specialized"]),
-            new("docs://instructions_for_views", "instructions_for_views", "Instructions for manipulating Dataverse view LayoutXML (manage_ui resource='view')", "instruction", () => Task.FromResult(InstructionResources.ViewInstructions())),
-            new("docs://schema_tools_guide", "schema_tools_guide", "Guide for Dataverse schema tools (manage_schema)", "instruction", () => Task.FromResult(InstructionResources.SchemaToolsGuide()),
-                KeySections: ["dependencies", "component_layers", "table", "key", "column", "chart", "relationship", "choice"]),
-            new("docs://server_logic_guide", "server_logic_guide", "Guide for server-side logic tools (inspect_automation, manage_logic)", "instruction", () => Task.FromResult(InstructionResources.ServerLogicGuide())),
-            new("schema://formxml", "formxml_schema", "Dataverse FormXML Schema", "schema", () => new SchemaResources().FormXmlSchema()),
-            new("schema://layoutxml", "layoutxml_schema", "Dataverse LayoutXML Schema", "schema", () => new SchemaResources().LayoutXmlSchema()),
-            new("schema://fetchxml", "fetchxml_schema", "Dataverse FetchXML Schema", "schema", () => new SchemaResources().FetchXmlSchema()),
-            new("schema://sitemapxml", "sitemapxml_schema", "Dataverse SiteMap XML Schema and Instructions", "schema", () => new SchemaResources().SiteMapXmlSchema()),
+            "all", "null", "default", "toc"
         };
 
-        internal const int AutoTocThresholdBytes = 20_000;
+        private static readonly Regex H2SectionHeaderRegex = new(
+            "^##\\s+`([^`]+)`(?:\\s*(?:\u2014|--|-)\\s*(.*))?$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-        private static Dictionary<string, List<string>> _references;
+        private static readonly Regex FenceRegex = new(
+            "^\\s*(`{3,}|~{3,})",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-        [McpServerTool(Name = "read_instruction", Title = "Read instruction and schema resource content",
+        private static readonly char[] SectionDelimiters = [' ', '\t', '\r', '\n', ',', ';'];
+
+        private static readonly Dictionary<string, string> SchemaUriMap = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["formxml_schema"] = "schema://formxml",
+            ["schema://formxml"] = "schema://formxml",
+            ["formxml"] = "schema://formxml",
+            ["layoutxml_schema"] = "schema://layoutxml",
+            ["schema://layoutxml"] = "schema://layoutxml",
+            ["layoutxml"] = "schema://layoutxml",
+            ["fetchxml_schema"] = "schema://fetchxml",
+            ["schema://fetchxml"] = "schema://fetchxml",
+            ["fetchxml"] = "schema://fetchxml",
+            ["sitemapxml_schema"] = "schema://sitemapxml",
+            ["schema://sitemapxml"] = "schema://sitemapxml",
+            ["sitemapxml"] = "schema://sitemapxml",
+        };
+
+        internal static readonly GuideEntry[] GuideEntries =
+        [
+            new("data_operations_guide", "Dataverse Data Operations & Query Guide", "docs://data_operations_guide",
+                () => Task.FromResult(InstructionResources.DataOperationsGuide())),
+            new("instructions_for_sql", "Dataverse SQL Query Instructions", "docs://instructions_for_sql",
+                () => Task.FromResult(InstructionResources.SqlInstructions())),
+            new("instructions_for_manage_ribbon", "Dataverse RibbonDiffXml Editing Instructions", "docs://instructions_for_manage_ribbon",
+                () => Task.FromResult(InstructionResources.ManageRibbonInstructions())),
+            new("instructions_for_manage_command", "Dataverse Modern Command Bar Editing Instructions", "docs://instructions_for_manage_command",
+                () => Task.FromResult(InstructionResources.ManageCommandInstructions())),
+            new("instructions_for_manage_report", "Dataverse Report Management Instructions", "docs://instructions_for_manage_report",
+                () => Task.FromResult(InstructionResources.ManageReportInstructions())),
+            new("instructions_for_manage_webresource", "Dataverse WebResource Management Instructions", "docs://instructions_for_manage_webresource",
+                () => Task.FromResult(InstructionResources.ManageWebResourceInstructions())),
+            new("instructions_for_manage_admin", "Dataverse Admin Management Instructions", "docs://instructions_for_manage_admin",
+                () => Task.FromResult(InstructionResources.ManageAdminInstructions())),
+            new("instructions_for_manage_app", "Dataverse Model-Driven App Management Instructions", "docs://instructions_for_manage_app",
+                () => Task.FromResult(InstructionResources.ManageAppInstructions())),
+            new("instructions_for_formxml", "Dataverse FormXML Editing Instructions", "docs://instructions_for_formxml",
+                () => Task.FromResult(InstructionResources.FormXmlInstructions())),
+            new("instructions_for_views", "Dataverse View Editing Instructions", "docs://instructions_for_views",
+                () => Task.FromResult(InstructionResources.ViewInstructions())),
+            new("schema_tools_guide", "Dataverse Schema Tools Guide", "docs://schema_tools_guide",
+                () => Task.FromResult(InstructionResources.SchemaToolsGuide())),
+            new("server_logic_guide", "Dataverse Server Logic & Automation Guide", "docs://server_logic_guide",
+                () => Task.FromResult(InstructionResources.ServerLogicGuide())),
+        ];
+
+        [McpServerTool(Name = "read_instruction", Title = "Read specific instruction section(s)",
             Idempotent = true, Destructive = false, ReadOnly = true,
             UseStructuredContent = true, OutputSchemaType = typeof(ReadInstructionResult)),
         Description(
-            "Fetch docs:// instructions and schema:// XML schemas referenced by tool descriptions.\n" +
-            "- name empty → catalog of all instructions/schemas.\n" +
-            "- Guides < 20 KB return full content; large guides (>= 20 KB) return a TOC when section is omitted — pass section='kw1,kw2' (e.g. 'subgrid,specialized' or 'key'), 'toc', or 'all'."),
-        ]
+            "Read one or more exact H2 sections from a docs:// instruction guide listed in a tool description. " +
+            "Both name and section are required. Separate multiple section keys with space, comma, or semicolon. " +
+            "No full-guide, catalog, or TOC mode; read schema:// XML schemas via resources/read.")]
         public async Task<CallToolResult> read_instruction(
-            [Description("Resource name or URI (e.g. 'instructions_for_views', 'docs://schema_tools_guide', 'schema://fetchxml'). Empty = catalog.")] string name = null,
-            [Description("Optional section filter: comma-separated keyword(s), 'toc', or 'all'. Omit on large guides (>=20 KB) for TOC.")] string section = null)
+            [Description("Guide URI or name listed in a tool description, e.g. 'docs://data_operations_guide' or 'data_operations_guide'. Required.")] string name = null,
+            [Description("One or more exact snake_case section keys listed in a tool description (separated by space, comma, or semicolon), e.g. 'bulk_upsert' or 'table, column'. Reserved values (all, null, default, toc) are rejected. Required.")] string section = null)
         {
-            try
+            if (string.IsNullOrWhiteSpace(name))
             {
-                if (string.IsNullOrWhiteSpace(name))
-                    return BuildCatalogResult();
-
-                var entry = ResolveEntry(name);
-                if (entry == null)
-                {
-                    var instructionCount = CatalogEntries.Count(e => e.Kind == "instruction");
-                    var schemaCount = CatalogEntries.Count(e => e.Kind == "schema");
-                    return Error(
-                        $"Unknown instruction or schema '{name.Trim()}'.",
-                        $"Call read_instruction with no name to list the {CatalogEntries.Count} available resources ({instructionCount} docs:// instructions, {schemaCount} schema:// schemas). " +
-                        $"Valid names: {string.Join(", ", CatalogEntries.Select(e => $"{e.Name} ({e.Uri})"))}.");
-                }
-
-                var content = await entry.Load();
-                var referencedBy = GetReferences()[entry.Uri] ?? new List<string>();
-                var totalLines = CountLines(content);
-                var totalBytes = Encoding.UTF8.GetByteCount(content);
-                var normalizedSection = section?.Trim();
-
-                if (entry.Kind == "instruction")
-                {
-                    var parsedSections = ParseMarkdownSections(content);
-                    if (parsedSections.Count > 0)
-                    {
-                        var isTocRequest = string.Equals(normalizedSection, "toc", StringComparison.OrdinalIgnoreCase);
-                        var isAllRequest = string.Equals(normalizedSection, "all", StringComparison.OrdinalIgnoreCase);
-                        var isAutoToc = string.IsNullOrEmpty(normalizedSection) && totalBytes >= AutoTocThresholdBytes;
-
-                        if (isTocRequest || isAutoToc)
-                        {
-                            var tocEntries = parsedSections
-                                .Select(s => new ReadInstructionSectionEntry { Heading = s.Heading, Lines = s.Lines, Bytes = s.Bytes })
-                                .ToList();
-                            var tocMarkdown = BuildTocMarkdown(entry, parsedSections, totalLines, totalBytes);
-                            var tocResult = new ReadInstructionResult
-                            {
-                                Kind = entry.Kind,
-                                Name = entry.Name,
-                                Title = entry.Title,
-                                Uri = entry.Uri,
-                                ReferencedBy = referencedBy.Count > 0 ? referencedBy : null,
-                                Mode = "toc",
-                                Lines = CountLines(tocMarkdown),
-                                TotalLines = totalLines,
-                                Sections = tocEntries,
-                                Content = tocMarkdown
-                            };
-                            var tocText = $"{entry.Name} ({entry.Uri}) — TOC ({parsedSections.Count} sections, {totalLines} total lines, {totalBytes:N0} bytes). " +
-                                          $"Call read_instruction(name='{entry.Name}', section='<keyword1,keyword2>') to read specific sections, or section='all' for the full guide.";
-                            return Success(tocText, tocResult);
-                        }
-
-                        if (!string.IsNullOrEmpty(normalizedSection) && !isAllRequest)
-                        {
-                            var keywords = normalizedSection
-                                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                                .Where(k => k.Length > 0)
-                                .Distinct(StringComparer.OrdinalIgnoreCase)
-                                .ToArray();
-
-                            var matched = MatchSections(parsedSections, keywords);
-                            if (matched.Count == 0)
-                            {
-                                var tocEntries = parsedSections
-                                    .Select(s => new ReadInstructionSectionEntry { Heading = s.Heading, Lines = s.Lines, Bytes = s.Bytes })
-                                    .ToList();
-                                var notFoundResult = new ReadInstructionResult
-                                {
-                                    Kind = entry.Kind,
-                                    Name = entry.Name,
-                                    Title = entry.Title,
-                                    Uri = entry.Uri,
-                                    ReferencedBy = referencedBy.Count > 0 ? referencedBy : null,
-                                    Mode = "section_not_found",
-                                    TotalLines = totalLines,
-                                    Sections = tocEntries
-                                };
-                                return Error(
-                                    $"No section in '{entry.Name}' matched '{normalizedSection}'.",
-                                    $"Available sections: {string.Join(" | ", parsedSections.Select(s => s.Heading))}. Pass section='<keyword>' or section='all'.",
-                                    notFoundResult);
-                            }
-
-                            var combined = string.Join("\n\n", matched.Select(s => s.Body.TrimEnd()));
-                            var sectionResult = new ReadInstructionResult
-                            {
-                                Kind = entry.Kind,
-                                Name = entry.Name,
-                                Title = entry.Title,
-                                Uri = entry.Uri,
-                                ReferencedBy = referencedBy.Count > 0 ? referencedBy : null,
-                                Mode = "section",
-                                Lines = CountLines(combined),
-                                TotalLines = totalLines,
-                                MatchedSections = matched.Select(s => s.Heading).ToList(),
-                                Content = combined
-                            };
-                            var sectionText = $"{entry.Name} ({entry.Uri}) — {matched.Count}/{parsedSections.Count} section(s) matched '{normalizedSection}' ({sectionResult.Lines}/{totalLines} lines).";
-                            return Success(sectionText, sectionResult);
-                        }
-                    }
-                }
-
-                var structured = new ReadInstructionResult
-                {
-                    Kind = entry.Kind,
-                    Name = entry.Name,
-                    Title = entry.Title,
-                    Uri = entry.Uri,
-                    ReferencedBy = referencedBy.Count > 0 ? referencedBy : null,
-                    Mode = "full",
-                    Lines = totalLines,
-                    Content = content
-                };
-
-                var text = $"{entry.Name} ({entry.Uri}) — {structured.Lines} line(s)" +
-                           (referencedBy.Count > 0 ? $", referenced by: {string.Join(", ", referencedBy)}" : "") + ".";
-                return Success(text, structured);
+                var missingSection = string.IsNullOrWhiteSpace(section);
+                var code = missingSection ? "section_required" : "name_required";
+                return McpToolResults.Error(
+                    "Both 'name' and 'section' are required. Full-guide and catalog reads are not supported.",
+                    "Pass the docs:// guide name and exact snake_case section key(s) listed in the target tool's description.",
+                    details: new { code });
             }
-            catch (Exception ex)
+
+            var normalizedName = name.Trim().TrimEnd('/');
+
+            if (SchemaUriMap.TryGetValue(normalizedName, out var schemaUri)
+                || normalizedName.StartsWith("schema://", StringComparison.OrdinalIgnoreCase))
             {
-                return ThrowExceptionFriendly(ex);
+                var targetSchemaUri = schemaUri ?? normalizedName;
+                return McpToolResults.Error(
+                    $"XML schema '{targetSchemaUri}' is not served by read_instruction.",
+                    $"Read '{targetSchemaUri}' directly via MCP resources/read.",
+                    details: new { code = "schema_use_resource", uri = targetSchemaUri });
             }
-        }
 
-        private CallToolResult BuildCatalogResult()
-        {
-            var references = GetReferences();
-            var instructions = CatalogEntries
-                .Where(e => e.Kind == "instruction")
-                .Select(e => ToEntry(e, references))
-                .ToList();
-            var schemas = CatalogEntries
-                .Where(e => e.Kind == "schema")
-                .Select(e => ToEntry(e, references))
-                .ToList();
-
-            var structured = new ReadInstructionResult
+            if (section == null)
             {
-                Kind = "catalog",
-                Instructions = instructions,
-                Schemas = schemas
-            };
+                return McpToolResults.Error(
+                    "Parameter 'section' is required and cannot be null or omitted.",
+                    "Pass one or more exact snake_case section keys listed in the target tool's description.",
+                    details: new { code = "section_required", name = normalizedName });
+            }
 
-            var text = $"{instructions.Count} instruction(s) (docs://) and {schemas.Count} schema(s) (schema://) available. " +
-                       "Pass a resource name or URI (e.g. 'docs://instructions_for_views') to read its full content.";
-            return Success(text, structured);
-        }
-
-        private static ReadInstructionEntry ToEntry(CatalogEntry entry, Dictionary<string, List<string>> references) =>
-            new()
+            var rawTokens = section.Split(SectionDelimiters, StringSplitOptions.RemoveEmptyEntries);
+            if (rawTokens.Length == 0)
             {
+                return McpToolResults.Error(
+                    "Parameter 'section' must contain at least one exact snake_case section key.",
+                    "Pass one or more exact snake_case section keys separated by space, comma, or semicolon.",
+                    details: new { code = "section_required", name = normalizedName });
+            }
+
+            // Deduplicate preserving first-appearance order.
+            var requestedKeys = new List<string>(rawTokens.Length);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var token in rawTokens)
+            {
+                if (seen.Add(token))
+                    requestedKeys.Add(token);
+            }
+
+            // Validate ALL requested keys before returning any content (all-or-nothing).
+            var invalidKeys = requestedKeys
+                .Where(k => ReservedSectionKeys.Contains(k) || !SectionKeyRegex.IsMatch(k))
+                .ToList();
+            if (invalidKeys.Count > 0)
+            {
+                return McpToolResults.Error(
+                    $"Invalid section key(s): {string.Join(", ", invalidKeys)}.",
+                    "Section keys must be lowercase snake_case matching ^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$ and cannot be reserved words (all, null, default, toc).",
+                    details: new { code = "invalid_section_key", name = normalizedName, invalidKeys });
+            }
+
+            var entry = FindGuide(normalizedName);
+            if (entry == null)
+            {
+                return McpToolResults.Error(
+                    $"Instruction guide '{name}' not found.",
+                    "Use a docs:// guide name listed in a tool description (for example: docs://data_operations_guide, docs://schema_tools_guide).",
+                    details: new { code = "guide_not_found", name = normalizedName });
+            }
+
+            var fullContent = await entry.Load();
+            var totalLines = CountLines(fullContent);
+            var sections = ParseSections(fullContent);
+            var sectionMap = new Dictionary<string, MarkdownSection>(StringComparer.Ordinal);
+            foreach (var s in sections)
+            {
+                if (!sectionMap.ContainsKey(s.Key))
+                    sectionMap[s.Key] = s;
+            }
+
+            var missingKeys = requestedKeys
+                .Where(k => !sectionMap.ContainsKey(k))
+                .ToList();
+            if (missingKeys.Count > 0)
+            {
+                return McpToolResults.Error(
+                    $"Section key(s) not found in '{entry.Name}': {string.Join(", ", missingKeys)}.",
+                    "Check the target tool's description for exact section keys supported by this guide.",
+                    details: new { code = "section_not_found", name = entry.Name, uri = entry.Uri, missingKeys });
+            }
+
+            var matched = requestedKeys.Select(k => sectionMap[k]).ToList();
+            var combined = string.Join("\n\n", matched.Select(m => m.Content));
+            var matchedLines = CountLines(combined);
+            var matchedKeys = matched.Select(m => m.Key).ToList();
+
+            var payload = new ReadInstructionResult
+            {
+                Kind = "instruction",
+                Mode = "section",
                 Name = entry.Name,
                 Title = entry.Title,
                 Uri = entry.Uri,
-                ReferencedBy = references.TryGetValue(entry.Uri, out var list) && list.Count > 0 ? list : null,
-                IsLarge = entry.KeySections is { Length: > 0 } ? true : null,
-                KeySections = entry.KeySections is { Length: > 0 } ? entry.KeySections.ToList() : null
+                Lines = matchedLines,
+                TotalLines = totalLines,
+                MatchedSections = matchedKeys,
+                Content = combined
             };
 
-        private static CatalogEntry ResolveEntry(string name)
-        {
-            var normalized = name.Trim().TrimEnd('/');
-            if (normalized.StartsWith("docs://", StringComparison.OrdinalIgnoreCase))
-                normalized = normalized.Substring("docs://".Length);
-            else if (normalized.StartsWith("schema://", StringComparison.OrdinalIgnoreCase))
-                normalized = normalized.Substring("schema://".Length);
-            normalized = normalized.Trim();
-
-            return CatalogEntries.FirstOrDefault(e =>
-                string.Equals(e.Name, normalized, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(e.Uri, normalized, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(e.Uri.Substring(e.Uri.IndexOf("://", StringComparison.Ordinal) + 3), normalized, StringComparison.OrdinalIgnoreCase));
+            return McpToolResults.Success(
+                $"Instruction '{entry.Name}' ({entry.Uri}): returned {matched.Count} section(s) [{string.Join(", ", matchedKeys)}] ({matchedLines} of {totalLines} lines).",
+                payload);
         }
 
-        private static Dictionary<string, List<string>> GetReferences()
+        internal static GuideEntry FindGuide(string normalizedName)
         {
-            if (_references != null) return _references;
-
-            var uris = CatalogEntries.Select(e => e.Uri).ToArray();
-            var references = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var type in typeof(ReadInstructionTool).Assembly.GetTypes())
+            foreach (var entry in GuideEntries)
             {
-                if (type.GetCustomAttribute<McpServerToolTypeAttribute>() == null) continue;
-                if (type == typeof(ReadInstructionTool)) continue;
+                if (string.Equals(entry.Name, normalizedName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(entry.Uri, normalizedName, StringComparison.OrdinalIgnoreCase))
+                    return entry;
+            }
+            return null;
+        }
 
-                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+        internal static List<MarkdownSection> ParseSections(string markdown)
+        {
+            var result = new List<MarkdownSection>();
+            if (string.IsNullOrEmpty(markdown)) return result;
+
+            var lines = markdown.Replace("\r\n", "\n").Split('\n');
+            var sectionStarts = new List<(int LineIndex, string Key, string Title, string Heading)>();
+
+            string activeFenceChar = null;
+            int activeFenceLen = 0;
+
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var line = lines[i];
+                var fenceMatch = FenceRegex.Match(line);
+                if (fenceMatch.Success)
                 {
-                    var toolAttr = method.GetCustomAttribute<McpServerToolAttribute>();
-                    if (toolAttr == null) continue;
-
-                    var description = method.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
-                    var toolName = toolAttr.Name ?? method.Name;
-                    foreach (var uri in uris)
+                    var marker = fenceMatch.Groups[1].Value;
+                    var markerChar = marker.Substring(0, 1);
+                    if (activeFenceChar == null)
                     {
-                        if (!description.Contains(uri, StringComparison.OrdinalIgnoreCase)) continue;
-                        if (!references.TryGetValue(uri, out var list))
-                            references[uri] = list = new List<string>();
-                        list.Add(toolName);
+                        activeFenceChar = markerChar;
+                        activeFenceLen = marker.Length;
                     }
+                    else if (markerChar == activeFenceChar && marker.Length >= activeFenceLen && line.Trim().Length == marker.Length)
+                    {
+                        activeFenceChar = null;
+                        activeFenceLen = 0;
+                    }
+                    continue;
+                }
+
+                if (activeFenceChar != null) continue;
+
+                var h2Match = H2SectionHeaderRegex.Match(line);
+                if (h2Match.Success)
+                {
+                    var key = h2Match.Groups[1].Value.Trim();
+                    var title = h2Match.Groups[2].Success ? h2Match.Groups[2].Value.Trim() : "";
+                    sectionStarts.Add((i, key, title, line.Substring(3).Trim()));
                 }
             }
 
-            _references = references;
-            return _references;
+            for (var s = 0; s < sectionStarts.Count; s++)
+            {
+                var start = sectionStarts[s].LineIndex;
+                var end = s + 1 < sectionStarts.Count ? sectionStarts[s + 1].LineIndex : lines.Length;
+                while (end > start + 1 && string.IsNullOrWhiteSpace(lines[end - 1]))
+                    end--;
+                var slice = string.Join("\n", lines.Skip(start).Take(end - start));
+                result.Add(new MarkdownSection(
+                    sectionStarts[s].Key,
+                    sectionStarts[s].Title,
+                    sectionStarts[s].Heading,
+                    slice,
+                    end - start));
+            }
+
+            return result;
         }
 
         private static int CountLines(string content)
         {
             if (string.IsNullOrEmpty(content)) return 0;
-            var lines = 0;
-            var index = 0;
-            while ((index = content.IndexOf('\n', index)) >= 0)
-            {
-                lines++;
-                index++;
-            }
-            if (content.Length > 0 && !content.EndsWith("\n", StringComparison.Ordinal)) lines++;
-            return lines;
+            var count = 1;
+            foreach (var ch in content)
+                if (ch == '\n') count++;
+            return count;
         }
-
-        private static List<MarkdownSection> ParseMarkdownSections(string content)
-        {
-            var result = new List<MarkdownSection>();
-            if (string.IsNullOrEmpty(content)) return result;
-
-            var lines = content.Replace("\r\n", "\n").Split('\n');
-            var inFence = false;
-            string currentHeading = null;
-            var currentLines = new List<string>();
-
-            void Flush()
-            {
-                if (currentHeading == null) return;
-                var body = string.Join("\n", currentLines);
-                result.Add(new MarkdownSection(
-                    currentHeading,
-                    body,
-                    currentLines.Count,
-                    Encoding.UTF8.GetByteCount(body)));
-            }
-
-            foreach (var line in lines)
-            {
-                var trimmedStart = line.TrimStart();
-                if (trimmedStart.StartsWith("```", StringComparison.Ordinal))
-                    inFence = !inFence;
-
-                if (!inFence && line.StartsWith("## ", StringComparison.Ordinal))
-                {
-                    Flush();
-                    currentHeading = line.Substring(3).Trim();
-                    currentLines = new List<string> { line };
-                }
-                else if (currentHeading != null)
-                {
-                    currentLines.Add(line);
-                }
-            }
-            Flush();
-            return result;
-        }
-
-        private static List<MarkdownSection> MatchSections(List<MarkdownSection> sections, string[] keywords)
-        {
-            var matchedIndices = new HashSet<int>();
-            foreach (var keyword in keywords)
-            {
-                var headingHits = new List<int>();
-                for (var i = 0; i < sections.Count; i++)
-                {
-                    if (sections[i].Heading.Contains(keyword, StringComparison.OrdinalIgnoreCase))
-                        headingHits.Add(i);
-                }
-
-                if (headingHits.Count > 0)
-                {
-                    foreach (var idx in headingHits)
-                        matchedIndices.Add(idx);
-                    continue;
-                }
-
-                // Fallback: match section body so sub-topics (e.g. 'lookup', 'timer', 'copy') resolve in 1 call
-                for (var i = 0; i < sections.Count; i++)
-                {
-                    if (sections[i].Body.Contains(keyword, StringComparison.OrdinalIgnoreCase))
-                        matchedIndices.Add(i);
-                }
-            }
-
-            return matchedIndices.OrderBy(i => i).Select(i => sections[i]).ToList();
-        }
-
-        private static string BuildTocMarkdown(CatalogEntry entry, List<MarkdownSection> sections, int totalLines, int totalBytes)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine($"# {entry.Title} — Table of Contents");
-            sb.AppendLine($"Resource: `{entry.Name}` (`{entry.Uri}`) — {totalLines} lines ({totalBytes:N0} bytes), {sections.Count} sections.");
-            sb.AppendLine($"Call `read_instruction(name='{entry.Name}', section='<keyword1,keyword2>')` to read only the sections you need, or `section='all'` for the full guide.");
-            sb.AppendLine();
-            for (var i = 0; i < sections.Count; i++)
-            {
-                var s = sections[i];
-                sb.AppendLine($"{i + 1}. **{s.Heading}** ({s.Lines} lines)");
-            }
-            return sb.ToString().TrimEnd();
-        }
-
-        private sealed record MarkdownSection(string Heading, string Body, int Lines, int Bytes);
-
-        internal sealed record CatalogEntry(
-            string Uri,
-            string Name,
-            string Title,
-            string Kind,
-            Func<Task<string>> Load,
-            string[] KeySections = null);
     }
 }

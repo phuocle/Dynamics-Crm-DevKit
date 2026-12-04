@@ -1,14 +1,18 @@
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Resources;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ReadInstruction;
@@ -16,308 +20,368 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ReadInstruction;
 [TestClass]
 public sealed class ReadInstructionToolTests
 {
-    private static Task<CallToolResult> CallAsync(string name = "", string section = null) =>
+    private static Task<CallToolResult> CallAsync(string name = null, string section = null) =>
         new ReadInstructionTool().read_instruction(name, section);
 
     private static JsonObject Structured(CallToolResult result) =>
         JsonSerializer.SerializeToNode(result.StructuredContent) as JsonObject
         ?? throw new AssertFailedException("StructuredContent is not a JSON object.");
 
+    private static string ErrorCode(CallToolResult result) =>
+        Structured(result)["details"]?["code"]?.GetValue<string>();
+
+    private static string Text(CallToolResult result) =>
+        ((TextContentBlock)result.Content[0]).Text;
+
     private static JsonArray EntryArray(JsonObject payload, string property) =>
         payload[property] as JsonArray
         ?? throw new AssertFailedException($"Structured content has no '{property}' array.");
 
-    private static JsonObject Entry(JsonArray array, string uri)
-    {
-        var match = array.OfType<JsonObject>().FirstOrDefault(e => e["uri"]?.GetValue<string>() == uri);
-        Assert.IsNotNull(match, $"Catalog has no entry for '{uri}'.");
-        return match;
-    }
-
     [TestMethod]
-    public async Task Catalog_EmptyName_ReturnsTwelveInstructionsAndFourSchemas()
+    public async Task AllTwelveGuides_EveryH2HasValidUniqueSnakeCaseKey_AndNoReservedKeys()
     {
-        var result = await CallAsync();
+        Assert.AreEqual(12, ReadInstructionTool.GuideEntries.Length);
 
-        Assert.IsFalse(result.IsError ?? false);
-        var text = ((TextContentBlock)result.Content[0]).Text;
-        StringAssert.StartsWith(text, "[Success]");
-        StringAssert.Contains(text, "12 instruction(s)");
-        StringAssert.Contains(text, "4 schema(s)");
+        var fenceRegex = new Regex(@"^\s*(`{3,}|~{3,})", RegexOptions.CultureInvariant);
+        var h2Regex = new Regex(@"^##\s+", RegexOptions.CultureInvariant);
 
-        var payload = Structured(result);
-        Assert.AreEqual("catalog", payload["kind"]?.GetValue<string>());
-        Assert.AreEqual(12, EntryArray(payload, "instructions").Count);
-        Assert.AreEqual(4, EntryArray(payload, "schemas").Count);
-    }
-
-    [TestMethod]
-    public async Task Catalog_EveryEntryCarriesNameTitleUri()
-    {
-        var payload = Structured(await CallAsync());
-        foreach (var property in new[] { "instructions", "schemas" })
+        foreach (var entry in ReadInstructionTool.GuideEntries)
         {
-            foreach (var entry in EntryArray(payload, property).OfType<JsonObject>())
+            var markdown = await entry.Load();
+            Assert.IsFalse(string.IsNullOrWhiteSpace(markdown), $"Guide '{entry.Name}' is empty.");
+
+            var sections = ReadInstructionTool.ParseSections(markdown);
+            Assert.IsTrue(sections.Count > 0, $"Guide '{entry.Name}' must have at least one H2 section.");
+
+            // Count raw H2 headings outside code fences to verify none were missed by the snake_case H2 parser.
+            var lines = markdown.Replace("\r\n", "\n").Split('\n');
+            string fenceChar = null;
+            int fenceLen = 0;
+            int rawH2Count = 0;
+            foreach (var line in lines)
             {
-                Assert.IsFalse(string.IsNullOrEmpty(entry["name"]?.GetValue<string>()));
-                Assert.IsFalse(string.IsNullOrEmpty(entry["title"]?.GetValue<string>()));
-                Assert.IsFalse(string.IsNullOrEmpty(entry["uri"]?.GetValue<string>()));
+                var fm = fenceRegex.Match(line);
+                if (fm.Success)
+                {
+                    var marker = fm.Groups[1].Value;
+                    var ch = marker.Substring(0, 1);
+                    if (fenceChar == null) { fenceChar = ch; fenceLen = marker.Length; }
+                    else if (ch == fenceChar && marker.Length >= fenceLen && line.Trim().Length == marker.Length)
+                    { fenceChar = null; fenceLen = 0; }
+                    continue;
+                }
+                if (fenceChar != null) continue;
+                if (h2Regex.IsMatch(line)) rawH2Count++;
+            }
+
+            Assert.AreEqual(rawH2Count, sections.Count,
+                $"Guide '{entry.Name}' has {rawH2Count} H2 headings outside code fences, but only {sections.Count} matched '## `section_key` — Title'.");
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var s in sections)
+            {
+                Assert.IsTrue(ReadInstructionTool.SectionKeyRegex.IsMatch(s.Key),
+                    $"Guide '{entry.Name}' has invalid section key '{s.Key}'.");
+                Assert.IsFalse(ReadInstructionTool.ReservedSectionKeys.Contains(s.Key),
+                    $"Guide '{entry.Name}' uses reserved section key '{s.Key}'.");
+                Assert.IsTrue(seen.Add(s.Key),
+                    $"Guide '{entry.Name}' has duplicate section key '{s.Key}'.");
             }
         }
     }
 
     [TestMethod]
-    public async Task Catalog_ReferencedBy_DiscoveredFromToolDescriptions()
+    public void ParseSections_IgnoresHeadingsInsideFencedCodeBlocks_AndKeepsH3InsideParentH2()
     {
-        var payload = Structured(await CallAsync());
+        var md = """
+            # Guide Title
 
-        var instructions = EntryArray(payload, "instructions");
-        var ribbon = Entry(instructions, "docs://instructions_for_manage_ribbon");
-        var ribbonRefs = ribbon["referencedBy"] as JsonArray;
-        Assert.IsNotNull(ribbonRefs);
-        Assert.IsTrue(ribbonRefs.Any(n => n?.GetValue<string>() == "manage_commanding"));
+            General intro before first H2.
 
-        var command = Entry(instructions, "docs://instructions_for_manage_command");
-        var commandRefs = command["referencedBy"] as JsonArray;
-        Assert.IsNotNull(commandRefs);
-        Assert.IsTrue(commandRefs.Any(n => n?.GetValue<string>() == "manage_commanding"));
+            ## `first_section` — First Section
+            Intro line.
 
-        var views = Entry(instructions, "docs://instructions_for_views");
-        var viewsRefs = views["referencedBy"] as JsonArray;
-        Assert.IsNotNull(viewsRefs);
-        Assert.IsTrue(viewsRefs.Any(n => n?.GetValue<string>() == "manage_ui"));
+            ### Child H3 Heading
+            Child content.
 
-        var adminRefs = EntryArray(Entry(instructions, "docs://instructions_for_manage_admin"), "referencedBy");
-        Assert.IsTrue(adminRefs.Any(n => n?.GetValue<string>() == "manage_admin"));
-        var webResourceRefs = EntryArray(Entry(instructions, "docs://instructions_for_manage_webresource"), "referencedBy");
-        Assert.IsTrue(webResourceRefs.Any(n => n?.GetValue<string>() == "manage_assets"));
+            ```markdown
+            ## `fake_in_fence` — Should be ignored
+            ```
 
-        var schemas = EntryArray(payload, "schemas");
-        var fetchxml = Entry(schemas, "schema://fetchxml");
-        var fetchRefs = fetchxml["referencedBy"] as JsonArray;
-        Assert.IsNotNull(fetchRefs);
-        Assert.IsTrue(fetchRefs.Any(n => n?.GetValue<string>() == "query_data"));
+            ~~~
+            ## `fake_tilde` — Also ignored
+            ~~~
+
+            ## `second_section` — Second Section
+            Second content.
+            """;
+
+        var sections = ReadInstructionTool.ParseSections(md);
+        Assert.AreEqual(2, sections.Count);
+        Assert.AreEqual("first_section", sections[0].Key);
+        StringAssert.Contains(sections[0].Content, "### Child H3 Heading");
+        StringAssert.Contains(sections[0].Content, "fake_in_fence");
+        Assert.AreEqual("second_section", sections[1].Key);
+        Assert.IsFalse(sections[0].Content.Contains("General intro before first H2."));
     }
 
     [TestMethod]
-    public async Task Detail_ManageCommandGuide_ReturnsDeleteInstructions()
+    public async Task SingleSection_ByUriAndBareNameAndCaseInsensitive_ReturnsExactSectionOnly()
     {
-        var result = await CallAsync("docs://instructions_for_manage_command");
-        Assert.IsFalse(result.IsError ?? false);
-        var content = Structured(result)["content"]?.GetValue<string>();
-        StringAssert.Contains(content, "action='delete'");
-        StringAssert.Contains(content, "appmoduleid");
-        StringAssert.Contains(content, "Enhanced Migrated");
-    }
-
-    [TestMethod]
-    public async Task Detail_ByBareName_ReturnsFullContent()
-    {
-        var result = await CallAsync("instructions_for_views");
-
-        Assert.IsFalse(result.IsError ?? false);
-        var text = ((TextContentBlock)result.Content[0]).Text;
-        StringAssert.StartsWith(text, "[Success]");
-        StringAssert.Contains(text, "instructions_for_views");
-        StringAssert.Contains(text, "docs://instructions_for_views");
-
-        var payload = Structured(result);
+        var byUri = await CallAsync("docs://data_operations_guide", "bulk_upsert");
+        Assert.IsFalse(byUri.IsError ?? false);
+        var payload = Structured(byUri);
         Assert.AreEqual("instruction", payload["kind"]?.GetValue<string>());
-        Assert.AreEqual("instructions_for_views", payload["name"]?.GetValue<string>());
-        Assert.AreEqual("docs://instructions_for_views", payload["uri"]?.GetValue<string>());
-        var lines = payload["lines"]?.GetValue<int>() ?? 0;
-        Assert.IsTrue(lines > 0);
-        StringAssert.Contains(payload["content"]?.GetValue<string>(), "remove_attributes");
-    }
-
-    [TestMethod]
-    public async Task Detail_ByDocsUriForm_ResolvesSameResource()
-    {
-        var result = await CallAsync("docs://instructions_for_views");
-        var payload = Structured(result);
-        Assert.AreEqual("instructions_for_views", payload["name"]?.GetValue<string>());
-        StringAssert.Contains(payload["content"]?.GetValue<string>(), "remove_attributes");
-    }
-
-    [TestMethod]
-    public async Task Detail_CaseInsensitiveAndTrailingSlash_Resolves()
-    {
-        var result = await CallAsync("DOCS://INSTRUCTIONS_FOR_VIEWS/");
-        var payload = Structured(result);
-        Assert.AreEqual("instructions_for_views", payload["name"]?.GetValue<string>());
-    }
-
-    [TestMethod]
-    public async Task Detail_ByResourceNameForSchema_Resolves()
-    {
-        var result = await CallAsync("fetchxml_schema");
-        var payload = Structured(result);
-        Assert.AreEqual("schema", payload["kind"]?.GetValue<string>());
-        Assert.AreEqual("schema://fetchxml", payload["uri"]?.GetValue<string>());
-        StringAssert.Contains(payload["content"]?.GetValue<string>(), "fetch");
-    }
-
-    [TestMethod]
-    public async Task Detail_BySchemaUriForm_Resolves()
-    {
-        var result = await CallAsync("schema://formxml");
-        var payload = Structured(result);
-        Assert.AreEqual("formxml_schema", payload["name"]?.GetValue<string>());
-        Assert.IsTrue((payload["lines"]?.GetValue<int>() ?? 0) > 0);
-    }
-
-    [TestMethod]
-    public async Task UnknownName_ReturnsErrorWithHintListingValidNames()
-    {
-        var result = await CallAsync("instructions_for_nonexistent");
-
-        Assert.IsTrue(result.IsError ?? false);
-        var text = ((TextContentBlock)result.Content[0]).Text;
-        StringAssert.StartsWith(text, "[Error]");
-        StringAssert.Contains(text, "[Hint]");
-        StringAssert.Contains(text, "instructions_for_views");
-        StringAssert.Contains(text, "schema://fetchxml");
-    }
-
-    [TestMethod]
-    public async Task WhitespaceName_ReturnsCatalog()
-    {
-        var result = await CallAsync("   ");
-        var payload = Structured(result);
-        Assert.AreEqual("catalog", payload["kind"]?.GetValue<string>());
-    }
-
-    [TestMethod]
-    public async Task LargeGuide_WithoutSection_ReturnsAutoToc()
-    {
-        var result = await CallAsync("docs://instructions_for_formxml");
-        Assert.IsFalse(result.IsError ?? false);
-
-        var payload = Structured(result);
-        Assert.AreEqual("toc", payload["mode"]?.GetValue<string>());
-        var sections = EntryArray(payload, "sections");
-        Assert.IsTrue(sections.Count >= 20);
-        Assert.IsTrue((payload["totalLines"]?.GetValue<int>() ?? 0) > (payload["lines"]?.GetValue<int>() ?? 0));
-        StringAssert.Contains(payload["content"]?.GetValue<string>(), "Table of Contents");
-    }
-
-    [TestMethod]
-    public async Task LargeGuide_WithSectionAll_ReturnsFullContent()
-    {
-        var result = await CallAsync("docs://schema_tools_guide", "all");
-        Assert.IsFalse(result.IsError ?? false);
-
-        var payload = Structured(result);
-        Assert.AreEqual("full", payload["mode"]?.GetValue<string>());
-        StringAssert.Contains(payload["content"]?.GetValue<string>(), "Composite Alternate Keys");
-        StringAssert.Contains(payload["content"]?.GetValue<string>(), "manage_schema(resource='choice')");
-    }
-
-    [TestMethod]
-    public async Task LargeGuide_WithSingleAndMultiSectionKeywords_ReturnsOnlyMatchedSections()
-    {
-        var keyResult = await CallAsync("schema_tools_guide", "key");
-        Assert.IsFalse(keyResult.IsError ?? false);
-        var keyPayload = Structured(keyResult);
-        Assert.AreEqual("section", keyPayload["mode"]?.GetValue<string>());
-        Assert.AreEqual(1, EntryArray(keyPayload, "matchedSections").Count);
-        Assert.IsTrue((keyPayload["lines"]?.GetValue<int>() ?? 999) < 40);
-        StringAssert.Contains(keyPayload["content"]?.GetValue<string>(), "Composite Alternate Keys");
-
-        var multiResult = await CallAsync("instructions_for_formxml", "manage_subgrid,specialized");
-        Assert.IsFalse(multiResult.IsError ?? false);
-        var multiPayload = Structured(multiResult);
-        Assert.AreEqual("section", multiPayload["mode"]?.GetValue<string>());
-        Assert.AreEqual(2, EntryArray(multiPayload, "matchedSections").Count);
-        StringAssert.Contains(multiPayload["content"]?.GetValue<string>(), "manage_subgrid");
-        StringAssert.Contains(multiPayload["content"]?.GetValue<string>(), "manage_lookup");
-    }
-
-    [TestMethod]
-    public async Task LargeGuide_WithBodySubtopicKeyword_FallsBackToMatchingSection()
-    {
-        var result = await CallAsync("instructions_for_formxml", "manage_lookup");
-        Assert.IsFalse(result.IsError ?? false);
-
-        var payload = Structured(result);
         Assert.AreEqual("section", payload["mode"]?.GetValue<string>());
-        var matched = EntryArray(payload, "matchedSections");
-        Assert.IsTrue(matched.Any(m => (m?.GetValue<string>() ?? "").Contains("Specialized Form Controls")));
+        Assert.AreEqual("data_operations_guide", payload["name"]?.GetValue<string>());
+        Assert.AreEqual("docs://data_operations_guide", payload["uri"]?.GetValue<string>());
+        CollectionAssert.AreEqual(new[] { "bulk_upsert" },
+            EntryArray(payload, "matchedSections").Select(n => n.GetValue<string>()).ToArray());
+        var content = payload["content"]?.GetValue<string>() ?? "";
+        StringAssert.Contains(content, "5,000");
+        Assert.IsFalse(content.Contains("bulk_delete_job"));
+
+        var byBare = await CallAsync("DATA_OPERATIONS_GUIDE/", "bulk_upsert");
+        Assert.IsFalse(byBare.IsError ?? false);
+        Assert.AreEqual(content, Structured(byBare)["content"]?.GetValue<string>());
     }
 
     [TestMethod]
-    public async Task SmallGuide_WithExplicitToc_ReturnsToc()
+    [DataRow("bulk_upsert,bulk_delete,bulk_delete_job")]
+    [DataRow("bulk_upsert, bulk_delete, bulk_delete_job")]
+    [DataRow("bulk_upsert;bulk_delete;bulk_delete_job")]
+    [DataRow("bulk_upsert bulk_delete bulk_delete_job")]
+    public async Task MultiSection_AllDelimiterStyles_ReturnExactThreeSectionsInOrder(string sectionArg)
     {
-        var result = await CallAsync("instructions_for_views", "toc");
-        Assert.IsFalse(result.IsError ?? false);
-
+        var result = await CallAsync("docs://data_operations_guide", sectionArg);
+        Assert.IsFalse(result.IsError ?? false, Text(result));
         var payload = Structured(result);
-        Assert.AreEqual("toc", payload["mode"]?.GetValue<string>());
-        Assert.IsTrue(EntryArray(payload, "sections").Count > 0);
+        var matched = EntryArray(payload, "matchedSections").Select(n => n.GetValue<string>()).ToArray();
+        CollectionAssert.AreEqual(new[] { "bulk_upsert", "bulk_delete", "bulk_delete_job" }, matched);
     }
 
     [TestMethod]
-    public async Task UnknownSectionKeyword_ReturnsErrorWithAvailableSectionsToc()
+    public async Task MultiSection_SupportsSpaceCommaSemicolonMixed_AndDeduplicatesPreservingOrder()
     {
-        var result = await CallAsync("schema_tools_guide", "nonexistent_topic_xyz");
+        var result = await CallAsync(
+            "docs://data_operations_guide",
+            "bulk_delete_job, bulk_upsert; bulk_delete bulk_upsert, bulk_delete_job");
+
+        Assert.IsFalse(result.IsError ?? false);
+        var payload = Structured(result);
+        var matched = EntryArray(payload, "matchedSections").Select(n => n.GetValue<string>()).ToArray();
+        CollectionAssert.AreEqual(new[] { "bulk_delete_job", "bulk_upsert", "bulk_delete" }, matched);
+
+        var content = payload["content"]?.GetValue<string>() ?? "";
+        var idx1 = content.IndexOf("`bulk_delete_job`", StringComparison.Ordinal);
+        var idx2 = content.IndexOf("`bulk_upsert`", StringComparison.Ordinal);
+        var idx3 = content.IndexOf("`bulk_delete`", StringComparison.Ordinal);
+        Assert.IsTrue(idx1 >= 0 && idx2 > idx1 && idx3 > idx2,
+            "Returned sections must preserve first-appearance order.");
+    }
+
+    [TestMethod]
+    [DataRow(null, null, "section_required")]
+    [DataRow("", null, "section_required")]
+    [DataRow("   ", "   ", "section_required")]
+    [DataRow("docs://data_operations_guide", null, "section_required")]
+    [DataRow("docs://data_operations_guide", "", "section_required")]
+    [DataRow("docs://data_operations_guide", "   ", "section_required")]
+    [DataRow("docs://data_operations_guide", " , ; \t ", "section_required")]
+    [DataRow("", "bulk_upsert", "name_required")]
+    public async Task MissingOrBlankNameOrSection_ReturnsErrorWithNoCatalogOrContent(
+        string name, string section, string expectedCode)
+    {
+        var result = await CallAsync(name, section);
+
         Assert.IsTrue(result.IsError ?? false);
-
-        var text = ((TextContentBlock)result.Content[0]).Text;
-        StringAssert.Contains(text, "No section in 'schema_tools_guide' matched");
-        StringAssert.Contains(text, "Available sections:");
+        Assert.AreEqual(expectedCode, ErrorCode(result));
+        var payload = Structured(result);
+        Assert.IsNull(payload["content"]);
+        Assert.IsNull(payload["instructions"]);
+        Assert.IsNull(payload["schemas"]);
     }
 
     [TestMethod]
-    public async Task LargeGuides_MustDeclareValidKeySections_AndBeDocumentedInToolDescriptions()
+    [DataRow("all")]
+    [DataRow("ALL")]
+    [DataRow("null")]
+    [DataRow("default")]
+    [DataRow("toc")]
+    [DataRow("Bulk_Upsert")]
+    [DataRow("bulk-upsert")]
+    [DataRow("123_abc")]
+    [DataRow("bulk__upsert")]
+    [DataRow("_bulk")]
+    [DataRow("bulk_")]
+    [DataRow("bulk_upsert, all")]
+    [DataRow("bulk_upsert; toc")]
+    public async Task ReservedOrInvalidSectionKey_FailsAllOrNothingWithNoContentLeaked(string section)
     {
-        var catalog = Structured(await CallAsync());
-        var catalogInstructions = EntryArray(catalog, "instructions");
+        var result = await CallAsync("docs://data_operations_guide", section);
 
-        var toolDescriptions = typeof(ReadInstructionTool).Assembly.GetTypes()
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("invalid_section_key", ErrorCode(result));
+        var text = Text(result);
+        Assert.IsFalse(text.Contains("5,000"), "No Markdown content may be leaked on error.");
+        Assert.IsNull(Structured(result)["content"]);
+    }
+
+    [TestMethod]
+    [DataRow("upsert")] // substring of bulk_upsert — exact match only
+    [DataRow("manage_lookup")] // body text in formxml — no body search fallback
+    [DataRow("nonexistent_key")]
+    [DataRow("bulk_upsert, nonexistent_key")] // mixed valid + missing must fail all-or-nothing
+    public async Task MissingSectionKey_FailsAllOrNothingWithSectionNotFoundAndNoLeakedContent(string section)
+    {
+        var result = await CallAsync("docs://data_operations_guide", section);
+
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("section_not_found", ErrorCode(result));
+        var text = Text(result);
+        Assert.IsFalse(text.Contains("5,000"), "Valid section content must not be leaked when another key is missing.");
+        Assert.IsFalse(text.Contains("Available sections:"), "Must not leak full TOC on section_not_found.");
+        Assert.IsNull(Structured(result)["content"]);
+    }
+
+    [TestMethod]
+    [DataRow("schema://formxml")]
+    [DataRow("schema://layoutxml")]
+    [DataRow("schema://fetchxml")]
+    [DataRow("schema://sitemapxml")]
+    [DataRow("fetchxml_schema")]
+    public async Task SchemaUris_RejectedByReadInstruction_DirectedToResourcesRead(string name)
+    {
+        var result = await CallAsync(name, "table");
+
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("schema_use_resource", ErrorCode(result));
+        StringAssert.Contains(Text(result), "resources/read");
+    }
+
+    [TestMethod]
+    public async Task UnknownGuide_ReturnsGuideNotFound()
+    {
+        var result = await CallAsync("docs://nonexistent_guide", "some_key");
+
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("guide_not_found", ErrorCode(result));
+    }
+
+    [TestMethod]
+    public void RootDocsGuides_AreNotRegisteredAsMcpResources_OnlySchemaResourcesRemain()
+    {
+        Assert.IsNull(typeof(InstructionResources).GetCustomAttribute<McpServerResourceTypeAttribute>(),
+            "InstructionResources must not register root docs:// guides as MCP resources.");
+        var docResourceMethods = typeof(InstructionResources)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance)
+            .Where(m => m.GetCustomAttribute<McpServerResourceAttribute>() != null)
+            .ToList();
+        Assert.AreEqual(0, docResourceMethods.Count);
+
+        Assert.AreEqual(4, McpServerHost.GetResourceCount(),
+            "Only the 4 schema:// XML resources should be registered.");
+    }
+
+    [TestMethod]
+    public void ToolsListDescriptions_MatchSourceDescriptionAttributes_CharacterForCharacter()
+    {
+        var services = new ServiceCollection();
+        services.AddMcpServer()
+            .WithToolsFromAssembly(typeof(McpServerHost).Assembly)
+            .WithResourcesFromAssembly(typeof(McpServerHost).Assembly);
+
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<McpServerOptions>>().Value;
+        McpServerHost.ConfigureToolCatalog(options, McpServerHost.GetToolCatalog());
+
+        var sourceDescriptions = typeof(McpServerHost).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() != null)
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+            .Where(m => m.GetCustomAttribute<McpServerToolAttribute>() != null)
+            .ToDictionary(
+                m => m.GetCustomAttribute<McpServerToolAttribute>()!.Name ?? m.Name,
+                m => m.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? "",
+                StringComparer.Ordinal);
+
+        Assert.AreEqual(14, sourceDescriptions.Count);
+        Assert.AreEqual(14, options.ToolCollection.Count);
+
+        foreach (var registered in options.ToolCollection)
+        {
+            var name = registered.ProtocolTool.Name;
+            Assert.IsTrue(sourceDescriptions.TryGetValue(name, out var expected),
+                $"Unexpected tool '{name}' in ToolCollection.");
+            Assert.AreEqual(expected, registered.ProtocolTool.Description,
+                $"Tool '{name}' description was modified at runtime; tools/list must match [Description] in source character-for-character.");
+        }
+
+        // Verify no root docs:// resource is in ResourceCollection, and all 4 schema:// resources are present.
+        var uris = options.ResourceCollection
+            .Select(r => r.ProtocolResource.Uri)
+            .ToList();
+        Assert.IsFalse(uris.Any(u => u != null && u.StartsWith("docs://", StringComparison.OrdinalIgnoreCase)),
+            "No root docs:// resource may be registered in ResourceCollection.");
+        CollectionAssert.AreEquivalent(
+            new[] { "schema://formxml", "schema://layoutxml", "schema://fetchxml", "schema://sitemapxml" },
+            uris);
+    }
+
+    [TestMethod]
+    public async Task AllToolDescriptions_EveryReferencedGuideAndSectionKey_ResolvesCleanly()
+    {
+        var toolMethods = typeof(McpServerHost).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() != null && t != typeof(ReadInstructionTool))
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
             .Where(m => m.GetCustomAttribute<McpServerToolAttribute>() != null)
-            .Select(m => (
-                Name: m.GetCustomAttribute<McpServerToolAttribute>()!.Name ?? m.Name,
-                Description: m.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? ""))
             .ToList();
 
-        foreach (var entry in ReadInstructionTool.CatalogEntries.Where(e => e.Kind == "instruction"))
+        var singleGuideRegex = new Regex(
+            @"Optional read_instruction \((docs://[a-z0-9_]+)\):\s*sections\s+([^\n.]+)",
+            RegexOptions.CultureInvariant);
+        var multiGuideLineRegex = new Regex(
+            @"^- (docs://[a-z0-9_]+) \| sections:\s*(.+)$",
+            RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+        var totalChecked = 0;
+
+        foreach (var method in toolMethods)
         {
-            var content = await entry.Load();
-            var bytes = Encoding.UTF8.GetByteCount(content);
-            if (bytes < ReadInstructionTool.AutoTocThresholdBytes)
-                continue;
+            var toolName = method.GetCustomAttribute<McpServerToolAttribute>()!.Name ?? method.Name;
+            var desc = method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? "";
 
-            // 1. Large guide MUST declare KeySections in ReadInstructionTool.CatalogEntries
-            Assert.IsNotNull(entry.KeySections,
-                $"Guide '{entry.Name}' is {bytes:N0} bytes (>= {ReadInstructionTool.AutoTocThresholdBytes:N0}). " +
-                "Add KeySections to ReadInstructionTool.CatalogEntries and list section hints in referencing tool [Description]s.");
-            Assert.IsTrue(entry.KeySections.Length > 0, $"Guide '{entry.Name}' must declare at least one KeySection.");
+            var pairs = new List<(string Guide, string Mapping)>();
+            foreach (Match m in singleGuideRegex.Matches(desc))
+                pairs.Add((m.Groups[1].Value, m.Groups[2].Value));
+            foreach (Match m in multiGuideLineRegex.Matches(desc))
+                pairs.Add((m.Groups[1].Value, m.Groups[2].Value));
 
-            // 2. Catalog output exposes isLarge=true and keySections
-            var catalogEntry = Entry(catalogInstructions, entry.Uri);
-            Assert.IsTrue(catalogEntry["isLarge"]?.GetValue<bool>() == true);
-            Assert.AreEqual(entry.KeySections.Length, EntryArray(catalogEntry, "keySections").Count);
-
-            // 3. Every declared KeySection must actually match at least 1 section in the markdown file
-            foreach (var key in entry.KeySections)
+            foreach (var (guide, mapping) in pairs)
             {
-                var res = await CallAsync(entry.Uri, key);
-                Assert.IsFalse(res.IsError ?? false,
-                    $"Declared KeySection '{key}' in '{entry.Name}' did not match any section.");
-                var payload = Structured(res);
-                Assert.AreEqual("section", payload["mode"]?.GetValue<string>());
-            }
+                var trimmedMapping = mapping.Trim();
+                if (trimmedMapping.StartsWith("sections ", StringComparison.OrdinalIgnoreCase))
+                    trimmedMapping = trimmedMapping.Substring("sections ".Length).Trim();
 
-            // 4. Every MCP tool [Description] referencing this large guide URI must mention section hint(s)
-            foreach (var tool in toolDescriptions.Where(t => t.Description.Contains(entry.Uri, StringComparison.OrdinalIgnoreCase)))
-            {
-                var hasSectionHint = tool.Description.Contains("section:", StringComparison.OrdinalIgnoreCase) ||
-                                     tool.Description.Contains("sections:", StringComparison.OrdinalIgnoreCase);
-                Assert.IsTrue(hasSectionHint,
-                    $"Tool '{tool.Name}' references large guide '{entry.Uri}' ({bytes:N0} bytes) without listing section hints in its [Description].");
+                foreach (var entry in trimmedMapping.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var part = entry.Trim();
+                    var eq = part.IndexOf('=');
+                    if (eq > 0)
+                    {
+                        var label = part.Substring(0, eq).Trim();
+                        var keysPart = part.Substring(eq + 1).Trim();
+                        Assert.AreNotEqual(label, keysPart,
+                            $"Tool '{toolName}' has redundant self-mapping '{label}={keysPart}'; write '{keysPart}' directly.");
+                        part = keysPart;
+                    }
+                    var res = await CallAsync(guide, part);
+                    Assert.IsFalse(res.IsError ?? false,
+                        $"Tool '{toolName}' references '{guide}' section '{part}' which failed: {Text(res)}");
+                    totalChecked++;
+                }
             }
         }
+
+        Assert.IsTrue(totalChecked >= 20, $"Expected to verify >= 20 tool description guide entries, checked {totalChecked}.");
     }
 }

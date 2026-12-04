@@ -32,40 +32,44 @@ public sealed class SmallToolGateCoverageWave3Tests
     // ──────────────────────────────────────────────
 
     [TestMethod]
-    public async Task ReadInstruction_Catalog_Returns_Content_For_Every_Entry()
+    public async Task ReadInstruction_ReadsExactSection_ForEveryGuide_AndRejectsEmptyOrSchema()
     {
         var tool = new ReadInstructionTool();
-        var catalog = await tool.read_instruction("");
-        Assert.IsFalse(string.IsNullOrWhiteSpace(Text(catalog)));
+        var empty = await tool.read_instruction("", "");
+        Assert.IsTrue(empty.IsError == true);
+        StringAssert.Contains(Text(empty), "section_required");
 
-        string[] uris =
+        (string Uri, string Section)[] guideSamples =
         [
-            "docs://data_operations_guide",
-            "docs://instructions_for_sql",
-            "docs://instructions_for_manage_ribbon",
-            "docs://instructions_for_manage_command",
-            "docs://instructions_for_manage_report",
-            "docs://instructions_for_manage_webresource",
-            "docs://instructions_for_manage_admin",
-            "docs://instructions_for_manage_app",
-            "docs://instructions_for_formxml",
-            "docs://instructions_for_views",
-            "docs://schema_tools_guide",
-            "docs://server_logic_guide",
-            "schema://formxml",
-            "schema://layoutxml",
-            "schema://fetchxml",
-            "schema://sitemapxml"
+            ("docs://data_operations_guide", "bulk_upsert"),
+            ("docs://instructions_for_sql", "inspect_schema"),
+            ("docs://instructions_for_manage_ribbon", "operation_contract"),
+            ("docs://instructions_for_manage_command", "create"),
+            ("docs://instructions_for_manage_report", "local_files"),
+            ("docs://instructions_for_manage_webresource", "create"),
+            ("docs://instructions_for_manage_admin", "role"),
+            ("docs://instructions_for_manage_app", "create_app"),
+            ("docs://instructions_for_formxml", "create_form"),
+            ("docs://instructions_for_views", "fetchxml_query"),
+            ("docs://schema_tools_guide", "table"),
+            ("docs://server_logic_guide", "plugins")
         ];
-        foreach (var uri in uris)
+        foreach (var (uri, section) in guideSamples)
         {
-            var result = await tool.read_instruction(uri);
-            Assert.IsFalse(result.IsError ?? false, uri + " could not be read.");
-            Assert.IsFalse(string.IsNullOrWhiteSpace(Text(result)), uri + " returned no content.");
+            var result = await tool.read_instruction(uri, section);
+            Assert.IsFalse(result.IsError ?? false, $"{uri}#{section} could not be read: {Text(result)}");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(Text(result)), $"{uri}#{section} returned no content.");
         }
 
-        var unknown = await tool.read_instruction("docs://no_such_resource");
-        Assert.IsTrue(unknown.IsError == true || !string.IsNullOrWhiteSpace(Text(unknown)));
+        foreach (var schemaUri in new[] { "schema://formxml", "schema://layoutxml", "schema://fetchxml", "schema://sitemapxml" })
+        {
+            var schemaResult = await tool.read_instruction(schemaUri, "table");
+            Assert.IsTrue(schemaResult.IsError == true, $"{schemaUri} should be rejected by read_instruction.");
+            StringAssert.Contains(Text(schemaResult), "schema_use_resource");
+        }
+
+        var unknown = await tool.read_instruction("docs://no_such_resource", "table");
+        Assert.IsTrue(unknown.IsError == true);
     }
 
     // ──────────────────────────────────────────────

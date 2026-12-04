@@ -625,7 +625,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return ("The ?sql= query option is not supported in execute_webapi.",
                         "Use query_data(mode='sql') instead — pass the SQL via its query parameter (without URL-encoding). " +
                         "query_data(mode='sql') validates syntax, handles paging, and returns tabular results. " +
-                        "Read docs://instructions_for_sql for Dataverse SQL rules.");
+                        "See query_data(mode='sql') or read_instruction(name='docs://instructions_for_sql', section='conversion_cheat_sheet') for Dataverse SQL rules.");
                 foreach (var (pattern, tool, message) in RedirectedGetEndpoints)
                 {
                     if (pattern == "__guid_url__") continue;

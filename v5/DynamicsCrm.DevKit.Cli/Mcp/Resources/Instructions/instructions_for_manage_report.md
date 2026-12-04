@@ -6,7 +6,7 @@
 
 For `list`, use optional `name` or `payload.name_filter` as a contains filter, top-level `solution_name`, and integer `payload.max_records`. For `detail` and `download`, use top-level `id` (GUID, name, or RDL file name).
 
-## Local files
+## `local_files` — Local files
 
 ```json
 {"resource":"report","action":"create","name":"Sales Summary","payload":{"output_folder":"reports"}}
@@ -16,7 +16,7 @@ For `list`, use optional `name` or `payload.name_filter` as a contains filter, t
 - `download` saves the report body to `.devkit/{envId}/report/downloads/{languageCode}/{report}.rdl` and returns its path and SHA-256.
 - `output_folder` overrides the default for create/download. If it contains exactly one `.rptproj`, the RDL is added as a Report item when missing; with zero or multiple project files no project is changed. Relative paths resolve from the MCP workspace.
 
-## Update and language
+## `update_language` — Update and language
 
 ```json
 {"resource":"report","action":"update","id":"11111111-1111-1111-1111-111111111111",
@@ -28,7 +28,7 @@ For `list`, use optional `name` or `payload.name_filter` as a contains filter, t
 - When top-level `id` is a name, `payload.language` chooses the language copy. The default is the organization's base language. Language is ignored for a GUID.
 - If the supplied RDL contains a ReportFilter, update synchronizes `report.defaultfilter` with it. New reports require VSIX/CLI deployment.
 
-## Local datasets
+## `local_datasets` — Local datasets
 - `add_dataset` and `update_dataset` require `payload.file_path`, `payload.dataset_name`, and `payload.fetchxml`. When `fetchxml` is a system view name, set `payload.entity_name` too. Both actions save a pre-change backup under `.devkit/{envId}/report/`.
 - FetchXML supports explicit or `<all-attributes/>` fields, aggregate/group-by aliases, nested linked entities with explicit aliases, and FetchXML parameters. MSCRMFETCH does not support MultiSelectPicklist, File, or Image attributes. Generated fields include formatted strings and typed companions.
 - `prefilter` applies to the root entity only, not linked entities.

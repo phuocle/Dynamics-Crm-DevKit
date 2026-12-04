@@ -42,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'pages': discover Custom/Generative Pages and Canvas Apps (canvasapp)\n" +
             "- 'impact': where-used blast radius for a table (name) or column (name + filter) across forms, views, formulas, plugins, workflows, keys, dependencies\n" +
             "- 'env_diff': compare two .env orgs (options.compare_env, scope='solution'|'table'|'env_vars'|'roles')\n\n" +
-            "Read docs://schema_tools_guide (sections: dependencies, component_layers, table, column) for schema rules.")]
+            "Optional read_instruction (docs://schema_tools_guide): sections dependencies, component_layers, table, column.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("'tables' (default), 'solution_components', 'component_layers', 'custom_controls', 'dependencies', 'pages', 'impact', or 'env_diff'.")] string? resource = "tables",
             [Description("Entity/solution/PCF/role name depending on resource.")] string? name = null,

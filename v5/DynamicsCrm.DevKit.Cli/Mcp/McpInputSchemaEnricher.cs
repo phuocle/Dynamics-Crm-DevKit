@@ -116,6 +116,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
 
         private static readonly Dictionary<string, ToolSchemaSpec> Specs = new(StringComparer.Ordinal)
         {
+            ["read_instruction"] = new(
+                Required: ["name", "section"],
+                Enums: new(StringComparer.Ordinal)),
+
             ["get_context"] = new(
                 Required: [],
                 Enums: new(StringComparer.Ordinal)
@@ -490,7 +494,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["operations"] = Operations("ribbon update. RibbonDiffXml operations. See docs://instructions_for_manage_ribbon."),
+                    ["operations"] = Operations("ribbon update. RibbonDiffXml operations (optional guide: docs://instructions_for_manage_ribbon section 'operation_contract')."),
                     ["ribbonxml"] = Str("ribbon undo. RibbonDiffXml backup."),
                     ["location"] = Str("command. Command bar location such as Form, MainGrid, or SubGrid."),
                     ["app_id"] = Str("command. Model-driven app GUID."),

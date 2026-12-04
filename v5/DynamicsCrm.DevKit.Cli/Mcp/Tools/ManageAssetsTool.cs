@@ -36,8 +36,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage file-backed Dataverse assets: Web Resources (JS, HTML, CSS, XML, PNG, JPG, GIF, XAP, XSL, ICO, SVG, RESX) and SSRS Reports (including local RDL dataset authoring).\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'webresource': list | detail | create | update | delete (read docs://instructions_for_manage_webresource)\n" +
-            "- 'report': list | detail | create | download | update | add_dataset | update_dataset (read docs://instructions_for_manage_report & docs://instructions_for_views)")]
+            "- 'webresource': list | detail | create | update | delete\n" +
+            "- 'report': list | detail | create | download | update | add_dataset | update_dataset\n\n" +
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://instructions_for_manage_webresource | sections: create, update, delete\n" +
+            "- docs://instructions_for_manage_report | sections: local_files, update_language, local_datasets\n" +
+            "- docs://instructions_for_views | sections: dataset fetchxml=fetchxml_query")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'webresource' or 'report'.")] string? resource = null,

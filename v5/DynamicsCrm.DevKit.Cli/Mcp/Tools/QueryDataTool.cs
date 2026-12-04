@@ -26,7 +26,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'sql': Dataverse Web API SQL SELECT subset (JOINs, aggregates, WHERE, ORDER BY; no SELECT *)\n" +
             "- 'search': keyword relevance search across searchable tables (detail_level='full' saves raw payload under .devkit/{envId}/search/)\n" +
             "- 'search_status': diagnose Dataverse Search provisioning and entity index readiness\n\n" +
-            "Read docs://data_operations_guide, docs://instructions_for_sql, or schema://fetchxml before complex queries.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://data_operations_guide | sections: fetchxml=fetchxml_query; search=search_syntax\n" +
+            "- docs://instructions_for_sql | sections: sql=inspect_schema, column_types, paging_limits, conversion_cheat_sheet\n" +
+            "XML schema via resources/read: schema://fetchxml")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'fetchxml', 'sql', 'search', or 'search_status'.")] string? mode = null,

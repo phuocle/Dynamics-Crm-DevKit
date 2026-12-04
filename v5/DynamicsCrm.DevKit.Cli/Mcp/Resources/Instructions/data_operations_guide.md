@@ -5,7 +5,7 @@
 
 Reference for `manage_data`, `query_data`, and record access diagnostics.
 
-## inspect_diagnostics(resource='record_access')
+## `record_access` — inspect_diagnostics(resource='record_access')
 
 ```json
 {"resource":"record_access","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","options":{"user_id":"22222222-2222-2222-2222-222222222222"}}
@@ -15,7 +15,7 @@ Pass the table display or logical name and the record GUID. Supply one Dataverse
 
 `effectiveAccess` describes what the selected principal can do on this record. `directShares` lists principals explicitly granted access and their granted rights. Roles, ownership, or team membership can contribute effective access independently of a direct share. Each entry includes a numeric access mask and a list of named rights. `max_records` limits the number of shares returned (default 50, range 1–500). Use `directShareCount` and `sharesTruncated` to check the total and whether the list was capped.
 
-## manage_data(resource='record') -- Share or unshare
+## `record_share` — manage_data(resource='record') -- Share or unshare
 
 ```json
 {"resource":"record","action":"share","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222","access_rights":["Read","Write"]}}
@@ -29,7 +29,7 @@ For either action, pass a user- or team-owned table and exactly one recipient GU
 
 Server dry-run returns the current and proposed direct rights with `status="not_executed"` when a change would be made. Repeating an already applied action returns `status="no_changes"`.
 
-## inspect_diagnostics(resource='poa_report')
+## `poa_report` — inspect_diagnostics(resource='poa_report')
 
 ```json
 {"resource":"poa_report","entity_name":"email","record_id":"11111111-1111-1111-1111-111111111111"}
@@ -39,7 +39,7 @@ Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to co
 
 `poaRows` is the sum of four disjoint counts: `directOnlyRows`, `inheritedOnlyRows`, `bothRows`, and `noRightsRows`. A single activity can have several POA rows. The report uses aggregate counts and falls back to paged reads if the aggregate limit is reached. `max_records` applies to other diagnostics resources and does not cap this report.
 
-## manage_data(resource='bulk') -- Batch create and upsert
+## `bulk_upsert` — manage_data(resource='bulk') -- Batch create and upsert
 - Each `action="upsert"` call accepts up to **5,000 rows**. Choose one input source: an inline array in `payload.records_json` or the path to a local `.json` or `.csv` file in `payload.records_file_path`.
 - Successful rows remain committed if other rows fail. Check `items` before retrying. If a row was saved but its follow-up state update failed, use the saved record ID when retrying that state change.
 - Per-record execution mode:
@@ -53,7 +53,7 @@ Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to co
 - `bypass_custom_logic=true` bypasses custom sync and async plugins/workflows (`CustomSync,CustomAsync`), requires System Administrator, and is false by default.
 - Structured result includes `created`, `updated` (from `UpsertResponse.RecordCreated`), `succeeded`, `failed`, `stateUpdated`, `durationSeconds`, and per-row `items`.
 
-## manage_data(resource='bulk', action='delete') — Confirmed batch deletion
+## `bulk_delete` — manage_data(resource='bulk', action='delete') — Confirmed batch deletion
 
 ```json
 {"resource":"bulk","action":"delete","entity_name":"account","payload":{"importsequencenumber":999990,"preview":true}}
@@ -67,7 +67,7 @@ Preview and server dry-run submit zero deletes. Once approved, the tool splits t
 
 Tables without row-version checks are blocked. Cascade rules and plug-ins can affect related records outside the selected set. The returned `matched` and `deleted` counts cover direct targets. Check each entry in `batches` for status and record IDs. If an outcome is unknown, read the listed records before requesting another deletion.
 
-## manage_data(resource='bulk', action='delete_job') — Asynchronous Bulk Delete
+## `bulk_delete_job` — manage_data(resource='bulk', action='delete_job') — Asynchronous Bulk Delete
 
 Use the native Dataverse `BulkDeleteRequest` for more than 100 records, including filtered selections and table-wide deletions (100,000+). The selection stays in Dataverse as a `QueryExpression`; record GUIDs are not returned to the MCP client. Use `delete` above for small, explicit GUID sets that need synchronous transaction and row-version guarantees. Note: `BulkDeleteRequest` queues an asynchronous server job and does not accept `bypass_custom_logic`.
 
@@ -87,7 +87,7 @@ Check progress with `action='delete_job_status'` and pass the job GUID in top-le
 {"resource":"bulk","action":"delete_job_status","record_id":"11111111-1111-1111-1111-111111111111"}
 ```
 
-## manage_data(resource='record') -- Field Type Formats
+## `field_formats` — manage_data(resource='record') -- Field Type Formats
 
 With `action='create'`, set `solution_name` to the display or unique name of an unmanaged solution to include a supported component record. Examples include `connectionreference`, `workflow` (cloud flow), and `role`. Supply the record fields in `fields_json` as usual.
 
@@ -134,7 +134,7 @@ Common polymorphic lookups:
 
 ---
 
-## query_data(mode='fetchxml') -- Curated Reference
+## `fetchxml_query` — query_data(mode='fetchxml') -- Curated Reference
 
 ### Basic Structure
 ```xml
@@ -203,7 +203,7 @@ Functions: count, sum, avg, min, max. Use groupby='true' for grouping.
 
 ---
 
-## query_data(mode='search') -- Search Syntax
+## `search_syntax` — query_data(mode='search') -- Search Syntax
 
 ### Search Operators
 | Operator | Meaning | Example |

@@ -5,7 +5,7 @@
 
 Reference for automation inspection and activation, Custom APIs, and Power Fx functions.
 
-## Tool Overview
+## `tool_overview` — Tool Overview
 
 | Tool | What It Inspects | Dataverse Entity | Category Filter |
 |------|-----------------|------------------|-----------------|
@@ -18,7 +18,7 @@ Reference for automation inspection and activation, Custom APIs, and Power Fx fu
 | inspect_automation(resource='business_rules') | Business rules | workflow | category=2 |
 | inspect_automation(resource='messages') | SDK messages and legacy Custom Actions | sdkmessage + workflow | category=3 for Custom Actions |
 
-## Common Pattern: List vs Detail
+## `list_vs_detail` — Common Pattern: List vs Detail
 
 These tools support list and detail modes, but their identifiers differ:
 
@@ -29,7 +29,7 @@ These tools support list and detail modes, but their identifiers differ:
 
 An unambiguous top-level `name` can select one result for plugins, workflows, or BPFs. Business rules require `entity_name` in both modes.
 
-## Activate or deactivate automation
+## `set_state` — Activate or deactivate automation
 
 Use `manage_logic` with `flow` (solution-aware Cloud Flow), `workflow` (Classic Workflow), `business_rule`, or `bpf`. Pass the definition `workflowid` from `inspect_automation` in top-level `id`. Each call targets one GUID in the selected `env`.
 
@@ -45,7 +45,7 @@ Server-level dry-run previews the current and requested state and status reason 
 
 Activation can enable triggers and can provision the instance table for a BPF. Deactivation changes the definition state. It does not cancel runs already in progress or update existing BPF instances.
 
-## inspect_automation(resource='plugins')
+## `plugins` — inspect_automation(resource='plugins')
 
 ### Three Modes
 1. No filters: List all plugin assemblies with type counts
@@ -94,7 +94,7 @@ This downloads the original NuGet package bytes, including all DLLs, dependencie
 | PostImage | 1 | Record state AFTER the operation |
 | Both | 2 | Both pre and post states |
 
-## inspect_automation(resource='workflows')
+## `workflows` — inspect_automation(resource='workflows')
 
 ### Filter Parameters
 | Parameter | Description |
@@ -112,7 +112,7 @@ This downloads the original NuGet package bytes, including all DLLs, dependencie
 - runas: 0=Owner (of workflow), 1=Caller (triggering user)
 - triggeronupdateattributelist: comma-separated field names that trigger on Update
 
-## manage_logic(resource='custom_api')
+## `custom_api` — manage_logic(resource='custom_api')
 
 ### Actions
 - `list`: Filter by top-level `entity_name` and payload keys `status` (active/inactive/all), `include_microsoft` (default: false), and `max_records` (1-500).
@@ -165,7 +165,7 @@ Changes involving multiple records run in one Dataverse transaction. Dry-run ret
 - requestParameters, responseProperties (with type, isOptional)
 - pluginType (backing implementation)
 
-## manage_logic(resource='function')
+## `function` — manage_logic(resource='function')
 
 | Action | Arguments |
 | --- | --- |
@@ -182,7 +182,7 @@ Changes involving multiple records run in one Dataverse transaction. Dry-run ret
 
 The definition uses `displayName` and `formula` strings, optional `description`, `inputs` and `outputs` arrays of `{name,type,description}` objects, and `tableReferences` with up to five table logical names. Definition types are `boolean`, `datetime`, `decimal`, `float`, `integer`, and `string`. Invoke uses the existing function's signature. Author functions in the maker portal or through solution ALM.
 
-## inspect_automation(resource='flows')
+## `flows` — inspect_automation(resource='flows')
 
 ### Three Modes
 1. Omit `id` and set `options.action='list'` (default) to list cloud flows.
@@ -211,7 +211,7 @@ This opt-in detail reads `workflow.clientdata` for one definition GUID and adds 
 ### Run Status Values
 NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Suspended(6), Cancelled(7), Failed(8)
 
-## inspect_automation(resource='bpfs')
+## `bpfs` — inspect_automation(resource='bpfs')
 
 ### Filter Parameters
 | Parameter | Description |
@@ -226,7 +226,7 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 - Ordered stage IDs, names, categories, and primary entities
 - Definition metadata, including status and primary entity
 
-## inspect_automation(resource='business_rules')
+## `business_rules` — inspect_automation(resource='business_rules')
 
 ### Filter Parameters
 | Parameter | Description |
@@ -240,6 +240,6 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 - Detail mode reports parsed conditions, actions, and XAML parse status; read the workflow record's `xaml` field with `manage_data(resource='record')` when the raw definition is needed.
 - Business rules execute client-side (form) or server-side depending on scope
 
-## inspect_automation(resource='messages')
+## `messages` — inspect_automation(resource='messages')
 
 For list mode, omit `name`. Use optional `entity_name` (omitted or `none` for global), integer `max_records` (default 100), and `options.include_custom_actions=false` for SDK messages only. Pass top-level `name` for detail. Inspect and convert one legacy Custom Action at a time.

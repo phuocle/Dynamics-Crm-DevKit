@@ -165,6 +165,7 @@ public sealed class McpInputSchemaEnricherTests
 
         var expectedRequired = new Dictionary<string, string[]>
         {
+            ["read_instruction"] = ["name", "section"],
             ["query_data"] = ["mode"],
             ["execute_webapi"] = ["url"],
             ["inspect_automation"] = ["resource"],
@@ -196,7 +197,6 @@ public sealed class McpInputSchemaEnricherTests
         // Tools with optional defaults should not force required
         Assert.IsFalse(ParseSchema(tools["get_context"]).ContainsKey("required"));
         Assert.IsFalse(ParseSchema(tools["inspect_metadata"]).ContainsKey("required"));
-        Assert.IsFalse(ParseSchema(tools["read_instruction"]).ContainsKey("required"));
 
         // Spot-check key enums
         var queryProps = ParseSchema(tools["query_data"])["properties"]!.AsObject();

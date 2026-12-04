@@ -3,7 +3,7 @@
 
 # FormXML Manipulation Rules
 
-## Read Main Form security roles and fallback
+## `read_roles` — Read Main Form security roles and fallback
 
 ```json
 {"resource":"form","action":"get_roles","id":"11111111-1111-1111-1111-111111111111"}
@@ -11,7 +11,7 @@
 
 Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors and payload. The read-only action returns the published FormXML configuration. `accessMode` reflects the explicit `DisplayConditions` selector and is `everyone`, `specific_roles`, or `unspecified`. `isFallback` is `true` or `false` when set and `null` when `FallbackForm` is absent. Each assigned role has a `roleId` and a `name` when the role lookup returns one.
 
-## Set Main Form security roles
+## `set_roles` — Set Main Form security roles
 
 ```json
 {"resource":"form","action":"set_roles","id":"11111111-1111-1111-1111-111111111111","payload":{"role_ids":["22222222-2222-2222-2222-222222222222"]}}
@@ -19,7 +19,7 @@ Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors 
 
 Pass the complete desired list of role GUIDs from `manage_admin(resource='role', action='list')`. An explicit empty array selects `Everyone`. Check `rolesAdded`, `rolesRemoved` and the desired access mode. Server-level dry-run previews without writing. A live update requires System Administrator. The tool preserves the form's fallback and order, blocks existing unpublished FormXML changes, and returns `backupPath` after saving the original FormXML. It publishes the selected table and verifies the published role configuration. Table publishing can include other pending customizations on that table.
 
-## Set the Main Form order
+## `set_order` — Set the Main Form order
 
 ```json
 {"resource":"form","action":"set_order","entity_name":"account","payload":{"form_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"]}}
@@ -29,7 +29,7 @@ Use the table logical name. Omit `form_ids` to discover `currentOrder`, includin
 
 A live update requires System Administrator. It blocks pre-existing unpublished Main Form XML or state changes and changes to protected forms. It preserves security roles and fallback, backs up each changed FormXML in `backups[].backupPath`, and saves the order in one transaction with row-version checks. It publishes and verifies the table. Table publishing can include other pending customizations on that table.
 
-## Activate or deactivate a Main Form
+## `set_state` — Activate or deactivate a Main Form
 
 ```json
 {"resource":"form","action":"set_state","id":"11111111-1111-1111-1111-111111111111","payload":{"state":"inactive"}}
@@ -39,7 +39,7 @@ Use the Main Form GUID. To find an inactive form, call `set_order` with the tabl
 
 A live change requires System Administrator. The tool blocks protected forms and pre-existing unpublished Main Form XML or state changes on the table. It updates only `formactivationstate` with a row-version check, publishes the table, and verifies the published state and FormXML. Table publishing can include other pending customizations on that table.
 
-## Delete an unmanaged Main Form
+## `delete_form` — Delete an unmanaged Main Form
 
 ```json
 {"resource":"form","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
@@ -49,7 +49,7 @@ Use the Main Form GUID as the sole selector. Server-level dry-run shows the depe
 
 Live execution requires System Administrator access with server dry-run disabled and follows the MCP Elicitation confirmation policy. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
 
-## CRITICAL: Backup Before Modifying an Existing Form
+## `backup` — CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
 - `manage_ui(resource='form')` automatically saves the current FormXML before update, rename, set_roles, or undo and returns `backupPath`. Keep that path for rollback.
 - Backup file naming (manage_ui(resource='form') update/rename/pre_undo auto-backup): {form_id:N}-{yyyyMMddHHmmss}-{action}.formxml.json
@@ -57,23 +57,23 @@ Live execution requires System Administrator access with server dry-run disabled
 - Backup location: {working_directory}/.devkit/{envId}/form/{entity}/
 - A corrupted FormXML can break the entire entity form -- without backup, you must restore the environment
 
-## Rollback Procedure (If Form Breaks)
+## `rollback` — Rollback Procedure (If Form Breaks)
 1. Call `manage_ui(resource='form', action='undo', entity_name='...', id='...', payload={formxml:'<backupPath>'})` using the backup path returned by the update or rename.
 2. Check the result's publish status and verify the form loads correctly.
 - Undo restores FormXML. Use `rename` with the form `id`, `entity_name`, and the desired top-level `name` to restore a previous name.
 
-## CRITICAL: Verify Field Names Before Modifying Forms
+## `verify_fields` — CRITICAL: Verify Field Names Before Modifying Forms
 - Before adding ANY field to a form, you MUST call `inspect_metadata(resource='tables')` first to verify the field's logical name exists on the entity.
 - Do NOT guess or assume field names. User-provided names may not match the actual logical name (e.g., "fpt site" could be "ftpsiteurl", "websiteurl", or a custom field with a publisher prefix).
 - After calling `inspect_metadata(resource='tables')`, search the attributes list for the field by display name or logical name to find the exact match.
 - If the field does not exist, inform the user and list similar fields as suggestions.
 
-## Before Making Changes
+## `before_changes` — Before Making Changes
 - When editing an existing form, read its FormXML using `manage_ui(resource='form', action='detail', id=...)`.
 - Understand the existing structure before modifying
 - Validate changes against schema://formxml XSD before writing
 
-## Create a table form
+## `create_form` — Create a table form
 
 `form_type` is 2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card). Supply `entity_name`, `name`, and the complete FormXML inline or as a file path. To reuse a layout, read `formXml` from a form of the same type with `action='detail'`. Use the Card layout for type 11. The target table and referenced fields and web resources must already exist.
 
@@ -86,11 +86,11 @@ Server-level dry-run previews creation without writing. Enable Quick Create on t
 
 Supply `solution_name` to add the form to an unmanaged solution. Check `formId`, `published`, and `isAddToSolution` when a solution was supplied. For Main, Quick View, and Card, the tool checks for a duplicate name on the same table and type, including unpublished forms, and reads back the new form after publish. If publish failed after creation, use the returned `formId` to identify the existing form and retry publish with `manage_admin(resource='publish')`.
 
-## System Dashboards
+## `dashboards` — System Dashboards
 
 System Dashboards moved to `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo')`. Do not use `resource='form'` with `form_type=0`.
 
-## Operation JSON Contract
+## `operation_contract` — Operation JSON Contract
 Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the JSON array in `payload.operations`. Each operation object uses:
 
 | Field | Meaning | Example |
@@ -106,18 +106,18 @@ Do not put verbs like `"add"` or `"remove"` in operation `action`.
  "sections":[{"label":"Summary"}]}]}}
 ```
 
-## Naming Conventions
+## `naming_conventions` — Naming Conventions
 - Tab names: `tab_$label` (lowercase, no spaces/special chars)
   Example: tab_general, tab_details, tab_address
 - Section names: `$tablabel_sec_$label`
   Example: general_sec_contact_info, details_sec_timeline
 
-## Placement Rules
+## `placement_rules` — Placement Rules
 - New tabs: add as the LAST tab (unless user specifies otherwise)
 - New sections: add as the LAST section in the first tab (unless user specifies)
 - New fields: add to the last row in the target section
 
-## Tab & Section Operations
+## `tabs_sections` — Tab & Section Operations
 
 Valid tab actions: `add`, `update`, `rename`, `move`, `remove`, `delete`.
 Valid section actions: `add`, `update`, `rename`, `move`, `remove`, `delete`.
@@ -173,7 +173,7 @@ For `manage_tab` with `manage_action="update"`, `columns` changes the widths and
 ]
 ```
 
-## Tab & Section Positioning
+## `tab_section_positioning` — Tab & Section Positioning
 
 The `position` field controls where a tab or section is inserted/moved.
 Accepted values:
@@ -196,7 +196,7 @@ If the reference name is not found, the operation throws an error listing all av
 
 To add a tab before `tab_administrator`, set `position` to `before:tab_administrator` or set `position` to `before` and `reference_tab` to `tab_administrator`. To move an existing tab instead, set `manage_action` to `move` and supply its name in `tab`.
 
-## Structure Reference
+## `structure_reference` — Structure Reference
 ```
 <form>
   <tabs>
@@ -224,7 +224,7 @@ To add a tab before `tab_administrator`, set `position` to `before:tab_administr
 </form>
 ```
 
-## Common Control ClassIds
+## `control_classids` — Common Control ClassIds
 - Text/String: {4273EDBD-AC1D-40d3-9FB2-095C621B552D}
 - Lookup: {270BD3DB-D9AF-4782-9025-509E298DEC0A}
 - OptionSet: {3EF39988-22BB-4f0b-BBBE-64B5A3748AEE}
@@ -233,7 +233,7 @@ To add a tab before `tab_administrator`, set `position` to `before:tab_administr
 - Money: {533B9E00-756B-4312-95A0-DC888637AC78}
 - SubGrid: {E7A81278-8635-4d9e-8D4D-59480B391C5B}
 
-## manage_fields
+## `manage_fields` — manage_fields
 
 ### Field item properties
 
@@ -308,7 +308,7 @@ No `tab` or `section` required for header operations.
 
 ---
 
-## manage_subgrid Operation
+## `manage_subgrid` — manage_subgrid Operation
 Use `manage_subgrid` instead of raw FormXML when adding, updating, or removing a subgrid.
 
 ### Add Subgrid
@@ -358,7 +358,7 @@ When you disable the view picker or change the default view while the picker is 
 }
 ```
 
-## manage_webresource Operation
+## `form_webresource` — manage_webresource Operation
 
 Pass these operation objects in the `payload.operations` JSON array of `manage_ui(resource='form', action='update')`. They place existing HTML or image web resources (PNG, JPG, GIF, ICO, SVG) in the body of an entity form. The operation resolves the unique name in Dataverse on add or replacement and writes `Url` and `WebResourceId`. The form is validated against `schema://formxml` before saving and publishing.
 
@@ -438,7 +438,7 @@ Only supplied properties are patched. With `control_id`, supply `webresource_nam
 
 Supply `target_tab` and `target_section` by name or label to move across tabs. Omit `target_tab` to stay in the current tab. Omit both to reorder within the current section. If only `target_tab` is supplied, the destination tab must have a section with the source section's name. The control keeps its ID and settings.
 
-## PCF custom controls on fields and subgrids
+## `form_pcf` — PCF custom controls on fields and subgrids
 
 1. Call `inspect_metadata(resource='custom_controls')` in the form's environment. Filter by `name` with `name_match` set to `contains`, `prefix`, or `exact`. Use `kind=field` with a compatible `data_type` such as `SingleLine.Text`, or `kind=dataset` to find subgrid controls. Read the properties, dataset name, and property sets returned from the manifest.
 2. Call `manage_ui(resource='form', action="detail")` to find the exact target `control_id` in the form. You may use `field` alone if it appears once. For a repeated field, supply the selected instance's `control_id`. A subgrid always requires `control_id`.
@@ -485,7 +485,7 @@ The first example binds a field PCF for Web and the second binds a dataset PCF f
 
 The usual backup, dry-run, publish, and undo flow applies to all three operations.
 
-## Related Navigation
+## `related_navigation` — Related Navigation
 
 Call `manage_ui(resource='form', action='navigation_list', entity_name='account', id='<form GUID>')` and use the `navigation` array in `structuredContent` to show the current items for confirmation before making changes. Each entry has `id`, `type` (`relationship` or `system`), `relationshipName`, `label`, `area`, `sequence`, and `visible`. `relationshipName` is null for system entries. `area` and `sequence` can be null when neither metadata nor FormXML supplies a value.
 
@@ -527,7 +527,7 @@ Custom `NavBarItem` links support `update` for `area`, `sequence`, and `label`. 
 ]
 ```
 
-## manage_library and manage_event Operations
+## `libraries_events` — manage_library and manage_event Operations
 Use `manage_event` to attach or remove JavaScript handlers. Adding an event automatically ensures the
 referenced library exists in `<formLibraries>`.
 
@@ -579,7 +579,7 @@ Omit `function_name` to remove the entire event entry.
 }
 ```
 
-## Specialized Form Controls & Form Designer Operations
+## `specialized_controls` — Specialized Form Controls & Form Designer Operations
 
 Use these operation families in `payload.operations` to manage specialized MDA controls and Form Designer properties without raw XML:
 
@@ -600,7 +600,7 @@ Use these operation families in `payload.operations` to manage specialized MDA c
 - **Fallback Form flag**: pass `"is_fallback": true|false` in `manage_ui(resource='form', action='set_roles', id=<guid>, payload={...})` (with or without `role_ids`). Disabling fallback on the last active fallback Main Form is blocked.
 - **Copy / Save As Form**: `manage_ui(resource='form', action='copy', id=<sourceFormGuid>, solution_name=<optional>, payload={"new_name": "Account Copy", "description": "..."})` clones a Main (2), Quick View (6), Quick Create (7), or Card (11) form cleanly.
 
-## After Making Changes
+## `after_changes` — After Making Changes
 - Use the dedicated manage_ui(resource='form') tool to apply changes
 - manage_ui(resource='form') auto-handles: backup > validate > update > publish
 - Verify the form loads correctly in the browser

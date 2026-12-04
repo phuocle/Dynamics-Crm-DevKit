@@ -74,7 +74,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'audit': status (default) | set_org | set_table | set_column (Elicitation when disabling audit)\n" +
             "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; Elicitation when disabling org search)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
-            "Read docs://instructions_for_manage_admin for payload examples. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
+            "Optional read_instruction (docs://instructions_for_manage_admin): sections role, field_security, env_var, org_settings, publisher, solution_lifecycle, remove_active_layer, audit, publish. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'search_index', or 'publish'.")] string? resource = null,
@@ -82,7 +82,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, org_setting key, publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. Read docs://instructions_for_manage_admin for full keys. publisher: {unique_name, display_name, description, prefix, option_value_prefix, max_records, include_microsoft}. solution lifecycle: {unique_name, display_name, description, version, publisher, managed, include_managed, max_records, output_path, target_version}. solution remove_active_layer: {component_type}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. publisher: {unique_name, display_name, description, prefix, option_value_prefix, max_records, include_microsoft}. solution lifecycle: {unique_name, display_name, description, version, publisher, managed, include_managed, max_records, output_path, target_version}. solution remove_active_layer: {component_type}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

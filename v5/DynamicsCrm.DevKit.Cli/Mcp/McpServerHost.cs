@@ -38,12 +38,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         // Maps disabled tool type name → associated resource names (Name from [McpServerResource(Name=...)])
         internal static readonly Dictionary<string, string[]> ToolResourceMap = new()
         {
-            [nameof(Tools.QueryDataTool)] = new[] { "instructions_for_sql" },
-            [nameof(Tools.ManageCommandingTool)] = new[] { "instructions_for_manage_ribbon", "instructions_for_manage_command" },
-            [nameof(Tools.ManageAssetsTool)] = new[] { "instructions_for_manage_report", "instructions_for_manage_webresource" },
-            [nameof(Tools.ManageAdminTool)] = new[] { "instructions_for_manage_admin" },
-            [nameof(Tools.ManageUiTool)] = new[] { "formxml_instructions", "layoutxml_instructions", "instructions_for_manage_app" },
-            [nameof(Tools.ManageSchemaTool)] = new[] { "schema_tools_guide" },
+            [nameof(Tools.QueryDataTool)] = new[] { "fetchxml_schema" },
+            [nameof(Tools.ManageUiTool)] = new[] { "formxml_schema", "layoutxml_schema", "sitemapxml_schema" },
         };
 
         public async Task RunAsync(bool dryRun = false, string instanceName = null,
@@ -284,9 +280,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 $"Org: {connectedOrgFriendlyName} ({connectedOrgUniqueName}) | " +
                 $"Version: {connectedOrgVersion} | " +
                 $"Available tools: {toolCount}. " +
-                "Tool descriptions reference docs:// and schema:// resources for detailed contracts. " +
-                "When your client supports MCP resources, read the relevant resource before complex operations; " +
-                "if it does not support resources, call the read_instruction tool (empty name returns the catalog, a name returns the full content). " +
+                "Call tools directly when their schema and description are enough. " +
+                "When an action lists an optional guide, call read_instruction with both name and exact section key(s) — full-guide and catalog reads are not supported. " +
+                "Read XML schemas via MCP resources/read using their schema:// URI. " +
                 "Use tool parameter descriptions for basic inputs and do not guess missing fields." +
                 (string.IsNullOrEmpty(impersonatedUserDisplay)
                     ? ""

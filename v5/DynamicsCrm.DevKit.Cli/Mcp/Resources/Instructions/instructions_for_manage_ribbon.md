@@ -15,7 +15,7 @@ Use tool-level `action='update'` and a non-empty JSON array in `payload.operatio
  "dependency_libraries":["prefix_/shared.js"]}]}]}}
 ```
 
-## Operation contract
+## `operation_contract` — Operation contract
 
 `surface` is `form`, `main_grid`, or `sub_grid`. JS `library` and `enable_library` are web resource names; `function` is the click handler and `enable_function` is the enable-rule handler. Resource names resolve by display name first, then logical/unique/schema name; ambiguous matches fail.
 

@@ -43,14 +43,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'custom_api': list | detail | create | update | delete\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n\n" +
             "- 'flow' | 'workflow' | 'business_rule' | 'bpf': activate | deactivate by definition GUID in id\n\n" +
-            "Read docs://server_logic_guide for payload contracts. For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
+            "Optional read_instruction (docs://server_logic_guide): sections custom_api, function, set_state. For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', or 'bpf'.")] string? resource = null,
             [Description("Action: custom_api='list'|'detail'|'create'|'update'|'delete'; function='list'|'detail'|'validate'|'invoke'; automation='activate'|'deactivate'.")] string? action = null,
             [Description("Target name: api_name or function_name (Display Name, unique name, or GUID).")] string? name = null,
             [Description("custom_api only: bound entity Display or logical name.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. For custom_api, supply request_parameters and response_properties as arrays of objects. For function, supply definition_json and arguments_json as objects. See docs://server_logic_guide.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. For custom_api, supply request_parameters and response_properties as arrays of objects. For function, supply definition_json and arguments_json as objects.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             [Description("Automation only: workflowid (definition GUID) for flow, workflow, business_rule, or bpf. Omit name, entity_name, and solution_name.")] string? id = null,
             McpServer? server = null,
@@ -131,7 +131,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
                 catch (ArgumentException ex)
                 {
-                    return Task.FromResult(Error(ex.Message, "Check payload types and retry. Read docs://server_logic_guide for details."));
+                    return Task.FromResult(Error(ex.Message, "Check payload types and retry. See the tool description for optional docs://server_logic_guide sections."));
                 }
             }, cancellationToken);
         }

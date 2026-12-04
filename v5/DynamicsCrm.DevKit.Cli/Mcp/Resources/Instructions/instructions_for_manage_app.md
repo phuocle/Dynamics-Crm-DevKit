@@ -7,7 +7,7 @@ Use `manage_ui(resource='app')` for model-driven app metadata, navigation, secur
 
 For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
 
-## App Security Roles
+## `app_roles` — App Security Roles
 
 ```json
 {"resource":"app","action":"get_roles","id":"11111111-1111-1111-1111-111111111111"}
@@ -23,7 +23,7 @@ Results include `roles` (current assignments), `requestedRoles`, `rolesAdded`, `
 
 User and Team role assignments use `manage_admin(resource='role', action='assign'|'unassign', payload={user_id or team_id, role_id})`. App role associations govern App access alongside Dataverse's other access rules. [Microsoft app role documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/create-manage-model-driven-apps-using-code), [system role templates](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles).
 
-## App Settings
+## `app_settings` — App Settings
 
 ```json
 {"resource":"app","action":"get_settings","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave","max_records":100}}
@@ -41,7 +41,7 @@ Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppVal
 
 [Microsoft setting precedence and API documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/get-update-setting-value-using-code), [SaveSettingValue](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue?view=dataverse-latest).
 
-## Golden Rules
+## `golden_rules` — Golden Rules
 
 - Read the app with `manage_ui(resource='app', action='detail', name='...')` before changing metadata, navigation, or components.
 - Create requires `solution_name` and `payload.display_name`.
@@ -58,7 +58,7 @@ Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppVal
 - `update_navigation` publishes the app and its SiteMap in one request. If publish fails after saving, follow `nextStep` to publish the app from Power Apps App Designer.
 - All move/order positions are 1-based when numeric. Visual order is left-to-right, then top-to-bottom.
 
-## App component membership
+## `app_components` — App component membership
 
 Use `add_components` or `remove_components` with the app's display name, unique name, or GUID. Pass one or more of `view_ids`, `form_ids`, `chart_ids`, and `dashboard_ids` as JSON arrays of GUID strings or exact names. View, form, and chart selectors require `entity_name`, which accepts the table's display or logical name. Chart selectors resolve system charts (`savedqueryvisualization`, component type `59`) for that table. Use `manage_ui(resource='chart', action='list', entity_name=...)` to discover them. Dashboard-only calls can omit `entity_name`. When supplied, dashboard lookup includes dashboards for that table and global dashboards.
 
@@ -76,7 +76,7 @@ When a table in the app displays all its system charts by default, `remove_compo
 
 The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` in `payload.operations` with `action='undo'` to restore memberships changed by that call. Earlier navigation backups still restore the sitemap.
 
-## Read Before Write Workflow
+## `read_before_write` — Read Before Write Workflow
 
 1. Inspect the app:
 
@@ -88,25 +88,25 @@ The mutation reports `addedAppComponents`, `removedAppComponents`, and `publishe
 3. Check validation warnings or errors.
 4. Check `published` in the mutation result. If the status ends in `_publish_failed`, follow `nextStep` to retry publish.
 
-## Create App
+## `create_app` — Create App
 
 ```json
 {"resource":"app","action":"create","solution_name":"MySolution",
  "payload":{"display_name":"Sales App","unique_name":"SalesApp","description":"Sales workspace"}}
 ```
 
-## Update App Metadata
+## `update_app` — Update App Metadata
 
 ```json
 {"resource":"app","action":"update","name":"Sales App",
  "payload":{"description":"Updated description","icon_webresource":"prefix_/icons/app.svg"}}
 ```
 
-## Navigation Position Values
+## `nav_positions` — Navigation Position Values
 
 `position` supports `first`, `last`, `before:<target>`, `after:<target>`, `index:<n>`, or a plain 1-based number.
 
-## Navigation Examples
+## `nav_examples` — Navigation Examples
 
 For `action='update_navigation'`, pass a non-empty array in `payload.operations`.
 
@@ -196,10 +196,10 @@ Undo:
 ```
 
 
-## Custom Pages, Generative Pages & BPF App Wiring
+## `pages_bpf_wiring` — Custom Pages, Generative Pages & BPF App Wiring
 - Discover available pages via `inspect_metadata(resource='pages', options={"kind": "custom_page|generative_page|canvas_app|all"})`.
 - Add a page to SiteMap navigation using `update_navigation` with `{"action": "add_item", "area": "...", "group": "...", "page": "<canvasapp.name>", "label": "...", "icon": "<optional_svg>"}` (automatically adds the `canvasapp` component type `300` to the app).
 - Add or remove pages and Business Process Flows on an app via `add_components` / `remove_components` with `payload.page_ids` (GUID or name, component type `300`) and `payload.bpf_ids` (GUID or name, component type `29`).
 
-## In-App Notifications Setting
+## `in_app_notifications` — In-App Notifications Setting
 To enable or disable In-App Notifications for a Model-Driven App, call `manage_ui(resource='app', action='set_setting', id='<app_id>', payload={"setting_name": "AllowNotificationsEarlyAccess", "value": true})`.

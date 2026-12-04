@@ -2,7 +2,7 @@
 
 For `list`, use optional top-level `name` (contains filter) and `solution_name`, plus `payload.type_filter` and integer `payload.max_records`. For `detail`, pass `id` and optionally set `payload.include_content=true` to save the decoded file locally and return its `contentPath`.
 
-## Create
+## `create` — Create
 
 ```json
 {"resource":"webresource","action":"create","name":"prefix_/review.js","solution_name":"MySolution",
@@ -13,7 +13,7 @@ For `list`, use optional top-level `name` (contains filter) and `solution_name`,
 
 Use a path to an existing local file in `payload.file_path`. Create adds the resource to the solution and publishes it.
 
-## Update
+## `update` — Update
 
 ```json
 {"resource":"webresource","action":"update","id":"prefix_/review.js","payload":{"file_path":"C:/customizations/review.js"}}
@@ -21,7 +21,7 @@ Use a path to an existing local file in `payload.file_path`. Create adds the res
 
 Update accepts `file_path`, `display_name`, and `description` as strings. Use an existing GUID, display name, or unique name as `id`.
 
-## Delete
+## `delete` — Delete
 
 Live deletion follows the MCP Elicitation confirmation policy.
 

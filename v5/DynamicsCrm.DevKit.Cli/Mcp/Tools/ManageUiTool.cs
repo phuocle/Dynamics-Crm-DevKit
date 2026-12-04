@@ -107,9 +107,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| chart | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
             "| app | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
             "| offline_profile | Use id or name for an existing profile. add_entity and remove_entity also require entity_name. |\n\n" +
-            "For forms see docs://instructions_for_formxml (sections: create, roles, order, fields, subgrid, pcf, navigation) and schema://formxml.\n" +
-            "For views see docs://instructions_for_views and schema://layoutxml. For apps see docs://instructions_for_manage_app and schema://sitemapxml.\n" +
-            "See docs://schema_tools_guide (section: chart) for chart examples. Use manage_commanding for command bars.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://instructions_for_formxml | sections: create=create_form; roles=read_roles, set_roles; order=set_order; state=set_state; delete=delete_form; ops=operation_contract, tabs_sections, manage_fields, manage_subgrid, form_webresource, form_pcf, related_navigation, libraries_events, specialized_controls\n" +
+            "- docs://instructions_for_views | sections: query=fetchxml_query; quick_find; icons=custom_icons; pcf=view_pcf; state=set_state; delete=delete_view; share=share_personal_view\n" +
+            "- docs://instructions_for_manage_app | sections: create=create_app; update=update_app; nav=nav_positions, nav_examples; roles=app_roles; settings=app_settings; components=app_components; pages/bpf=pages_bpf_wiring\n" +
+            "- docs://schema_tools_guide | sections: chart\n" +
+            "XML schemas via resources/read: schema://formxml, schema://layoutxml, schema://sitemapxml. Use manage_commanding for command bars.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', or 'offline_profile'.")] string? resource = null,

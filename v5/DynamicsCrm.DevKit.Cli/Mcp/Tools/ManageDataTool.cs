@@ -65,7 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
             "- 'deleted': list (default) | detail | restore | status | turn — Recycle Bin / soft-deleted records\n" +
             "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
-            "Read docs://data_operations_guide for full payload keys and JSON syntax. For read-only queries, use query_data.")]
+            "Optional read_instruction (docs://data_operations_guide): sections field_formats, record_share, bulk_upsert, bulk_delete, bulk_delete_job. For read-only queries, use query_data.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
@@ -80,7 +80,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Record GUID for record and file actions or deleted detail. For bulk delete_job_status, supply the job GUID here.")]
             string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Options for the selected resource and action. Pass a field object in fields_json. For bulk upsert, choose inline rows in records_json or a local JSON or CSV file in records_file_path. For record sharing, provide either user_id or team_id. See docs://data_operations_guide.")] JsonObject? payload = null,
+            [Description("Options for the selected resource and action. Pass a field object in fields_json. For bulk upsert, choose inline rows in records_json or a local JSON or CSV file in records_file_path. For record sharing, provide either user_id or team_id.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -261,7 +261,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
                 catch (ArgumentException ex)
                 {
-                    return Error(ex.Message, "Check payload types and retry. Read docs://data_operations_guide for details.");
+                    return Error(ex.Message, "Check payload types and retry. See the tool description for optional docs://data_operations_guide sections.");
                 }
             }, cancellationToken);
         }

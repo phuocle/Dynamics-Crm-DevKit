@@ -910,20 +910,20 @@ public sealed class Phase1RouterTests
     }
 
     [TestMethod]
-    public async Task ReadInstruction_ListsAllResourcesDynamically_AndReadsKnownResource()
+    public async Task ReadInstruction_RequiresNameAndSection_AndReadsExactSection()
     {
         var tool = new ReadInstructionTool();
-        var listing = await tool.read_instruction(name: null);
-        Assert.IsFalse(listing.IsError == true, Text(listing));
-        StringAssert.Contains(Text(listing), "12 instruction(s) (docs://) and 4 schema(s) (schema://)");
+        var missing = await tool.read_instruction(name: null, section: null);
+        Assert.IsTrue(missing.IsError == true);
+        StringAssert.Contains(Text(missing), "section_required");
 
-        var unknown = await tool.read_instruction(name: "docs://does_not_exist");
+        var unknown = await tool.read_instruction(name: "docs://does_not_exist", section: "bulk_upsert");
         Assert.IsTrue(unknown.IsError == true);
-        StringAssert.Contains(Text(unknown), "16 available resources (12 docs:// instructions, 4 schema:// schemas)");
+        StringAssert.Contains(Text(unknown), "guide_not_found");
 
-        var guide = await tool.read_instruction(name: "docs://data_operations_guide");
+        var guide = await tool.read_instruction(name: "docs://data_operations_guide", section: "bulk_upsert");
         Assert.IsFalse(guide.IsError == true, Text(guide));
-        Assert.IsTrue(Text(guide).Length > 100, "Expected non-empty guide content.");
+        StringAssert.Contains(Text(guide), "bulk_upsert");
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

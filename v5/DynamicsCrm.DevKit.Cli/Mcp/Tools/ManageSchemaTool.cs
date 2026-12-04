@@ -84,7 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | reactivate\n" +
             "- 'choice': list | detail | create | update\n\n" +
             "(Table and column deletion are intentionally unsupported — remove dependencies first and delete in Power Apps Maker Portal.)\n\n" +
-            "Read docs://schema_tools_guide (sections: table, key, column, relationship, choice) for full payload properties. Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
+            "Optional read_instruction (docs://schema_tools_guide): sections table, key, column, relationship, choice. Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
@@ -92,7 +92,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Table Display or logical name (required for column and key; optional for table/relationship polymorphic).")] string? entity_name = null,
             [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
-            [Description("Resource-specific metadata properties JSON object. Read docs://schema_tools_guide for all keys.")] JsonObject? payload = null,
+            [Description("Resource-specific metadata properties JSON object.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -292,7 +292,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
                 catch (ArgumentException ex)
                 {
-                    return Error(ex.Message, "Check payload types and retry. Read docs://schema_tools_guide for details.");
+                    return Error(ex.Message, "Check payload types and retry. See the tool description for optional docs://schema_tools_guide sections.");
                 }
             }, cancellationToken);
         }

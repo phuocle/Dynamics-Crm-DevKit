@@ -3,16 +3,16 @@
 
 # View (SavedQuery) Manipulation Rules
 
-## CRITICAL: Auto Backup
+## `auto_backup` — CRITICAL: Auto Backup
 - update/rename/undo auto-back-up the current FetchXML AND LayoutXML (one pair, same timestamp) to {workspace}/.devkit/{envId}/view/{entity}/ BEFORE overwrite (workspace auto-resolved from MCP roots or server cwd — no parameter needed)
 - A broken FetchXML hides ALL data from users. A broken LayoutXML crashes the grid — without backup you may need to restore the entire environment.
 
-## Rollback (If View Breaks)
+## `rollback` — Rollback (If View Breaks)
 1. Call `manage_ui(resource='view', action='undo', id=...)` with `payload.fetchxml` and `payload.layoutxml` set to both paths from one backup pair (fetchXmlBackupPath and layoutXmlBackupPath).
 2. The tool reads both backups, validates them, restores both fields, and publishes. It saves a new backup pair before restoring. The FetchXML validator accepts Dataverse's `savedqueryid` on `<fetch>` and validates `distinct` as a boolean.
 3. To revert a description change, call `update` with the previous description. The XML backups cover FetchXML and LayoutXML.
 
-## System View Names
+## `view_names` — System View Names
 
 ```json
 {"resource":"view","action":"create","entity_name":"account","name":"Account Directory",
@@ -25,7 +25,7 @@
 - Use top-level `entity_name` for view actions other than `delete`, `share`, and `unshare`, where the GUID is sufficient. For `list` and `detail`, set `payload.is_personal_view=true` to inspect personal views or `payload.include_layoutjson=true` to include grid JSON in the text result when available.
 - For `rename`, pass the view GUID as `id` and the new display name as `name`. For `set_default`, pass a public system view's `id` or unique `name`.
 
-## Activate or deactivate a Public View
+## `set_state` — Activate or deactivate a Public View
 
 Use `set_state` with the table in `entity_name`, the view GUID in `id`, and `payload.state` set to `active` or `inactive`. Optionally pass an unmanaged `solution_name` to apply the change in that solution.
 
@@ -38,7 +38,7 @@ Only Public Views (`querytype=0`) support this action. To deactivate the default
 
 Server dry-run previews the change without updating or publishing. The result shows `isActive` for the current state and `requestedState` for the target. A state change publishes the table. If the result is `state_changed_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
 
-## Delete a Public View
+## `delete_view` — Delete a Public View
 
 Live deletion follows the MCP Elicitation confirmation policy.
 
@@ -50,7 +50,7 @@ Use a Public View GUID (`savedquery`, `querytype=0`). Optional `entity_name` mus
 
 Deletion requires a successful `.view.json` backup and returns its path as `backupPath`. The backup includes the view definition for manual recovery. `undo` restores XML on an existing view. The tool publishes by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
 
-## Share or unshare a Personal View
+## `share_personal_view` — Share or unshare a Personal View
 
 ```json
 {"resource":"view","action":"share","id":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222"}}
@@ -64,7 +64,7 @@ Both actions use a Personal View (`userquery`) GUID and exactly one Dataverse `u
 
 `share` grants Read on the view and preserves existing shared rights. `unshare` removes the specified recipient's direct share. Access from roles, ownership, or other team shares can still apply. Sharing the view does not grant access to records returned by the view. An already satisfied request returns `no_changes`. Server dry-run reads current sharing permissions and previews the change without writing. These record-level actions require no publish.
 
-## System View Description and Solution Membership
+## `description_solution` — System View Description and Solution Membership
 
 - Pass `payload.description` on `create` or `update` to write the system view's description. Omitting it or passing `null` on `update` keeps the current description. Pass an empty string to remove the description.
 - For a description-only edit, call `update` with `entity_name`, `id` (or a unique `name`), and `payload.description`. You can also include it with a FetchXML rebuild or a cell patch.
@@ -72,19 +72,19 @@ Both actions use a Personal View (`userquery`) GUID and exactly one Dataverse `u
 - To add an existing view to a solution, call `update` with the view identifier and `solution_name`. Add it to a model-driven app separately with `manage_ui(resource='app', action='add_components')`.
 - Check `isAddToSolution` for the result and `addToSolutionMethod` for the method used. If the add request fails, `addToSolutionWarning` describes the failure and any changes to the view have already been saved. A dry run previews the request and reports `isAddToSolution: false`.
 
-## CRITICAL: Verify Field Names Before Modifying Views
+## `verify_fields` — CRITICAL: Verify Field Names Before Modifying Views
 - Before adding ANY field to a view (FetchXML attributes/conditions, Quick Find columns), you MUST call `inspect_metadata(resource='tables')` first to verify the field's logical name exists on the entity.
 - Do NOT guess or assume field names. User-provided names like "fpt site" may not match the actual logical name (e.g., it could be "ftpsiteurl", "websiteurl", or a custom field with a publisher prefix).
 - After calling `inspect_metadata(resource='tables')`, search the attributes list for the field by display name or logical name to find the exact match.
 - If the field does not exist, inform the user and list similar fields as suggestions.
 
-## Structure
+## `structure` — Structure
 A view has TWO XML parts:
 
 1. **FetchXML** -- WHICH records/columns to retrieve (you supply this)
 2. **LayoutXML** -- HOW columns appear in the grid (AUTO-GENERATED from FetchXML: columns follow attribute order, width by data type)
 
-## FetchXML (Query)
+## `fetchxml_query` — FetchXML (Query)
 ```xml
 <fetch version="1.0" output-format="xml-platform" mapping="logical">
   <entity name="account">
@@ -100,10 +100,10 @@ A view has TWO XML parts:
 </fetch>
 ```
 
-## LayoutXML (auto-generated — do NOT author it)
+## `layoutxml` — LayoutXML (auto-generated — do NOT author it)
 The tool builds LayoutXML from FetchXML: one `<cell>` per `<attribute>` (same order), `row id` = primary key, `jump` = primary name column, `object` = entity type code (auto-populated). Widths in pixels by data type (100 narrow .. 300 extra wide). You only touch individual cell attributes via `cell_updates_json` (see below).
 
-## Quick Find Views (querytype=4) -- Find Columns
+## `quick_find` — Quick Find Views (querytype=4) -- Find Columns
 
 Quick Find views have THREE types of columns:
 1. **View columns** -- `<attribute>` elements in FetchXML -> shown in grid results
@@ -130,7 +130,7 @@ Find columns and View columns are INDEPENDENT. A field can be a Find column with
 
 Source: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/quick-find
 
-## Hidden Columns (ishidden)
+## `hidden_columns` — Hidden Columns (ishidden)
 - Use `ishidden="1"` on a `<cell>` to include a column in the query but hide it from the grid
 - The column's `<attribute>` MUST still be in FetchXML (sync rule still applies)
 - Valid values: `0` or omitted = visible, `1` = hidden
@@ -139,7 +139,7 @@ Source: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/qui
   - JavaScript web resource data — column fetched for client-side logic but not displayed
   - Sort/filter support — column used in `<order>` or `<filter>` but not shown to users
 
-## Custom Icons in Views (imageproviderwebresource / imageproviderfunctionname)
+## `custom_icons` — Custom Icons in Views (imageproviderwebresource / imageproviderfunctionname)
 
 Dataverse supports custom icon graphics alongside cell values in list views.
 
@@ -204,13 +204,13 @@ Rules:
 
 Source: https://learn.microsoft.com/en-us/power-apps/maker/data-platform/display-custom-icons-instead
 
-## After Making Changes
+## `after_changes` — After Making Changes
 - manage_ui(resource='view') auto-handles: backup > validate > sync-check > update > publish
 - If something breaks: action='undo' with BOTH paths (fetchXmlBackupPath + layoutXmlBackupPath) from the response
 - Verify the view loads correctly in the browser
 
 
-## View Custom Controls (`bind_control` | `update_control` | `unbind_control`)
+## `view_pcf` — View Custom Controls (`bind_control` | `update_control` | `unbind_control`)
 Bind, patch, or remove `Microsoft.PowerApps.PowerAppsOneGrid` (Editable Grid, Grouping, Aggregation, Jump Bar, Nested Child Grid) or any dataset PCF on a System View (`savedquery`) by GUID (`id`).
 
 - `action='bind_control'`: defaults `custom_control_name` to `Microsoft.PowerApps.PowerAppsOneGrid`, `form_factors` to `[0,1,2]`. Optional booleans: `enable_editing`, `enable_filtering`, `enable_grouping`, `enable_aggregation`, `enable_jump_bar`, `publish` (default `true`). Optional `nested_grid`: `{"target_entity":"contact","view_id":"<guid>","relationship_name":"contact_customer_accounts"}`. Optional `parameters`: extra string key/values.

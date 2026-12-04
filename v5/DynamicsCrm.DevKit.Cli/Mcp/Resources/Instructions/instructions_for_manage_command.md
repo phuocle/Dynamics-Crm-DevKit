@@ -2,7 +2,7 @@
 
 # Modern command bar commands with `manage_commanding(resource='command')`
 
-## Create
+## `create` — Create
 
 ```json
 {"resource":"command","action":"create","entity_name":"account","solution_name":"MySolution",
@@ -14,14 +14,14 @@ For create, `scope` defaults to `app` and requires `app_id` or `app_name`. For `
 
 Locations are `form`, `main_grid`, `sub_grid`, `associated_grid`, `quick_form`, `global_header`, and `dashboard`. Click types are `none`, `javascript`, and `formula`.
 
-## Update
+## `update` — Update
 
 ```json
 {"resource":"command","action":"update","id":"11111111-1111-1111-1111-111111111111",
  "payload":{"label":"Review account","tooltip_title":"Review","sequence":110}}
 ```
 
-## Delete
+## `delete` — Delete
 
 Use `manage_commanding(resource='command', action='delete')` to remove an unmanaged Dataverse `appaction`, including migrated and Enhanced Migrated commands. A real `appaction` GUID is sufficient. Use `action='list'` with the appropriate scope and `include_children=true`, or `action='detail'`, to inspect commands before deleting them.
 
@@ -39,19 +39,19 @@ Top-level `id` takes precedence. Without it, supply an exact `payload.label` or 
 
 When `scope` is omitted, the lookup selects `app` if an app is supplied, `table` if only a table is supplied, or `global` if neither is supplied. `origin` and `name_filter` are list filters and do not restrict deletion.
 
-## Dependencies and publishing
+## `dependencies_publishing` — Dependencies and publishing
 
 Live `delete` and `remove_flyout_item` follow the MCP Elicitation confirmation policy. For deletion the tool checks the entire child tree, including flyout and split button groups. A managed target or child blocks deletion. Rules used only by the commands being deleted are removed first. Shared rules remain available to the other commands that use them. A managed rule that would need to be deleted also blocks the operation. The rule and command deletes run in one transaction, with children deleted before parents.
 
 After deletion, the tool publishes the table linked through `contextentity`, if present. If the publish fails, the response reports that the deletion succeeded and points to `manage_admin(resource='publish')` to retry publishing. The MCP server's dry-run mode previews the requested operation without reading, deleting, or publishing records.
 
-## Browse and change visibility
+## `visibility` — Browse and change visibility
 
 - `list` accepts `entity_name` and payload filters `scope`, `location`, `app_name`, `origin`, `action_type`, and `name_filter`. Set `include_rules` or `include_children` to `true` to inspect related records. `max_records` is an integer.
 - `detail` accepts an appaction GUID in `id`, or `payload.label` with context (`entity_name`, `payload.location`, and optional `payload.scope`).
 - `hide` and `show` accept `id` or `payload.label` with `payload.location`. For app or table context, supply `entity_name`. For an app override, identify the app in `payload.app_id` or `payload.app_name`.
 
-## Flyout and split buttons
+## `flyout_split` — Flyout and split buttons
 
 ```json
 {"resource":"command","action":"add_flyout","entity_name":"account",

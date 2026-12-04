@@ -5,13 +5,13 @@
 
 Use the [Microsoft Dataverse Web API SQL subset](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/sql) as the SQL reference.
 
-## CRITICAL: Inspect Table Schema Before Composing SQL
+## `inspect_schema` — CRITICAL: Inspect Table Schema Before Composing SQL
 - Never guess column names or publisher prefixes on custom tables (e.g. `new_`, `hs_`, `crm_`).
 - ALWAYS call `inspect_metadata(resource='tables', name='account', detail_level='standard')` FIRST if you do not know the exact column logical names; replace `account` with the real logical name. Use `inspect_metadata(resource='tables')` to list tables.
 - `SELECT *` is STRICTLY UNSUPPORTED. You must explicitly specify every column you need.
 - Read `primaryIdAttribute` from the table metadata result. Do not assume it is `{entity_logical_name}id` (for example, the primary key of `email` is `activityid`).
 
-## Column Type Specifics
+## `column_types` — Column Type Specifics
 1. **Choice / OptionSet / StateCode / StatusCode**:
    - Compare with integer values, NOT strings (e.g. `WHERE a.statecode = 0`, NOT `WHERE a.statecode = 'Active'`).
    - Results provide integer values and formatted display labels via `@OData.Community.Display.V1.FormattedValue` annotations.
@@ -24,7 +24,7 @@ Use the [Microsoft Dataverse Web API SQL subset](https://learn.microsoft.com/en-
    - Respect [date/time behavior](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/behavior-format-date-time-attribute): `UserLocal` values use UTC, `DateOnly` represents a date, and `TimeZoneIndependent` preserves its date/time without timezone conversion. Do not convert every returned date value.
    - The documented [DATEADD/GETUTCDATE exception](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/sql#using-dateadd-and-getutcdate-functions) applies in `WHERE` and `ON` to literals or supported functions, never to column arguments. It does not allow function projections, function grouping, or function ordering. Use illustrated date parts such as `day`; do not infer broader SQL Server function support.
 
-## Paging and Limits
+## `paging_limits` — Paging and Limits
 - `query_data(mode='sql')` queries the Dataverse Web API SQL subset. Each call accepts one read-only `SELECT` statement with explicit columns.
 - When `execute_webapi` receives a `?sql=` query option, it returns guidance to call `query_data(mode='sql')`; it does not execute SQL on behalf of the caller.
 - `max_records` is the output cap (1–50000, default 5000). `get_all=false` returns only the first page; `get_all=true` follows continuation until the cap or the end. Page size is fixed at `min(effective cap, 5000)` throughout a call.
@@ -34,7 +34,7 @@ Use the [Microsoft Dataverse Web API SQL subset](https://learn.microsoft.com/en-
 - The [aggregate input limit](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/sql#aggregate-query-record-limits) is a separate 50000-record limit. Error `0x8004E023` is not fixed by lowering `max_records`; restrict the rows evaluated with appropriate `WHERE` filters.
 - For `INNER JOIN` or `LEFT JOIN`, `ON` needs an equality between a column from each table. Combine extra filters with that equality using `AND`, and apply those filters to the joined table. See [additional ON filters](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/sql#additional-on-filters), including nested `OR` within the added filter.
 
-## Conversion Cheat Sheet (Standard SQL -> Dataverse SQL)
+## `conversion_cheat_sheet` — Conversion Cheat Sheet (Standard SQL -> Dataverse SQL)
 
 | What you want to do (Standard SQL) | Dataverse SQL or client operation | Why / Rule |
 |-----------------------------------|--------------------------|------------|

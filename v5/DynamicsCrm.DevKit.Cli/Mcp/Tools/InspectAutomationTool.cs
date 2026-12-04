@@ -35,7 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Inspect Dataverse server-side logic and automation definitions. Read docs://server_logic_guide for filtering and list/detail modes.\n\n" +
+            "Inspect Dataverse server-side logic and automation definitions.\n\n" +
             "RESOURCES:\n" +
             "- 'plugins': assemblies, types, steps, images, or download DLL/.nupkg (options.download=true)\n" +
             "- 'workflows': classic background/realtime workflows (id set = detail with decompiled XAML)\n" +
@@ -44,7 +44,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'business_rules': client-side business rules for entity_name (decompiled DSL steps in detail)\n" +
             "- 'slas': Service Level Agreements & SLA items (id set = detail)\n" +
             "- 'duplicate_rules': Duplicate Detection Rules & conditions (id set = detail)\n" +
-            "- 'messages': SDK messages and legacy workflow Custom Actions (MIGRATION RULE: inspect/convert ONE custom action at a time in detail mode)")]
+            "- 'messages': SDK messages and legacy workflow Custom Actions (MIGRATION RULE: inspect/convert ONE custom action at a time in detail mode)\n\n" +
+            "Optional read_instruction (docs://server_logic_guide): sections tool_overview, list_vs_detail, plugins, workflows, flows, bpfs, business_rules, messages.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'slas', 'duplicate_rules', or 'messages'.")] string? resource = null,

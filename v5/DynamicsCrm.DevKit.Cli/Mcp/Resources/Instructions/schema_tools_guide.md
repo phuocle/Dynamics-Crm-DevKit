@@ -7,7 +7,7 @@ Reference for `manage_schema(resource='table')`, `manage_schema(resource='column
 
 For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
 
-## inspect_metadata(resource='dependencies')
+## `dependencies` — inspect_metadata(resource='dependencies')
 
 Use `options.component_type` (positive integer) and `options.object_id` (the component object's GUID from `solution_components`, not the solution component row ID). Set `options.mode` to `for_delete` (default) for dependencies that can block deletion, `dependent` for direct consumers, or `required` for direct prerequisites.
 
@@ -17,7 +17,7 @@ Use `options.component_type` (positive integer) and `options.object_id` (the com
 
 Each returned dependency includes its `dependent` and `required` endpoints, with object ID, component type and any parent or base solution ID supplied by Dataverse. An empty list means no dependencies were returned for the selected mode. The tool only inspects dependencies.
 
-## inspect_metadata(resource='component_layers')
+## `component_layers` — inspect_metadata(resource='component_layers')
 
 ```json
 {"resource":"component_layers","options":{"component_type":1,"object_id":"11111111-1111-1111-1111-111111111111"}}
@@ -25,7 +25,7 @@ Each returned dependency includes its `dependent` and `required` endpoints, with
 
 Use the integer `typeId` and component `objectId` from `solution_components` as `options.component_type` and `options.object_id`. For a table, its object ID is the table metadata GUID. Each layer has its Dataverse `order`, `solutionName` and `isActiveLayer`. Layers appear from highest order to lowest, with missing orders last. `isActiveLayer` identifies the unmanaged layer named `Active`. `hasActiveLayer` summarizes whether it appears anywhere in the stack. An empty array means Dataverse returned no layers for the supplied component.
 
-## manage_schema(resource='table')
+## `table` — manage_schema(resource='table')
 
 ### Three-Field Name Model
 - **display_name** / **display_collection_name** -- human labels (required for CREATE; mutable on UPDATE)
@@ -105,7 +105,7 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
 - Live execution requires System Administrator and follows the MCP Elicitation confirmation policy. Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
 - `execute_webapi` allows writes to verified row CRUD endpoints only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
 
-## manage_schema(resource='key') — Composite Alternate Keys
+## `key` — manage_schema(resource='key') — Composite Alternate Keys
 
 Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'delete'`, or `'reactivate'` to manage 1–5 column Alternate Keys on a table.
 
@@ -124,7 +124,7 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
 
 ---
 
-## manage_schema(resource='column')
+## `column` — manage_schema(resource='column')
 
 ### Create
 
@@ -253,7 +253,7 @@ delete_options: [100000001]
 
 ---
 
-## manage_ui(resource='chart')
+## `chart` — manage_ui(resource='chart')
 
 Manage Dataverse System Charts (`savedqueryvisualization`).
 
@@ -327,7 +327,7 @@ Workflow:
 
 ---
 
-## manage_schema(resource='relationship')
+## `relationship` — manage_schema(resource='relationship')
 
 Live `delete` and `remove_target` follow the MCP Elicitation confirmation policy.
 
@@ -402,7 +402,7 @@ Use `cascade_assign`, `cascade_delete`, `cascade_merge`, `cascade_reparent`, `ca
 - Only polymorphic lookups support add_target/remove_target -- regular lookups will error
 - Both use top-level `entity_name` and string fields `payload.attribute_name` and `payload.referenced_entity`.
 
-## manage_schema(resource='choice')
+## `choice` — manage_schema(resource='choice')
 
 Global choice options are strings. Local column picklist options use the arrays shown above.
 

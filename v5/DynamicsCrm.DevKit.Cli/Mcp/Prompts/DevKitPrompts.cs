@@ -84,7 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
             [Description("Target unmanaged solution unique or display name.")] string solution_name) =>
             $"Plan and scaffold the Model-Driven App module '{module_name}' inside unmanaged solution '{solution_name}':\n" +
             $"1. Verify the unmanaged solution exists via manage_admin(resource='solution', action='detail', target='{solution_name}').\n" +
-            "2. Read relevant guides via read_instruction before mutating (docs://schema_tools_guide, docs://instructions_for_formxml, docs://instructions_for_views, docs://instructions_for_manage_app).\n" +
+            "2. Call read_instruction with exact section keys only when you need payload details (e.g. docs://schema_tools_guide: table, column, relationship, choice; docs://instructions_for_formxml: create_form, manage_fields; docs://instructions_for_views: fetchxml_query, quick_find; docs://instructions_for_manage_app: create_app, nav_examples).\n" +
             "3. Propose the schema (tables, columns, choices, relationships, alternate keys) and wait for confirmation before creating.\n" +
             "4. Create schema -> configure views & forms -> wire into Model-Driven App SiteMap -> configure security role privileges -> publish targeted customizations.";
     }

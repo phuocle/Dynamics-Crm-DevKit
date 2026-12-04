@@ -41,8 +41,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- DEFAULT to resource='ribbon' (classic RibbonDiffXml via devkit-ribbon solution) for ANY generic, classic, Ribbon Workbench, or JavaScript button request.\n" +
             "- Use resource='command' (modern appaction) ONLY when the user EXPLICITLY asks for modern command bar, Power Fx command, appaction, or Command Designer. When in doubt, use 'ribbon'.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'ribbon': list | buttons | detail | update | undo (read docs://instructions_for_manage_ribbon)\n" +
-            "- 'command': list | detail | create | update | delete | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button (read docs://instructions_for_manage_command)")]
+            "- 'ribbon': list | buttons | detail | update | undo\n" +
+            "- 'command': list | detail | create | update | delete | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n\n" +
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://instructions_for_manage_ribbon | sections: update=operation_contract\n" +
+            "- docs://instructions_for_manage_command | sections: create, update, delete, visibility, flyout_split")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'ribbon' (classic RibbonDiffXml — DEFAULT for buttons) or 'command' (modern Power Fx appaction ONLY when explicitly requested).")] string? resource = null,
