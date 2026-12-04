@@ -283,7 +283,9 @@ public sealed class Wave3OperationsTests
         Assert.IsTrue(published);
 
         // Remove entity live
-        var remRes = MobileOfflineProfileOperations.Run(conn, "remove_entity", "account", profileId.ToString("D"), null, McpPayload.From(new JsonObject { ["dry_run"] = false }), CancellationToken.None);
+        Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> acceptRemove = (_, _) =>
+            Task.FromResult(new ElicitResult { Action = "accept", Content = new Dictionary<string, JsonElement> { ["confirmRemoveOfflineProfileEntity"] = JsonDocument.Parse("true").RootElement } });
+        var remRes = MobileOfflineProfileOperations.Run(conn, "remove_entity", "account", profileId.ToString("D"), null, McpPayload.From(new JsonObject { ["dry_run"] = false }), CancellationToken.None, acceptRemove);
         Assert.IsFalse(remRes.IsError == true, remRes.GetText());
         Assert.AreEqual(0, existingItems.Count);
     }

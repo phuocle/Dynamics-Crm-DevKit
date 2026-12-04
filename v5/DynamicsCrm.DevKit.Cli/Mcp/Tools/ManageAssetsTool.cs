@@ -73,7 +73,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         var includeContent = p.GetBool("include_content", false);
                         var worker = new ManageWebResourceTool(conn.OrgService, conn.Options, conn.Context)
                         {
-                            _envId = conn.EnvFolderName
+                            _envId = conn.EnvFolderName,
+                            AskUser = InteractiveConfirmation.FormHandler(server)
                         };
                         if (includeContent && string.Equals(action?.Trim(), "detail", StringComparison.OrdinalIgnoreCase))
                             worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);

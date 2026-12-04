@@ -171,7 +171,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "offline_profile")
             {
                 return McpToolInvocation.InvokeAsync(connections, env,
-                    conn => Task.FromResult(MobileOfflineProfileOperations.Run(conn, normalizedAction ?? "list", entity_name, id, name, p, cancellationToken)),
+                    conn => Task.FromResult(MobileOfflineProfileOperations.Run(conn, normalizedAction ?? "list", entity_name, id, name, p, cancellationToken,
+                        InteractiveConfirmation.FormHandler(server))),
                     cancellationToken);
             }
 
@@ -179,7 +180,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => ManageDashboardTool.RunAsync(conn, normalizedAction ?? "list", entity_name, id, name, solution_name, p,
-                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken,
+                        InteractiveConfirmation.FormHandler(server)), cancellationToken);
             }
 
             if (normalizedResource == "theme")
@@ -307,7 +309,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => FormDelete.RunAsync(conn, formId, false,
-                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken), cancellationToken);
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken,
+                        InteractiveConfirmation.FormHandler(server)), cancellationToken);
             }
 
             if (normalizedResource == "form" && normalizedAction == "copy")
@@ -397,7 +400,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 solution_name ?? "").ConfigureAwait(false);
 
                         case "view":
-                            return await new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi) { _envFolder = conn.EnvFolderName }.manage_view(
+                            return await new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi)
+                            {
+                                _envFolder = conn.EnvFolderName,
+                                AskUser = InteractiveConfirmation.FormHandler(server)
+                            }.manage_view(
                                 server,
                                 action ?? "",
                                 entity_name ?? "",
@@ -416,7 +423,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("team_id")).ConfigureAwait(false);
 
                         case "chart":
-                            return await new ManageChartTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_chart(
+                            return await new ManageChartTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                _envFolder = conn.EnvFolderName,
+                                AskUser = InteractiveConfirmation.FormHandler(server)
+                            }.manage_chart(
                                 server,
                                 action ?? "",
                                 entity_name ?? "",

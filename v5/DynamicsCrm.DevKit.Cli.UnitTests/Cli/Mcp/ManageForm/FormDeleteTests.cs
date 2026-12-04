@@ -292,7 +292,12 @@ public sealed class FormDeleteTests
                 return Task.FromResult(file);
             }
             return Task.FromResult(_workspace.FullName);
-        }, CancellationToken.None);
+        }, CancellationToken.None,
+            (_, _) => Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult
+            {
+                Action = "accept",
+                Content = new Dictionary<string, System.Text.Json.JsonElement> { ["confirmDeleteForm"] = System.Text.Json.JsonDocument.Parse("true").RootElement }
+            }));
 
         public string[] Backups() => Directory.GetFiles(_workspace.FullName, "*-delete.formxml.json", SearchOption.AllDirectories);
 

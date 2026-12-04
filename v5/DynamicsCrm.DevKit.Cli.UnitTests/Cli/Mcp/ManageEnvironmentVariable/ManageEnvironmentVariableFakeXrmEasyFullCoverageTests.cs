@@ -69,7 +69,7 @@ public sealed class ManageEnvironmentVariableFakeXrmEasyFullCoverageTests
     }
 
     private ManageEnvironmentVariableTool NewTool(bool dryRun = false) =>
-        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false));
+        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false, bypassElicitation: true));
 
     private Guid SeedDefinition(string schemaName, string displayName, int type = 100000000,
         string defaultValue = "", string description = "")

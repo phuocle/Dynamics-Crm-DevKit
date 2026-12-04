@@ -65,7 +65,7 @@ public sealed class ManageChoiceFakeXrmEasyFullCoverageTests
     }
 
     private ManageChoiceTool NewTool(bool dryRun = false) =>
-        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false));
+        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false, bypassElicitation: true));
 
     /// <summary>Label with UserLocalizedLabel populated — the Dataverse server fills this on retrieve,
     /// but in-memory metadata must set it explicitly or every readback comparison sees null.</summary>

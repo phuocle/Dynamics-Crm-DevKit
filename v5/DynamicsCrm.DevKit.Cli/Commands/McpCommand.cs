@@ -426,9 +426,13 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                   ignoring case, start with an ASCII letter, and use only ASCII letters, digits, _ or -.
                   The alias default is reserved.
                 - Dry-run blocks Dataverse mutations. MCP uses the group's DRY_RUN value if set,
-                  otherwise DEVKIT_DRY_RUN, otherwise false. Aliases and DRY_RUN (true/false) are
-                  validated at startup. AS_USER applies to its own group and is checked when
-                  that group connects. A failed impersonation stops that group's connection.
+                  otherwise DEVKIT_DRY_RUN, otherwise false. Aliases, DRY_RUN and BYPASS_ELICITATION
+                  (true/false) are validated at startup.
+                  AS_USER applies to its own group and is checked when that group connects.
+                  A failed impersonation stops that group's connection.
+                - BYPASS_ELICITATION (default false) is an opt-in fallback ONLY for MCP clients that do
+                  not support interactive Elicitation.Form. It is completely ignored whenever the client
+                  supports Elicitation, and is never shown to AI tools.
                 - Restart the server after editing .env. get_context(action='connections'), read_instruction and
                   resources have no env parameter. Use devkit mcp --tools for the tool list.
 
@@ -445,9 +449,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             WriteGuideHeading("Args-only mode (one organization)");
             Console.WriteLine("""
                 Only the instance name and optional --env select .env mode. Other configuration
-                options, including --dry-run, --as-user and --plain, require a complete args-only
-                connection. Use --auth with its required options or use --conn. Args-only mode
-                skips .env and cannot be combined with --env.
+                options, including --dry-run, --bypass-elicitation, --as-user and --plain, require a
+                complete args-only connection. Use --auth with its required options or use --conn.
+                Args-only mode skips .env and cannot be combined with --env.
 
                   devkit mcp devkit-codex --auth FromPac --pacprofile PAC_PROFILE_NAME --dry-run
 

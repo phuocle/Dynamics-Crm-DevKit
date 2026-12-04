@@ -25,6 +25,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
+        internal string EnvironmentLabel { get; set; }
 
         public ManageChoiceTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -296,6 +298,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     OptionsColored = colorMap.Count > 0 ? colorMap.Keys.ToList() : null,
                     Published = false
                 });
+            }
+
+            if (hasRemove)
+            {
+                var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+                var removeBlocked = InteractiveConfirmation.Confirm(
+                    AskUser, _context.BypassElicitation,
+                    $"Permanently remove {parsedRemove.Count} option value(s) ({string.Join(", ", parsedRemove)}) from global choice '{name}' in '{envName}'?\n" +
+                    "Removing global option set values is irreversible and affects all tables referencing this choice.",
+                    "confirmRemoveChoiceOptions",
+                    $"Confirm permanent removal of option values from '{name}'",
+                    $"Removing option values from global choice '{name}'",
+                    cancelledResult: new ManageChoiceResult { Action = "update", OptionSetName = name, Status = "not_confirmed", Published = false });
+                if (removeBlocked != null) return removeBlocked;
             }
 
             var metadataMutated = false;

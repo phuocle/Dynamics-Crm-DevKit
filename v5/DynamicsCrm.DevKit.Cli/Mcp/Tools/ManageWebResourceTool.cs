@@ -24,6 +24,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal string _workspaceFolder;
         internal string _envId = "default";
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -610,6 +611,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ],
                     Published = false
                 });
+
+            var envName = string.IsNullOrWhiteSpace(_envId) ? "default" : _envId;
+            var blocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete web resource '{existingName}' ({id:D}) in '{envName}'?\n" +
+                "No backup is saved. Forms, ribbons, or apps referencing this web resource may break.",
+                "confirmDeleteWebResource",
+                $"Confirm permanent deletion of web resource '{existingName}'",
+                $"Deleting web resource '{existingName}' ({id:D})",
+                cancelledResult: new ManageWebResourceResult { Action = "delete", Status = "not_confirmed", TotalCount = 1, Published = false });
+            if (blocked != null) return blocked;
 
             DataverseMutationExecutor.Delete(_context, _orgService, "webresource", id);
 

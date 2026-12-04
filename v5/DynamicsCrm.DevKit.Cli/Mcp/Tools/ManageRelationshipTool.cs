@@ -23,6 +23,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
+        internal string EnvironmentLabel { get; set; }
 
         public ManageRelationshipTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -541,6 +543,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false
                 });
 
+            var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var delBlocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete relationship '{relationshipName}' in '{envNameDel}'?\n" +
+                "This permanently deletes the relationship schema and any associated lookup column data (cannot be undone).",
+                "confirmDeleteRelationship",
+                $"Confirm permanent deletion of relationship '{relationshipName}'",
+                $"Deleting relationship '{relationshipName}'",
+                cancelledResult: new ManageRelationshipResult { Action = "delete", RelationshipName = relationshipName, Status = "not_confirmed", Published = false });
+            if (delBlocked != null) return delBlocked;
+
             DataverseMutationExecutor.Execute(_context, _orgService, new DeleteRelationshipRequest { Name = relationshipName });
 
             var typeLabel = metadata is OneToManyRelationshipMetadata otm
@@ -689,6 +702,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false,
                     Warnings = new List<string> { "Data in this lookup target will be lost." }
                 });
+
+            var envNameRm = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var rmBlocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently remove target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (relationship '{relName}') in '{envNameRm}'?\n" +
+                "WARNING: All data stored in this lookup target will be permanently lost.",
+                "confirmRemoveLookupTarget",
+                $"Confirm removing lookup target '{referencedEntity}'",
+                $"Removing lookup target '{referencedEntity}' from '{entityName}.{attributeName}'",
+                cancelledResult: new ManageRelationshipResult { Action = "remove_target", RelationshipName = relName, ReferencedEntity = referencedEntity, ReferencingEntity = entityName, LookupAttributeName = attributeName, Status = "not_confirmed", Published = false });
+            if (rmBlocked != null) return rmBlocked;
 
             DataverseMutationExecutor.Execute(_context, _orgService, new DeleteRelationshipRequest { Name = relName });
 

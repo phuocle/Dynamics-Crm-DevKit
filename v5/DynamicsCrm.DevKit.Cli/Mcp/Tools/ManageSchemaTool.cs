@@ -128,7 +128,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "key")
             {
                 return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
-                    ManageEntityKeyTool.Run(conn, normalizedAction, entity_name, name, solution_name, p, cancellationToken)), cancellationToken);
+                    ManageEntityKeyTool.Run(conn, normalizedAction, entity_name, name, solution_name, p, cancellationToken,
+                        InteractiveConfirmation.FormHandler(server))), cancellationToken);
             }
 
             if (normalizedResource is "table" or "column" &&
@@ -191,7 +192,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections)
                             {
                                 _envFolder = conn.EnvFolderName,
-                                _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)
+                                _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
+                                AskUser = InteractiveConfirmation.FormHandler(server)
                             };
                             return worker.manage_column(
                                 entity_name ?? "",
@@ -237,7 +239,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         case "relationship":
                         {
                             var relationshipName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("relationship_name");
-                            return new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context).manage_relationship(
+                            return new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                AskUser = InteractiveConfirmation.FormHandler(server),
+                                EnvironmentLabel = conn.EnvFolderName
+                            }.manage_relationship(
                                 action ?? "",
                                 relationshipName,
                                 p.GetString("referenced_entity"),
@@ -265,7 +271,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         default:
                         {
                             var optionsetName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("optionset_name");
-                            return new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context).manage_choice(
+                            return new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                AskUser = InteractiveConfirmation.FormHandler(server),
+                                EnvironmentLabel = conn.EnvFolderName
+                            }.manage_choice(
                                 action ?? "",
                                 optionsetName,
                                 p.GetString("display_name"),

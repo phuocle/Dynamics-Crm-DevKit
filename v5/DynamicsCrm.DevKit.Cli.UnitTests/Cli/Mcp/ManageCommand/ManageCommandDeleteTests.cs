@@ -281,7 +281,7 @@ public sealed class ManageCommandDeleteTests
         Assert.IsFalse(properties.TryGetProperty("cancellationToken", out _));
     }
 
-    private ManageCommandTool Tool() => new(_service, new McpDryRunOptions(), new McpExecutionContext(false));
+    private ManageCommandTool Tool() => new(_service, new McpDryRunOptions(), new McpExecutionContext(false, bypassElicitation: true));
 
     private Guid AddCommand(string label = "Command", string? uniqueName = null, Guid? appId = null,
         bool onTable = false, bool contextValue = true, int location = 0, int type = 0, Guid? parent = null,

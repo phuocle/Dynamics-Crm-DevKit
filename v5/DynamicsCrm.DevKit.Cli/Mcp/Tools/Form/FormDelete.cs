@@ -17,7 +17,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
     internal static class FormDelete
     {
         internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, Guid formId, bool dryRun,
-            Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken)
+            Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null)
         {
             var orgService = connection.OrgService;
             try
@@ -118,6 +119,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         Details("not_executed", dependencyCheck: dependencyCheck));
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
                     return gate;
+
+                var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
+                var confirmBlocked = await InteractiveConfirmation.ConfirmAsync(
+                    askUser, connection.Context.BypassElicitation,
+                    $"Permanently delete {label} on table '{entity}' in '{envName}'?\n" +
+                    "A backup will be saved first, and the table will be published after deletion.",
+                    "confirmDeleteForm",
+                    $"Confirm permanent deletion of {formKind} '{formName}'",
+                    $"Deleting {label}",
+                    cancelledResult: Details("not_confirmed", dependencyCheck: dependencyCheck),
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                if (confirmBlocked != null) return confirmBlocked;
 
                 var workspace = await resolveWorkspace().ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();

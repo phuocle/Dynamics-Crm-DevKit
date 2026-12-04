@@ -180,7 +180,7 @@ public sealed class ManageCustomApiMutationTests
     public void Cleanup() => _fake.Dispose();
 
     private ManageCustomApiTool CreateTool(bool dryRun = false) =>
-        new(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(dryRun));
+        new(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(dryRun, bypassElicitation: true));
 
     [TestMethod]
     public void Create_WithParamsAndSolution_AppliesSolutionUniqueNameToAllCreatedRecords()

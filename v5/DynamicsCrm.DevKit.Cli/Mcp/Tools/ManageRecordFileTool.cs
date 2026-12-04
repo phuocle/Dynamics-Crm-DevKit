@@ -32,6 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ImageExtensions = [".gif", ".jpeg", ".jpg", ".tiff", ".tif", ".bmp", ".png"];
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ElicitRequestParams, System.Threading.CancellationToken, Task<ElicitResult>> AskUser { get; set; }
 
         public ManageRecordFileTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -137,7 +138,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "info" => HandleInfo(entityLogical, recordId, fileAttr, imageAttr),
                     "upload" => HandleUpload(entityLogical, recordId, fileAttr, imageAttr, file_path, content_base64, file_name, workspaceFolder),
                     "download" => HandleDownload(entityLogical, recordId, fileAttr, imageAttr, full_size, workspaceFolder),
-                    "delete" => HandleDelete(entityLogical, recordId, fileAttr, imageAttr),
+                    "delete" => HandleDelete(entityLogical, recordId, fileAttr, imageAttr, server),
                     _ => Error($"Invalid action '{action}'. Valid values: 'info', 'upload', 'download', 'delete'.",
                         "Provide one of: 'info', 'upload', 'download', 'delete'.")
                 };
@@ -363,11 +364,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 result);
         }
 
-        private CallToolResult HandleDelete(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr)
+        private CallToolResult HandleDelete(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr, McpServer server = null)
         {
             var record = RetrieveRecord(entityLogical, recordId, out var columnLogical, out var primaryName, fileAttr, imageAttr);
 
             var result = BaseResult("delete", entityLogical, recordId, primaryName, columnLogical, fileAttr, imageAttr);
+            var askUser = AskUser ?? InteractiveConfirmation.FormHandler(server);
+            var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
             if (fileAttr != null)
             {
                 var fileId = record.GetAttributeValue<Guid?>(columnLogical);
@@ -381,6 +384,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     result.Status = "not_executed";
                     return DryRun($"Would delete file '{result.FileName}' (FileId {fileId.Value}) from {entityLogical}.{columnLogical} on record {recordId}. The record itself is kept.", result);
                 }
+                result.Status = "not_confirmed";
+                var blocked = InteractiveConfirmation.Confirm(
+                    askUser, _context.BypassElicitation,
+                    $"Permanently delete file '{result.FileName ?? fileId.Value.ToString()}' from {entityLogical}.{columnLogical} on record {recordId:D} in '{envName}'? The record itself is kept.",
+                    "confirmDeleteFile",
+                    $"Confirm permanent deletion of file in {entityLogical}.{columnLogical}",
+                    $"Deleting file from {entityLogical}.{columnLogical} on {recordId:D}",
+                    cancelledResult: result);
+                if (blocked != null) return blocked;
                 DataverseMutationExecutor.Execute(_context, _orgService, new DeleteFileRequest { FileId = fileId.Value });
             }
             else
@@ -395,6 +407,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     result.Status = "not_executed";
                     return DryRun($"Would clear image column {entityLogical}.{columnLogical} on record {recordId}. The record itself is kept.", result);
                 }
+                result.Status = "not_confirmed";
+                var blocked = InteractiveConfirmation.Confirm(
+                    askUser, _context.BypassElicitation,
+                    $"Permanently clear image column {entityLogical}.{columnLogical} on record {recordId:D} in '{envName}'? The record itself is kept.",
+                    "confirmDeleteImage",
+                    $"Confirm permanent clearing of image in {entityLogical}.{columnLogical}",
+                    $"Clearing image from {entityLogical}.{columnLogical} on {recordId:D}",
+                    cancelledResult: result);
+                if (blocked != null) return blocked;
                 DataverseMutationExecutor.Update(_context, _orgService, new Entity(entityLogical, recordId) { [columnLogical] = null });
             }
             result.Status = "deleted";

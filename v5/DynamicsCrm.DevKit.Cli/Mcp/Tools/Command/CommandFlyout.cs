@@ -920,6 +920,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var itemName = existing.GetAttributeValue<string>("name") ?? commandId.Trim();
             var itemLabel = existing.GetAttributeValue<string>("buttonlabeltext") ?? itemName;
 
+            var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var blocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently remove flyout item '{itemLabel}' ({itemName}, {cmdGuid:D}) in '{envName}'?\n" +
+                "No backup is saved.",
+                "confirmRemoveFlyoutItem",
+                $"Confirm removing flyout item '{itemLabel}'",
+                $"Removing flyout item '{itemLabel}' ({cmdGuid:D})",
+                cancelledResult: new ManageCommandResult { Action = "remove_flyout_item", Status = "not_confirmed", CommandId = commandId.Trim(), Message = "Removal was not confirmed." });
+            if (blocked != null) return blocked;
+
             DataverseMutationExecutor.Delete(_context, _orgService, "appaction", cmdGuid);
 
             var message = $"Flyout item '{itemLabel}' ({itemName}) deleted successfully.";

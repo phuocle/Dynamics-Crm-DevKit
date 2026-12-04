@@ -23,7 +23,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             string? id,
             string? name,
             McpPayload payload,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null)
         {
             try
             {
@@ -39,7 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     "list" => HandleList(conn.OrgService, name, payload),
                     "detail" => HandleDetail(conn.OrgService, id, name),
                     "add_entity" => HandleAddEntity(conn, id, name, entityName, payload),
-                    "remove_entity" => HandleRemoveEntity(conn, id, name, entityName, payload),
+                    "remove_entity" => HandleRemoveEntity(conn, id, name, entityName, payload, askUser),
                     "publish" => HandlePublish(conn, id, name, payload),
                     _ => McpToolResults.Error($"Unsupported offline_profile action '{effectiveAction}'.")
                 };
@@ -162,7 +163,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 new { action = "add_entity", status = "added", profileId = profile.Id, itemId, entity = meta.LogicalName, entityTypeCode = meta.ObjectTypeCode.Value, criteria = MapCriteria(criteriaCode) });
         }
 
-        private static CallToolResult HandleRemoveEntity(ConnectionBundle conn, string? id, string? name, string? entityName, McpPayload payload)
+        private static CallToolResult HandleRemoveEntity(
+            ConnectionBundle conn, string? id, string? name, string? entityName, McpPayload payload,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error("entity_name is required for offline_profile remove_entity.");
@@ -202,6 +205,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
             if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
                 return gate;
+
+            var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
+            var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
+            var blocked = InteractiveConfirmation.Confirm(
+                askUser, conn.Context.BypassElicitation,
+                $"Remove table '{meta.LogicalName}' from Mobile Offline Profile '{profileName}' in '{envName}'?",
+                "confirmRemoveOfflineProfileEntity",
+                $"Confirm removing '{meta.LogicalName}' from offline profile '{profileName}'",
+                $"Removing '{meta.LogicalName}' from Mobile Offline Profile '{profileName}'",
+                cancelledResult: new { action = "remove_entity", status = "not_confirmed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName });
+            if (blocked != null) return blocked;
 
             DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, "mobileofflineprofileitem", existing.Id);
             return McpToolResults.Success(

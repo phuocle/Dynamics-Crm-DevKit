@@ -179,7 +179,7 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
     {
         _fake.OnRetrieveMultiple = RetrieveMultipleHandler;
         return new ManageColumnTool(_fake.Client, new McpDryRunOptions { DryRun = dryRun },
-            DryRunTestHelpers.NormalContext(), null!);
+            new McpExecutionContext(false, bypassElicitation: true), null!);
     }
 
     // ──────────────────────────────────────────────

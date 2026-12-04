@@ -83,7 +83,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("ribbonxml")).ConfigureAwait(false);
                     }
 
-                    return new ManageCommandTool(conn.OrgService, conn.Options, conn.Context).manage_command(
+                    return new ManageCommandTool(conn.OrgService, conn.Options, conn.Context)
+                    {
+                        AskUser = Helper.InteractiveConfirmation.FormHandler(server),
+                        EnvironmentLabel = conn.EnvFolderName
+                    }.manage_command(
                         action ?? "",
                         id ?? "",
                         entity_name ?? "",

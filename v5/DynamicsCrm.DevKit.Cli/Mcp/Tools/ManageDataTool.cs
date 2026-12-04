@@ -218,7 +218,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetBool("bypass_custom_logic", false),
                             p.GetJsonString("key_fields")).ConfigureAwait(false),
 
-                        "file" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_record_file(
+                        "file" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context)
+                        {
+                            _envFolder = conn.EnvFolderName,
+                            AskUser = InteractiveConfirmation.FormHandler(server)
+                        }.manage_record_file(
                             server,
                             action ?? "",
                             entity_name ?? "",
@@ -229,7 +233,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("file_name"),
                             p.GetBool("full_size", false)).ConfigureAwait(false),
 
-                        "deleted" => new ManageDeletedRecordsTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi).manage_deleted_records(
+                        "deleted" => new ManageDeletedRecordsTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi)
+                        {
+                            AskUser = InteractiveConfirmation.FormHandler(server),
+                            EnvironmentLabel = conn.EnvFolderName
+                        }.manage_deleted_records(
                             string.IsNullOrWhiteSpace(action) ? "list" : action,
                             entity_name ?? "",
                             record_id ?? "",

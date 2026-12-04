@@ -68,7 +68,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
     }
 
     private ManageWebResourceTool NewTool(bool dryRun = false) =>
-        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false));
+        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false, bypassElicitation: true));
 
     private static string Text(CallToolResult r) => r.GetText();
 

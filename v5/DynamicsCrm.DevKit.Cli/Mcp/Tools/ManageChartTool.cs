@@ -52,6 +52,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
         internal string _envFolder = "default";
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -872,6 +873,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             _context.AssertMutationAllowed($"Delete {table} {chartId:D}");
+            var askUser = AskUser ?? InteractiveConfirmation.FormHandler(server);
+            var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            result.Status = "not_confirmed";
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser, _context.BypassElicitation,
+                $"Permanently delete {label} on table '{entityName}' in '{envName}'?\n" +
+                "This affects ALL users in the environment. A backup will be saved before deletion.",
+                "confirmDeleteSystemChart",
+                $"Confirm permanent deletion of System Chart '{result.ChartName ?? result.ChartId}'",
+                $"Deleting {label}",
+                cancelledResult: result).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+
             _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
             result.BackupPath = SaveBackup(entityName, chartId, result.ChartName, chart.GetAttributeValue<string>("datadescription"),
                 chart.GetAttributeValue<string>("presentationdescription"), chart.GetAttributeValue<string>("description"), chart, "delete");

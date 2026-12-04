@@ -190,8 +190,14 @@ public sealed class Phase1PublisherSolutionTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
 
-        // Clone patch
-        var cloneRes = await router.InvokeAsync(resource: "solution", action: "clone_patch", target: "ContractMgmt");
+        // Clone patch (requires Elicitation confirmation)
+        var cloneRes = await SolutionManagement.RunAsync(conn, "clone_patch", "ContractMgmt",
+            McpPayload.From(null), () => Task.FromResult<string?>(null),
+            (_, _) => Task.FromResult(new ElicitResult
+            {
+                Action = "accept",
+                Content = new Dictionary<string, JsonElement> { ["confirmClonePatch"] = JsonDocument.Parse("true").RootElement }
+            }), CancellationToken.None);
         Assert.IsFalse(cloneRes.IsError == true);
         Assert.AreEqual("cloned", cloneRes.StructuredContent!.Value.GetProperty("status").GetString());
 

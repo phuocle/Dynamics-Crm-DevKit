@@ -50,8 +50,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "update" => HandleUpdate(connection, target, payload),
                     "export" => await HandleExportAsync(connection, target, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
                     "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
-                    "clone_patch" => HandleClone(connection, target, payload, isPatch: true),
-                    "clone_solution" => HandleClone(connection, target, payload, isPatch: false),
+                    "clone_patch" => await HandleCloneAsync(connection, target, payload, isPatch: true, askUser, cancellationToken).ConfigureAwait(false),
+                    "clone_solution" => await HandleCloneAsync(connection, target, payload, isPatch: false, askUser, cancellationToken).ConfigureAwait(false),
                     _ => await HandleDeleteAsync(connection, target, payload, askUser, cancellationToken).ConfigureAwait(false)
                 };
             }
@@ -419,7 +419,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 });
         }
 
-        private static CallToolResult HandleClone(ConnectionBundle connection, string? target, McpPayload payload, bool isPatch)
+        private static async Task<CallToolResult> HandleCloneAsync(
+            ConnectionBundle connection,
+            string? target,
+            McpPayload payload,
+            bool isPatch,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
         {
             var actionName = isPatch ? "clone_patch" : "clone_solution";
             var selector = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("unique_name");
@@ -459,6 +465,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         displayName
                     });
             }
+
+            if (!RoleGateHelper.IsSystemAdministrator(connection.OrgService))
+                return McpToolResults.Error(
+                    $"Solution '{actionName}' requires the System Administrator role.",
+                    "Assign System Administrator before cloning a solution or creating a patch.");
+
+            var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
+            var warning = isPatch
+                ? $"CloneAsPatch permanently locks base solution '{uniqueName}' (v{currentVersion}) as read-only and creates patch '{displayName}' (v{targetVersion}). This cannot be undone."
+                : $"CloneAsSolution rolls up '{uniqueName}' (v{currentVersion}) and permanently deletes all its existing patches into '{displayName}' (v{targetVersion}). This cannot be undone.";
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser, connection.Context.BypassElicitation,
+                $"Execute '{actionName}' on solution '{uniqueName}' in '{envName}'?\n{warning}",
+                isPatch ? "confirmClonePatch" : "confirmCloneSolution",
+                $"Confirm irreversible {actionName} on '{uniqueName}'",
+                $"Solution {actionName} on '{uniqueName}'",
+                cancelledResult: new { action = actionName, status = "not_confirmed", parentUniqueName = uniqueName, targetVersion },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
 
             if (isPatch)
             {

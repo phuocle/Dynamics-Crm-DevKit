@@ -119,7 +119,7 @@ public sealed class CommandFlyoutFakeXrmEasyFullCoverageTests
     }
 
     private ManageCommandTool NewTool(bool dryRun = false) =>
-        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false));
+        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false, bypassElicitation: true));
 
     private static Guid SeedAppModule(IXrmFakedContext ctx, string name = "My App", string unique = "myapp")
     {

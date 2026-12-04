@@ -154,7 +154,7 @@ public sealed class ManageRoleExtraCoverageTests
     }
 
     private ManageRoleTool CreateTool(bool dryRun = false) =>
-        new(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(mutationsBlocked: false));
+        new(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(mutationsBlocked: false, bypassElicitation: true));
 
     [TestMethod]
     public async Task ManageRole_List_ReturnsRoles()

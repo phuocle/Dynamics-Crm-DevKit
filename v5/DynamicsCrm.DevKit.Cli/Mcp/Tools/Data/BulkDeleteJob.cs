@@ -89,13 +89,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         "The Dataverse environment host could not be identified for the confirmation request. No job was submitted.");
 
                 var resolvedJobName = ResolveJobName(logicalName, jobName);
-                var filterSummary = string.IsNullOrWhiteSpace(fetchXml) ? "all records" : "the supplied FetchXML filter";
+                var isFullTable = string.IsNullOrWhiteSpace(fetchXml) || !HasFilterConditions(fetchXml);
+                var filterSummary = isFullTable
+                    ? "ALL RECORDS IN TABLE (no filter conditions)"
+                    : "the supplied FetchXML filter";
+                SampleRecord[] confirmSamples = [];
+                try { confirmSamples = ReadSamples(orgService, logicalName, metadata, fetchXml); }
+                catch { /* best-effort samples */ }
+                var sampleLines = confirmSamples.Length == 0
+                    ? ""
+                    : "\nSample matching records:\n" + string.Join("\n", confirmSamples.Select(s =>
+                        string.IsNullOrWhiteSpace(s.Name) ? $"- {s.Id:D}" : $"- {s.Name} ({s.Id:D})"));
+                var fullTableWarning = isFullTable
+                    ? $"\nWARNING: This job targets ALL RECORDS in table '{logicalName}'. Type '{logicalName}' in the confirmation form to confirm."
+                    : "";
                 var message = $"Submit asynchronous bulk deletion?\nEnvironment: {environment}\nHost: {environmentHost}\nTable: {logicalName}\n" +
                     $"Filter: {filterSummary}\nEstimated matches: {FormatCount(estimate, exceeded5000)}\nJob: {resolvedJobName}\n" +
-                    $"Cascade relationships: {(cascadeRelationships.Length == 0 ? "none identified" : string.Join(", ", cascadeRelationships))}. " +
-                    "Dataverse cascade rules and delete plug-ins may affect related records outside the table. This starts a server-side job; confirm only if you intend this deletion.";
+                    $"Cascade relationships: {(cascadeRelationships.Length == 0 ? "none identified" : string.Join(", ", cascadeRelationships))}." +
+                    sampleLines + fullTableWarning +
+                    "\nDataverse cascade rules and delete plug-ins may affect related records outside the table. This starts a server-side job; confirm only if you intend this deletion.";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, "confirmDeleteJob",
-                    "Submit asynchronous bulk delete job", cancellationToken, connection.Context.BypassElicitation).ConfigureAwait(false);
+                    "Submit asynchronous bulk delete job", cancellationToken, connection.Context.BypassElicitation,
+                    requiredTextField: isFullTable ? "confirmTableName" : null,
+                    requiredTextTitle: isFullTable ? $"Type '{logicalName}' to confirm full-table deletion" : null,
+                    expectedTextValue: isFullTable ? logicalName : null).ConfigureAwait(false);
                 if (confirmation.Decision == ConfirmationDecision.Unsupported)
                     return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
                         "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",
@@ -173,6 +190,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             catch (Exception ex)
             {
                 return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static bool HasFilterConditions(string fetchXml)
+        {
+            try
+            {
+                var doc = System.Xml.Linq.XDocument.Parse(fetchXml);
+                return doc.Descendants().Any(e => string.Equals(e.Name.LocalName, "condition", StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                return false;
             }
         }
 

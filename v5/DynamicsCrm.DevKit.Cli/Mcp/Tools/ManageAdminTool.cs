@@ -247,7 +247,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 return RoleDiagnosticsOperations.Run(conn.OrgService, normalizedAction, target, entity_name, p);
 
                             var roleId = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("role_id");
-                            return await new ManageRoleTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_role(
+                            return await new ManageRoleTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                _envFolder = conn.EnvFolderName,
+                                AskUser = InteractiveConfirmation.FormHandler(server)
+                            }.manage_role(
                                 server,
                                 action ?? "",
                                 p.GetString("user_id"),
@@ -265,7 +269,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         case "env_var":
                         {
                             var varName = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("variable_name");
-                            return new ManageEnvironmentVariableTool(conn.OrgService, conn.Options, conn.Context).manage_environment_variable(
+                            return new ManageEnvironmentVariableTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                AskUser = InteractiveConfirmation.FormHandler(server),
+                                EnvironmentLabel = conn.EnvFolderName
+                            }.manage_environment_variable(
                                 action ?? "",
                                 varName,
                                 solution_name ?? "",

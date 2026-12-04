@@ -35,6 +35,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
+        internal string EnvironmentLabel { get; set; }
 
         public ManageDeletedRecordsTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context, IWebApiExecutor webApi) : this(orgService, options, context, webApi, null) { }
 
@@ -594,6 +596,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             else
             {
+                var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+                var blocked = InteractiveConfirmation.Confirm(
+                    AskUser, _context.BypassElicitation,
+                    $"Turn OFF Dataverse Recycle Bin (soft-delete) for environment '{envName}'?\n" +
+                    "This cascades per-table recyclebinconfig rows and turns all future Delete operations into permanent hard-deletes.",
+                    "confirmDisableRecycleBin",
+                    "Confirm disabling org-wide Recycle Bin (soft-delete)",
+                    $"Disabling org-wide Recycle Bin in '{envName}'",
+                    cancelledResult: new ManageDeletedRecordsResult { Action = "turn", PreviousValue = previousOn, NewValue = previousOn });
+                if (blocked != null) return blocked;
+
                 var deletedId = TurnOff();
                 var text = $"Soft-delete turned OFF (deleted recyclebinconfig id={deletedId}). Dataverse will cascade-delete per-table rows in the background.";
                 var structured = new ManageDeletedRecordsResult

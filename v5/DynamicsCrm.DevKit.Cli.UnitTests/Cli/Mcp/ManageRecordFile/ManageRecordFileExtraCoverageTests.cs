@@ -93,7 +93,7 @@ public sealed class ManageRecordFileExtraCoverageTests
     }
 
     private ManageRecordFileTool CreateTool(bool dryRun = false) =>
-        new(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(mutationsBlocked: false));
+        new(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(mutationsBlocked: false, bypassElicitation: true));
 
     [TestMethod]
     public async Task ManageRecordFile_Info_ReturnsFileAndImageDetails()

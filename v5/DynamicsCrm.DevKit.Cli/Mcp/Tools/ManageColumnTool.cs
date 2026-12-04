@@ -44,6 +44,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private FormulaColumnSpec _requestedFormulaUpdate;
         internal string _workspaceFolder;
         internal string _envFolder = "default";
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         public ManageColumnTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context, IWebApiExecutor webApi) : this(orgService, options, context, webApi, null) { }
 
@@ -3042,6 +3043,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Published = false,
                             Warnings = autoNumberWarnings is { Count: > 0 } ? autoNumberWarnings : null
                         });
+                }
+
+                if (!string.IsNullOrWhiteSpace(deleteOptions) && deleteOptions.Trim() != "[]")
+                {
+                    var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+                    var optBlocked = InteractiveConfirmation.Confirm(
+                        AskUser, _context.BypassElicitation,
+                        $"Permanently delete option value(s) ({deleteOptions.Trim()}) from column '{entityName}.{attributeName}' in '{envName}'?\n" +
+                        "Deleting option/status values is irreversible and existing records referencing those values will lose their labels.",
+                        "confirmDeleteColumnOptions",
+                        $"Confirm permanent deletion of option values on '{entityName}.{attributeName}'",
+                        $"Deleting option values on '{entityName}.{attributeName}'",
+                        cancelledResult: new ManageColumnResult
+                        {
+                            EntityName = entityName,
+                            AttributeName = attributeName,
+                            LogicalName = attributeName,
+                            AttributeType = GetAttributeTypeName(metadata),
+                            Status = "not_confirmed",
+                            Published = false
+                        });
+                    if (optBlocked != null) return optBlocked;
                 }
 
                 // --- Execute metadata update (if any generic/type-specific changes) ---

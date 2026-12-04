@@ -100,7 +100,7 @@ public sealed class BulkDeleteJobTests
                 StringAssert.Contains(request.Message, "Host: example.crm.dynamics.com");
                 StringAssert.Contains(request.Message, "Estimated matches: 123456");
                 StringAssert.Contains(request.Message, "cascade_children");
-                return Respond("accept", "true");
+                return Respond("accept", "true", "account");
             }), "submitted");
         Assert.IsFalse(submitted.GetProperty("confirmationRequired").GetBoolean());
         Assert.AreEqual("Confirmed account cleanup", submitted.GetProperty("jobName").GetString());
@@ -142,14 +142,18 @@ public sealed class BulkDeleteJobTests
             Assert.AreEqual(probe.ErrorMessage, data.GetProperty("errorMessage").GetString());
     }
 
-    private static Task<ElicitResult> Respond(string action, string? value)
+    private static Task<ElicitResult> Respond(string action, string? value, string? confirmTableName = null)
     {
         var result = new ElicitResult { Action = action };
         if (value != null)
+        {
             result.Content = new Dictionary<string, System.Text.Json.JsonElement>
             {
                 ["confirmDeleteJob"] = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(value)
             };
+            if (confirmTableName != null)
+                result.Content["confirmTableName"] = System.Text.Json.JsonSerializer.SerializeToElement(confirmTableName);
+        }
         return Task.FromResult(result);
     }
 

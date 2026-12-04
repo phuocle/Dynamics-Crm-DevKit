@@ -53,6 +53,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Resource-specific JSON object. For custom_api, supply request_parameters and response_properties as arrays of objects. For function, supply definition_json and arguments_json as objects. See docs://server_logic_guide.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             [Description("Automation only: workflowid (definition GUID) for flow, workflow, business_rule, or bpf. Omit name, entity_name, and solution_name.")] string? id = null,
+            McpServer? server = null,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
@@ -94,7 +95,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     if (normalizedResource == "custom_api")
                     {
-                        return Task.FromResult(new ManageCustomApiTool(conn.OrgService, conn.Options, conn.Context).manage_custom_api(
+                        return Task.FromResult(new ManageCustomApiTool(conn.OrgService, conn.Options, conn.Context)
+                        {
+                            AskUser = Helper.InteractiveConfirmation.FormHandler(server),
+                            EnvironmentLabel = conn.EnvFolderName
+                        }.manage_custom_api(
                             action ?? "",
                             name ?? "",
                             entity_name ?? "",

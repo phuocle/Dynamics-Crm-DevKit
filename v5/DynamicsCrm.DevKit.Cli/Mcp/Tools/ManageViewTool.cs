@@ -38,6 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         public ManageViewTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context, IWebApiExecutor webApi) : this(orgService, options, context, webApi, null) { }
 
@@ -976,6 +977,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             _context.AssertMutationAllowed($"Delete savedquery {viewId:D}");
+            var askUser = AskUser ?? InteractiveConfirmation.FormHandler(server);
+            var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            result.Status = "not_confirmed";
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser, _context.BypassElicitation,
+                $"Permanently delete {label} on table '{entityName}' in '{envName}'?\n" +
+                "This affects ALL users in the environment. A backup will be saved before deletion.",
+                "confirmDeleteSystemView",
+                $"Confirm permanent deletion of Public View '{result.ViewName ?? result.ViewId}'",
+                $"Deleting {label}",
+                cancelledResult: result).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+
             var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
             result.BackupPath = ViewBackupHelper.SaveDeleteBackup(workspaceFolder, entityName, view, _envFolder);
 

@@ -534,21 +534,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            string primaryName = null;
+            string rowVersion = null;
+            bool optimisticConcurrency = false;
+            try
+            {
+                var entityMeta = ((RetrieveEntityResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, new RetrieveEntityRequest
+                {
+                    LogicalName = entityName,
+                    EntityFilters = Microsoft.Xrm.Sdk.Metadata.EntityFilters.Entity,
+                    RetrieveAsIfPublished = false
+                }))?.EntityMetadata;
+                optimisticConcurrency = entityMeta?.IsOptimisticConcurrencyEnabled == true;
+                var primaryAttr = entityMeta?.PrimaryNameAttribute;
+                var cols = !string.IsNullOrWhiteSpace(primaryAttr) ? new ColumnSet(primaryAttr) : new ColumnSet(false);
+                var existing = _orgService.Retrieve(entityName, id, cols);
+                if (existing != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(primaryAttr))
+                        primaryName = existing.GetAttributeValue<string>(primaryAttr);
+                    rowVersion = existing.RowVersion;
+                }
+            }
+            catch
+            {
+                // Best-effort preview metadata/name lookup; proceed with GUID-only confirmation if unavailable.
+            }
+
+            var displayLabel = !string.IsNullOrWhiteSpace(primaryName)
+                ? $"'{primaryName}' ({id:D})"
+                : $"{id:D}";
+            var confirmMessage = $"Permanently delete '{entityName}' record {displayLabel} in '{envName}'?{bypassText}\n" +
+                "Dataverse cascade rules and delete plug-ins may affect related records. Recoverability depends on Recycle Bin configuration.";
             var confirm = InteractiveConfirmation.RequestAsync(
                 AskUser,
-                $"Permanently delete '{entityName}' record {id:D} in '{envName}'?{bypassText}",
+                confirmMessage,
                 "confirmDeleteRecord",
                 $"Confirm permanent deletion of {entityName} record",
                 System.Threading.CancellationToken.None,
                 _context.BypassElicitation).GetAwaiter().GetResult();
             if (confirm.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
                 return Error(
-                    $"Deleting '{entityName}' record {id:D} requires interactive MCP Elicitation confirmation (decision: {confirm.Decision}). No delete request was sent.",
+                    $"Deleting '{entityName}' record {displayLabel} requires interactive MCP Elicitation confirmation (decision: {confirm.Decision}). No delete request was sent.",
                     InteractiveConfirmation.AntiWorkaroundHint,
                     new { action = "delete", entity = entityName, id = id.ToString(), status = "confirmation_unavailable", elicitation = confirm.Diagnostic });
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return Success(
-                    $"Deletion of '{entityName}' record {id:D} was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
+                    $"Deletion of '{entityName}' record {displayLabel} was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
                     new CrudResult
                     {
                         Action = "delete",
@@ -558,7 +590,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         BypassCustomLogic = bypassCustomLogic ? true : null
                     });
 
-            if (!bypassCustomLogic)
+            if (optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion))
+            {
+                var request = new DeleteRequest
+                {
+                    Target = new EntityReference(entityName, id) { RowVersion = rowVersion },
+                    ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
+                };
+                if (bypassCustomLogic)
+                    ApplyBypass(request, true);
+                DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
+            else if (!bypassCustomLogic)
             {
                 DataverseMutationExecutor.Delete(_context, _orgService, entityName, id);
             }

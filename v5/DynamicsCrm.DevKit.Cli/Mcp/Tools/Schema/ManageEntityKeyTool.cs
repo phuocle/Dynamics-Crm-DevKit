@@ -40,7 +40,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             string? keyName,
             string? solutionName,
             McpPayload payload,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
             if (normalizedAction is not ("list" or "detail" or "create" or "delete" or "reactivate"))
@@ -59,7 +60,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     "list" => HandleList(connection.OrgService, entityLogical),
                     "detail" => HandleDetail(connection.OrgService, entityLogical, keyName, payload),
                     "create" => HandleCreate(connection, entityLogical, keyName, solutionName, payload),
-                    "delete" => HandleDelete(connection, entityLogical, keyName, payload),
+                    "delete" => HandleDelete(connection, entityLogical, keyName, payload, askUser),
                     _ => HandleReactivate(connection, entityLogical, keyName, payload)
                 };
             }
@@ -262,7 +263,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 });
         }
 
-        private static CallToolResult HandleDelete(ConnectionBundle connection, string entityLogical, string? keyName, McpPayload payload)
+        private static CallToolResult HandleDelete(
+            ConnectionBundle connection,
+            string entityLogical,
+            string? keyName,
+            McpPayload payload,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser)
         {
             var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim().ToLowerInvariant() : payload.GetString("logical_name").ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(selector))
@@ -293,6 +299,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         key = FormatKey(match)
                     });
             }
+
+            var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
+            var blocked = InteractiveConfirmation.Confirm(
+                askUser, connection.Context.BypassElicitation,
+                $"Permanently delete alternate key '{match.LogicalName}' ({string.Join(" + ", match.KeyAttributes ?? Array.Empty<string>())}) on table '{entityLogical}' in '{envName}'?\n" +
+                "Integrations relying on this alternate key for upsert/lookup will fail.",
+                "confirmDeleteAlternateKey",
+                $"Confirm permanent deletion of alternate key '{match.LogicalName}'",
+                $"Deleting alternate key '{match.LogicalName}' on '{entityLogical}'",
+                cancelledResult: new { action = "delete", status = "not_confirmed", entityName = entityLogical, logicalName = match.LogicalName });
+            if (blocked != null) return blocked;
 
             DataverseMutationExecutor.Execute(connection.Context, orgService, new DeleteEntityKeyRequest
             {

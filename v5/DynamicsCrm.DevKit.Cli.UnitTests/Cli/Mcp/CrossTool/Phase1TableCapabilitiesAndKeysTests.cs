@@ -175,8 +175,13 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
         Assert.AreEqual("not_executed", delPreview.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.AreEqual(0, executed.OfType<DeleteEntityKeyRequest>().Count());
 
-        // Delete live
-        var delLive = await router.InvokeAsync(resource: "key", action: "delete", entity_name: "ctr_contract", name: "ctr_code_key");
+        // Delete live (requires Elicitation confirmation)
+        var delLive = ManageEntityKeyTool.Run(conn, "delete", "ctr_contract", "ctr_code_key", null, McpPayload.From(null), CancellationToken.None,
+            (_, _) => Task.FromResult(new ElicitResult
+            {
+                Action = "accept",
+                Content = new Dictionary<string, JsonElement> { ["confirmDeleteAlternateKey"] = JsonDocument.Parse("true").RootElement }
+            }));
         Assert.IsFalse(delLive.IsError == true);
         Assert.AreEqual("deleted", delLive.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.AreEqual(1, executed.OfType<DeleteEntityKeyRequest>().Count());

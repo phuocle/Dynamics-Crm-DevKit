@@ -21,6 +21,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private readonly IMcpConnectionResolver _connections;
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
+        internal string EnvironmentLabel { get; set; }
 
         public ManageCustomApiTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context)
             : this(orgService, options, context, null) { }
@@ -564,6 +566,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     });
             }
 
+            if (reqPlan.ToRemove.Count > 0 || respPlan.ToRemove.Count > 0)
+            {
+                var envNameUpd = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+                var removedSummary = new List<string>();
+                if (reqPlan.ToRemove.Count > 0) removedSummary.Add($"request parameter(s): {string.Join(", ", reqPlan.ToRemove.Select(p => p.Name))}");
+                if (respPlan.ToRemove.Count > 0) removedSummary.Add($"response property(ies): {string.Join(", ", respPlan.ToRemove.Select(p => p.Name))}");
+                var updBlocked = InteractiveConfirmation.Confirm(
+                    AskUser, _context.BypassElicitation,
+                    $"Update Custom API '{uniqueName}' in '{envNameUpd}' and permanently delete {string.Join("; ", removedSummary)}?\n" +
+                    "Callers (plugins, flows, clients) referencing deleted parameters/properties will fail.",
+                    "confirmDeleteCustomApiMembers",
+                    $"Confirm deleting members on Custom API '{uniqueName}'",
+                    $"Updating Custom API '{uniqueName}' with member deletion",
+                    cancelledResult: new ManageCustomApiResult { Action = "update", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = finalDisplayName });
+                if (updBlocked != null) return updBlocked;
+            }
+
             var requests = new OrganizationRequestCollection();
             if (hasMetadataChanges)
                 requests.Add(new UpdateRequest { Target = updateEntity });
@@ -640,6 +659,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         DisplayName = existingDisplayName
                     });
             }
+
+            var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var delBlocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete unmanaged Custom API '{uniqueName}' ({existing.Id:D}) in '{envNameDel}'?\n" +
+                "This deletes the Custom API and its parameters/properties with NO backup.",
+                "confirmDeleteCustomApi",
+                $"Confirm permanent deletion of Custom API '{uniqueName}'",
+                $"Deleting Custom API '{uniqueName}' ({existing.Id:D})",
+                cancelledResult: new ManageCustomApiResult { Action = "delete", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = existingDisplayName });
+            if (delBlocked != null) return delBlocked;
 
             DataverseMutationExecutor.Delete(_context, _orgService, "customapi", existing.Id);
 

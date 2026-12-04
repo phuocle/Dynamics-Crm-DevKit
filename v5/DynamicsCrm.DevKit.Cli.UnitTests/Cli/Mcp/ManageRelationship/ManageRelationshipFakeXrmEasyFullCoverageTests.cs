@@ -69,7 +69,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
     }
 
     private ManageRelationshipTool NewTool(bool dryRun = false) =>
-        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false));
+        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false, bypassElicitation: true));
 
     private static void Set(object target, string property, object value) =>
         target.GetType().GetProperty(property)!.SetValue(target, value);

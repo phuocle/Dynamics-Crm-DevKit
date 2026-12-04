@@ -84,7 +84,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
     }
 
     private ManageDeletedRecordsTool NewTool(bool dryRun = false, bool mutationsBlocked = false) =>
-        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(mutationsBlocked), _webApi);
+        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(mutationsBlocked, bypassElicitation: true), _webApi);
 
     private static void Set(object target, string property, object value) =>
         target.GetType().GetProperty(property)!.SetValue(target, value);

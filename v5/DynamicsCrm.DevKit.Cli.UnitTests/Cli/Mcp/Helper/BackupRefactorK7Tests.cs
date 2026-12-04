@@ -212,7 +212,7 @@ public class BackupRefactorK7Tests
         });
 
         var svc = new K7OrgService(ctx.GetOrganizationService(), MakeAccountMeta());
-        var tool = new ManageViewTool(svc, new McpDryRunOptions(), new McpExecutionContext(false), new K7FakeWebApiExecutor())
+        var tool = new ManageViewTool(svc, new McpDryRunOptions(), new McpExecutionContext(false, bypassElicitation: true), new K7FakeWebApiExecutor())
         {
             _envFolder = "mcp-dev"
         };
@@ -266,7 +266,7 @@ public class BackupRefactorK7Tests
         });
 
         var svc = new K7OrgService(ctx.GetOrganizationService(), MakeAccountMeta());
-        var tool = new ManageChartTool(svc, new McpDryRunOptions(), new McpExecutionContext(false))
+        var tool = new ManageChartTool(svc, new McpDryRunOptions(), new McpExecutionContext(false, bypassElicitation: true))
         {
             _envFolder = "mcp-dev"
         };
@@ -399,7 +399,7 @@ public class BackupRefactorK7Tests
         });
 
         var svc = new K7OrgService(ctx.GetOrganizationService(), MakeAccountMeta());
-        var tool = new ManageRoleTool(svc, new McpDryRunOptions(), new McpExecutionContext(false))
+        var tool = new ManageRoleTool(svc, new McpDryRunOptions(), new McpExecutionContext(false, bypassElicitation: true))
         {
             _envFolder = "mcp-dev"
         };

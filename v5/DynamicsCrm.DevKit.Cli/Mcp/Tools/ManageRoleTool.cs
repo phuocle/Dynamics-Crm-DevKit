@@ -27,6 +27,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         public ManageRoleTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -952,9 +953,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Status = "not_executed"
                 });
 
-            // Backup runs only when actually mutating (after DryRun check above)
+            // Backup runs only when actually mutating (after DryRun & Elicitation checks above)
             var deleteBuRef = existingRole.GetAttributeValue<EntityReference>("businessunitid");
             var (assignedUsers, assignedTeams) = GetRoleAssignmentsForBackup(id);
+            var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            var blocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete security role '{roleName}' ({id:D}) in '{envName}'?\n" +
+                $"Currently assigned to {assignedUsers.Count} user(s) and {assignedTeams.Count} team(s). A backup will be saved before deletion, but user/team assignments must be restored manually.",
+                "confirmDeleteRole",
+                $"Confirm permanent deletion of security role '{roleName}'",
+                $"Deleting security role '{roleName}' ({id:D})",
+                cancelledResult: new ManageRoleResult { Action = "delete", RoleId = id.ToString(), RoleName = roleName, Status = "not_confirmed" });
+            if (blocked != null) return blocked;
+
             var backupPath = RoleBackupHelper.SaveBackup(id, roleName, deleteBuRef?.Id ?? Guid.Empty,
                 GetRolePrivileges(id).Select(ToBackupPrivilege).ToList(), _workspaceFolder, _envFolder, "delete",
                 assignedUsers, assignedTeams);

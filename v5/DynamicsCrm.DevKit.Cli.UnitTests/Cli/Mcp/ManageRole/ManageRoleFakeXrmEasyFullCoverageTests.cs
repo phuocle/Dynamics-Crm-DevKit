@@ -83,7 +83,7 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
 
     private static ManageRoleTool NewTool(IOrganizationService service, bool dryRun = false)
     {
-        var tool = new ManageRoleTool(service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false));
+        var tool = new ManageRoleTool(service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false, bypassElicitation: true));
         typeof(ManageRoleTool).GetField("_workspaceFolder", PrivateInstance)!.SetValue(tool, ".");
         return tool;
     }

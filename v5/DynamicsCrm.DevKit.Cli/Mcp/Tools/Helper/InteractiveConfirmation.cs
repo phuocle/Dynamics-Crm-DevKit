@@ -40,7 +40,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         internal static async Task<ConfirmationOutcome> RequestAsync(
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, string message, string field,
-            string title, CancellationToken cancellationToken, bool bypassWhenUnsupported = false)
+            string title, CancellationToken cancellationToken, bool bypassWhenUnsupported = false,
+            string? requiredTextField = null, string? requiredTextTitle = null, string? expectedTextValue = null)
         {
             if (askUser == null)
             {
@@ -56,16 +57,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            var properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>
+            {
+                [field] = new ElicitRequestParams.BooleanSchema { Title = title }
+            };
+            var required = new List<string> { field };
+            if (!string.IsNullOrWhiteSpace(requiredTextField) && !string.IsNullOrWhiteSpace(expectedTextValue))
+            {
+                properties[requiredTextField] = new ElicitRequestParams.StringSchema
+                {
+                    Title = requiredTextTitle ?? $"Type '{expectedTextValue}' to confirm"
+                };
+                required.Add(requiredTextField);
+            }
             var form = new ElicitRequestParams
             {
                 Message = message,
                 RequestedSchema = new ElicitRequestParams.RequestSchema
                 {
-                    Properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>
-                    {
-                        [field] = new ElicitRequestParams.BooleanSchema { Title = title }
-                    },
-                    Required = [field]
+                    Properties = properties,
+                    Required = required
                 }
             };
             try
@@ -83,10 +94,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 var action = confirmation?.Action;
                 if (string.Equals(action, "accept", StringComparison.OrdinalIgnoreCase) &&
                     confirmation?.Content?.TryGetValue(field, out var approved) == true && approved.ValueKind == JsonValueKind.True)
+                {
+                    if (!string.IsNullOrWhiteSpace(requiredTextField) && !string.IsNullOrWhiteSpace(expectedTextValue))
+                    {
+                        var typed = confirmation.Content.TryGetValue(requiredTextField, out var textVal) &&
+                                    textVal.ValueKind == JsonValueKind.String
+                            ? textVal.GetString()?.Trim()
+                            : null;
+                        if (!string.Equals(typed, expectedTextValue, StringComparison.OrdinalIgnoreCase))
+                            return new ConfirmationOutcome(ConfirmationDecision.Unavailable, new
+                            {
+                                clientCapability = "form_advertised",
+                                rawOutcome = "confirmation_text_mismatch",
+                                errorCode = (int?)null
+                            });
+                    }
                     return new ConfirmationOutcome(ConfirmationDecision.Accepted, new
                     {
                         clientCapability = "form_advertised", rawOutcome = "accept", errorCode = (int?)null
                     });
+                }
 
                 if (string.Equals(action, "decline", StringComparison.OrdinalIgnoreCase))
                     return new ConfirmationOutcome(ConfirmationDecision.Declined, new
@@ -123,5 +150,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     });
             }
         }
+
+        internal static async Task<CallToolResult?> ConfirmAsync(
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            bool bypassWhenUnsupported,
+            string message,
+            string field,
+            string title,
+            string actionDescription,
+            object? unavailableDetails = null,
+            object? cancelledResult = null,
+            CancellationToken cancellationToken = default)
+        {
+            var outcome = await RequestAsync(askUser, message, field, title, cancellationToken, bypassWhenUnsupported).ConfigureAwait(false);
+            if (outcome.Decision == ConfirmationDecision.Accepted)
+                return null;
+            if (outcome.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
+                return McpToolResults.Error(
+                    $"{actionDescription} requires interactive MCP Elicitation confirmation (decision: {outcome.Decision}). No changes were made.",
+                    AntiWorkaroundHint,
+                    unavailableDetails ?? new { status = "confirmation_unavailable", elicitation = outcome.Diagnostic });
+            return McpToolResults.Success(
+                $"{actionDescription} was not confirmed (decision: {outcome.Decision}). {UserCancelledNote}",
+                cancelledResult ?? new { status = "not_confirmed", elicitation = outcome.Diagnostic });
+        }
+
+        internal static CallToolResult? Confirm(
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            bool bypassWhenUnsupported,
+            string message,
+            string field,
+            string title,
+            string actionDescription,
+            object? unavailableDetails = null,
+            object? cancelledResult = null) =>
+            ConfirmAsync(askUser, bypassWhenUnsupported, message, field, title, actionDescription, unavailableDetails, cancelledResult, CancellationToken.None)
+                .GetAwaiter().GetResult();
     }
 }

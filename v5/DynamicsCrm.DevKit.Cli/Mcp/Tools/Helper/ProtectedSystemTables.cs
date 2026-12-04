@@ -103,7 +103,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 "Canvas apps have complex internal structure. Manage via Power Apps Studio."),
             ["connectionreference"] = new("connectionreference",
                 "manage_admin(resource='connection_ref')",
-                "Connection references link flows and apps to external services. Use manage_admin(resource='connection_ref') to list/detail/bind, or manage_data(resource='record', action='add_to_solution'|'remove_from_solution'|'list_solutions') for solution membership.")
+                "Connection references link flows and apps to external services. Use manage_admin(resource='connection_ref') to list/detail/bind, or manage_data(resource='record', action='add_to_solution'|'remove_from_solution'|'list_solutions') for solution membership."),
+            ["powerbidashboard"] = new("powerbidashboard",
+                "manage_ui(resource='dashboard', payload={\"kind\":\"powerbi\"})",
+                "Power BI dashboards must be managed via manage_ui(resource='dashboard', payload={\"kind\":\"powerbi\"}) (with Elicitation for delete)."),
+            ["mobileofflineprofile"] = new("mobileofflineprofile",
+                "manage_ui(resource='offline_profile')",
+                "Mobile Offline Profiles must be managed via manage_ui(resource='offline_profile')."),
+            ["mobileofflineprofileitem"] = new("mobileofflineprofileitem",
+                "manage_ui(resource='offline_profile')",
+                "Mobile Offline Profile table items must be managed via manage_ui(resource='offline_profile') (with Elicitation for remove_entity).")
         };
 
         internal static Rule? MatchLogicalName(string? logicalName)

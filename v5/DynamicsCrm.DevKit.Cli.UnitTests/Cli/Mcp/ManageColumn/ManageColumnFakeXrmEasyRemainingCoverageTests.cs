@@ -104,7 +104,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     // ──────────────────────────────────────────────
 
     private ManageColumnTool NewTool(bool dryRun = false) =>
-        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false), _webApi);
+        new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false, bypassElicitation: true), _webApi);
 
     private static void Set(object target, string property, object value) =>
         target.GetType().GetProperty(property)!.SetValue(target, value);

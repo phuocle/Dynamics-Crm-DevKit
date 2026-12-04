@@ -22,6 +22,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
+        internal string EnvironmentLabel { get; set; }
 
         public ManageEnvironmentVariableTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -476,6 +478,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false
                 });
 
+            var envNameClear = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var clearBlocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Clear current environment value for '{variableName}' ({existingDisplayName}) in '{envNameClear}'?\n" +
+                "The override value will be deleted and the variable will revert to its default value (may affect apps and flows).",
+                "confirmClearEnvVar",
+                $"Confirm clearing current value of '{variableName}'",
+                $"Clearing environment variable '{variableName}'",
+                cancelledResult: new ManageEnvironmentVariableResult { Action = "clear", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType });
+            if (clearBlocked != null) return clearBlocked;
+
             DeleteCurrentValue(defId);
 
             var structured = new ManageEnvironmentVariableResult
@@ -518,6 +531,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Type = existingType,
                     Published = false
                 });
+            var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var deleteBlocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete environment variable '{variableName}' ({existingDisplayName}) in '{envNameDel}'?\n" +
+                "This deletes both the current value and the definition with NO backup and may break Cloud Flows or Canvas Apps.",
+                "confirmDeleteEnvVar",
+                $"Confirm permanent deletion of environment variable '{variableName}'",
+                $"Deleting environment variable '{variableName}'",
+                cancelledResult: new ManageEnvironmentVariableResult { Action = "delete", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType });
+            if (deleteBlocked != null) return deleteBlocked;
+
             DeleteCurrentValue(defId);
             DataverseMutationExecutor.Delete(_context, _orgService, "environmentvariabledefinition", defId);
 

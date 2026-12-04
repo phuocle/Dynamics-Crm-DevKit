@@ -76,6 +76,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             foreach (var item in commands)
                 transaction.Requests.Add(new DeleteRequest { Target = item.ToEntityReference() });
 
+            var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var blocked = InteractiveConfirmation.Confirm(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete command '{command.Id:D}' along with {commands.Count - 1} child command(s) and {ruleCount} rule(s) in '{envName}'?\n" +
+                "No backup is saved.",
+                "confirmDeleteCommand",
+                $"Confirm permanent deletion of command '{command.Id:D}'",
+                $"Deleting command '{command.Id:D}'",
+                cancelledResult: new ManageCommandResult { Action = "delete", Status = "not_confirmed", CommandId = command.Id.ToString(), Message = "Deletion was not confirmed." });
+            if (blocked != null) return blocked;
+
             var publishEntity = GetCommandDeletePublishEntity(command);
             if (transaction.Requests.Count == 1)
                 DataverseMutationExecutor.Delete(_context, _orgService, command.LogicalName, command.Id);
