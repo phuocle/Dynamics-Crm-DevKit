@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DynamicsCrm.DevKit MCP — Progress Notifications (notifications/progress) Audit, Architecture &amp; Phased Plan</title>
+<style>
+:root {
+  --ink: #142a3b;
+  --muted: #526777;
+  --accent: #087f79;
+  --accent-dark: #065f5b;
+  --accent-soft: #e3f5f2;
+  --line: #d4e1e6;
+  --bg: #edf3f6;
+  --card: #ffffff;
+  --good: #136f4a;
+  --good-bg: #dff4ea;
+  --mid: #9a6700;
+  --mid-bg: #fff5d6;
+  --bad: #a62828;
+  --bad-bg: #fde8e8;
+  --p0: #b42318;
+  --p0-bg: #fee4e2;
+  --p1: #175cd3;
+  --p1-bg: #eff8ff;
+  --p2: #6941c6;
+  --p2-bg: #f4f3ff;
+  --neutral: #475467;
+  --neutral-bg: #f2f4f7;
+  --code-bg: #f4f7f9;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.68 "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+header {
+  background: linear-gradient(135deg, #091a28 0%, #103247 50%, #075955 100%);
+  color: #fff;
+  padding: 46px max(24px, calc((100vw - 1280px)/2)) 38px;
+  border-bottom: 6px solid #3bd6b7;
+}
+.eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8ce8d3;
+}
+h1 {
+  font-size: clamp(24px, 3.1vw, 36px);
+  line-height: 1.22;
+  margin: 10px 0 12px;
+  max-width: 1140px;
+}
+header p {
+  font-size: 16px;
+  color: #d5e6ed;
+  max-width: 1040px;
+  margin: 0 0 16px;
+}
+.meta {
+  font-size: 13px;
+  color: #b4ccd7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.meta span {
+  background: rgba(255,255,255,0.1);
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.layout {
+  max-width: 1320px;
+  padding: 0 24px;
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 24px;
+  margin: 28px auto 54px;
+}
+nav {
+  position: sticky;
+  top: 18px;
+  align-self: start;
+  font-size: 13.5px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 0;
+}
+nav .nav-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--muted);
+  padding: 4px 16px 8px;
+}
+nav a {
+  display: block;
+  padding: 7px 16px;
+  color: var(--ink);
+  text-decoration: none;
+  border-left: 3px solid transparent;
+}
+nav a:hover {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--accent-dark);
+}
+main { min-width: 0; }
+section {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 26px 30px;
+  margin-bottom: 22px;
+}
+section h2 {
+  margin: 0 0 14px;
+  font-size: 21px;
+  color: var(--ink);
+  border-bottom: 2px solid var(--accent-soft);
+  padding-bottom: 8px;
+}
+section h3 {
+  margin: 20px 0 8px;
+  font-size: 16.5px;
+  color: var(--accent-dark);
+}
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin-bottom: 6px; }
+code {
+  font-family: Consolas, "Cascadia Code", monospace;
+  font-size: 12.8px;
+  background: var(--code-bg);
+  border: 1px solid #e2e8ee;
+  padding: 1px 5px;
+  border-radius: 4px;
+  word-break: break-word;
+}
+pre {
+  background: #0f1c26;
+  color: #e6f1f5;
+  padding: 14px 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+  font-family: Consolas, "Cascadia Code", monospace;
+  font-size: 12.8px;
+  line-height: 1.55;
+  margin: 10px 0 14px;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+  margin: 14px 0 16px;
+}
+.kpi {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+.kpi .label {
+  font-size: 11.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  font-weight: 700;
+}
+.kpi .val {
+  font-size: 23px;
+  font-weight: 700;
+  margin: 4px 0 2px;
+}
+.kpi .sub { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.table-wrap { overflow-x: auto; margin: 12px 0 16px; }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.6px;
+}
+th, td {
+  border: 1px solid var(--line);
+  padding: 8px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: var(--bg);
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+tr:nth-child(even) td { background: #fafcfd; }
+.badge {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.badge.good { background: var(--good-bg); color: var(--good); }
+.badge.mid { background: var(--mid-bg); color: var(--mid); }
+.badge.bad { background: var(--bad-bg); color: var(--bad); }
+.badge.p0 { background: var(--p0-bg); color: var(--p0); }
+.badge.p1 { background: var(--p1-bg); color: var(--p1); }
+.badge.p2 { background: var(--p2-bg); color: var(--p2); }
+.badge.skip { background: var(--neutral-bg); color: var(--neutral); }
+.callout {
+  border-left: 4px solid var(--accent);
+  background: var(--accent-soft);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 14px 0;
+}
+.callout.warn {
+  border-left-color: var(--mid);
+  background: var(--mid-bg);
+}
+.callout.danger {
+  border-left-color: var(--p0);
+  background: var(--p0-bg);
+}
+.phase-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 14px 0 18px;
+  overflow: hidden;
+}
+.phase-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  background: #f5f9fb;
+  border-bottom: 1px solid var(--line);
+}
+.phase-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+.phase-body { padding: 14px 18px; }
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+.mini-card {
+  background: #f9fbfc;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 14px 16px;
+}
+.mini-card h4 {
+  margin: 0 0 6px;
+  font-size: 14.5px;
+  color: var(--accent-dark);
+}
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">DynamicsCrm.DevKit &bull; MCP Deep Audit &amp; Engineering Plan</div>
+  <h1>MCP Progress Notifications (<code>notifications/progress</code>) — Kiểm toán toàn bộ 14 MCP Tools, Kiến trúc &amp; Lộ trình triển khai theo Phase</h1>
+  <p>Báo cáo phân tích toàn diện source code <code>DynamicsCrm.DevKit.Cli/Mcp/</code> (nhánh <code>v5.5</code>), tổng hợp kết quả kiểm chứng thực tế trên Antigravity, Claude Code và Codex App, cùng kiến trúc kỹ thuật và kế hoạch triển khai 4 phase có thể thực thi ngay.</p>
+  <div class="meta">
+    <span>Branch: <strong>v5.5</strong> @ <code>ca5bfbd90</code></span>
+    <span>Exposed Tools: <strong>14</strong> (<code>[McpServerToolType]</code>)</span>
+    <span>SDK: <strong>ModelContextProtocol 2.4.0</strong> (.NET 10.0)</span>
+    <span>Status: <strong>ALL 4 PHASES COMPLETED &amp; VERIFIED (4/4)</strong></span>
+    <span>Updated: <strong>2026-12-04 17:51</strong></span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav>
+    <div class="nav-title">Mục lục</div>
+    <a href="#summary">1. Tổng quan &amp; Kết luận chính xác</a>
+    <a href="#clients">2. Kiểm chứng MCP Clients</a>
+    <a href="#audit">3. Kiểm toán toàn bộ 14 MCP Tools</a>
+    <a href="#patterns">4. 5 Mẫu hình tác vụ chạy lâu</a>
+    <a href="#architecture">5. Kiến trúc <code>McpProgressReporter</code></a>
+    <a href="#guardrails">6. Ràng buộc an toàn &amp; Edge Cases</a>
+    <a href="#phases">7. Lộ trình triển khai (4 Phases)</a>
+    <a href="#verification">8. Chiến lược Test &amp; Verify</a>
+  </nav>
+
+  <main>
+    <!-- SECTION 1 -->
+    <section id="summary">
+      <h2>1. Tổng quan &amp; Kết luận chính xác từ Source Code</h2>
+      <p>Rà soát toàn bộ codebase <code>DynamicsCrm.DevKit.Cli/Mcp/**</code> cho thấy hệ thống expose đúng <strong>14 MCP tools</strong> (12 compact routers + <code>execute_webapi</code> + <code>read_instruction</code>) định tuyến xuống hơn 40 worker/helper classes. <strong>Toàn bộ 4/4 phases (Phase 0 &rarr; Phase 3) đã hoàn tất</strong>: tầng lõi <code>McpProgressContext</code>/<code>McpProgressReporter</code>, 4 shared helpers, các pipeline chặn lâu nhất (Solution, Ribbon, Publish, File blocks), bulk data &amp; heavy scans (<code>upsert</code>, <code>delete</code>, <code>restore</code>, <code>audit</code>, <code>env_diff</code>, <code>health_check</code>, <code>impact</code>, <code>solution_components</code>), auto-paging queries (<code>sql</code>, <code>fetchxml</code>, <code>poa_report</code>, <code>demo</code>), và toàn bộ 4 vị trí direct <code>PublishXmlRequest</code> đều đã phát <code>notifications/progress</code>.</p>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="label">Exposed MCP Tools</div>
+          <div class="val">14 tools</div>
+          <div class="sub">10 tools cần progress (toàn phần hoặc một phần), 4 tools tức thời/đơn lẻ bỏ qua</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Antigravity &amp; Claude</div>
+          <div class="val" style="color:var(--good)">Supported</div>
+          <div class="sub">Cả 2 gửi <code>progressToken</code> và render progress lên UI ổn định</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Codex App</div>
+          <div class="val" style="color:var(--mid)">UI chưa hỗ trợ</div>
+          <div class="sub">Có gửi <code>progressToken=1</code> nhưng UI không render thanh tiến độ</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Shared Multiplier</div>
+          <div class="val" style="color:var(--accent-dark)">4 Helpers</div>
+          <div class="sub"><code>MetadataOperationWaitHelper</code>, <code>MetadataRetryHelper</code>, <code>PublishHelper</code>, <code>FileColumnTransferHelper</code></div>
+        </div>
+        <div class="kpi">
+          <div class="label">Tiến độ triển khai</div>
+          <div class="val" style="color:var(--good)">4 / 4 Phases</div>
+          <div class="sub"><strong>ALL COMPLETED</strong> &bull; Full CLI suite <strong>7,667/7,667</strong> + Live stdio harness <strong>3/3</strong></div>
+        </div>
+      </div>
+
+      <h3>5 Phát hiện kiến trúc quan trọng nhất từ source code</h3>
+      <ol>
+        <li><strong>Hook <code>AddCallToolFilter</code> đã tồn tại sẵn trong <code>McpServerHost.cs</code> (dòng 107–114):</strong> Filter nhận trực tiếp <code>RequestContext&lt;CallToolRequestParams&gt;</code> (chứa cả <code>context.Server</code> lẫn <code>context.Params?.ProgressToken</code>). Gắn <code>AsyncLocal&lt;McpProgressReporter?&gt;</code> tại đây cho phép mọi tool và domain helper bên dưới phát progress mà <strong>không cần sửa signature</strong> hơn 50 internal methods và <strong>không làm thay đổi JSON input schema</strong>.</li>
+        <li><strong>~60% worker &amp; helper bên trong là đồng bộ (Synchronous):</strong> Các outer router đều trả <code>Task&lt;CallToolResult&gt;</code>, nhưng rất nhiều backing implementation (<code>PublishHelper</code>, <code>MetadataOperationWaitHelper</code>, <code>MetadataRetryHelper</code>, <code>SolutionImportHelper</code>, <code>FileColumnTransferHelper</code>, <code>ManageTableTool</code>, <code>ManageColumnTool</code>, <code>ManageRibbonTool</code>, <code>ImpactAnalysisTool</code>, <code>HealthCheckInspector</code>, <code>CrossEnvDiffTool</code>, <code>ActivityPoaReport</code>, <code>GetSolutionComponentsTool</code>) chạy synchronous trên thread pool với <code>orgService.Execute(...)</code> và <code>Thread.Sleep(...)</code>. Do đó <code>McpProgressReporter</code> bắt buộc phải hỗ trợ an toàn cả <strong>async (<code>ReportAsync</code>)</strong> lẫn <strong>sync (<code>Report</code>)</strong> và <strong>scoped heartbeat</strong> cho các lệnh <code>Execute(...)</code> chặn lâu.</li>
+        <li><strong>Đòn bẩy cực lớn ở 3 Shared Metadata Helpers (phủ ngay 30+ call sites ở Phase 0):</strong>
+          <ul>
+            <li><code>MetadataOperationWaitHelper</code> (<code>Thread.Sleep</code> cố định 3s, 5s, 8s, 15s, <strong>20s</strong>) được gọi khắp <code>ManageTableTool</code>, <code>ManageColumnTool</code>, <code>ManageChoiceTool</code> và <strong>mọi method</strong> của <code>PublishHelper</code>.</li>
+            <li><code>MetadataRetryHelper</code> retry tối đa 5 lần khi gặp lock contention với backoff <strong>10s &rarr; 20s &rarr; 30s &rarr; 40s</strong> (tổng tới <strong>100 giây</strong> im lặng!).</li>
+            <li><code>PublishHelper</code> (9 method <code>Publish*</code> gọi <code>PublishXmlRequest</code>/<code>PublishAllXmlRequest</code> + wait 3–20s) được gọi ở hơn 30 vị trí trên <code>manage_schema</code>, <code>manage_ui</code>, <code>manage_assets</code>, <code>manage_admin</code>, <code>manage_commanding</code>.</li>
+          </ul>
+        </li>
+        <li><strong>Những điểm nghẽn chạy lâu thực sự trong Read/Diagnostics thường bị bỏ sót:</strong>
+          <ul>
+            <li><code>inspect_metadata(resource='env_diff')</code> (<code>CrossEnvDiffTool.cs</code>): kết nối <strong>2 org</strong>, đọc phân trang và lặp tuần tự tối đa <strong>100 components</strong> gọi <code>SolutionLayerInspector.ReadLayers</code> (20–60s+).</li>
+            <li><code>inspect_diagnostics(resource='health_check')</code> (<code>HealthCheckInspector.cs</code>): chạy 5 checks, trong đó <code>CheckActiveLayers</code> cũng lặp tuần tự tối đa <strong>100 components</strong> gọi <code>ReadLayers</code>.</li>
+            <li><code>inspect_metadata(resource='impact')</code> (<code>ImpactAnalysisTool.cs</code>): 8 bước quét liên tiếp (Full EntityMetadata, Forms, Views, Charts, Formulas, Plugins, Automations, SDK Dependencies).</li>
+            <li><code>inspect_diagnostics(resource='poa_report')</code> (<code>ActivityPoaReport.cs</code>): gọi <code>RetrieveAllEntitiesRequest</code> + 2 lượt đếm; khi gặp lỗi <code>0x8004E023</code> (<code>AggregateRecordLimitExceeded</code>) sẽ fallback sang <strong>paging không giới hạn 5.000 dòng/trang</strong>.</li>
+            <li><code>PluginAssemblyDownloadHelper.cs</code> tái sử dụng <code>FileColumnTransferHelper.Download</code> — nên gắn progress vào <code>FileColumnTransferHelper</code> sẽ phủ luôn cả <code>manage_data(resource='file')</code> và <code>inspect_automation(resource='plugins', download=true)</code>.</li>
+          </ul>
+        </li>
+        <li><strong>Đính chính chính xác về <code>GenerateDemoDataTool</code>:</strong> Khác với dự đoán ban đầu, <code>GenerateDemoDataTool.cs</code> <strong>không</strong> bulk-insert record vào Dataverse. Nó chỉ gọi <code>FetchLookupPool(target)</code> cho từng lookup attribute rồi sinh dữ liệu giả (Faker) trong bộ nhớ (tối đa 500 dòng) và xuất ra file JSON để người dùng đưa vào <code>manage_data(resource='bulk')</code>. Vì vậy <code>demo</code> thuộc nhóm <strong>P2</strong> (chỉ cần progress khi bảng có nhiều lookup targets), không phải P0/P1.</li>
+      </ol>
+    </section>
+
+    <!-- SECTION 2 -->
+    <section id="clients">
+      <h2>2. Kết quả kiểm chứng thực tế trên 3 MCP Clients</h2>
+      <p>Trước khi thay đổi <code>DynamicsCrm.DevKit.Cli</code>, nhóm đã dựng một MCP server thử nghiệm độc lập (<code>TempMcpProgressTest.exe</code>, dùng đúng gói <code>ModelContextProtocol 2.4.0</code> trên .NET 10.0) với tool <code>test_mcp_progress</code> gửi <code>notifications/progress</code> chứa <code>Progress</code>, <code>Total</code>, <code>Message</code> để kiểm chứng trên 3 client thực tế:</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>MCP Client</th>
+              <th>Gửi <code>_meta.progressToken</code></th>
+              <th>Server gửi <code>notifications/progress</code></th>
+              <th>UI Render Progress</th>
+              <th>Trạng thái</th>
+              <th>Bằng chứng &amp; Lưu ý thực nghiệm</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Antigravity</strong></td>
+              <td><span class="badge good">True</span><br><code>&lt;uuid&gt;:&lt;seq&gt;</code></td>
+              <td>Đủ <code>5/5</code> &amp; <code>15/15</code></td>
+              <td><span class="badge good">Có</span><br>Thanh progress bar xanh + <code>%</code> + <code>Message</code></td>
+              <td><span class="badge good">Supported</span></td>
+              <td>Xác nhận render mượt và chính xác ở cả lần gọi 1 (<code>5 steps</code>, ~26s: <code>[Test MCP Progress] Step 2/5 (40%)</code>) và lần gọi 2 (<code>15 steps</code>, ~76s: <code>Step 1/15 (6%)</code>). <strong>Lưu ý thực nghiệm:</strong> Khi mỗi step chỉ 1s (tổng ~5s), UI có thể không kịp hiển thị rõ trước khi tool hoàn tất; với tác vụ thực tế &ge; 5s trở lên và có <code>Total</code> rõ ràng, thanh progress hiển thị rất tốt.</td>
+            </tr>
+            <tr>
+              <td><strong>Claude Code</strong></td>
+              <td><span class="badge good">True</span></td>
+              <td>Đủ <code>5/5</code> &amp; <code>10/10</code></td>
+              <td><span class="badge good">Có</span><br>Hiển thị trực tiếp <code>Message</code> từng bước</td>
+              <td><span class="badge good">Supported</span></td>
+              <td>Render ổn định <code>[Test MCP Progress] Step X/Y (%)</code> ở mọi lần gọi liên tiếp (cả 5 steps và 10 steps ở tốc độ 1s/step).</td>
+            </tr>
+            <tr>
+              <td><strong>Codex App</strong></td>
+              <td><span class="badge good">True</span><br><code>token=1</code></td>
+              <td>Đủ <code>15/15</code></td>
+              <td><span class="badge bad">Không</span><br>Chỉ hiện <code>Tool returned no content</code> lúc chạy</td>
+              <td><span class="badge mid">Chưa hỗ trợ UI</span></td>
+              <td>Xác nhận trên máy ảo với bản <code>15 steps</code> (~76s): kết quả trả về <code>Client supplied progressToken: True (token=1), notifications/progress sent: 15/15</code>, nhưng UI Codex App hoàn toàn không hiển thị thanh progress hay message trung gian.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>Kết luận tương thích Client:</strong>
+        <ul>
+          <li><strong>Antigravity</strong> và <strong>Claude Code</strong> đã chính thức hỗ trợ đầy đủ <code>notifications/progress</code> từ tầng protocol đến giao diện người dùng.</li>
+          <li><strong>Codex App</strong> hiện <strong>chưa hỗ trợ render progress trên UI</strong> (dù có gửi <code>progressToken</code> và chấp nhận notification mà không lỗi). Vì vậy tiến độ gửi qua <code>notifications/progress</code> chỉ mang tính thông báo trải nghiệm (UX); mọi số liệu kết quả, cảnh báo, hoặc <code>AsyncOperationId</code> quan trọng vẫn <strong>bắt buộc</strong> phải trả đầy đủ trong <code>CallToolResult</code> như hiện tại.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SECTION 3 -->
+    <section id="audit">
+      <h2>3. Kiểm toán toàn bộ 14 Exposed MCP Tools</h2>
+      <p>Bảng dưới đây kiểm toán 100% các tool được đánh dấu <code>[McpServerToolType]</code> trong <code>DynamicsCrm.DevKit.Cli/Mcp/Tools/</code>, đối chiếu trực tiếp với source code của từng router và toàn bộ backing classes phía sau.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>MCP Tool</th>
+              <th>Resources / Modes</th>
+              <th>Điểm chạy lâu đã xác minh trong Source Code</th>
+              <th>Thời gian ước tính</th>
+              <th>Ưu tiên &amp; Phase</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><code>manage_admin</code></td>
+              <td><code>solution</code>, <code>publish</code>, <code>audit</code>, <code>search_index</code>, <code>role</code>, <code>field_security</code>, <code>env_var</code>, <code>org_setting</code>, <code>publisher</code>, <code>connection_ref</code></td>
+              <td>
+                &bull; <code>solution import</code> (<code>SolutionImportOperations.cs:134-142</code>): sync <code>ImportSolutionRequest</code> chặn lâu sau Elicitation.<br>
+                &bull; <code>solution export</code> (<code>SolutionManagement.cs:390</code>): sync <code>ExportSolutionRequest</code>.<br>
+                &bull; <code>solution clone_patch / clone_solution</code> (<code>SolutionManagement.cs:490,511</code>): sync clone sau Elicitation.<br>
+                &bull; <code>publish</code> (<code>PublishCustomizationsTool.cs:223</code>): <code>PublishHelper.PublishTargeted(..., waitSeconds: 20)</code> (chặn 20s+); <code>PublishAllAsync</code> trả jobId ngay.<br>
+                &bull; <code>audit set_column / set_table</code> (<code>AuditConfigurationOperations.cs:277,362-374</code>): vòng lặp <code>UpdateAttributeRequest</code> theo từng cột + <code>PublishHelper.PublishEntities</code>.<br>
+                &bull; <code>search_index set_table / set_find_columns</code> (<code>SearchIndexOperations.cs:254,379</code>): gọi trực tiếp <code>PublishXmlRequest</code>.<br>
+                &bull; <code>role effective_privileges / compare / copy / restore</code>: phân trang privilege &amp; <code>ReplacePrivilegesRoleRequest</code>.
+              </td>
+              <td>5s – 180s+</td>
+              <td><span class="badge good">ALL DONE</span><br>Hoàn tất Phase 0, 1, 2 &amp; 3</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><code>manage_commanding</code></td>
+              <td><code>ribbon</code>, <code>command</code></td>
+              <td>
+                &bull; <code>ribbon update / undo</code> (<code>RibbonMutateActions.cs:25-284</code>): chuỗi 6 bước nặng — validate &rarr; <code>RibbonSolutionFetcher.FetchExistingRibbonDiffXml</code> (reset + sync <code>ExportSolutionRequest</code> <code>devkit_ribbon</code>) &rarr; apply ops &amp; XSD &rarr; backup &rarr; <code>SolutionImportHelper.Import</code> (sync <code>ImportSolutionRequest</code>) &rarr; <code>PublishHelper.PublishAllAsync</code>.<br>
+                &bull; <code>ribbon detail / buttons</code> (<code>RibbonReadActions.cs:41</code>): sync <code>ExportSolutionRequest</code>.<br>
+                &bull; <code>command</code> mutations (<code>CommandHelpers.cs:393,407-417</code>, <code>CommandDelete.cs</code>): export <code>devkit_ribbon</code>, paging xóa, và <code>PublishHelper.PublishEntity / PublishAppModule / PublishRibbon</code>.
+              </td>
+              <td>15s – 90s+</td>
+              <td><span class="badge good">Phase 0 &amp; 1 Done</span><br>Hoàn tất cả <code>ribbon</code> &amp; <code>command</code></td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td><code>manage_schema</code></td>
+              <td><code>table</code>, <code>column</code>, <code>relationship</code>, <code>key</code>, <code>choice</code></td>
+              <td>
+                &bull; <code>table</code> (<code>ManageTableTool.cs:470,497,744</code>): <code>WaitAfterTableCreation</code> (8s) + <code>PublishHelper.PublishEntity</code> (5s); <code>TableCapabilitiesOperation.cs:192</code> gọi <code>PublishEntity</code>.<br>
+                &bull; <code>column</code> (<code>ManageColumnTool.cs:708-2038</code>): 14+ vị trí gọi <code>MetadataRetryHelper.RetryOnLockContention</code> (backoff 10–40s, max 100s) + <code>WaitAfterColumnCreation</code> (5s) / <code>WaitForPropagation</code> (20s) + <code>PublishEntity</code>.<br>
+                &bull; <code>relationship</code> (<code>ManageRelationshipTool.cs:233,252</code>): <code>MetadataRetryHelper</code> + <code>PublishEntity(..., waitSeconds: 20)</code>.<br>
+                &bull; <code>choice</code> (<code>ManageChoiceTool.cs:395,405,589</code>): <code>MetadataRetryHelper</code> + <code>WaitAfterMutation</code> (15s) + <code>PublishOptionSet</code> (3s).
+              </td>
+              <td>5s – 120s</td>
+              <td><span class="badge good">Phase 0 Done</span><br>Auto qua 3 core helpers</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td><code>manage_data</code></td>
+              <td><code>record</code>, <code>bulk</code>, <code>file</code>, <code>deleted</code>, <code>demo</code></td>
+              <td>
+                &bull; <code>bulk upsert</code> (<code>UpsertRecordsTool.cs:377-415,610-664</code>): tối đa 1.000 dòng, chia chunk <code>ExecuteMultiple</code> chạy song song (<code>Parallel.ForEachAsync</code> trên cloned <code>ServiceClient</code>) + lượt 2 <code>ExecuteBatchesAsync(stateTargets)</code> cho non-active state.<br>
+                &bull; <code>bulk delete</code> (<code>BulkRecordDelete.cs:203-208</code>): tối đa 100 GUID, chia batch <code>ExecuteTransactionRequest</code> chạy song song sau Elicitation.<br>
+                &bull; <code>file upload / download</code> (<code>FileColumnTransferHelper.cs:47-65,100-112</code>): vòng lặp tuần tự từng block <strong>4 MB</strong> (<code>UploadBlockRequest</code> / <code>DownloadBlockRequest</code>).<br>
+                &bull; <code>deleted restore</code> (<code>ManageDeletedRecordsTool.cs:373-405</code>): vòng lặp tuần tự <code>Restore</code> theo từng GUID.<br>
+                &bull; <code>demo generate</code> (<code>GenerateDemoDataTool.cs:170-188</code>): pre-fetch lookup pools theo từng lookup target + sinh JSON local (không insert Dataverse).<br>
+                &bull; <code>record</code> CRUD / <code>bulk delete_job</code> / <code>delete_job_status</code>: 1–2 calls nhanh.
+              </td>
+              <td>3s – 120s+</td>
+              <td><span class="badge good">ALL DONE</span><br>Hoàn tất Phase 1, 2 &amp; 3</td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td><code>manage_ui</code></td>
+              <td><code>form</code>, <code>dashboard</code>, <code>theme</code>, <code>view</code>, <code>chart</code>, <code>app</code>, <code>offline_profile</code></td>
+              <td>
+                &bull; Hầu hết mutation của <code>form</code> (9 chỗ), <code>view</code> (10 chỗ), <code>chart</code> (6 chỗ), <code>app</code> (<code>PublishTargeted</code>, <code>PublishAppModule</code>) đều đi qua <code>PublishHelper</code> (chặn 5s sau publish).<br>
+                &bull; <code>dashboard</code> (<code>ManageDashboardTool.cs:499</code>), <code>theme</code> (<code>ManageThemeTool.cs:479</code>), <code>offline_profile</code> (<code>MobileOfflineProfileOperations.cs:245</code>): một số nhánh gọi trực tiếp <code>PublishXmlRequest</code>.<br>
+                &bull; <code>app</code> <code>get_roles</code> / <code>get_settings</code> có vòng lặp paging nhỏ.
+              </td>
+              <td>3s – 20s</td>
+              <td><span class="badge good">ALL DONE</span><br>Hoàn tất Phase 0 &amp; 3 (direct publish)</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td><code>inspect_metadata</code></td>
+              <td><code>tables</code>, <code>solution_components</code>, <code>component_layers</code>, <code>custom_controls</code>, <code>dependencies</code>, <code>pages</code>, <code>impact</code>, <code>env_diff</code></td>
+              <td>
+                &bull; <code>env_diff</code> (<code>CrossEnvDiffTool.cs:61-62,117-137</code>): resolve 2 org + đọc phân trang 2 bên + lặp tuần tự tối đa <strong>100 components</strong> gọi <code>SolutionLayerInspector.ReadLayers</code>.<br>
+                &bull; <code>impact</code> (<code>ImpactAnalysisTool.cs:41-104</code>): 8 bước quét tuần tự (<code>RetrieveEntity(All)</code>, Forms, Views, Charts, Formulas, Plugins, Automations, Schema, <code>RetrieveDependenciesForDelete</code>).<br>
+                &bull; <code>solution_components</code> (<code>GetSolutionComponentsTool.cs:768-833</code>): khi <code>include_active_layers=true</code>, gửi từng batch <strong>200</strong> <code>RetrieveMultipleRequest</code> qua <code>ExecuteMultiple</code>.<br>
+                &bull; Các resource còn lại (<code>tables</code>, <code>component_layers</code>, <code>custom_controls</code>, <code>dependencies</code>, <code>pages</code>): 1–2 calls nhanh.
+              </td>
+              <td>5s – 60s+</td>
+              <td><span class="badge good">Phase 2 Done</span><br>Hoàn tất <code>env_diff</code>, <code>impact</code>, <code>solution_components</code></td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td><code>inspect_diagnostics</code></td>
+              <td><code>audit</code>, <code>plugin_traces</code>, <code>system_jobs</code>, <code>record_access</code>, <code>poa_report</code>, <code>health_check</code></td>
+              <td>
+                &bull; <code>health_check</code> (<code>HealthCheckInspector.cs:70-94,158-180</code>): chạy 5 checks tuần tự, riêng <code>CheckActiveLayers</code> lặp tới <strong>100 components</strong> gọi <code>ReadLayers</code>.<br>
+                &bull; <code>poa_report</code> (<code>ActivityPoaReport.cs:40-63,118-130</code>): <code>RetrieveAllEntities</code> + 2 lượt đếm; nếu vượt ngưỡng aggregate (<code>0x8004E023</code>) sẽ fallback sang vòng lặp paging 5.000 dòng/trang không giới hạn.<br>
+                &bull; <code>audit</code>, <code>plugin_traces</code>, <code>system_jobs</code>, <code>record_access</code>: 1–2 queries có giới hạn.
+              </td>
+              <td>5s – 60s+</td>
+              <td><span class="badge good">ALL DONE</span><br>Hoàn tất Phase 2 &amp; 3 (<code>poa_report</code>)</td>
+            </tr>
+            <tr>
+              <td>8</td>
+              <td><code>query_data</code></td>
+              <td><code>fetchxml</code>, <code>sql</code>, <code>search</code>, <code>search_status</code></td>
+              <td>
+                &bull; <code>sql</code> khi <code>get_all=true</code> (<code>ExecuteSqlTool.cs:189-256</code>): auto-page qua <code>@odata.nextLink</code> tối đa <strong>50.000 dòng</strong> (10+ trang HTTP) + ghi file export.<br>
+                &bull; <code>fetchxml</code> khi <code>get_all=true</code> (<code>ExecuteFetchXmlTool.cs:177-201</code>): auto-page qua <code>paging-cookie</code> tối đa 5.000 dòng + ghi file export.<br>
+                &bull; Single-page / <code>search</code> / <code>search_status</code>: 1 call nhanh.
+              </td>
+              <td>3s – 45s+ (khi <code>get_all=true</code>)</td>
+              <td><span class="badge good">Phase 3 Done</span><br>Indeterminate paging (<code>sql</code>, <code>fetchxml</code>)</td>
+            </tr>
+            <tr>
+              <td>9</td>
+              <td><code>manage_assets</code></td>
+              <td><code>webresource</code>, <code>report</code></td>
+              <td>
+                &bull; <code>webresource</code> create/update (<code>ManageWebResourceTool.cs:438,547</code>): gọi <code>PublishHelper.PublishWebResource</code> (wait 3s).<br>
+                &bull; <code>report</code> upload/download RDL: 1–2 calls trung bình.
+              </td>
+              <td>2s – 10s</td>
+              <td><span class="badge good">Phase 0 Done</span><br>Auto qua <code>PublishHelper</code></td>
+            </tr>
+            <tr>
+              <td>10</td>
+              <td><code>inspect_automation</code></td>
+              <td><code>plugins</code>, <code>workflows</code>, <code>flows</code>, <code>bpfs</code>, <code>business_rules</code>, <code>slas</code>, <code>duplicate_rules</code>, <code>messages</code></td>
+              <td>
+                &bull; <code>plugins</code> khi <code>options.download=true</code> (<code>PluginAssemblyDownloadHelper.cs:52-55</code>): tải <code>.nupkg</code> qua <code>FileColumnTransferHelper.Download</code> (4 MB/block).<br>
+                &bull; Các resource còn lại: 1–2 queries nhanh.
+              </td>
+              <td>1s – 20s (download)</td>
+              <td><span class="badge good">Phase 1 Done</span><br>Auto qua <code>FileColumnTransferHelper</code></td>
+            </tr>
+            <tr>
+              <td>11</td>
+              <td><code>manage_logic</code></td>
+              <td><code>custom_api</code>, <code>function</code>, <code>flow</code>/<code>workflow</code>/<code>business_rule</code>/<code>bpf</code></td>
+              <td>1–3 SDK calls đơn lẻ (activate/deactivate, CRUD custom API, invoke function). Không có bulk loop hay publish wait dài.</td>
+              <td>&lt; 2s</td>
+              <td><span class="badge skip">Bỏ qua</span></td>
+            </tr>
+            <tr>
+              <td>12</td>
+              <td><code>execute_webapi</code></td>
+              <td>Raw HTTP GET/POST/PUT/PATCH/DELETE</td>
+              <td>Đơn request HTTP (<code>$batch</code> và solution import đã bị chặn). Không có progress trung gian.</td>
+              <td>&lt; 3s</td>
+              <td><span class="badge skip">Bỏ qua</span></td>
+            </tr>
+            <tr>
+              <td>13</td>
+              <td><code>get_context</code></td>
+              <td><code>whoami</code>, <code>connections</code>, <code>parse_url</code></td>
+              <td><code>connections</code> chạy offline; <code>whoami</code> và <code>parse_url</code> là 1–2 calls nhẹ.</td>
+              <td>&lt; 1s</td>
+              <td><span class="badge skip">Bỏ qua</span></td>
+            </tr>
+            <tr>
+              <td>14</td>
+              <td><code>read_instruction</code></td>
+              <td><code>docs://</code> &amp; <code>schema://</code></td>
+              <td>Đọc embedded resource trong bộ nhớ local.</td>
+              <td>&lt; 5ms</td>
+              <td><span class="badge skip">Bỏ qua</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECTION 4 -->
+    <section id="patterns">
+      <h2>4. Phân loại 5 Mẫu hình Tác vụ Chạy lâu &amp; Chiến lược Progress tương ứng</h2>
+      <p>Để UI Antigravity và Claude Code hiển thị tự nhiên, chính xác và không bị giật/trống thanh tiến độ, mỗi tác vụ chạy lâu được ánh xạ vào đúng 1 trong 5 mẫu hình sau:</p>
+
+      <div class="grid-2">
+        <div class="mini-card">
+          <h4>Mẫu A — Metadata Wait &amp; Retry Backoff (Countdown)</h4>
+          <p><strong>Ví dụ:</strong> <code>MetadataOperationWaitHelper</code> (3–20s), <code>MetadataRetryHelper</code> (10s/20s/30s/40s).</p>
+          <p><strong>Chiến lược:</strong> Chia <code>Thread.Sleep(scaled)</code> thành vòng lặp từng nhịp 1–2s (khi có progress token &amp; <code>WaitScalePercent &gt; 0</code>), phát thông điệp đếm giây: <code>"Waiting for metadata propagation (5/20s)..."</code> hoặc <code>"Lock contention on '...' — retrying attempt 2/5 in 10s..."</code>.</p>
+        </div>
+        <div class="mini-card">
+          <h4>Mẫu B — Single Blocking SDK Call (Pre-stage + Heartbeat)</h4>
+          <p><strong>Ví dụ:</strong> <code>ImportSolutionRequest</code>, <code>ExportSolutionRequest</code>, <code>PublishXmlRequest</code>, <code>CloneAsSolutionRequest</code>.</p>
+          <p><strong>Chiến lược:</strong> Phát progress ngay trước lời gọi <code>Execute(...)</code> và bật <strong>Scoped Heartbeat</strong> (mỗi 5s cập nhật <code>Message</code> với thời gian trôi qua <code>elapsed 15s</code>, giữ nguyên <code>Progress/Total</code> để không giả mạo phần trăm). Hủy heartbeat trong khối <code>using</code> ngay khi lệnh kết thúc.</p>
+        </div>
+        <div class="mini-card">
+          <h4>Mẫu C — Batch / Parallel Loops (Determinate <code>Total</code>)</h4>
+          <p><strong>Ví dụ:</strong> <code>UpsertRecordsTool</code> (chunks + stateUpdate pass), <code>BulkRecordDelete</code>, <code>FileColumnTransferHelper</code> (4 MB blocks), <code>CrossEnvDiffTool</code> &amp; <code>HealthCheckInspector</code> (100 components), <code>GetSolutionComponentsTool</code> (200-req batches), <code>ManageDeletedRecordsTool</code> restore.</p>
+          <p><strong>Chiến lược:</strong> Gửi rõ cả <code>Progress</code> và <code>Total</code> (Antigravity vẽ thanh % chính xác). Với <code>Parallel.ForEachAsync</code>, dùng <code>Interlocked.Increment</code> + throttle theo thời gian (mặc định &ge; 500ms, luôn gửi bước đầu và bước cuối).</p>
+        </div>
+        <div class="mini-card">
+          <h4>Mẫu D — Multi-Step Pipelines (Weighted / Step-based)</h4>
+          <p><strong>Ví dụ:</strong> <code>ManageRibbonTool</code> update/undo (6 bước: validate &rarr; export &rarr; apply/XSD &rarr; backup &rarr; import &rarr; publish), <code>ImpactAnalysisTool</code> (8 nhóm quét), <code>HealthCheckInspector</code> (5 checks).</p>
+          <p><strong>Chiến lược:</strong> Dùng <code>McpProgressScope</code> chia tổng tiến độ <code>0..100</code> hoặc <code>1..N</code> theo trọng số từng bước để progress <strong>tăng đơn điệu</strong>, không bị tụt ngược khi bước con bên trong hoàn thành.</p>
+        </div>
+      </div>
+      <div class="mini-card">
+        <h4>Mẫu E — Unbounded Auto-Paging Loops (Indeterminate <code>Total = null</code>)</h4>
+        <p><strong>Ví dụ:</strong> <code>ExecuteSqlTool</code> (<code>get_all=true</code> tới 50.000 dòng), <code>ExecuteFetchXmlTool</code> (<code>get_all=true</code>), <code>ActivityPoaReport</code> (fallback paging khi gặp <code>0x8004E023</code>).</p>
+        <p><strong>Chiến lược:</strong> Không bịa <code>Total</code> (để <code>Total = null</code> theo chuẩn MCP spec); tăng <code>Progress</code> theo số trang đã tải (1, 2, 3...) và ghi rõ số dòng tích lũy trong <code>Message</code>: <code>"Fetching SQL page 4 (20,000 rows loaded)..."</code>.</p>
+      </div>
+    </section>
+
+    <!-- SECTION 5 -->
+    <section id="architecture">
+      <h2>5. Kiến trúc kỹ thuật đề xuất (<code>McpProgressContext</code> &amp; <code>McpProgressReporter</code>)</h2>
+
+      <h3>5.1. Tại sao dùng <code>AsyncLocal&lt;McpProgressReporter?&gt;</code> tại <code>AddCallToolFilter</code>?</h3>
+      <p>Đã triển khai trong <code>McpServerHost.cs</code> (dòng 107–116):</p>
+      <pre>.WithRequestFilters(filters =&gt;
+{
+    filters.AddCallToolFilter(next =&gt; async (context, cancellationToken) =&gt;
+    {
+        Tools.Helper.McpToolResults.ClientName = context.Server?.ClientInfo?.Name;
+        using var progressScope = Tools.Helper.McpProgressContext.Begin(
+            context.Server, context.Params?.ProgressToken, cancellationToken);
+        return await next(context, cancellationToken).ConfigureAwait(false);
+    });
+});</pre>
+      <ul>
+        <li><strong>Không phá vỡ signature hay JSON schema:</strong> 14 outer routers và 40+ backing tool/helper classes không cần thêm tham số <code>RequestContext&lt;CallToolRequestParams&gt;</code>; <code>McpInputSchemaEnricher</code> và toàn bộ unit tests gọi trực tiếp worker methods tiếp tục biên dịch nguyên vẹn.</li>
+        <li><strong>An toàn với MethodLevel-parallel MSTest và concurrent tool calls:</strong> Khác với biến <code>static</code> (như <code>ClientName</code>), <code>AsyncLocal&lt;T&gt;</code> cô lập hoàn toàn theo từng async flow — các test chạy song song trong <code>DynamicsCrm.DevKit.Cli.UnitTests</code> không bao giờ ghi đè nhau.</li>
+        <li><strong>Tự động truyền vào <code>Parallel.ForEachAsync</code>:</strong> <code>ExecutionContext</code> (chứa <code>AsyncLocal</code>) tự động chảy vào mọi worker task trong <code>UpsertRecordsTool</code> và <code>BulkRecordDelete</code>.</li>
+        <li><strong>Zero-cost khi không có token:</strong> Nếu <code>ProgressToken == null</code> (ví dụ gọi trong unit test hoặc client không hỗ trợ), <code>McpProgressContext.Current</code> trả về <code>McpProgressReporter.None</code> (singleton no-op, không cấp phát bộ nhớ, không khóa lock, không gửi mạng).</li>
+      </ul>
+
+      <h3>5.2. Thiết kế API của <code>McpProgressReporter</code></h3>
+      <p>Đặt tại <code>DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/McpProgressReporter.cs</code> và <code>McpProgressContext.cs</code> (không gắn <code>[McpServerToolType]</code> theo đúng quy ước <code>AGENTS.md</code>):</p>
+      <pre>internal sealed class McpProgressReporter
+{
+    internal static readonly McpProgressReporter None = new();
+
+    internal bool IsEnabled { get; }
+
+    // Async reporting (dùng trong các method async như UpsertRecordsTool, BulkRecordDelete, ExecuteSqlTool)
+    internal Task ReportAsync(double progress, double? total, string message,
+        bool force = false, CancellationToken cancellationToken = default);
+
+    // Sync reporting (dùng an toàn trong các helper sync như PublishHelper, MetadataOperationWaitHelper,
+    // FileColumnTransferHelper, ImpactAnalysisTool, HealthCheckInspector)
+    internal void Report(double progress, double? total, string message, bool force = false);
+
+    // Heartbeat cho 1 lệnh SDK sync chặn lâu (ImportSolution, ExportSolution, PublishXml)
+    // Tự hủy timer khi Dispose() — giữ nguyên progress/total, chỉ cập nhật elapsed seconds trong message
+    internal IDisposable StartHeartbeat(string baseMessage, double progress, double? total = null,
+        int intervalSeconds = 5);
+
+    // Sub-scope ánh xạ [0..1] của 1 bước con vào khoảng [startPercent..endPercent] của tổng 100
+    internal McpProgressSubScope CreateSubScope(double start, double end, double overallTotal = 100);
+}</pre>
+
+      <h3>5.3. Cơ chế nội bộ bắt buộc bên trong <code>McpProgressReporter</code></h3>
+      <ul>
+        <li><strong>Thread-safety &amp; Serialization:</strong> Dùng <code>SemaphoreSlim(1, 1)</code> (hoặc channel/lock không giữ khi await) để đảm bảo các JSON-RPC notification đi ra stdio transport đúng thứ tự và không ghi chồng lấn từ nhiều thread trong <code>Parallel.ForEachAsync</code>.</li>
+        <li><strong>Monotonic Guard:</strong> Lưu <code>_lastReportedProgress</code> (khi cùng chế độ có <code>Total</code>); nếu hai worker song song hoàn thành ngược thứ tự (chunk 5 xong trước chunk 4), reporter không bao giờ gửi giá trị <code>Progress</code> lùi lại.</li>
+        <li><strong>Throttling thông minh:</strong> Lưu timestamp lần gửi gần nhất (<code>TimeProvider</code> hoặc <code>Stopwatch</code>). Các cập nhật bình thường trong vòng lặp dày đặc bị giới hạn tần suất (mặc định <code>MinIntervalMs = 500</code>); luôn <strong>bỏ qua throttle</strong> khi: (a) là notification đầu tiên, (b) <code>force == true</code> (chuyển phase), hoặc (c) <code>total.HasValue &amp;&amp; progress &gt;= total.Value</code> (hoàn tất).</li>
+        <li><strong>Error Isolation (Best-Effort):</strong> Mọi lỗi transport khi gọi <code>server.SendNotificationAsync(...)</code> được <code>catch (Exception ex) when (ex is not OperationCanceledException)</code> và bỏ qua an toàn — lỗi gửi progress <strong>tuyệt đối không được</strong> làm fail một lệnh Dataverse đang chạy hoặc đã commit.</li>
+        <li><strong>Sync-over-Async an toàn:</strong> Trong <code>Report(...)</code> (gọi từ các helper sync), bọc <code>SendNotificationAsync(...).AsTask()</code> với <code>ConfigureAwait(false)</code> và timeout bảo vệ ngắn (ví dụ 2 giây) để một client treo đọc stdio không bao giờ làm deadlock tiến trình chính.</li>
+        <li><strong>Test Seam sạch:</strong> Constructor internal nhận <code>Func&lt;ProgressNotificationParams, CancellationToken, Task&gt; sender</code>, <code>ProgressToken token</code>, và <code>Func&lt;long&gt;? clockMs</code> để unit test xác minh đầy đủ mọi hành vi mà không cần live <code>McpServer</code>.</li>
+      </ul>
+    </section>
+
+    <!-- SECTION 6 -->
+    <section id="guardrails">
+      <h2>6. Ràng buộc an toàn &amp; Edge Cases bắt buộc tuân thủ</h2>
+      <div class="callout danger">
+        <strong>6 Quy tắc bất di bất dịch khi triển khai vào <code>DynamicsCrm.DevKit.Cli/Mcp/</code>:</strong>
+        <ol style="margin-top:6px;margin-bottom:0">
+          <li><strong>Không báo progress trước MCP Elicitation:</strong> Ở <code>SolutionImportOperations</code>, <code>SolutionManagement.HandleCloneAsync</code>, <code>BulkRecordDelete</code>, <code>AuditConfigurationOperations</code>, <code>SearchIndexOperations</code>, <code>ActiveLayerRemoval</code>, <code>TableCapabilitiesOperation</code> — chỉ bắt đầu report progress <strong>SAU KHI</strong> <code>InteractiveConfirmation</code> trả về <code>Accepted</code>. Không làm nhiễu hộp thoại xác nhận người dùng và không báo tiến độ cho thao tác bị hủy.</li>
+          <li><strong>Không báo progress trong chế độ <code>DryRun</code>:</strong> Khi <code>_options.DryRun</code> hoặc <code>_context.MutationsBlocked</code> đang bật, tool chỉ tạo preview và return ngay — tuyệt đối không phát progress giả cho bước không chạy.</li>
+          <li><strong>Bảo toàn <code>MetadataOperationWaitHelper.WaitScalePercent</code>:</strong> Mọi unit test đặt <code>WaitScalePercent = 0</code>. Khi <code>scaled &lt;= 0</code>, <code>WaitAfterMutation</code> và <code>MetadataRetryHelper</code> phải return ngay lập tức (0ms), không sleep và không khởi tạo heartbeat timer.</li>
+          <li><strong>Không rò rỉ notification sau khi tool kết thúc:</strong> Mọi <code>StartHeartbeat(...)</code> phải nằm trong khối <code>using</code>, và <code>McpProgressContext.Begin(...)</code> phải đặt trong <code>try/finally</code> tại <code>AddCallToolFilter</code> để hủy <code>CancellationTokenSource</code> ngay lập tức khi tool trả kết quả hoặc ném ngoại lệ.</li>
+          <li><strong>Giữ nguyên 100% Contract đầu ra (<code>AGENTS.md</code>):</strong> Không thay đổi tên tool, JSON schema tham số, <code>summary</code>, structured JSON fields, thông báo lỗi, <code>AsyncOperationId</code>, hay đường dẫn file backup/export.</li>
+          <li><strong>Tôn trọng <code>CancellationToken</code>:</strong> Các vòng lặp chờ trong <code>MetadataOperationWaitHelper</code> / <code>MetadataRetryHelper</code> và vòng lặp dài (<code>CrossEnvDiffTool</code>, <code>HealthCheckInspector</code>, <code>FileColumnTransferHelper</code>) nên kiểm tra cancellation từ <code>McpProgressContext</code> khi có thể để dừng gọn nếu client hủy request.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- SECTION 7 -->
+    <section id="phases">
+      <h2>7. Lộ trình triển khai đề xuất (4 Phases)</h2>
+      <p>Chia làm 4 phase độc lập, mỗi phase đều build xanh, có unit test chứng minh, và mang lại giá trị sử dụng ngay lập tức khi release CLI.</p>
+
+      <!-- PHASE 0 -->
+      <div class="phase-card">
+        <div class="phase-head">
+          <h3>Phase 0 — Core Infrastructure &amp; Automatic Shared-Helper Coverage</h3>
+          <div><span class="badge good">COMPLETED</span> <span class="badge p0">Foundation + 30+ Call Sites</span></div>
+        </div>
+        <div class="phase-body">
+          <p><strong>Mục tiêu:</strong> Xây dựng tầng progress dùng chung có unit test đầy đủ và gắn vào 3 core helpers để tự động phủ tiến độ cho hầu hết thao tác schema, UI, web resource và publish mà chưa cần sửa từng tool.</p>
+          <ul>
+            <li><strong>Đã tạo mới:</strong>
+              <ul>
+                <li><code>DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/McpProgressReporter.cs</code> — core reporter (no-op <code>None</code>, <code>ReportAsync</code>, <code>Report</code> sync timeout 2s, throttle 500ms, monotonic guard, error isolation, <code>StartHeartbeat</code>, <code>CreateSubScope</code>).</li>
+                <li><code>DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/McpProgressContext.cs</code> — quản lý <code>AsyncLocal&lt;McpProgressReporter?&gt;</code> + <code>Begin(...)</code> scope cho host và unit tests.</li>
+              </ul>
+            </li>
+            <li><strong>Đã chỉnh sửa:</strong>
+              <ul>
+                <li><code>DynamicsCrm.DevKit.Cli/Mcp/McpServerHost.cs</code> — bọc <code>McpProgressContext.Begin(...)</code> trong <code>AddCallToolFilter</code>.</li>
+                <li><code>DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/MetadataOperationWaitHelper.cs</code> — tách <code>Thread.Sleep(scaled)</code> thành vòng lặp từng nhịp 2s báo progress đếm giây khi <code>McpProgressContext.Current.IsEnabled</code> (giữ nguyên trả về ngay khi <code>WaitScalePercent == 0</code>).</li>
+                <li><code>DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/MetadataRetryHelper.cs</code> — báo rõ attempt <code>2/5..5/5</code> và thời gian chờ backoff <code>10s/20s/30s/40s</code> khi gặp lock contention.</li>
+                <li><code>DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/PublishHelper.cs</code> — gộp 9 nhánh <code>PublishXmlRequest</code>/<code>PublishAllXmlRequest</code> qua <code>ExecutePublishAndWait</code> (kiểm tra <code>AssertMutationAllowed</code> trước khi phát progress, heartbeat trong lúc publish, nối sub-scope <code>50..95%</code> vào bước chờ propagation và chốt <code>100%</code>).</li>
+              </ul>
+            </li>
+            <li><strong>Unit Tests mới:</strong> <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Helper/McpProgressReporterTests.cs</code> (13 tests: <code>McpProgressReporterTests</code> song song + <code>McpProgressSharedHelpersTests</code> <code>[DoNotParallelize]</code>).</li>
+          </ul>
+          <div class="callout" style="margin-bottom:0">
+            <strong>Bằng chứng kiểm chứng Phase 0 (2026-12-04):</strong>
+            Build Debug CLI <code>0 Warning(s), 0 Error(s)</code> &bull; Phase 0 tests <strong>13/13 passed</strong> (6.0s) &bull; Regression tests (<code>Cli.Mcp.Helper</code>, <code>Publish</code>, <code>McpServerHost</code>) <strong>276/276 passed</strong> (11s) &bull; CLI Release &amp; Install <code>4.44.44.44 Build: 04.12.2026 13:48:54</code> (SHA-256 package &amp; installed assembly khớp manifest, <code>Const.cs</code> &amp; <code>README.md</code> đã khôi phục).
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 1 -->
+      <div class="phase-card">
+        <div class="phase-head">
+          <h3>Phase 1 — P0 Heavy Blocking Pipelines (Solution, Ribbon, Publish &amp; Chunked Files)</h3>
+          <div><span class="badge good">COMPLETED</span> <span class="badge p0">P0</span> <span class="badge p1">Tác vụ 15s – 180s+</span></div>
+        </div>
+        <div class="phase-body">
+          <p><strong>Mục tiêu:</strong> Xử lý các tác vụ đơn lẻ và chuỗi bước chặn lâu nhất trong toàn bộ MCP server — nơi người dùng hay nghĩ tool bị "treo".</p>
+          <ul>
+            <li><strong>Đã chỉnh sửa:</strong>
+              <ul>
+                <li><code>Tools/Admin/SolutionImportOperations.cs</code> (<code>HandleImportAsync</code>): sau khi qua DryRun &amp; Elicitation, báo bước <code>1/3 &rarr; heartbeat (2/3) &rarr; 3/3</code> cho sync <code>ImportSolutionRequest</code> và <code>1/2 &rarr; 2/2</code> cho <code>ImportSolutionAsync</code>.</li>
+                <li><code>Tools/Admin/SolutionManagement.cs</code>: <code>HandleExportAsync</code> báo <code>1/3</code> (export + heartbeat) &rarr; <code>2/3</code> (ghi file zip) &rarr; <code>3/3</code>; <code>HandleCloneAsync</code> (<code>clone_patch</code>, <code>clone_solution</code>) báo <code>1/2</code> (+ heartbeat) &rarr; <code>2/2</code> sau Elicitation.</li>
+                <li><code>Tools/Ribbon/RibbonMutateActions.cs</code>: pipeline bước rõ ràng cho <code>UpdateRibbon</code> (5 bước), <code>UpdateRibbonFromOperations</code> (6 bước), và <code>UndoRibbon</code> (3 bước) kèm heartbeat ở bước export/import solution (tự bỏ qua khi <code>_options.DryRun</code>).</li>
+                <li><code>Tools/Ribbon/RibbonReadActions.cs</code>: <code>ListEntitiesWithRibbon</code> báo <code>1/2</code> (+ heartbeat export <code>devkit_ribbon</code>) &rarr; <code>2/2</code>; <code>ListRibbonButtons</code> báo tiến độ theo từng surface (<code>form</code>, <code>main_grid</code>, <code>sub_grid</code>).</li>
+                <li><code>Tools/PublishCustomizationsTool.cs</code>: báo <code>1/2 &rarr; 2/2</code> cho <code>PublishAllAsync</code> (còn <code>PublishTargeted</code> đã phủ <code>10% &rarr; 50..95% (20s countdown) &rarr; 100%</code> qua <code>PublishHelper</code> từ Phase 0).</li>
+                <li><code>Tools/Helper/FileColumnTransferHelper.cs</code>: báo tiến độ từng block 4 MB cho cả <code>Upload</code> (init + blocks + commit) và <code>Download</code> (init + blocks) — tự động phủ cả <code>manage_data(resource='file')</code> và <code>inspect_automation(resource='plugins', download=true)</code>.</li>
+              </ul>
+            </li>
+            <li><strong>Unit Tests mới:</strong> <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Helper/McpProgressPhase1Tests.cs</code> (5 test methods xác minh block-by-block upload/download, Solution import/export/clone, PublishAllAsync, và xác nhận đúng 0 notifications khi DryRun hoặc Elicitation bị từ chối).</li>
+          </ul>
+          <div class="callout" style="margin-bottom:0">
+            <strong>Bằng chứng kiểm chứng Phase 1 (2026-12-04):</strong>
+            Build Release CLI <code>0 Warning(s), 0 Error(s)</code> &bull; Phase 0 + Phase 1 + Regression tests (<code>McpProgress</code>, <code>Phase1PublisherSolution</code>, <code>ManageRibbon</code>, <code>ManageRecordFile</code>, <code>PublishCustomizations</code>) <strong>208/208 passed</strong> (18s) &bull; CLI Release &amp; Install <code>4.44.44.44 Build: 04.12.2026 14:12:55</code> (SHA-256 package &amp; installed assembly khớp manifest, <code>Const.cs</code> &amp; <code>README.md</code> đã khôi phục).
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 2 -->
+      <div class="phase-card">
+        <div class="phase-head">
+          <h3>Phase 2 — P1 Bulk Data Operations &amp; Heavy Metadata/Diagnostics Scans</h3>
+          <div><span class="badge good">COMPLETED</span> <span class="badge p1">P1</span> <span class="badge p1">Parallel Batches &amp; 100-item Scans</span></div>
+        </div>
+        <div class="phase-body">
+          <p><strong>Mục tiêu:</strong> Cung cấp tiến độ phần trăm chính xác (<code>Progress / Total</code>) cho các vòng lặp xử lý dữ liệu hàng loạt và các công cụ quét/so sánh nặng.</p>
+          <ul>
+            <li><strong>Đã chỉnh sửa:</strong>
+              <ul>
+                <li><code>Tools/UpsertRecordsTool.cs</code> (<code>manage_data</code> <code>bulk upsert</code>): chia sub-scope <code>0..80</code> (upsert chunks) + <code>80..100</code> (state transitions pass), dùng <code>Interlocked.Increment</code>/<code>Add</code> an toàn trong <code>Parallel.ForEachAsync</code>.</li>
+                <li><code>Tools/Data/BulkRecordDelete.cs</code> (<code>manage_data</code> <code>bulk delete</code>): báo tiến độ từng transaction batch trong <code>Parallel.ForEachAsync</code> chỉ sau khi Elicitation được chấp nhận (0 notification ở <code>preview</code> / <code>DryRun</code> / declined).</li>
+                <li><code>Tools/ManageDeletedRecordsTool.cs</code> (<code>ExecuteRestore</code>): báo tiến độ <code>Restored i/N</code> khi khôi phục nhiều bản ghi (<code>guids.Count &gt; 1</code>).</li>
+                <li><code>Tools/Admin/AuditConfigurationOperations.cs</code> (<code>HandleSetColumnAsync</code>): dùng sub-scope <code>0..50</code> (khi có publish) để báo tiến độ cập nhật từng cột trước khi <code>PublishHelper</code> tiếp nối <code>50..100</code>.</li>
+                <li><code>Tools/Metadata/CrossEnvDiffTool.cs</code> (<code>inspect_metadata</code> <code>env_diff</code>): báo tiến độ kết nối 2 môi trường &rarr; đọc dữ liệu &rarr; sub-scope <code>35..95</code> cho vòng lặp kiểm tra active layers (tối đa 100 components) &rarr; <code>100%</code>.</li>
+                <li><code>Tools/Diagnostics/HealthCheckInspector.cs</code> (<code>inspect_diagnostics</code> <code>health_check</code>): phân bổ trọng số cho các check đang bật + sub-scope chi tiết <code>i/N</code> bên trong <code>CheckActiveLayers</code>.</li>
+                <li><code>Tools/Metadata/ImpactAnalysisTool.cs</code> (<code>inspect_metadata</code> <code>impact</code>): báo tiến độ 8 bước tuần tự (Forms &rarr; Views &rarr; Charts &rarr; Formulas &rarr; Plugins &rarr; Automations &rarr; SDK Dependencies &rarr; Complete).</li>
+                <li><code>Tools/GetSolutionComponentsTool.cs</code> (<code>CheckActiveLayers</code>): báo tiến độ từng batch 200 requests của <code>ExecuteMultiple</code>.</li>
+              </ul>
+            </li>
+            <li><strong>Unit Tests mới:</strong> <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Helper/McpProgressPhase2Tests.cs</code> (5 test methods xác minh <code>BulkRecordDelete</code> preview/declined/accepted, <code>HealthCheckInspector</code>, <code>ImpactAnalysisTool</code> 8 bước, <code>CrossEnvDiffTool</code> 2 orgs + active layers, và <code>ManageDeletedRecordsTool</code> multi-restore).</li>
+          </ul>
+          <div class="callout" style="margin-bottom:0">
+            <strong>Bằng chứng kiểm chứng Phase 2 (2026-12-04):</strong>
+            Build Release CLI <code>0 Warning(s), 0 Error(s)</code> &bull; Phase 0 + 1 + 2 + Regression tests (<code>McpProgress</code>, <code>UpsertRecords</code>, <code>BulkRecordDelete</code>, <code>ManageDeletedRecords</code>, <code>GetSolutionComponents</code>, <code>HealthCheck</code>, <code>CrossEnvDiff</code>, <code>ImpactAnalysis</code>) <strong>239/239 passed</strong> (7s) &bull; CLI Release &amp; Install <code>4.44.44.44 Build: 04.12.2026 14:24:54</code> (SHA-256 package &amp; installed assembly khớp manifest, <code>Const.cs</code> &amp; <code>README.md</code> đã khôi phục).
+          </div>
+        </div>
+      </div>
+
+      <!-- PHASE 3 -->
+      <div class="phase-card">
+        <div class="phase-head">
+          <h3>Phase 3 — P2 Auto-Paging Queries, Direct-Publish Cleanup &amp; Polish</h3>
+          <div><span class="badge good">COMPLETED</span> <span class="badge p2">P2</span> <span class="badge good">Hoàn thiện 100%</span></div>
+        </div>
+        <div class="phase-body">
+          <p><strong>Mục tiêu:</strong> Bổ sung tiến độ cho các truy vấn phân trang nhiều trang (indeterminate) và chuẩn hóa 4 vị trí gọi trực tiếp <code>PublishXmlRequest</code> chưa đi qua <code>PublishHelper</code>.</p>
+          <ul>
+            <li><strong>Đã chỉnh sửa:</strong>
+              <ul>
+                <li><code>Tools/ExecuteSqlTool.cs</code> (<code>query_data mode='sql'</code>, <code>get_all=true</code>): báo <code>Fetching SQL page k (rows loaded)...</code> với <code>total = null</code> từ trang 2 trở đi.</li>
+                <li><code>Tools/ExecuteFetchXmlTool.cs</code> (<code>query_data mode='fetchxml'</code>, <code>get_all=true</code>): báo <code>Fetching FetchXML page k (rows loaded)...</code> với <code>total = null</code> + chốt tổng số trang khi hoàn tất.</li>
+                <li><code>Tools/Diagnostics/ActivityPoaReport.cs</code> (<code>inspect_diagnostics resource='poa_report'</code>): báo tiến độ từng trang fallback (<code>total = null</code>) khi vượt ngưỡng aggregate <code>0x8004E023</code>.</li>
+                <li><code>Tools/GenerateDemoDataTool.cs</code> (<code>manage_data resource='demo'</code>): báo tiến độ <code>Sampling lookup pool i/N</code> khi bảng có &ge; 2 lookup targets.</li>
+                <li>4 vị trí direct <code>PublishXmlRequest</code> (kèm heartbeat): <code>SearchIndexOperations.cs</code> (2 chỗ: <code>set_table</code> &amp; <code>set_find_columns</code>), <code>ManageDashboardTool.cs</code>, <code>ManageThemeTool.cs</code>, <code>MobileOfflineProfileOperations.cs</code>.</li>
+              </ul>
+            </li>
+            <li><strong>Unit Tests mới:</strong> <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Helper/McpProgressPhase3Tests.cs</code> (3 test methods xác minh <code>ExecuteFetchXmlTool</code> multi-page indeterminate, <code>ActivityPoaReport</code> fallback paging, và <code>MobileOfflineProfileOperations</code> publish live vs DryRun).</li>
+          </ul>
+          <div class="callout" style="margin-bottom:0">
+            <strong>Bằng chứng kiểm chứng Phase 3 (2026-12-04):</strong>
+            Build Release CLI <code>0 Warning(s), 0 Error(s)</code> &bull; Phase 0–3 + Regression tests (<code>McpProgress</code>, <code>ExecuteSql</code>, <code>ExecuteFetchXml</code>, <code>ActivityPoa</code>, <code>GenerateDemoData</code>, <code>SearchIndex</code>, <code>ManageDashboard</code>, <code>ManageTheme</code>, <code>MobileOffline</code>) <strong>253/253 passed</strong> (4s) &bull; CLI Release &amp; Install <code>4.44.44.44 Build: 04.12.2026 14:36:20</code> (SHA-256 package &amp; installed assembly khớp manifest, <code>Const.cs</code> &amp; <code>README.md</code> đã khôi phục).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 8 -->
+    <section id="verification">
+      <h2>8. Kết quả Kiểm thử &amp; Xác minh Tổng thể</h2>
+      <div class="callout">
+        <strong>Xác minh hoàn tất (2026-12-04 17:51):</strong>
+        <ul style="margin-top:6px;margin-bottom:0">
+          <li><strong>Full CLI Unit Test Suite (<code>DynamicsCrm.DevKit.Cli.UnitTests</code>, .NET 10.0 MSTest, MethodLevel-parallel):</strong> <strong>7,667 / 7,667 passed</strong> (<code>Failed: 0, Skipped: 0, Duration: 7m 11s</code>) — bao gồm 26 unit tests mới (<code>McpProgressReporterTests</code>, <code>McpProgressSharedHelpersTests</code>, <code>McpProgressPhase1Tests</code>, <code>McpProgressPhase2Tests</code>, <code>McpProgressPhase3Tests</code>).</li>
+          <li><strong>Live End-to-End Stdio JSON-RPC Automation Harness (<code>devkit mcp devkit-anti-agent-v5</code> v4.44.44.44):</strong> <strong>3 / 3 PASSED</strong> (<code>tokenOk: true</code>, <code>monotonicOk: true</code>, <code>leakedAfterResponse: 0</code>):
+            <ul>
+              <li><code>inspect_metadata(resource='impact', name='account')</code>: nhận đủ <strong>8/8</strong> <code>notifications/progress</code> (14.3s, <code>isError: false</code>).</li>
+              <li><code>inspect_diagnostics(resource='health_check')</code>: nhận đủ <strong>5</strong> updates <code>20/100 &rarr; 40/100 &rarr; 60/100 &rarr; 80/100 &rarr; 100/100</code> (2.1s, <code>isError: false</code>).</li>
+              <li><code>query_data(mode='fetchxml', get_all=false)</code>: <strong>0</strong> notification (không gây nhiễu tool nhanh, 1.2s, <code>isError: false</code>).</li>
+            </ul>
+          </li>
+          <li><strong>CLI Release &amp; Install:</strong> <code>4.44.44.44 Build: 04.12.2026 14:36:20</code> (<code>Config: Release</code>, <code>packageSha256</code> &amp; <code>installedAssemblySha256</code> khớp manifest, <code>Const.cs</code> &amp; <code>README.md</code> đã khôi phục <code>xxxx.yy.zz HH.mm.ss</code>).</li>
+        </ul>
+      </div>
+      <ul>
+        <li><strong>Unit Tests (<code>DynamicsCrm.DevKit.Cli.UnitTests</code>, .NET 10.0 MSTest):</strong>
+          <ul>
+            <li>Chạy focused tests cho từng phase: <code>dotnet test DynamicsCrm.DevKit.Cli.UnitTests --filter ...</code> và full CLI suite khi chốt phase.</li>
+            <li>Kiểm tra các bài test quan trọng:
+              <ul>
+                <li>No-op khi <code>ProgressToken == null</code> (0 calls tới sender).</li>
+                <li>Throttling + bypass khi <code>force=true</code> hoặc bước cuối <code>progress == total</code>.</li>
+                <li>Monotonicity &amp; thread-safety khi 8 tasks song song gọi <code>ReportAsync</code> đồng thời.</li>
+                <li>Transport exception bị nuốt an toàn, không làm hỏng <code>CallToolResult</code>.</li>
+                <li><code>StartHeartbeat</code> dừng tuyệt đối sau <code>Dispose()</code> (không phát thêm notification nào).</li>
+                <li><code>WaitScalePercent == 0</code> vẫn chạy tức thời (không làm chậm test suite).</li>
+                <li>Elicitation declined/cancelled và <code>DryRun</code> phát đúng <strong>0</strong> progress notifications.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+        <li><strong>Build &amp; Reinstall CLI (theo <code>AGENTS.md</code>):</strong>
+          <ul>
+            <li>Sau khi chỉnh sửa <code>DynamicsCrm.DevKit.Cli/Mcp/**</code>, chạy <code>.agents/skills/devkit-skill-shared/scripts/Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release</code> để đóng gói và cài lại global tool <code>devkit</code>.</li>
+            <li>Kiểm tra <code>git status</code> đảm bảo build-date placeholder <code>xxxx.yy.zz HH.mm.ss</code> được khôi phục nguyên vẹn.</li>
+          </ul>
+        </li>
+        <li><strong>Kiểm chứng đa Client (do AI live-test / user thực hiện sau khi reinstall):</strong>
+          <ul>
+            <li><strong>Antigravity:</strong> Thử nghiệm <code>manage_admin(resource='publish', target='account')</code>, <code>manage_data(resource='bulk')</code> (100+ rows), <code>inspect_metadata(resource='impact')</code> — xác nhận thanh progress bar xanh + message hiển thị mượt và không xung đột với Elicitation modal.</li>
+            <li><strong>Claude Code:</strong> Xác nhận hiển thị từng message tiến độ liên tục.</li>
+            <li><strong>Codex App:</strong> Xác nhận non-regression — các tool vẫn chạy hoàn tất sạch sẽ, trả đủ kết quả trong <code>CallToolResult</code> (dù UI Codex App chưa render progress).</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+  </main>
+</div>
+</body>
+</html>
