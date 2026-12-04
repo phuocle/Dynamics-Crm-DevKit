@@ -557,10 +557,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     Details("not_executed"));
             }
 
-            if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
+            if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
                 return McpToolResults.Error(
                     "Deleting a solution requires an identifiable environment and interactive MCP form confirmation.",
-                    "Run from an MCP client with interactive form confirmation (Elicitation).",
+                    InteractiveConfirmation.AntiWorkaroundHint,
                     Details("confirmation_unavailable"));
 
             if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } roleError)
@@ -568,13 +568,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
                 $"Delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost})?\nThis removes the unmanaged solution wrapper; underlying components stay in the Default solution.",
-                "confirmDeleteSolution", "Confirm deletion of the unmanaged solution container", cancellationToken).ConfigureAwait(false);
+                "confirmDeleteSolution", "Confirm deletion of the unmanaged solution container", cancellationToken,
+                connection.Context.BypassElicitation).ConfigureAwait(false);
 
             if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                 return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
-                    "Run from an MCP client with interactive form confirmation (Elicitation).", Details("confirmation_unavailable"));
+                    InteractiveConfirmation.AntiWorkaroundHint, Details("confirmation_unavailable"));
             if (confirmation.Decision != ConfirmationDecision.Accepted)
-                return McpToolResults.Success("Solution deletion was not confirmed. No delete request was sent.", Details("not_confirmed"));
+                return McpToolResults.Success($"Solution deletion was not confirmed. {InteractiveConfirmation.UserCancelledNote}", Details("not_confirmed"));
 
             cancellationToken.ThrowIfCancellationRequested();
             DataverseMutationExecutor.Delete(connection.Context, connection.OrgService, "solution", solution.Id);

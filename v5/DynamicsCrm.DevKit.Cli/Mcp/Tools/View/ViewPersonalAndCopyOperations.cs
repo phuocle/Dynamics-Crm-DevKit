@@ -120,21 +120,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                         $"Would permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}'.",
                         Details("not_executed"));
 
-                if (askUser == null || string.IsNullOrWhiteSpace(envHost))
+                if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(envHost))
                     return McpToolResults.Error(
                         "Deleting a Personal View requires interactive MCP form confirmation.",
-                        "Run from an MCP client supporting Elicitation.",
+                        InteractiveConfirmation.AntiWorkaroundHint,
                         Details("confirmation_unavailable"));
 
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
                     $"Permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}' in '{connection.EnvFolderName}' ({envHost})?",
-                    "confirmDeletePersonalView", "Confirm permanent deletion of the Personal View", cancellationToken).ConfigureAwait(false);
+                    "confirmDeletePersonalView", "Confirm permanent deletion of the Personal View", cancellationToken,
+                    connection.Context.BypassElicitation).ConfigureAwait(false);
 
                 if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                     return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
-                        "Run from an MCP client supporting Elicitation.", Details("confirmation_unavailable"));
+                        InteractiveConfirmation.AntiWorkaroundHint, Details("confirmation_unavailable"));
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
-                    return McpToolResults.Success($"Deletion of Personal View '{viewName}' cancelled by user.", Details("cancelled"));
+                    return McpToolResults.Success($"Deletion of Personal View '{viewName}' cancelled by user. {InteractiveConfirmation.UserCancelledNote}", Details("cancelled"));
 
                 DataverseMutationExecutor.Delete(connection.Context, orgService, "userquery", viewId);
                 return McpToolResults.Success($"Deleted Personal View '{viewName}' ({viewId:D}) on '{entity}'.", Details("deleted"));

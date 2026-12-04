@@ -24,6 +24,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 : null;
         }
 
+        internal const string AntiWorkaroundHint =
+            "This action was NOT executed because interactive MCP Elicitation confirmation is unsupported or did not complete. " +
+            "Report this block to the user and DO NOT attempt to perform this action using another tool.";
+
+        internal const string UserCancelledNote =
+            "No changes were made. Do not retry or attempt to perform this action using another tool.";
+
         internal static object UnsupportedDiagnostic(string capability = "form_missing") => new
         {
             clientCapability = capability,
@@ -33,10 +40,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         internal static async Task<ConfirmationOutcome> RequestAsync(
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, string message, string field,
-            string title, CancellationToken cancellationToken)
+            string title, CancellationToken cancellationToken, bool bypassWhenUnsupported = false)
         {
             if (askUser == null)
+            {
+                if (bypassWhenUnsupported)
+                    return new ConfirmationOutcome(ConfirmationDecision.Accepted, new
+                    {
+                        clientCapability = "form_missing",
+                        rawOutcome = "bypassed_by_env_policy",
+                        errorCode = (int?)null
+                    });
                 return new ConfirmationOutcome(ConfirmationDecision.Unsupported, UnsupportedDiagnostic());
+            }
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(2));

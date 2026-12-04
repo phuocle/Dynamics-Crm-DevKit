@@ -392,64 +392,19 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
-    public async Task List_Dashboards_FiltersByNameAndOptionallyIncludesFormXml()
+    [DataRow("list")]
+    [DataRow("detail")]
+    [DataRow("create")]
+    [DataRow("update")]
+    [DataRow("undo")]
+    public async Task ManageForm_DashboardCalls_RejectedAndRedirectToManageUiDashboard(string action)
     {
-        var sales = SeedForm("Sales Overview", entity: "none", type: 0);
-        var service = SeedForm("Service Overview", entity: null!, type: 0, activationState: 0);
-        SeedForm("Sales Activity", entity: "none", type: 10);
-        SeedForm("Sales Account Form");
-        SeedForm("Sales Entity Dashboard", type: 0);
         var tool = NewTool();
-
-        var all = await tool.manage_form(null!, "list", form_type: 0);
-        Assert.IsFalse(all.IsError == true, Text(all));
-        var allForms = Structured(all).GetProperty("forms");
-        Assert.AreEqual(2, allForms.GetArrayLength());
-        Assert.AreEqual(sales.ToString(), allForms[0].GetProperty("formId").GetString());
-        Assert.AreEqual(service.ToString(), allForms[1].GetProperty("formId").GetString());
-        Assert.IsFalse(allForms[0].TryGetProperty("formXml", out _));
-
-        var filtered = await tool.manage_form(null!, "list", entity_name: " ", form_type: 0,
-            form_name: "Sales", include_formxml: true);
-        Assert.IsFalse(filtered.IsError == true, Text(filtered));
-        var data = Structured(filtered);
-        Assert.AreEqual("list", data.GetProperty("action").GetString());
-        Assert.AreEqual(1, data.GetProperty("totalCount").GetInt32());
-        var row = data.GetProperty("forms")[0];
-        Assert.AreEqual(sales.ToString(), row.GetProperty("formId").GetString());
-        Assert.AreEqual(0, row.GetProperty("formType").GetInt32());
-        Assert.AreEqual(ValidFormXml, row.GetProperty("formXml").GetString());
-
-        var empty = await tool.manage_form(null!, "list", form_type: 0, form_name: "No Match");
-        Assert.IsFalse(empty.IsError == true, Text(empty));
-        Assert.AreEqual(0, Structured(empty).GetProperty("totalCount").GetInt32());
-    }
-
-    [TestMethod]
-    public async Task Detail_DashboardName_ResolvesUniqueMatchOrReturnsCandidates()
-    {
-        var sales = SeedForm("Sales Overview", entity: "none", type: 0);
-        var service = SeedForm("Service Overview", entity: "none", type: 0);
-        SeedForm("Sales Account Overview");
-        var tool = NewTool();
-
-        var unique = await tool.manage_form(null!, "detail", form_type: 0, form_name: "Sales");
-        Assert.IsFalse(unique.IsError == true, Text(unique));
-        var detail = Structured(unique);
-        Assert.AreEqual("detail", detail.GetProperty("action").GetString());
-        Assert.AreEqual(sales.ToString(), detail.GetProperty("formId").GetString());
-        StringAssert.Contains(detail.GetProperty("formXml").GetString()!, "<form>");
-
-        var ambiguous = await tool.manage_form(null!, "detail", form_type: 0, form_name: "Overview");
-        Assert.IsTrue(ambiguous.IsError == true);
-        StringAssert.Contains(Text(ambiguous), "Multiple system dashboards match 'Overview'");
-        var candidates = Structured(ambiguous).GetProperty("details").GetProperty("forms");
-        CollectionAssert.AreEquivalent(new[] { sales.ToString(), service.ToString() },
-            candidates.EnumerateArray().Select(row => row.GetProperty("formId").GetString()).ToArray());
-
-        var missing = await tool.manage_form(null!, "detail", form_type: 0, form_name: "No Match");
-        Assert.IsTrue(missing.IsError == true);
-        StringAssert.Contains(Text(missing), "No system dashboard found matching name 'No Match'.");
+        var result = await tool.manage_form(null!, action, form_type: 0, form_name: "Sales Overview", formxml: ValidFormXml);
+        Assert.IsTrue(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "manage_ui(resource='dashboard')");
+        Assert.AreEqual(0, _service.Creates);
+        Assert.AreEqual(0, _service.Updates);
     }
 
     [TestMethod]
@@ -779,139 +734,6 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         Assert.IsEmpty(_service.PublishRequests);
     }
 
-    [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task CreateDashboard_ValidatesAddsToSolutionAndPublishesById(bool dryRun)
-    {
-        SeedDashboardSolution();
-        SeedForm("Sales Overview", type: 7);
-        var result = await NewTool(dryRun).manage_form(null!, "create", form_name: " Sales Overview ",
-            form_type: 0, formxml: ValidFormXml, solution_name: "Dashboard Solution");
-
-        Assert.IsFalse(result.IsError == true, Text(result));
-        var data = Structured(result);
-        Assert.AreEqual(dryRun ? "not_executed" : "created", data.GetProperty("status").GetString());
-        Assert.AreEqual(0, data.GetProperty("formType").GetInt32());
-        Assert.AreEqual("Dashboard", data.GetProperty("formTypeName").GetString());
-        Assert.AreEqual("dashboards_solution", data.GetProperty("solutionName").GetString());
-        Assert.IsTrue(data.GetProperty("validated").GetBoolean());
-        Assert.AreEqual(!dryRun, data.GetProperty("published").GetBoolean());
-        Assert.AreEqual(dryRun ? 0 : 1, _service.Creates);
-        if (dryRun)
-        {
-            Assert.IsEmpty(_service.SolutionRequests);
-            Assert.IsEmpty(_service.PublishRequests);
-            return;
-        }
-
-        var id = Guid.Parse(data.GetProperty("formId").GetString()!);
-        var dashboard = _service.Retrieve("systemform", id, new ColumnSet(true));
-        Assert.IsNull(dashboard.GetAttributeValue<string>("objecttypecode"));
-        Assert.AreEqual(0, dashboard.GetAttributeValue<OptionSetValue>("type").Value);
-        Assert.AreEqual("Sales Overview", dashboard.GetAttributeValue<string>("name"));
-        Assert.AreEqual(ValidFormXml, dashboard.GetAttributeValue<string>("formxml"));
-        Assert.IsTrue(data.GetProperty("isAddToSolution").GetBoolean());
-        var added = _service.SolutionRequests.Single();
-        Assert.AreEqual(id, added.ComponentId);
-        Assert.AreEqual(60, added.ComponentType);
-        Assert.AreEqual("dashboards_solution", added.SolutionUniqueName);
-        StringAssert.Contains(_service.PublishRequests.Single(), $"<dashboards><dashboard>{id:D}</dashboard></dashboards>");
-    }
-
-    [TestMethod]
-    [DataRow("<not-form />", "must have a <form> root element")]
-    [DataRow("<form>", "XML Parsing Error")]
-    [DataRow("<form><tabs /></form>", "incomplete content")]
-    public async Task CreateDashboard_InvalidXmlBlocksAllWrites(string xml, string expectedError)
-    {
-        var result = await NewTool().manage_form(null!, "create", form_name: "Sales Overview", formxml: xml);
-
-        Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), expectedError);
-        Assert.AreEqual("blocked_validation", Structured(result).GetProperty("details").GetProperty("status").GetString());
-        Assert.AreEqual(0, _service.Creates);
-        Assert.IsEmpty(_service.PublishRequests);
-        Assert.IsEmpty(_service.SolutionRequests);
-    }
-
-    [TestMethod]
-    [DataRow(true, false, "created_publish_failed")]
-    [DataRow(false, true, "created_solution_failed")]
-    public async Task CreateDashboard_PartialFailureReturnsIdAndRetryDetectsDuplicate(
-        bool failPublish, bool failSolution, string status)
-    {
-        SeedDashboardSolution();
-        _service.FailPublish = failPublish;
-        _service.FailSolution = failSolution;
-        var tool = NewTool();
-        var first = await tool.manage_form(null!, "create", form_name: "Sales Overview",
-            formxml: ValidFormXml, solution_name: "dashboards_solution");
-        var data = Structured(first);
-        Assert.AreEqual(status, data.GetProperty("status").GetString());
-        Assert.AreEqual(!failPublish, data.GetProperty("published").GetBoolean());
-        Assert.AreEqual(!failSolution, data.GetProperty("isAddToSolution").GetBoolean());
-        if (failSolution)
-            StringAssert.Contains(data.GetProperty("solutionWarning").GetString(), "Simulated solution failure");
-
-        var retry = await tool.manage_form(null!, "create", form_name: "Sales Overview", formxml: ValidFormXml);
-        var duplicate = Structured(retry).GetProperty("details");
-        Assert.AreEqual("already_exists", duplicate.GetProperty("status").GetString());
-        Assert.AreEqual(data.GetProperty("formId").GetString(), duplicate.GetProperty("formId").GetString());
-        Assert.AreEqual(1, _service.Creates);
-    }
-
-    [TestMethod]
-    public async Task UpdateDashboard_BackupDetailAndUndoUseDashboardScope()
-    {
-        SeedDashboardSolution();
-        var id = SeedForm("Sales Overview", entity: null!, type: 0);
-        var tool = NewTool();
-        var preview = await NewTool(dryRun: true).manage_form(null!, "update", form_id: id.ToString(),
-            formxml: RestoreFormXml);
-        Assert.AreEqual("not_executed", Structured(preview).GetProperty("status").GetString());
-        Assert.AreEqual(0, _service.Updates);
-        Assert.IsFalse(Directory.Exists(BackupDir("dashboard")));
-
-        var update = await tool.manage_form(null!, "update", form_id: id.ToString(),
-            formxml: RestoreFormXml, solution_name: "dashboards_solution");
-        Assert.IsFalse(update.IsError == true, Text(update));
-        var data = Structured(update);
-        Assert.AreEqual("updated", data.GetProperty("status").GetString());
-        Assert.IsTrue(data.GetProperty("published").GetBoolean());
-        Assert.AreEqual(id, _service.SolutionRequests.Single().ComponentId);
-        var backupPath = data.GetProperty("backupPath").GetString()!;
-        Assert.AreEqual(BackupDir("dashboard"), Path.GetDirectoryName(backupPath));
-        Assert.IsTrue(File.Exists(backupPath));
-
-        var detail = await tool.manage_form(null!, "detail", form_id: id.ToString());
-        Assert.AreEqual("Dashboard", Structured(detail).GetProperty("formTypeName").GetString());
-        StringAssert.Contains(Structured(detail).GetProperty("formXml").GetString(), "tab_restored");
-
-        var undo = await tool.manage_form(null!, "undo", form_id: id.ToString(), formxml: backupPath);
-        Assert.IsTrue(Structured(undo).GetProperty("published").GetBoolean(), Text(undo));
-        Assert.AreEqual(ValidFormXml, _service.Retrieve("systemform", id, new ColumnSet("formxml")).GetAttributeValue<string>("formxml"));
-        Assert.AreEqual(2, _service.Updates);
-        Assert.HasCount(2, _service.PublishRequests);
-        Assert.IsTrue(_service.PublishRequests.All(xml => xml.Contains($"<dashboards><dashboard>{id:D}</dashboard></dashboards>")));
-    }
-
-    [TestMethod]
-    public async Task UpdateDashboard_RejectsEntityFormsOperationsAndBadXml()
-    {
-        var formId = SeedForm("Account Main");
-        var dashboardId = SeedForm("Sales Overview", entity: null!, type: 0);
-        var tool = NewTool();
-        var wrongType = await tool.manage_form(null!, "update", form_id: formId.ToString(), formxml: ValidFormXml);
-        StringAssert.Contains(Text(wrongType), "is not a system dashboard");
-        var operations = await tool.manage_form(null!, "update", form_id: dashboardId.ToString(), operations: AddTabOps);
-        StringAssert.Contains(Text(operations), "dashboard update requires formxml");
-        var invalid = await tool.manage_form(null!, "update", form_id: dashboardId.ToString(), formxml: "<not-form />");
-        Assert.AreEqual("blocked_validation", Structured(invalid).GetProperty("details").GetProperty("status").GetString());
-        Assert.AreEqual(0, _service.Updates);
-        Assert.IsEmpty(_service.PublishRequests);
-        Assert.IsFalse(Directory.Exists(BackupDir("dashboard")));
-    }
 
     [TestMethod]
     [DataRow("create", false)]

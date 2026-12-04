@@ -117,6 +117,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var includeFormXml = include_formxml ?? (normalizedAction == "detail");
                 var dashboard = string.IsNullOrWhiteSpace(entity_name) && form_type == DashboardFormType &&
                     normalizedAction is "list" or "detail" or "create" or "update" or "undo";
+                if (dashboard)
+                    return Error(
+                        "System Dashboards moved to manage_ui(resource='dashboard').",
+                        "Use manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo') instead.");
                 EntityMetadata entity = null;
                 EntityMetadata[] entityCatalog = [];
                 if (!dashboard)

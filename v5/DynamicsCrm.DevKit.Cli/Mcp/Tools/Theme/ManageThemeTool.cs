@@ -411,10 +411,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             if (dryRun)
                 return McpToolResults.DryRun($"Would permanently delete custom theme '{themeName}' ({theme.Id:D}).", Details("not_executed"));
 
-            if (askUser == null || string.IsNullOrWhiteSpace(envHost))
+            if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(envHost))
                 return McpToolResults.Error(
                     "Deleting a theme requires interactive MCP form confirmation.",
-                    "Run from an MCP client supporting Elicitation.",
+                    InteractiveConfirmation.AntiWorkaroundHint,
                     Details("confirmation_unavailable"));
 
             if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
@@ -422,13 +422,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
 
             var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
                 $"Permanently delete custom theme '{themeName}' ({theme.Id:D}) in '{connection.EnvFolderName}' ({envHost})?",
-                "confirmDeleteTheme", "Confirm deletion of the custom theme", cancellationToken).ConfigureAwait(false);
+                "confirmDeleteTheme", "Confirm deletion of the custom theme", cancellationToken,
+                connection.Context.BypassElicitation).ConfigureAwait(false);
 
             if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                 return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
-                    "Run from an MCP client supporting Elicitation.", Details("confirmation_unavailable"));
+                    InteractiveConfirmation.AntiWorkaroundHint, Details("confirmation_unavailable"));
             if (confirmation.Decision != ConfirmationDecision.Accepted)
-                return McpToolResults.Success($"Deletion of theme '{themeName}' cancelled by user.", Details("cancelled"));
+                return McpToolResults.Success($"Deletion of theme '{themeName}' cancelled by user. {InteractiveConfirmation.UserCancelledNote}", Details("cancelled"));
 
             DataverseMutationExecutor.Delete(connection.Context, orgService, "theme", theme.Id);
             return McpToolResults.Success($"Deleted custom theme '{themeName}' ({theme.Id:D}).", Details("deleted"));

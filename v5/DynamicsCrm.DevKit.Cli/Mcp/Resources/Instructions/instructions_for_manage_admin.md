@@ -103,13 +103,13 @@ Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` a
 Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
 
 ```json
-{"resource":"org_setting","action":"set","target":"is_audit_enabled","payload":{"value":true}}
+{"resource":"org_setting","action":"set","target":"is_auto_save_enabled","payload":{"value":true}}
 ```
+
+> Environment-level auditing (`is_audit_enabled`, `is_user_access_audit_enabled`) is managed exclusively via `manage_admin(resource='audit', action='set_org')`.
 
 | Setting key | JSON value |
 |---|---|
-| `is_audit_enabled` | Boolean. Controls environment auditing. |
-| `is_user_access_audit_enabled` | Boolean. Enabling requires environment auditing to be enabled. |
 | `quick_find_record_limit_enabled` | Boolean. Controls the Quick Find record limit. |
 | `is_auto_save_enabled` | Boolean. AutoSave for model-driven forms. |
 | `modern_advanced_find_enabled` | Boolean. Modern Advanced Find experience. |

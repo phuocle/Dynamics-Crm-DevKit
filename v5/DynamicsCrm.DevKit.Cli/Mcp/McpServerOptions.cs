@@ -12,14 +12,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
     /// </summary>
     internal sealed class McpExecutionPolicy
     {
-        internal McpExecutionPolicy(bool mutationsBlocked, string impersonatedUserDisplay = null)
+        internal McpExecutionPolicy(bool mutationsBlocked, string impersonatedUserDisplay = null, bool bypassElicitation = false)
         {
             MutationsBlocked = mutationsBlocked;
+            BypassElicitation = bypassElicitation;
             Options = new McpDryRunOptions { DryRun = mutationsBlocked };
-            Context = new McpExecutionContext(mutationsBlocked, impersonatedUserDisplay);
+            Context = new McpExecutionContext(mutationsBlocked, impersonatedUserDisplay, bypassElicitation);
         }
 
         internal bool MutationsBlocked { get; }
+        internal bool BypassElicitation { get; }
         internal McpDryRunOptions Options { get; }
         internal McpExecutionContext Context { get; }
     }

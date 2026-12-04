@@ -200,7 +200,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 if (serviceClient == null) throw new InvalidOperationException("Connection failed.");
                 cancellationToken.ThrowIfCancellationRequested();
                 var display = ApplyConfiguredImpersonation(serviceClient, args.AsUser);
-                return new ConnectionBundle(id, serviceClient, args.DryRun, display);
+                return new ConnectionBundle(id, serviceClient, args.DryRun, display, args.BypassElicitation);
             }
             catch { serviceClient?.Dispose(); throw; }
         }

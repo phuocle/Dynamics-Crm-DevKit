@@ -80,7 +80,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 }
 
                 var (estimate, exceeded5000) = EstimateCount(orgService, logicalName, fetchXml);
-                if (askUser == null)
+                if (askUser == null && !connection.Context.BypassElicitation)
                     return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
                         "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",
                         InteractiveConfirmation.UnsupportedDiagnostic());
@@ -95,7 +95,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     $"Cascade relationships: {(cascadeRelationships.Length == 0 ? "none identified" : string.Join(", ", cascadeRelationships))}. " +
                     "Dataverse cascade rules and delete plug-ins may affect related records outside the table. This starts a server-side job; confirm only if you intend this deletion.";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, "confirmDeleteJob",
-                    "Submit asynchronous bulk delete job", cancellationToken).ConfigureAwait(false);
+                    "Submit asynchronous bulk delete job", cancellationToken, connection.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmation.Decision == ConfirmationDecision.Unsupported)
                     return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
                         "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",
@@ -105,10 +105,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         "MCP Elicitation confirmation could not be completed. No job was submitted.", confirmation.Diagnostic);
                 if (confirmation.Decision == ConfirmationDecision.Cancelled)
                     return ConfirmationResult("cancelled", logicalName, estimate, exceeded5000,
-                        "The user cancelled the asynchronous bulk delete confirmation. No job was submitted.", confirmation.Diagnostic);
+                        $"The user cancelled the asynchronous bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}", confirmation.Diagnostic);
                 if (confirmation.Decision == ConfirmationDecision.Declined)
                     return ConfirmationResult("declined", logicalName, estimate, exceeded5000,
-                        "The user declined the asynchronous bulk delete confirmation. No job was submitted.", confirmation.Diagnostic);
+                        $"The user declined the asynchronous bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}", confirmation.Diagnostic);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var response = (BulkDeleteResponse)DataverseMutationExecutor.Execute(connection.Context, orgService, new BulkDeleteRequest
@@ -221,11 +221,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
 
         private static CallToolResult ConfirmationResult(string status, string entityName, long? estimate,
             bool exceeded5000, string message, object? elicitationDetail = null)
-            => McpToolResults.Success(message, new
+        {
+            var details = new
             {
                 status, entityName, estimatedCount = estimate, countExceeded5000 = exceeded5000,
                 confirmationRequired = true, jobId = (Guid?)null, elicitationDetail
-            });
+            };
+            if (status is "elicitation_unsupported" or "elicitation_unavailable" or "confirmation_unavailable")
+                return McpToolResults.Error(message, InteractiveConfirmation.AntiWorkaroundHint, details);
+            return McpToolResults.Success(message, details);
+        }
 
         private static string ResolveJobName(string entityName, string? jobName)
             => string.IsNullOrWhiteSpace(jobName)

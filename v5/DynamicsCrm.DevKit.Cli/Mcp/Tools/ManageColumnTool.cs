@@ -181,6 +181,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _requestedFormulaUpdate = null;
             _effectiveSolutionName = null;
 
+            if (is_alternate_key.HasValue)
+                return Error(
+                    "is_alternate_key is no longer supported on manage_schema(resource='column'). Use manage_schema(resource='key') instead.",
+                    "Call manage_schema(resource='key', action='create'|'delete', entity_name='<table_logical_name>', ...).");
+
             // --- Validate required parameters ---
             if (string.IsNullOrWhiteSpace(entity_name))
                 return Error("entity_name is required.", "Use inspect_metadata(resource='tables') to list entities.");
@@ -2855,11 +2860,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "Valid values: 'None' (default), 'Recommended', 'Required'.");
                 }
 
+                if (isAuditEnabled.HasValue)
+                    return Error(
+                        "Changing is_audit_enabled on an existing column is no longer supported via manage_schema(resource='column'). Use manage_admin(resource='audit', action='set_column') instead.",
+                        $"Call manage_admin(resource='audit', action='set_column', entity_name='{entityName}', target='{attributeName}', payload={{\"enabled\": {(isAuditEnabled.Value ? "true" : "false")}}}).");
+
                 // Use None as the placeholder when the caller omitted required_level;
                 // RequiredLevelExplicit=false ensures TryApplyForUpdate skips writing it.
                 var updateFlags = new ColumnFlags(
                     parsedRequiredLevel ?? AttributeRequiredLevel.None,
-                    isAuditEnabled,
+                    null,
                     isValidForAdvancedFind,
                     isSecured,
                     isSortable,

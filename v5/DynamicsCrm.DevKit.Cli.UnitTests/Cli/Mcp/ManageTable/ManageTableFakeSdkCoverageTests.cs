@@ -383,7 +383,7 @@ public sealed class ManageTableFakeSdkCoverageTests
         var result = NewTool().manage_table(
             logical_name: "all_widget", display_name: "Gadget",
             display_collection_name: "Gadgets", description: "Updated description",
-            is_quick_create_enabled: true, is_audit_enabled: false, is_search_enabled: false,
+            is_quick_create_enabled: true,
             ownership_type: "Organization", table_type: "Elastic",
             primary_attribute_name: "all_other", primary_attribute_display_name: "Other Name");
 

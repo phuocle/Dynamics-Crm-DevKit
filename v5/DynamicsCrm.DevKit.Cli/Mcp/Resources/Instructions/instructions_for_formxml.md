@@ -88,15 +88,7 @@ Supply `solution_name` to add the form to an unmanaged solution. Check `formId`,
 
 ## System Dashboards
 
-Call `manage_ui(resource='form', action='list', payload={form_type:0})` with `entity_name` omitted to discover system dashboard IDs. Filter by top-level `name` and set `payload.include_formxml=true` to include the XML in each entry.
-
-Call `manage_ui(resource='form', action='detail', id=..., payload={form_type:0})` to inspect one dashboard. Use top-level `name` when the substring identifies a single dashboard. If several match, use a candidate `formId` from the response.
-
-For a dashboard, use the same create shape with `payload.form_type=0`, omit `entity_name`, and supply a dashboard FormXML file or inline XML with a `<form>` root. Server-level dry-run previews creation without writing. For dashboard layouts, see [Microsoft's dashboard samples](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/sample-dashboards).
-
-To replace dashboard FormXML, call `update` with the dashboard `id`, `payload.form_type=0`, and the complete XML or file path in `payload.formxml`. Update saves a backup under `.devkit/{envId}/form/dashboard/`. Restore it with `action='undo'`, the same `id`, and the returned `backupPath` in `payload.formxml`.
-
-Create and update validate against `schema://formxml` and publish the dashboard by GUID. Optionally supply `solution_name` on either action to add the dashboard to that solution. Check `published` and `isAddToSolution` when a solution is supplied. If publish fails, call `manage_admin(resource='publish', payload={dashboards:'<formId>'})`.
+System Dashboards moved to `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo')`. Do not use `resource='form'` with `form_type=0`.
 
 ## Operation JSON Contract
 Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the JSON array in `payload.operations`. Each operation object uses:

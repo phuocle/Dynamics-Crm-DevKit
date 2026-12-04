@@ -36,6 +36,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         public string? ImpersonatedUser { get; }
 
         /// <summary>
+        /// <c>true</c> when the user configured <c>DEVKIT_*_BYPASS_ELICITATION=true</c>
+        /// or <c>--bypass-elicitation</c>. Only applies when the MCP client does NOT
+        /// advertise <c>Elicitation.Form</c>; ignored when the client supports Elicitation.
+        /// </summary>
+        public bool BypassElicitation { get; }
+
+        /// <summary>
         /// Create the execution context from the startup policy.
         /// </summary>
         /// <param name="mutationsBlocked">
@@ -44,10 +51,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         /// <param name="impersonatedUser">
         /// Display name of the impersonated user when <c>--as-user</c> is active, or <c>null</c>.
         /// </param>
-        public McpExecutionContext(bool mutationsBlocked, string? impersonatedUser = null)
+        /// <param name="bypassElicitation">
+        /// Pass <c>true</c> when <c>--bypass-elicitation</c> or <c>DEVKIT_*_BYPASS_ELICITATION=true</c> is set.
+        /// </param>
+        public McpExecutionContext(bool mutationsBlocked, string? impersonatedUser = null, bool bypassElicitation = false)
         {
             MutationsBlocked = mutationsBlocked;
             ImpersonatedUser = impersonatedUser;
+            BypassElicitation = bypassElicitation;
         }
 
         /// <summary>

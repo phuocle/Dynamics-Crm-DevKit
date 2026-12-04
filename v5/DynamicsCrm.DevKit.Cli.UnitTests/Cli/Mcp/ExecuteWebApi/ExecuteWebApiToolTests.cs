@@ -445,7 +445,7 @@ public class ExecuteWebApiToolTests
         var result = GetBlockedReason(HttpMethod.Patch, "connectionreferences(guid)");
         Assert.IsNotNull(result);
         Assert.IsTrue(result.Contains("not allowed via execute_webapi"));
-        StringAssert.Contains(result, "\nUse manage_data(resource='record') instead.");
+        StringAssert.Contains(result, "manage_admin(resource='connection_ref')");
     }
 
     // ── NEW: POST metadata actions blocked ──

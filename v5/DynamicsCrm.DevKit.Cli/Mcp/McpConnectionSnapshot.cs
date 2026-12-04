@@ -38,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         {
             FilePath = filePath;
             _values = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase);
-            var suffixes = ProjectEnvironment.ConnectionKeys.Select(k => k.Substring(7)).Concat(new[] { "ALIAS", "DRY_RUN", "AS_USER" }).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var suffixes = ProjectEnvironment.ConnectionKeys.Select(k => k.Substring(7)).Concat(new[] { "ALIAS", "DRY_RUN", "BYPASS_ELICITATION", "AS_USER" }).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var ids = new HashSet<string>(StringComparer.Ordinal);
             foreach (var key in _values.Keys)
             {
@@ -65,6 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     _aliases.Add(alias, id);
                 }
                 ParseDryRun(id);
+                ParseBypassElicitation(id);
             }
             StartupEnvId = selector == null || selector.Equals("default", StringComparison.OrdinalIgnoreCase) ? "default"
                 : ProjectEnvironment.IsValidGroupId(selector) ? selector
@@ -92,10 +93,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             if (bool.TryParse(value.Trim(), out var parsed)) return parsed;
             throw new McpConnectionConfigurationException($"Invalid {Key(id, "DRY_RUN")} value '{Escape(value)}' in the project .env. Expected 'true' or 'false'.");
         }
-        internal bool DryRun(string id, bool flag) => flag || (ParseDryRun(id) ?? ParseDryRun("default") ?? false);
-        internal McpCommandArgs CreateGroupArgs(string id, bool dryRunFlag)
+        private bool? ParseBypassElicitation(string id)
         {
-            var args = new McpCommandArgs { Env = id == "default" ? null : id, DryRun = DryRun(id, dryRunFlag), AsUser = Value(id, "AS_USER")?.Trim(),
+            var value = Value(id, "BYPASS_ELICITATION");
+            if (value == null) return null;
+            if (bool.TryParse(value.Trim(), out var parsed)) return parsed;
+            throw new McpConnectionConfigurationException($"Invalid {Key(id, "BYPASS_ELICITATION")} value '{Escape(value)}' in the project .env. Expected 'true' or 'false'.");
+        }
+        internal bool BypassElicitation(string id, bool flag) => flag || (ParseBypassElicitation(id) ?? ParseBypassElicitation("default") ?? false);
+        internal bool DryRun(string id, bool flag) => flag || (ParseDryRun(id) ?? ParseDryRun("default") ?? false);
+        internal McpCommandArgs CreateGroupArgs(string id, bool dryRunFlag, bool bypassElicitationFlag = false)
+        {
+            var args = new McpCommandArgs { Env = id == "default" ? null : id, DryRun = DryRun(id, dryRunFlag), BypassElicitation = BypassElicitation(id, bypassElicitationFlag), AsUser = Value(id, "AS_USER")?.Trim(),
                 EnvironmentSnapshotPath = FilePath,
                 UsedEnvironmentFallback = true, UsedEnvironmentGroupFallback = id != "default", ResolvedConnectionSource = $"project .env ({(id == "default" ? "DEVKIT_*" : $"DEVKIT_{id}_*")})" };
             args.ResolveProjectEnvironmentDefaults(CopyValues(), args.Env);

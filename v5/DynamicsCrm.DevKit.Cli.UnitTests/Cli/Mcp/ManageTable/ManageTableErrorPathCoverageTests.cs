@@ -141,108 +141,52 @@ public sealed class ManageTableErrorPathCoverageTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void Create_SearchEnabled_RejectsBeforeCreatingOrPublishing(bool dryRun)
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    [DataRow(false, false)]
+    public void Create_SearchEnabled_RejectedAndRedirectsToSearchIndex(bool dryRun, bool searchEnabled)
     {
         using var harness = new TableHarness();
 
         var result = harness.NewTool(dryRun).manage_table(
-            display_name: "Widget", display_collection_name: "Widgets", solution_name: "DevKit", is_search_enabled: true);
+            display_name: "Widget", display_collection_name: "Widgets", solution_name: "DevKit", is_search_enabled: searchEnabled);
 
         Assert.IsTrue(result.IsError == true, result.GetText());
-        StringAssert.Contains(result.GetText(), "requires an existing table with Change Tracking already enabled");
+        StringAssert.Contains(result.GetText(), "manage_admin(resource='search_index', action='set_table')");
         Assert.IsNull(harness.CapturedCreate);
         Assert.AreEqual(0, harness.PublishedCount);
     }
 
     [TestMethod]
-    [DataRow(false, false, false, false)]
-    [DataRow(null, null, false, true)]
-    [DataRow(true, false, false, false)]
-    [DataRow(true, false, true, false)]
-    public void Update_SearchEnabled_RequiresPublishedChangeTracking(bool? currentTracking, bool? publishedTracking, bool currentSearch, bool dryRun)
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Update_SearchEnabled_RejectedAndRedirectsToSearchIndex(bool searchEnabled)
     {
         using var harness = new TableHarness();
-        var entity = TestMetadata.Entity("mt_search", "Search");
-        entity.ChangeTrackingEnabled = currentTracking;
-        TestMetadata.Set(entity, nameof(EntityMetadata.CanEnableSyncToExternalSearchIndex), new BooleanManagedProperty(true));
-        TestMetadata.Set(entity, nameof(EntityMetadata.SyncToExternalSearchIndex), (bool?)currentSearch);
-        harness.Entities.Add(entity);
-        harness.PublishedMetadata = new EntityMetadata { LogicalName = entity.LogicalName, ChangeTrackingEnabled = publishedTracking };
+        harness.Entities.Add(TestMetadata.Entity("mt_search", "Search"));
 
-        var result = harness.NewTool(dryRun).manage_table(logical_name: "mt_search", description: "New description", is_search_enabled: true);
+        var result = harness.NewTool().manage_table(logical_name: "mt_search", is_search_enabled: searchEnabled);
 
         Assert.IsTrue(result.IsError == true, result.GetText());
-        StringAssert.Contains(result.GetText(), "requires Change Tracking to be already enabled in published metadata");
+        StringAssert.Contains(result.GetText(), "manage_admin(resource='search_index', action='set_table')");
         Assert.IsNull(harness.CapturedUpdate);
         Assert.AreEqual(0, harness.PublishedCount);
     }
 
     [TestMethod]
-    public void Update_SearchEnabled_CannotChange_WarnsAndSkips()
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Update_AuditEnabled_RejectedAndRedirectsToAudit(bool auditEnabled)
     {
         using var harness = new TableHarness();
-        var entity = TestMetadata.Entity("mt_nosearch", "No Search");
-        entity.ChangeTrackingEnabled = true;
-        TestMetadata.Set(entity, nameof(EntityMetadata.CanEnableSyncToExternalSearchIndex), new BooleanManagedProperty(false));
-        TestMetadata.Set(entity, nameof(EntityMetadata.SyncToExternalSearchIndex), (bool?)false);
-        harness.Entities.Add(entity);
+        harness.Entities.Add(TestMetadata.Entity("mt_audit", "Audit"));
 
-        var result = harness.NewTool().manage_table(logical_name: "mt_nosearch", is_search_enabled: true);
+        var result = harness.NewTool().manage_table(logical_name: "mt_audit", is_audit_enabled: auditEnabled);
 
-        Assert.IsFalse(result.IsError == true, result.GetText());
-        var json = harness.Structured(result);
-        Assert.AreEqual("not_executed", json.GetProperty("status").GetString());
-        var warnings = json.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
-        Assert.IsTrue(warnings.Any(w => w.Contains("CanEnableSyncToExternalSearchIndex is false")),
-            "expected the skip warning. Got: " + string.Join(" | ", warnings));
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), "manage_admin(resource='audit', action='set_table')");
         Assert.IsNull(harness.CapturedUpdate);
         Assert.AreEqual(0, harness.PublishedCount);
-    }
-
-    [TestMethod]
-    public void Update_SearchEnabled_CanChange_AppliesAndPublishes()
-    {
-        using var harness = new TableHarness();
-        var entity = TestMetadata.Entity("mt_yessearch", "Yes Search");
-        entity.ChangeTrackingEnabled = true;
-        TestMetadata.Set(entity, nameof(EntityMetadata.CanEnableSyncToExternalSearchIndex), new BooleanManagedProperty(true));
-        TestMetadata.Set(entity, nameof(EntityMetadata.SyncToExternalSearchIndex), (bool?)false);
-        harness.Entities.Add(entity);
-
-        var result = harness.NewTool().manage_table(logical_name: "mt_yessearch", is_search_enabled: true);
-
-        Assert.IsFalse(result.IsError == true, result.GetText());
-        var json = harness.Structured(result);
-        Assert.AreEqual("updated", json.GetProperty("status").GetString());
-        Assert.IsTrue(json.GetProperty("syncToExternalSearchIndex").GetBoolean());
-        Assert.IsTrue(json.GetProperty("published").GetBoolean());
-        Assert.IsNotNull(harness.CapturedUpdate);
-        Assert.IsTrue(harness.CapturedUpdate.Entity.SyncToExternalSearchIndex);
-        Assert.IsNull(harness.CapturedUpdate.Entity.ChangeTrackingEnabled);
-    }
-
-    [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(null, null)]
-    public void Update_SearchDisabled_DoesNotRequireChangeTrackingOrEnablePermission(bool? tracking, bool? canEnable)
-    {
-        using var harness = new TableHarness();
-        var entity = TestMetadata.Entity("mt_search", "Search");
-        entity.ChangeTrackingEnabled = tracking;
-        if (canEnable.HasValue)
-            TestMetadata.Set(entity, nameof(EntityMetadata.CanEnableSyncToExternalSearchIndex), new BooleanManagedProperty(canEnable.Value));
-        TestMetadata.Set(entity, nameof(EntityMetadata.SyncToExternalSearchIndex), (bool?)true);
-        harness.Entities.Add(entity);
-
-        var result = harness.NewTool().manage_table(logical_name: "mt_search", is_search_enabled: false);
-
-        Assert.IsFalse(result.IsError == true, result.GetText());
-        Assert.IsNotNull(harness.CapturedUpdate);
-        Assert.IsFalse(harness.CapturedUpdate.Entity.SyncToExternalSearchIndex);
-        Assert.IsNull(harness.CapturedUpdate.Entity.ChangeTrackingEnabled);
-        Assert.AreEqual(1, harness.PublishedCount);
     }
 
     [TestMethod]

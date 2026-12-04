@@ -206,7 +206,20 @@ public sealed class ExecuteWebApiFakeExecutorCoverageTests
     [DataRow("DELETE", "accounts(00000000-0000-0000-0000-000000000001)")]
     public void VerifiedSingleRowRoutes_AreAllowed(string method, string url)
     {
-        var result = NewTool().execute_webapi(method, url);
+        var tool = NewTool();
+        if (method == "DELETE")
+        {
+            tool.AskUser = (_, _) => System.Threading.Tasks.Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult
+            {
+                Action = "accept",
+                Content = new Dictionary<string, JsonElement>
+                {
+                    ["confirmWebApiDelete"] = JsonDocument.Parse("true").RootElement
+                }
+            });
+        }
+
+        var result = tool.execute_webapi(method, url);
 
         Assert.IsFalse(result.IsError == true, result.GetText());
         Assert.AreEqual(method, Structured(result).GetProperty("method").GetString());

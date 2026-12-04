@@ -28,16 +28,16 @@ public sealed class OrganizationSettingsTests
         Assert.AreEqual(probe.OrganizationId, list.GetProperty("organizationId").GetGuid());
         Assert.AreEqual("sandbox", list.GetProperty("env").GetString());
         var settings = list.GetProperty("settings").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!);
-        Assert.IsFalse(settings["is_audit_enabled"].GetProperty("value").GetBoolean());
+        Assert.IsFalse(settings.ContainsKey("is_audit_enabled"));
+        Assert.IsFalse(settings.ContainsKey("is_user_access_audit_enabled"));
         Assert.IsTrue(settings["quick_find_record_limit_enabled"].GetProperty("value").GetBoolean());
-        Assert.AreEqual("is_audit_enabled", settings["is_user_access_audit_enabled"].GetProperty("requiresEnabled").GetString());
         Assert.AreEqual(5_242_880, settings["max_upload_file_size_bytes"].GetProperty("value").GetInt32());
         Assert.AreEqual("bytes", settings["max_upload_file_size_bytes"].GetProperty("unit").GetString());
         Assert.AreEqual(131_072_000, settings["max_upload_file_size_bytes"].GetProperty("max").GetInt32());
         Assert.AreEqual("off", settings["plugin_trace_log"].GetProperty("value").GetString());
         CollectionAssert.AreEqual(new[] { "off", "exception", "all" }, settings["plugin_trace_log"]
             .GetProperty("allowedValues").EnumerateArray().Select(item => item.GetString()).ToArray());
-        CollectionAssert.AreEquivalent(new[] { "isauditenabled", "isuseraccessauditenabled", "quickfindrecordlimitenabled",
+        CollectionAssert.AreEquivalent(new[] { "quickfindrecordlimitenabled",
             "isautosaveenabled", "modernadvancedfindfiltering", "allowusershidingsystemviews", "isduplicatedetectionenabled",
             "isduplicatedetectionenabledforonlinecreateupdate", "maxrecordsforexporttoexcel",
             "plugintracelogsetting", "maxuploadfilesize" }, probe.ReadColumns.Single());
@@ -63,7 +63,7 @@ public sealed class OrganizationSettingsTests
     public async Task ServerDryRunShowsBothValuesWithoutWriting()
     {
         using var probe = new Probe(true);
-        var output = Result(await probe.Set("is_audit_enabled", "true", null), "not_executed");
+        var output = Result(await probe.Set("is_auto_save_enabled", "true", null), "not_executed");
         Assert.IsFalse(output.GetProperty("previousValue").GetBoolean());
         Assert.IsTrue(output.GetProperty("requestedValue").GetBoolean());
         Assert.IsFalse(output.GetProperty("currentValue").GetBoolean());
@@ -73,10 +73,7 @@ public sealed class OrganizationSettingsTests
     }
 
     [TestMethod]
-    [DataRow("is_audit_enabled", "true", "isauditenabled", true)]
-    [DataRow("is_audit_enabled", "false", "isauditenabled", false)]
     [DataRow("quick_find_record_limit_enabled", "false", "quickfindrecordlimitenabled", false)]
-    [DataRow("is_user_access_audit_enabled", "true", "isuseraccessauditenabled", true)]
     [DataRow("plugin_trace_log", "\"exception\"", "plugintracelogsetting", 1)]
     [DataRow("plugin_trace_log", "\"ALL\"", "plugintracelogsetting", 2)]
     [DataRow("plugin_trace_log", "\"off\"", "plugintracelogsetting", 0)]
@@ -91,12 +88,8 @@ public sealed class OrganizationSettingsTests
     public async Task ApplyingChangesOneColumnAndVerifiesItsReadback(string key, string value, string column, object expected)
     {
         using var probe = new Probe();
-        if (key == "is_user_access_audit_enabled")
-            probe.Values["isauditenabled"] = true;
         if (key == "duplicate_detection_on_create_update")
             probe.Values["isduplicatedetectionenabled"] = true;
-        if (key == "is_audit_enabled" && value == "false")
-            probe.Values[column] = true;
         if (key == "plugin_trace_log" && value == "\"off\"")
             probe.Values[column] = new OptionSetValue(2);
         var result = Result(await probe.Set(key, value, false), "updated");
@@ -138,23 +131,25 @@ public sealed class OrganizationSettingsTests
     }
 
     [TestMethod]
-    public async Task UserAccessAuditRequiresOrgAuditOnlyWhenEnabling()
+    [DataRow("is_audit_enabled")]
+    [DataRow("is_user_access_audit_enabled")]
+    public async Task AuditSettings_RedirectToManageAdminAudit(string key)
     {
         using var probe = new Probe();
-        Result(await probe.Set("is_user_access_audit_enabled", "true", false), "prerequisite_disabled", error: true);
-        CollectionAssert.AreEquivalent(new[] { "isauditenabled", "isuseraccessauditenabled" }, probe.ReadColumns.Single());
+        var setResult = await probe.Set(key, "true", false);
+        Assert.IsTrue(setResult.IsError);
+        StringAssert.Contains(setResult.Content!.OfType<TextContentBlock>().First().Text, "manage_admin(resource='audit'");
+        var detailResult = await probe.Tool.InvokeAsync(resource: "org_setting", action: "detail", target: key);
+        Assert.IsTrue(detailResult.IsError);
+        StringAssert.Contains(detailResult.Content!.OfType<TextContentBlock>().First().Text, "manage_admin(resource='audit'");
         Assert.HasCount(0, probe.Updates);
-        probe.Values["isuseraccessauditenabled"] = true;
-        Result(await probe.Set("is_user_access_audit_enabled", "false", false), "updated");
-        Assert.AreEqual(false, probe.Values["isuseraccessauditenabled"]);
-        Assert.AreEqual(false, probe.Values["isauditenabled"]);
     }
 
     [TestMethod]
     public async Task LiveUpdateRequiresSystemAdministrator()
     {
         using var probe = new Probe { IsAdministrator = false };
-        var result = await probe.Set("is_audit_enabled", "true", false);
+        var result = await probe.Set("is_auto_save_enabled", "true", false);
         Assert.IsTrue(result.IsError);
         StringAssert.Contains(result.StructuredContent!.Value.GetProperty("error").GetString(), "System Administrator");
         Assert.HasCount(0, probe.Updates);
@@ -176,7 +171,7 @@ public sealed class OrganizationSettingsTests
     public async Task UpdateNotVerifiedReturnsPartialResult(bool failReadback, string status)
     {
         using var probe = new Probe { IgnoreUpdate = true, FailReadback = failReadback };
-        var result = Result(await probe.Set("is_audit_enabled", "true", false), status, error: true);
+        var result = Result(await probe.Set("is_auto_save_enabled", "true", false), status, error: true);
         Assert.HasCount(1, probe.Updates);
         Assert.IsFalse(result.GetProperty("previousValue").GetBoolean());
         Assert.IsTrue(result.GetProperty("requestedValue").GetBoolean());

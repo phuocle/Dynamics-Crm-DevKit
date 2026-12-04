@@ -32,6 +32,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal IOrganizationService OrgService { private get; init; }
+        internal Func<ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ElicitResult>> AskUser { get; set; }
+        internal string EnvironmentLabel { get; init; }
 
         public ExecuteWebApiTool(IWebApiExecutor webApi, McpDryRunOptions options, McpExecutionContext context, IMcpConnectionInfo connectionInfo) : this(webApi, options, context, connectionInfo, null) { }
 
@@ -74,12 +76,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Include response headers in text output. Default false.")] bool? include_headers = null,
             [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200.")] int? max_response_lines = null,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string? env = null,
+            McpServer? server = null,
             System.Threading.CancellationToken cancellationToken = default)
 #nullable restore
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ExecuteWebApiTool(conn.WebApi, conn.Options, conn.Context, conn.ConnectionInfo) { OrgService = conn.OrgService };
+                var worker = new ExecuteWebApiTool(conn.WebApi, conn.Options, conn.Context, conn.ConnectionInfo)
+                {
+                    OrgService = conn.OrgService,
+                    AskUser = InteractiveConfirmation.FormHandler(server),
+                    EnvironmentLabel = conn.EnvFolderName
+                };
                 return System.Threading.Tasks.Task.FromResult(worker.execute_webapi(
                     method ?? "GET", url ?? "", CoerceJsonNodeToString(body), CoerceJsonNodeToString(headers), include_headers ?? false, max_response_lines ?? 200));
             }, cancellationToken);
@@ -162,6 +170,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         $"Would execute {httpMethod.Method} {trimmedUrl}" +
                         (!string.IsNullOrWhiteSpace(requestBody) ? $" with body ({requestBody.Length} chars)" : "") + ".",
                         preview);
+                }
+
+                if (httpMethod == HttpMethod.Delete)
+                {
+                    var envHost = _connectionInfo?.ConnectedOrgUri is { IsAbsoluteUri: true } orgUri ? orgUri.Host : null;
+                    var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+                    var confirm = InteractiveConfirmation.RequestAsync(
+                        AskUser,
+                        $"Permanently execute HTTP DELETE '{trimmedUrl}' in '{envName}'{(string.IsNullOrWhiteSpace(envHost) ? "" : $" ({envHost})")}?",
+                        "confirmWebApiDelete",
+                        "Confirm permanent Web API DELETE request",
+                        System.Threading.CancellationToken.None,
+                        _context.BypassElicitation).GetAwaiter().GetResult();
+                    if (confirm.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
+                        return Error(
+                            $"HTTP DELETE '{trimmedUrl}' requires interactive MCP Elicitation confirmation (decision: {confirm.Decision}). No request was sent.",
+                            InteractiveConfirmation.AntiWorkaroundHint,
+                            new { method = "DELETE", url = trimmedUrl, status = "confirmation_unavailable", elicitation = confirm.Diagnostic });
+                    if (confirm.Decision != ConfirmationDecision.Accepted)
+                        return Success(
+                            $"HTTP DELETE '{trimmedUrl}' was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
+                            new WebApiResult { Method = "DELETE", Url = trimmedUrl, StatusCode = 0, StatusText = "Not confirmed", IsSuccess = false });
                 }
 
                 HttpResponseMessage response;
@@ -261,6 +291,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly (string UrlPattern, string RedirectTool, string Reason)[] BlockedEndpoints =
         [
+            ("organizations(", "manage_admin(resource='org_setting'), manage_admin(resource='audit'), or manage_admin(resource='search_index')",
+                "Organization settings control org-wide auditing and Dataverse Search. Disabling audit or search requires interactive Elicitation."),
+            ("themes(", "manage_ui(resource='theme')",
+                "Theme mutations and deletions require dedicated guardrails and interactive Elicitation."),
+            ("savedqueryvisualizations(", "manage_ui(resource='chart')",
+                "System charts require XML validation, backups, and solution management via manage_ui(resource='chart')."),
+            ("fieldsecurityprofiles(", "manage_admin(resource='field_security')",
+                "Field Security Profiles control column-level access. Use manage_admin(resource='field_security')."),
+            ("fieldpermissions(", "manage_admin(resource='field_security')",
+                "Field permissions must be managed via manage_admin(resource='field_security', action='set_permissions')."),
+            ("recyclebinconfigs(", "manage_data(resource='deleted', action='turn')",
+                "Recycle Bin configuration controls org-wide soft-delete retention. Use manage_data(resource='deleted', action='turn')."),
+            ("appactions(", "manage_commanding(resource='command')",
+                "Modern command bar actions must be managed via manage_commanding(resource='command')."),
+            ("appactionrules(", "manage_commanding(resource='command')",
+                "Command bar visibility/enable rules are managed with their parent appaction via manage_commanding(resource='command')."),
             ("msdyn_componentlayers", "manage_admin(resource='solution', action='remove_active_layer')", "Solution layer writes require interactive user confirmation."),
             ("systemforms(", "manage_ui(resource='form') or manage_ui(resource='form', operations)",
                 "FormXML defines the UI layout for ALL users. A malformed FormXML breaks the entire entity form with no undo."),
@@ -324,8 +370,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ("appmodulecomponents(", "manage_ui(resource='app')",
                 "App module components link model-driven apps to sitemaps, entities, forms, views, and commands. Do not use execute_webapi for app component creation/update. Use manage_ui(resource='app')."),
 
-            ("connectionreferences(", "manage_data(resource='record')",
-                "Connection references link flows and apps to external services. Pass entity_name='connectionreference' for record changes or use add_to_solution, remove_from_solution, or list_solutions for solution membership."),
+            ("connectionreferences(", "manage_admin(resource='connection_ref')",
+                "Connection references link flows and apps to external services. Use manage_admin(resource='connection_ref') for list/detail/bind, or manage_data(resource='record', action='add_to_solution'|'remove_from_solution'|'list_solutions') for solution membership."),
 
             ("customapis(", "manage_logic(resource='custom_api')",
                 "Custom APIs have linked request parameters, response properties, and publisher prefix/solution rules. Use manage_logic(resource='custom_api') for safe create, update, and delete."),
@@ -536,8 +582,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return false;
 
             var response = (RetrieveAllEntitiesResponse)OrgService.Execute(new RetrieveAllEntitiesRequest { EntityFilters = EntityFilters.Entity });
-            return response.EntityMetadata?.Any(table =>
-                string.Equals(table.EntitySetName, match.Groups["entitySet"].Value, StringComparison.OrdinalIgnoreCase)) == true;
+            var entity = response.EntityMetadata?.FirstOrDefault(table =>
+                string.Equals(table.EntitySetName, match.Groups["entitySet"].Value, StringComparison.OrdinalIgnoreCase));
+            return entity != null && ProtectedSystemTables.MatchLogicalName(entity.LogicalName) == null;
         }
 
         private static string DecodePath(string url) => Uri.UnescapeDataString(url.Split('?', 2)[0]);

@@ -45,7 +45,8 @@ Use the integer `typeId` and component `objectId` from `solution_components` as 
 - With all required create inputs, only an exact logical name (case-insensitive) matches an existing table. An explicit match selects Update. A matching derived name is reported as a collision. Similar names do not prevent creation.
 - Auto-creates the primary name column. Standard and elastic tables default to `Name`. Activity tables use `Subject`.
 - `is_duplicate_detection_enabled` maps to the table's `IsDuplicateDetectionEnabled` property and defaults to `false`.
-- New tables start with Dataverse Search disabled. Omit `is_search_enabled` or pass `false` when creating a table.
+- `is_audit_enabled` can be set on create; to change auditing on an existing table, use `manage_admin(resource='audit', action='set_table')`.
+- To enable or disable Dataverse Search on a table, use `manage_admin(resource='search_index', action='set_table')`.
 
 ### Create-Only Properties (Immutable After Creation)
 | Property | Default | Notes |
@@ -62,14 +63,14 @@ Use `table_type="Activity"` to create a custom activity table. It uses `User` ow
 ### Update Mode
 ```json
 {"resource":"table","action":"update","name":"prefix_ticket",
- "payload":{"description":"Support tickets","is_audit_enabled":true}}
+ "payload":{"description":"Support tickets","is_quick_create_enabled":true}}
 ```
 
 - Pass the table logical name as top-level `name` or `payload.logical_name`.
 - An exact logical name takes precedence. If a required create input is absent, lookup can fall back to a display name or partial match. Ambiguous matches require an exact logical name.
 - Only provided params are updated; omitted ones keep current values
 - Set `is_duplicate_detection_enabled` to `true` or `false` to toggle Duplicate Detection. Omit it or pass `null` to keep the current value.
-- Set `is_search_enabled` to `true` to enable Dataverse Search on a table with Change Tracking already enabled in published metadata and `CanEnableSyncToExternalSearchIndex` set to `true`. Pass `false` to disable Search regardless of Change Tracking. Omit it or pass `null` to keep the current Search setting.
+- To change auditing on an existing table, use `manage_admin(resource='audit', action='set_table')`. To toggle Dataverse Search, use `manage_admin(resource='search_index', action='set_table')`.
 - Set `icon_vector_name` to the name of an existing SVG web resource, such as `ab_/images/svg/ab_bank.svg`. Omit it or pass an empty string to keep the current icon.
 - Pass `solution_name` to associate the update with an unmanaged solution. The tool publishes the table after applying changes.
 - Omit create-only inputs on update. The tool can warn about explicit inputs that it ignores.
@@ -149,7 +150,7 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
 - Publisher prefix comes from solution_name (required for CREATE); the column is added to that solution.
 - There is NO attribute_name parameter. The column's technical names come ONLY from logical_name / schema_name (or are auto-derived from display_name).
 
-Optional column payload fields include string `description` and booleans `is_audit_enabled`, `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). Use boolean `can_store_full_image` on image columns. For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. On supported column types, boolean `is_alternate_key` creates a single-column key when true and removes it on update when false.
+Optional column payload fields include string `description` and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). Use boolean `can_store_full_image` on image columns. For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
 
 ### Attribute Type Matrix
 

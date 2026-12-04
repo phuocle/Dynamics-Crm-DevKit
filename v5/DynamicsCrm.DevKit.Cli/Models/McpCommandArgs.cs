@@ -38,6 +38,11 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [DefaultValue(false)]
         public bool DryRun { get; set; }
 
+        [CommandOption("--bypass-elicitation")]
+        [Description("Args-only flag allowing Elicitation-gated actions only when the MCP client does not support Elicitation.Form. Ignored when the client supports Elicitation. In .env mode use the group's BYPASS_ELICITATION key.")]
+        [DefaultValue(false)]
+        public bool BypassElicitation { get; set; }
+
         [CommandOption("--as-user")]
         [Description("Args-only impersonation (GUID or email). Requires complete connection arguments and admin privileges; cannot be combined with --env.")]
         public string AsUser { get; set; }

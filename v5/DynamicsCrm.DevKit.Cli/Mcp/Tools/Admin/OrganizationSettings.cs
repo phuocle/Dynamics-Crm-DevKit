@@ -13,13 +13,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     internal static class OrganizationSettings
     {
-        private static readonly Setting Audit = new("is_audit_enabled", "isauditenabled", "Organization auditing");
         private static readonly Setting DuplicateDetection = new("is_duplicate_detection_enabled", "isduplicatedetectionenabled", "Duplicate detection");
 
         private static readonly Setting[] Settings =
         [
-            Audit,
-            new("is_user_access_audit_enabled", "isuseraccessauditenabled", "User access auditing", RequiresEnabled: Audit),
             new("quick_find_record_limit_enabled", "quickfindrecordlimitenabled", "Quick Find record limit"),
             new("is_auto_save_enabled", "isautosaveenabled", "AutoSave for model-driven forms"),
             new("modern_advanced_find_enabled", "modernadvancedfindfiltering", "Modern Advanced Find"),
@@ -38,7 +35,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
             JsonElement? value, bool dryRun, CancellationToken cancellationToken)
         {
-            if (string.Equals(target?.Trim(), "form_fill_assistance", StringComparison.OrdinalIgnoreCase))
+            var trimmedTarget = target?.Trim();
+            if (string.Equals(trimmedTarget, "is_audit_enabled", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmedTarget, "is_user_access_audit_enabled", StringComparison.OrdinalIgnoreCase))
+                return McpToolResults.Error(
+                    $"Organization audit setting '{trimmedTarget}' moved to manage_admin(resource='audit').",
+                    "Use manage_admin(resource='audit', action='status'|'set_org') instead.");
+            if (string.Equals(trimmedTarget, "form_fill_assistance", StringComparison.OrdinalIgnoreCase))
                 return FormFillAssistance.Run(connection, action, value, dryRun, cancellationToken);
             var setting = Settings.FirstOrDefault(item => string.Equals(item.Name, target?.Trim(), StringComparison.OrdinalIgnoreCase));
             if (action != "list" && setting == null)

@@ -172,9 +172,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     $"Disable Dataverse Search (Relevance Search) for the entire organization '{conn.EnvFolderName}'? This removes the external search index until re-enabled.",
                     "confirm_disable_org_search",
                     "Disable organization Dataverse Search",
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                if (outcome.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
+                    return McpToolResults.Error(
+                        $"Disabling Dataverse Search requires interactive MCP Elicitation confirmation (decision: {outcome.Decision}). No changes were applied.",
+                        InteractiveConfirmation.AntiWorkaroundHint,
+                        new { action = "set_org", status = "confirmation_unavailable", elicitation = outcome.Diagnostic });
                 if (outcome.Decision != ConfirmationDecision.Accepted)
-                    return McpToolResults.Error($"Disabling Dataverse Search was not confirmed (decision: {outcome.Decision}). No changes were applied.");
+                    return McpToolResults.Success(
+                        $"Disabling Dataverse Search was not confirmed (decision: {outcome.Decision}). {InteractiveConfirmation.UserCancelledNote}",
+                        new { action = "set_org", status = "not_confirmed", elicitation = outcome.Diagnostic });
             }
 
             var update = new Entity("organization", org.Id)

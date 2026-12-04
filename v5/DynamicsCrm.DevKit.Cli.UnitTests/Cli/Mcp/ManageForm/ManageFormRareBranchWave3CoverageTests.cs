@@ -100,7 +100,8 @@ public sealed class ManageFormRareBranchWave3CoverageTests
         var tool = NewTool(canCreateForms: true);
         var detailWithoutEntity = await tool.manage_form(null!, "detail",
             form_id: _entityFormId.ToString());
-        StringAssert.Contains(Text(detailWithoutEntity), "is not a system dashboard");
+        Assert.IsTrue(detailWithoutEntity.IsError == true);
+        StringAssert.Contains(Text(detailWithoutEntity), "manage_ui(resource='dashboard')");
 
         var entityNameOnDashboard = await tool.manage_form(null!, "update",
             entity_name: "account", form_id: _dashboardFormId.ToString(), formxml: ValidFormXml);

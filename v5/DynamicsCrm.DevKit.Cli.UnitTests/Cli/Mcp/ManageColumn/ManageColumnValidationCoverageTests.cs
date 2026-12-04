@@ -78,7 +78,7 @@ public sealed class ManageColumnValidationCoverageTests
 
         var result = Invoke("UpdateExistingAttribute", "account", "devkit_name", metadata,
             "New name", "New description", "Required", 5000, null, null, -1, "Email", "", "",
-            "", "", "", true, true, true, true, "", -1, "", null,
+            "", "", "", null, true, true, true, "", -1, "", null,
             "", false, null, null, 0);
 
         Assert.IsFalse(result.IsError == true);

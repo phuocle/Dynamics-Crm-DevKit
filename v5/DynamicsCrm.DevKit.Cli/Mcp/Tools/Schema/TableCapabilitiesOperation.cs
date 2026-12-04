@@ -116,10 +116,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         Details("not_executed"));
                 }
 
-                if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
+                if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
                     return McpToolResults.Error(
                         "Enabling irreversible table capabilities requires an identifiable environment and interactive MCP form confirmation.",
-                        "Run from an MCP client with interactive form confirmation (Elicitation).",
+                        InteractiveConfirmation.AntiWorkaroundHint,
                         Details("confirmation_unavailable"));
 
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } roleError)
@@ -130,16 +130,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     $"IRREVERSIBLE ACTION on '{environment}' ({environmentHost}):\nEnable the following one-way capabilities on table '{metadata.LogicalName ?? logicalName}':\n- {string.Join("\n- ", toEnable.Select(c => c.Label))}\n\nOnce enabled in Dataverse, these capabilities cannot be turned off.",
                     "confirmEnableTableCapabilities",
                     "Confirm enabling these irreversible table capabilities",
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    connection.Context.BypassElicitation).ConfigureAwait(false);
 
                 if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                     return McpToolResults.Error(
                         "Interactive confirmation did not complete. No metadata update was sent.",
-                        "Run from an MCP client with interactive form confirmation (Elicitation).",
+                        InteractiveConfirmation.AntiWorkaroundHint,
                         Details("confirmation_unavailable"));
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return McpToolResults.Success(
-                        "Enabling table capabilities was not confirmed. No metadata update was sent.",
+                        $"Enabling table capabilities was not confirmed. {InteractiveConfirmation.UserCancelledNote}",
                         Details("not_confirmed"));
 
                 cancellationToken.ThrowIfCancellationRequested();

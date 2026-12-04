@@ -889,18 +889,26 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     public void Update_FiveFlags_EndToEnd()
     {
         var result = NewTool().manage_column(entity_name: "account", logical_name: "name",
-            is_audit_enabled: false, is_valid_for_advanced_find: false, is_secured: true, is_sortable: false);
+            is_valid_for_advanced_find: false, is_secured: true, is_sortable: false);
         AssertSuccess(result, "Updated column 'name' on entity 'account'.");
         var attr = _service.UpdatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.IsTrue(attr.IsAuditEnabled!.Value == false);
         Assert.IsTrue(attr.IsValidForAdvancedFind!.Value == false);
         Assert.IsTrue(attr.IsSecured == true);
         Assert.IsTrue(attr.IsSortableEnabled!.Value == false);
         Assert.AreEqual(AttributeRequiredLevel.None, attr.RequiredLevel!.Value, "omitted required_level must be left untouched");
-        StringAssert.Contains(Json(result), "\"isAuditEnabled\"");
         StringAssert.Contains(Json(result), "\"isValidForAdvancedFind\"");
         StringAssert.Contains(Json(result), "\"isSecured\"");
         StringAssert.Contains(Json(result), "\"isSortable\"");
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Update_AuditEnabled_RejectedAndRedirectsToAudit(bool auditEnabled)
+    {
+        var result = NewTool().manage_column(entity_name: "account", logical_name: "name",
+            is_audit_enabled: auditEnabled);
+        AssertError(result, "manage_admin(resource='audit', action='set_column')");
     }
 
     [TestMethod]
@@ -1674,45 +1682,24 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     // ──────────────────────────────────────────────
 
     [TestMethod]
-    public void Update_AlternateKeyTrue_KeyCreateFails_MapsError()
+    [DataRow(true)]
+    [DataRow(false)]
+    public void Update_AlternateKey_RejectedAndRedirectsToSchemaKey(bool isKey)
     {
-        _service.KeyCreateExceptionMessage = "key blocked";
-
         var result = NewTool().manage_column(entity_name: "account", logical_name: "name",
-            is_alternate_key: true);
+            is_alternate_key: isKey);
 
-        AssertError(result, "failed to create Alternate Key for 'account.name'");
+        AssertError(result, "manage_schema(resource='key')");
     }
 
     [TestMethod]
-    public void Update_AlternateKeyTrue_KeyCreateSucceeds()
-    {
-        var result = NewTool().manage_column(entity_name: "account", logical_name: "name",
-            is_alternate_key: true);
-
-        AssertSuccess(result, "Updated column 'name'");
-        StringAssert.Contains(Json(result), "isAlternateKey");
-    }
-
-    [TestMethod]
-    public void Update_AlternateKeyFalse_KeyDeleted()
-    {
-        var result = NewTool().manage_column(entity_name: "account", logical_name: "name",
-            is_alternate_key: false);
-
-        AssertSuccess(result, "Updated column 'name'");
-        StringAssert.Contains(Json(result), "isAlternateKey");
-    }
-
-    [TestMethod]
-    public void Create_AlternateKey_CreatesEntityKey()
+    public void Create_AlternateKey_RejectedAndRedirectsToSchemaKey()
     {
         var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
             display_name: "Key Col", schema_name: "dev_KeyCol", solution_name: "DevKit",
             is_alternate_key: true);
 
-        AssertSuccess(result, "Created String column 'dev_keycol' on entity 'account'.");
-        StringAssert.Contains(Json(result), "isAlternateKey");
+        AssertError(result, "manage_schema(resource='key')");
     }
 
     // ──────────────────────────────────────────────

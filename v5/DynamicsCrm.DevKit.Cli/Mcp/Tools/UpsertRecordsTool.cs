@@ -197,6 +197,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         $"Use inspect_metadata(resource='tables') to list entities before calling {toolName}.");
                 }
                 var entityName = entityResult.Value.LogicalName;
+                var protectedBlock = ProtectedSystemTables.CheckRecordMutation(entityName, "upsert");
+                if (protectedBlock != null)
+                    return Error(protectedBlock.Value.Message, protectedBlock.Value.Hint);
                 var primaryKey = entityResult.Value.PrimaryIdAttribute ?? entityName + "id";
 
                 var resolvedKeyFields = new List<string>();

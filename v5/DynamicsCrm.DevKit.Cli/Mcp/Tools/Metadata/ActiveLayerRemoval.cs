@@ -11,7 +11,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
 {
     internal static class ActiveLayerRemoval
     {
-        private const string ConfirmationHint = "Run from an MCP client with interactive form confirmation (Elicitation).";
+        private const string ConfirmationHint = InteractiveConfirmation.AntiWorkaroundHint;
 
         internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, int componentType, Guid objectId,
             bool dryRun, Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, CancellationToken cancellationToken)
@@ -50,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                     $"'{environment}' ({environmentHost}). Next layer: '{nextLayer.solutionName}' (order {nextOrder}).";
                 if (preview)
                     return McpToolResults.DryRun($"Would {removal}", Details("not_executed"));
-                if (askUser == null || string.IsNullOrWhiteSpace(environmentHost))
+                if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
                     return McpToolResults.Error("Removing an Active layer requires an identifiable environment and interactive MCP form confirmation.",
                         ConfirmationHint, Details("confirmation_unavailable"));
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } roleError)
@@ -58,12 +58,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
 
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
                     $"Permanently {removal}\nUnmanaged customizations will be discarded. Dataverse may merge layers for some component types.",
-                    "confirmRemoveActiveLayer", "Confirm removal of the displayed unmanaged Active layer", cancellationToken).ConfigureAwait(false);
+                    "confirmRemoveActiveLayer", "Confirm removal of the displayed unmanaged Active layer", cancellationToken,
+                    connection.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
                     return McpToolResults.Error("Interactive confirmation did not complete. No removal request was sent.",
                         ConfirmationHint, Details("confirmation_unavailable"));
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
-                    return McpToolResults.Success("Active layer removal was not confirmed. No removal request was sent.", Details("not_confirmed"));
+                    return McpToolResults.Success($"Active layer removal was not confirmed. {InteractiveConfirmation.UserCancelledNote}", Details("not_confirmed"));
 
                 var currentRows = SolutionLayerInspector.ReadLayers(orgService, layerComponentName, objectId, cancellationToken, includeDetails: true);
                 if (!rows.Select(GetSnapshot).SequenceEqual(currentRows.Select(GetSnapshot)))

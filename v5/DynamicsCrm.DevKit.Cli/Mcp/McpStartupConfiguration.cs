@@ -30,7 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         {
             var argsOnly = plainOption || HasConfigurationOptions(arguments) || settings.HasExplicitConnectionArgs()
                 || !string.IsNullOrEmpty(settings.Json) || !string.IsNullOrEmpty(settings.Profile) || settings.SdkLogin
-                || settings.DryRun || settings.AsUser != null || settings.Transport != "stdio";
+                || settings.DryRun || settings.BypassElicitation || settings.AsUser != null || settings.Transport != "stdio";
             settings.UsedEnvironmentFallback = false;
             settings.UsedEnvironmentGroupFallback = false;
             settings.EnvironmentSnapshot = null;
@@ -65,6 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             settings.EnvironmentSnapshotPath = snapshot.FilePath;
             settings.ResolveProjectEnvironmentDefaults(values, settings.Env);
             settings.DryRun = snapshot.DryRun(id, false);
+            settings.BypassElicitation = snapshot.BypassElicitation(id, false);
             settings.AsUser = snapshot.Value(id, "AS_USER")?.Trim();
             settings.UsedEnvironmentFallback = true;
             settings.UsedEnvironmentGroupFallback = id != "default";

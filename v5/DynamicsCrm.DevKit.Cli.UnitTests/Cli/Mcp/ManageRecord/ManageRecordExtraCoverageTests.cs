@@ -103,6 +103,11 @@ public sealed class ManageRecordExtraCoverageTests
     public void ManageRecord_LiveCreateReadUpdateDelete_ExecutesSuccessfully()
     {
         var tool = CreateTool(dryRun: false);
+        tool.AskUser = (_, _) => System.Threading.Tasks.Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult
+        {
+            Action = "accept",
+            Content = new Dictionary<string, JsonElement> { ["confirmDeleteRecord"] = JsonDocument.Parse("true").RootElement }
+        });
         var recordId = Guid.NewGuid().ToString("D");
 
         var createResult = tool.manage_record(action: "create", entity_name: "account", fields_json: "{\"name\":\"Contoso Live\"}");
@@ -720,6 +725,11 @@ public sealed class ManageRecordExtraCoverageTests
     {
         StubSystemAdministrator(isAdmin: true);
         var tool = CreateTool(dryRun: false);
+        tool.AskUser = (_, _) => System.Threading.Tasks.Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult
+        {
+            Action = "accept",
+            Content = new Dictionary<string, JsonElement> { ["confirmDeleteRecord"] = JsonDocument.Parse("true").RootElement }
+        });
         var recordId = Guid.NewGuid().ToString("D");
         var relatedId = Guid.NewGuid().ToString("D");
 

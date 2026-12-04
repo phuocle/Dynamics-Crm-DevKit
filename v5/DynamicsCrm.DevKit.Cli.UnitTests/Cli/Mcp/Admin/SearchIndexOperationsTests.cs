@@ -155,10 +155,11 @@ public sealed class SearchIndexOperationsTests
         Assert.AreEqual("updated", Structured(enableRes).GetProperty("status").GetString());
         Assert.IsTrue(orgEnabled);
 
-        // Live disable without elicitation accepted -> blocked
+        // Live disable declined by user -> cancelled without writing (IsError=false per standardized Elicitation policy)
         Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> decline = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" });
         var declinedRes = await SearchIndexOperations.RunAsync(conn, "set_org", null, null, McpPayload.From(new JsonObject { ["enabled"] = false }), decline, CancellationToken.None);
-        Assert.IsTrue(declinedRes.IsError == true);
+        Assert.IsFalse(declinedRes.IsError == true, declinedRes.GetText());
+        Assert.AreEqual("not_confirmed", Structured(declinedRes).GetProperty("status").GetString());
         Assert.IsTrue(orgEnabled);
 
         // Live disable with elicitation accepted -> succeeds

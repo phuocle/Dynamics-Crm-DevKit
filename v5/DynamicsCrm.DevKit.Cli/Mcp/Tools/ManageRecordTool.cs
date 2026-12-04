@@ -26,6 +26,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal Func<ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ElicitResult>> AskUser { get; set; }
+        internal string EnvironmentLabel { get; init; }
 
         public ManageRecordTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -152,6 +154,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(entityResult.Error, "Use inspect_metadata(resource='tables') to discover valid entity logical/display names.");
 
                 var entityName = entityResult.Value.LogicalName;
+
+                if (normalizedAction is "create" or "update" or "delete")
+                {
+                    var protectedBlock = ProtectedSystemTables.CheckRecordMutation(entityName, normalizedAction);
+                    if (protectedBlock != null)
+                        return Error(protectedBlock.Value.Message, protectedBlock.Value.Hint);
+                }
 
                 return normalizedAction switch
                 {
@@ -523,6 +532,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Status = "not_executed",
                     BypassCustomLogic = bypassCustomLogic ? true : null
                 });
+
+            var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var confirm = InteractiveConfirmation.RequestAsync(
+                AskUser,
+                $"Permanently delete '{entityName}' record {id:D} in '{envName}'?{bypassText}",
+                "confirmDeleteRecord",
+                $"Confirm permanent deletion of {entityName} record",
+                System.Threading.CancellationToken.None,
+                _context.BypassElicitation).GetAwaiter().GetResult();
+            if (confirm.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
+                return Error(
+                    $"Deleting '{entityName}' record {id:D} requires interactive MCP Elicitation confirmation (decision: {confirm.Decision}). No delete request was sent.",
+                    InteractiveConfirmation.AntiWorkaroundHint,
+                    new { action = "delete", entity = entityName, id = id.ToString(), status = "confirmation_unavailable", elicitation = confirm.Diagnostic });
+            if (confirm.Decision != ConfirmationDecision.Accepted)
+                return Success(
+                    $"Deletion of '{entityName}' record {id:D} was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
+                    new CrudResult
+                    {
+                        Action = "delete",
+                        Entity = entityName,
+                        Id = id.ToString(),
+                        Status = "not_confirmed",
+                        BypassCustomLogic = bypassCustomLogic ? true : null
+                    });
 
             if (!bypassCustomLogic)
             {

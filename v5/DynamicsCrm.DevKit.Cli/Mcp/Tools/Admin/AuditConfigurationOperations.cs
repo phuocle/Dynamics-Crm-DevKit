@@ -187,7 +187,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     $"Confirm DISABLING organization-level Dataverse auditing on '{conn.EnvFolderName}'? Audit history will stop being recorded.",
                     "confirm_disable_org_audit",
                     "Disable organization auditing",
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
             }
 
@@ -260,7 +261,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     $"Confirm DISABLING auditing on table '{meta.LogicalName}' in '{conn.EnvFolderName}'?",
                     "confirm_disable_table_audit",
                     $"Disable auditing on {meta.LogicalName}",
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
             }
 
@@ -352,7 +354,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     $"Confirm DISABLING auditing on {colNames.Length} column(s) of '{meta.LogicalName}' ({string.Join(", ", colNames)}) in '{conn.EnvFolderName}'?",
                     "confirm_disable_column_audit",
                     $"Disable column auditing on {meta.LogicalName}",
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
             }
 
@@ -412,16 +415,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             string message,
             string field,
             string title,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool bypassWhenUnsupported)
         {
-            var outcome = await InteractiveConfirmation.RequestAsync(askUser, message, field, title, cancellationToken).ConfigureAwait(false);
+            var outcome = await InteractiveConfirmation.RequestAsync(askUser, message, field, title, cancellationToken, bypassWhenUnsupported).ConfigureAwait(false);
             if (outcome.Decision == ConfirmationDecision.Accepted)
                 return null;
 
-            return McpToolResults.Error(
-                $"Disabling audit was not confirmed (decision: {outcome.Decision}). No changes were applied.",
-                "Retry in an MCP client that supports Elicitation and accept the confirmation prompt.",
-                outcome.Diagnostic);
+            if (outcome.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
+                return McpToolResults.Error(
+                    $"Disabling audit requires interactive MCP Elicitation confirmation (decision: {outcome.Decision}). No changes were applied.",
+                    InteractiveConfirmation.AntiWorkaroundHint,
+                    new { status = "confirmation_unavailable", elicitation = outcome.Diagnostic });
+
+            return McpToolResults.Success(
+                $"Disabling audit was not confirmed (decision: {outcome.Decision}). {InteractiveConfirmation.UserCancelledNote}",
+                new { status = "not_confirmed", elicitation = outcome.Diagnostic });
         }
     }
 }

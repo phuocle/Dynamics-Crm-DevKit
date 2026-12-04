@@ -147,6 +147,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         bypassCustomLogic = bypass ? (bool?)true : null,
                         batches = batchResults, elicitationDetail
                     };
+                    if (status is "elicitation_unsupported" or "elicitation_unavailable")
+                        return McpToolResults.Error(summary, InteractiveConfirmation.AntiWorkaroundHint, details);
                     if (status == "partial")
                         return McpToolResults.Partial(summary, details);
                     if (status == "failed")
@@ -159,12 +161,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 if (previewOnly)
                     return Report(isDryRun ? "not_executed" : "preview", 0,
                         $"Bulk delete matched {rows.Length} record(s) in '{logicalName}'. Dataverse cascade rules and delete plugins can affect related records. Execution requires interactive user confirmation.");
-                if (askUser == null)
+                if (askUser == null && !connection.Context.BypassElicitation)
                     return Report("elicitation_unsupported", 0,
-                        "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. Preview only; no records were deleted.",
+                        "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. No records were deleted.",
                         elicitationDetail: InteractiveConfirmation.UnsupportedDiagnostic());
                 if (string.IsNullOrWhiteSpace(environmentHost))
-                    return McpToolResults.Error("Bulk delete requires an identifiable environment and interactive MCP form confirmation.", ConfirmationHint);
+                    return McpToolResults.Error("Bulk delete requires an identifiable environment and interactive MCP form confirmation.", InteractiveConfirmation.AntiWorkaroundHint);
 
                 var filter = sequence is int batch ? $" Import sequence: {batch}." : "";
                 var bypassNote = bypass
@@ -175,20 +177,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     $"Dataverse cascade rules and delete plugins can delete or change related records outside this list.{bypassNote} Confirm only if you intend this deletion.\n" +
                     $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
-                    "Confirm deletion of the listed records", cancellationToken).ConfigureAwait(false);
+                    "Confirm deletion of the listed records", cancellationToken, connection.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmation.Decision == ConfirmationDecision.Unsupported)
                     return Report("elicitation_unsupported", 0,
-                        "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. Preview only; no records were deleted.",
+                        "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. No records were deleted.",
                         elicitationDetail: confirmation.Diagnostic);
                 if (confirmation.Decision == ConfirmationDecision.Unavailable)
                     return Report("elicitation_unavailable", 0,
-                        "MCP Elicitation confirmation could not be completed. Preview only; no records were deleted.",
+                        "MCP Elicitation confirmation could not be completed. No records were deleted.",
                         elicitationDetail: confirmation.Diagnostic);
                 if (confirmation.Decision == ConfirmationDecision.Cancelled)
-                    return Report("cancelled", 0, "The user cancelled the bulk delete confirmation. No records were deleted.",
+                    return Report("cancelled", 0, $"The user cancelled the bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}",
                         elicitationDetail: confirmation.Diagnostic);
                 if (confirmation.Decision == ConfirmationDecision.Declined)
-                    return Report("declined", 0, "The user declined the bulk delete confirmation. No records were deleted.",
+                    return Report("declined", 0, $"The user declined the bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}",
                         elicitationDetail: confirmation.Diagnostic);
 
                 confirmationGranted = true;

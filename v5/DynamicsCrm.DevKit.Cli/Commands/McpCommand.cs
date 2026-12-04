@@ -60,6 +60,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 }
 
                 var dryRunFlag = settings.DryRun;
+                var bypassElicitationFlag = settings.BypassElicitation;
                 var legacyAsUser = !string.IsNullOrWhiteSpace(settings.AsUser);
                 var snapshot = Mcp.McpStartupConfiguration.Resolve(settings, context?.Arguments, context?.Data is true);
 
@@ -110,8 +111,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
                 LogInfo($"Starting MCP server v{Shared.Const.Version}...");
 
-                var startupBundle = new Mcp.ConnectionBundle(snapshot.StartupEnvId, serviceClient, settings.DryRun, impersonatedUserDisplay);
-                await using var connections = new Mcp.McpConnectionRegistry(snapshot, settings, dryRunFlag, startupBundle);
+                var startupBundle = new Mcp.ConnectionBundle(snapshot.StartupEnvId, serviceClient, settings.DryRun, impersonatedUserDisplay, settings.BypassElicitation);
+                await using var connections = new Mcp.McpConnectionRegistry(snapshot, settings, dryRunFlag, startupBundle, bypassElicitationFlag: bypassElicitationFlag);
                 var host = new Mcp.McpServerHost(serviceClient, connections);
                 await host.RunAsync(
                     settings.DryRun,

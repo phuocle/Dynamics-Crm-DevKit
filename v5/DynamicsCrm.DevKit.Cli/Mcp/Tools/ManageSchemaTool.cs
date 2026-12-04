@@ -19,7 +19,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "display_name", "display_collection_name", "description", "primary_attribute_name",
             "primary_attribute_display_name", "ownership_type", "table_type", "is_quick_create_enabled",
-            "is_audit_enabled", "is_search_enabled", "primary_attribute_max_length", "schema_name",
+            "is_audit_enabled", "primary_attribute_max_length", "schema_name",
             "logical_name", "primary_attribute_schema_name", "icon_vector_name",
             "is_duplicate_detection_enabled", "is_access_teams_enabled", "is_document_management_enabled",
             "is_onenote_integration_enabled", "is_mail_merge_enabled", "is_custom_help_enabled",
@@ -37,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "update_options", "delete_options", "is_audit_enabled", "is_valid_for_advanced_find",
             "is_secured", "is_sortable", "default_value", "schema_name", "formula_definition",
             "formula_source_type", "can_store_full_image", "auto_number_format",
-            "clear_auto_number", "auto_number_seed", "is_alternate_key", "formula_expression",
+            "clear_auto_number", "auto_number_seed", "formula_expression",
             "raw_formula_definition"
         ];
 
@@ -164,7 +164,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetString("table_type"),
                                 p.GetNullableBool("is_quick_create_enabled"),
                                 p.GetNullableBool("is_audit_enabled"),
-                                p.GetNullableBool("is_search_enabled"),
+                                null,
                                 p.GetInt("primary_attribute_max_length", 100),
                                 p.GetString("schema_name"),
                                 logicalName,
@@ -229,7 +229,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetString("auto_number_format"),
                                 p.GetNullableBool("clear_auto_number"),
                                 p.GetNullableLong("auto_number_seed"),
-                                p.GetNullableBool("is_alternate_key"),
+                                null,
                                 p.GetNullableString("formula_expression"),
                                 p.GetNullableString("raw_formula_definition"));
                         }

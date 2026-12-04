@@ -148,6 +148,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ownership_type = ownership_type?.Trim() ?? "";
                 table_type = table_type?.Trim() ?? "";
 
+                if (is_search_enabled.HasValue)
+                    return Error(
+                        "is_search_enabled is no longer supported on manage_schema(resource='table'). Use manage_admin(resource='search_index', action='set_table') instead.",
+                        "Call manage_admin(resource='search_index', action='set_table', target='<table_logical_name>', payload={\"enabled\": true|false}).");
+
                 var tableOptions = new EntityMetadata
                 {
                     AutoCreateAccessTeams = is_access_teams_enabled,
@@ -531,6 +536,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string primaryAttributeName, string primaryAttributeDisplayName,
             string solutionUniqueName, string iconVectorName, EntityMetadata tableOptions)
         {
+            if (isAuditEnabled.HasValue)
+                return Error(
+                    "Changing is_audit_enabled on an existing table is no longer supported via manage_schema(resource='table'). Use manage_admin(resource='audit', action='set_table') instead.",
+                    "Call manage_admin(resource='audit', action='set_table', target='" + entityName + "', payload={\"enabled\": " + (isAuditEnabled.Value ? "true" : "false") + "}).");
+
             var isActivity = existingMetadata.IsActivity == true;
             var settingsError = ValidateTableOptions(tableOptions, isActivity, existingMetadata);
             if (settingsError != null)

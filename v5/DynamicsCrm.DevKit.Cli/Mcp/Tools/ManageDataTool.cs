@@ -1,5 +1,6 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Data;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -179,7 +180,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "record" when normalizedAction == "set_state" => RecordStateTransition.Apply(
                             conn, entity_name, record_id, p),
 
-                        "record" => new ManageRecordTool(conn.OrgService, conn.Options, conn.Context).manage_record(
+                        "record" => new ManageRecordTool(conn.OrgService, conn.Options, conn.Context)
+                        {
+                            AskUser = InteractiveConfirmation.FormHandler(server),
+                            EnvironmentLabel = conn.EnvFolderName
+                        }.manage_record(
                             action ?? "",
                             entity_name ?? "",
                             record_id ?? "",
