@@ -38,13 +38,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     });
             }
 
+            var reporter = McpProgressContext.Current;
+            reporter.Report(1, 2, $"Exporting '{SOLUTION_NAME}' solution to list customized ribbons...", force: true);
             var exportReq = new ExportSolutionRequest
             {
                 SolutionName = SOLUTION_NAME,
                 Managed = false
             };
-            var exportResp = (ExportSolutionResponse)_orgService.Execute(exportReq);
+            ExportSolutionResponse exportResp;
+            using (reporter.StartHeartbeat($"Exporting '{SOLUTION_NAME}' solution", 1, 2))
+            {
+                exportResp = (ExportSolutionResponse)_orgService.Execute(exportReq);
+            }
             var zipBytes = exportResp.ExportSolutionFile;
+            reporter.Report(2, 2, $"Parsing ribbon customizations from '{SOLUTION_NAME}'...", force: true);
 
             var entities = ExtractEntitiesFromSolution(zipBytes);
 
@@ -88,11 +95,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var allSurfaces = new List<RibbonSurfaceButtons>();
 
+            var reporter = McpProgressContext.Current;
+            var totalSteps = SurfaceRibbonMap.Count + 1;
+            reporter.Report(1, totalSteps, $"Loading DevKit ribbon metadata for '{entityName}'...", force: true);
+
             // Load hidden buttons and LocLabels from devkit solution RibbonDiffXml (single export)
             LoadDevKitRibbonData(entityName, out var hiddenBySurface, out var locLabels);
 
+            var surfaceIndex = 0;
             foreach (var (surface, (filter, groupSuffix)) in SurfaceRibbonMap)
             {
+                surfaceIndex++;
+                reporter.Report(1 + surfaceIndex, totalSteps, $"Inspecting '{surface}' ribbon buttons for '{entityName}' ({surfaceIndex}/{SurfaceRibbonMap.Count})...", force: true);
                 try
                 {
                     var surfaceResult = new RibbonSurfaceButtons { Surface = surface };

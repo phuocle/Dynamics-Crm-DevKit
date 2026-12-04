@@ -167,23 +167,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var lookupPools = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
                 var lookupsSampled = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-                foreach (var attr in selectedAttrs.OfType<LookupAttributeMetadata>())
+                var distinctLookupTargets = selectedAttrs.OfType<LookupAttributeMetadata>()
+                    .SelectMany(attr => attr.Targets ?? Array.Empty<string>())
+                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var reporter = distinctLookupTargets.Count >= 2 ? McpProgressContext.Current : McpProgressReporter.None;
+                var targetIndex = 0;
+
+                foreach (var target in distinctLookupTargets)
                 {
-                    var targets = attr.Targets ?? Array.Empty<string>();
-                    foreach (var target in targets)
+                    targetIndex++;
+                    reporter.Report(targetIndex, distinctLookupTargets.Count, $"Sampling lookup pool {targetIndex}/{distinctLookupTargets.Count} ('{target}')...", force: targetIndex == distinctLookupTargets.Count);
+                    var guids = FetchLookupPool(target);
+                    if (guids.Count == 0)
                     {
-                        if (lookupPools.ContainsKey(target)) continue;
-                        var guids = FetchLookupPool(target);
-                        if (guids.Count == 0)
-                        {
-                            warnings.Add($"Lookup target '{target}' has no active records — fields targeting it will be skipped.");
-                            lookupPools[target] = [];
-                        }
-                        else
-                        {
-                            lookupPools[target] = guids;
-                            lookupsSampled[target] = guids.Count;
-                        }
+                        warnings.Add($"Lookup target '{target}' has no active records — fields targeting it will be skipped.");
+                        lookupPools[target] = [];
+                    }
+                    else
+                    {
+                        lookupPools[target] = guids;
+                        lookupsSampled[target] = guids.Count;
                     }
                 }
 

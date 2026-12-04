@@ -75,14 +75,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                 var maxItems = Math.Clamp(options.GetInt("max_items_per_category", 50), 1, 200);
 
                 var warnings = new List<string>();
+                var reporter = McpProgressContext.Current;
+                var targetLabel = targetColumn != null ? $"{logicalName}.{targetColumn}" : logicalName;
+
+                reporter.Report(1, 8, $"Impact analysis '{targetLabel}': scanning forms...", force: true);
                 var forms = includeForms ? ScanForms(conn.OrgService, logicalName, targetColumn, maxItems, warnings) : new List<object>();
+
+                reporter.Report(2, 8, $"Impact analysis '{targetLabel}': scanning views...", force: true);
                 var views = includeViews ? ScanViews(conn.OrgService, logicalName, targetColumn, maxItems, warnings) : new List<object>();
+
+                reporter.Report(3, 8, $"Impact analysis '{targetLabel}': scanning charts...", force: true);
                 var charts = includeViews ? ScanCharts(conn.OrgService, logicalName, targetColumn, maxItems, warnings) : new List<object>();
+
+                reporter.Report(4, 8, $"Impact analysis '{targetLabel}': scanning formulas...", force: true);
                 var formulas = includeFormulas ? ScanFormulas(entityMeta, targetColumn, maxItems) : new List<object>();
+
+                reporter.Report(5, 8, $"Impact analysis '{targetLabel}': scanning plugin steps...", force: true);
                 var plugins = includePlugins ? ScanPlugins(conn.OrgService, logicalName, targetColumn, maxItems, warnings) : new List<object>();
+
+                reporter.Report(6, 8, $"Impact analysis '{targetLabel}': scanning workflows & automations...", force: true);
                 var automations = includeWorkflows ? ScanAutomations(conn.OrgService, logicalName, targetColumn, maxItems, warnings) : new List<object>();
                 var (relationships, alternateKeys) = ScanSchema(entityMeta, targetColumn, maxItems);
 
+                reporter.Report(7, 8, $"Impact analysis '{targetLabel}': checking SDK dependencies...", force: true);
                 var sdkDependencies = new List<object>();
                 if (includeSdkDeps)
                 {
@@ -102,6 +117,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                         }
                     }
                 }
+                reporter.Report(8, 8, $"Completed impact analysis for '{targetLabel}'.", force: true);
 
                 var selfFormulaDeps = targetAttribute != null
                     ? FormulaReferenceHelper.ExtractDependencies(logicalName, targetAttribute, entityMeta.Attributes)

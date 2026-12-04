@@ -180,9 +180,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var page = 1;
             string pagingCookie = null;
             var hasMore = false;
+            var reporter = McpProgressContext.Current;
 
             while (allEntities.Count < maxRecords)
             {
+                reporter.CancellationToken.ThrowIfCancellationRequested();
+                if (page > 1)
+                    reporter.Report(page, null, $"Fetching FetchXML page {page} ({allEntities.Count:N0} rows loaded)...");
+
                 var remaining = maxRecords - allEntities.Count;
                 var count = Math.Min(DataversePageLimit, remaining);
                 var effectiveFetchXml = FetchXmlPagingHelper.ApplyPaging(fetchxml, page, count, pagingCookie);
@@ -197,6 +202,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 pagingCookie = result.PagingCookie;
                 page++;
             }
+
+            if (page > 1)
+                reporter.Report(page, null, $"Loaded {allEntities.Count:N0} FetchXML record(s) across {page} page(s).", force: true);
 
             return (allEntities, hasMore);
         }

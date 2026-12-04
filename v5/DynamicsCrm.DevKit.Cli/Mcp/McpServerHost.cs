@@ -102,10 +102,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 .WithPromptsFromAssembly()
                 .WithRequestFilters(filters =>
                 {
-                    filters.AddCallToolFilter(next => (context, cancellationToken) =>
+                    filters.AddCallToolFilter(next => async (context, cancellationToken) =>
                     {
                         Tools.Helper.McpToolResults.ClientName = context.Server?.ClientInfo?.Name;
-                        return next(context, cancellationToken);
+                        using var progressScope = Tools.Helper.McpProgressContext.Begin(
+                            context.Server, context.Params?.ProgressToken, cancellationToken);
+                        return await next(context, cancellationToken).ConfigureAwait(false);
                     });
                 });
 

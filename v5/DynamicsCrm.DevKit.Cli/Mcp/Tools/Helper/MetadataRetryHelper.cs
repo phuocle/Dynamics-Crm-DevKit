@@ -42,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
                     // Exponential backoff: 10s, 20s, 30s, 40s
                     var waitSeconds = BaseRetryDelaySeconds * (attempt + 1);
-                    Thread.Sleep(TimeSpan.FromSeconds(ScaledSeconds(waitSeconds)));
+                    WaitForRetryBackoff(operationDescription, attempt, waitSeconds);
                 }
             }
 
@@ -82,7 +82,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
                     // Exponential backoff: 10s, 20s, 30s, 40s
                     var waitSeconds = BaseRetryDelaySeconds * (attempt + 1);
-                    Thread.Sleep(TimeSpan.FromSeconds(ScaledSeconds(waitSeconds)));
+                    WaitForRetryBackoff(operationDescription, attempt, waitSeconds);
                 }
             }
 
@@ -99,6 +99,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// <see cref="MetadataOperationWaitHelper"/> so unit tests can skip
         /// real waits against the in-memory fake service.
         /// </summary>
+        private static void WaitForRetryBackoff(string operationDescription, int attempt, int waitSeconds)
+        {
+            var scaled = ScaledSeconds(waitSeconds);
+            var label = $"Lock contention on '{operationDescription}' — retrying attempt {attempt + 2}/{MaxRetryAttempts}";
+            if (scaled > 0)
+            {
+                MetadataOperationWaitHelper.WaitWithProgress(scaled, $"{label} in {scaled}s");
+            }
+            else if (McpProgressContext.Current.IsEnabled)
+            {
+                McpProgressContext.Current.Report(attempt + 1, MaxRetryAttempts, $"{label}...", force: true);
+            }
+        }
+
         private static int ScaledSeconds(int seconds)
         {
             var scaled = (int)Math.Round(seconds * (MetadataOperationWaitHelper.WaitScalePercent / 100.0), MidpointRounding.AwayFromZero);

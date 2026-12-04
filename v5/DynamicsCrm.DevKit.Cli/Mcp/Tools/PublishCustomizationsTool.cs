@@ -194,7 +194,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (!hasSpecificTargets)
                 {
+                    var reporter = McpProgressContext.Current;
+                    reporter.Report(1, 2, "Submitting asynchronous PublishAll customizations request...", force: true);
                     var jobId = PublishHelper.PublishAllAsync(_context, _orgService);
+                    reporter.Report(2, 2, $"Submitted PublishAll asynchronously (AsyncOperationId {jobId}).", force: true);
                     sw.Stop();
 
                     var structured = new PublishResult

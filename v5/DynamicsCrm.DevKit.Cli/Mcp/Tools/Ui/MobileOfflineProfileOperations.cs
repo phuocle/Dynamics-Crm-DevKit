@@ -242,10 +242,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
                 return gate;
 
-            DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+            var reporter = McpProgressContext.Current;
+            reporter.Report(1, 2, $"Publishing Mobile Offline Profile '{profileName}'...", force: true);
+            using (reporter.StartHeartbeat($"Publishing Mobile Offline Profile '{profileName}'", 1, 2))
             {
-                ParameterXml = $"<importexportxml><mobileofflineprofiles><mobileofflineprofile>{profile.Id:B}</mobileofflineprofile></mobileofflineprofiles></importexportxml>"
-            });
+                DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+                {
+                    ParameterXml = $"<importexportxml><mobileofflineprofiles><mobileofflineprofile>{profile.Id:B}</mobileofflineprofile></mobileofflineprofiles></importexportxml>"
+                });
+            }
+            reporter.Report(2, 2, $"Published Mobile Offline Profile '{profileName}'.", force: true);
 
             return McpToolResults.Success(
                 $"Published Mobile Offline Profile '{profileName}' ({profile.Id:D}).",

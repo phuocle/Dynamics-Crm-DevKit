@@ -34,10 +34,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // Step 2: Preserve existing RibbonDiffXml nodes that are not present in the supplied XML.
             // Raw ribbonxml updates are treated as patches so adding one button cannot delete siblings.
+            var reporter = _options.DryRun ? McpProgressReporter.None : McpProgressContext.Current;
+            reporter.Report(1, 5, $"Exporting existing ribbon for '{entityName}'...", force: true);
             var fetcher = new RibbonSolutionFetcher(_orgService, _context);
-            var existingXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+            string existingXml;
+            using (reporter.StartHeartbeat($"Exporting existing ribbon for '{entityName}'", 1, 5))
+            {
+                existingXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+            }
             var existingDoc = XDocument.Parse(existingXml);
 
+            reporter.Report(2, 5, $"Merging ribbon XML patch for '{entityName}'...", force: true);
             RibbonXmlHelpers.PreserveMissingRibbonDiffElements(targetDoc, existingDoc);
             resolvedXml = targetDoc.ToString(SaveOptions.None);
 
@@ -52,13 +59,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             // Backup current ribbon only when actually mutating (a genuine fetch failure bubbles to the entry-point catch)
+            reporter.Report(3, 5, $"Backing up current ribbon for '{entityName}'...", force: true);
             var backupPath = BackupCurrentRibbon(entityName, "update");
 
             // Step 5: Import solution. Execute returns only after Dataverse finishes the import request.
+            reporter.Report(4, 5, $"Importing updated ribbon solution for '{entityName}'...", force: true);
             var solutionZip = BuildSolutionZip(entityName, targetDoc.Root);
-            SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            using (reporter.StartHeartbeat($"Importing ribbon solution for '{entityName}'", 4, 5))
+            {
+                SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            }
 
             // Step 6: Publish immediately after import completes (PublishAll async).
+            reporter.Report(5, 5, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
             var functionSignatures = BuildFunctionSignatures(resolvedXml);
 
@@ -102,11 +115,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Display Name contains is resolved first, then logical/unique/schema contains. Use a more specific web resource name when matches are ambiguous.");
             ops = normalizedOps;
 
+            var reporter = _options.DryRun ? McpProgressReporter.None : McpProgressContext.Current;
+            reporter.Report(1, 6, $"Validated {ops.Count} ribbon operation(s) for '{entityName}'. Exporting existing ribbon...", force: true);
+
             // Step 3: Fetch existing RibbonDiffXml from devkit-ribbon solution
             var fetcher = new RibbonSolutionFetcher(_orgService, _context);
-            var existingXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+            string existingXml;
+            using (reporter.StartHeartbeat($"Exporting existing ribbon for '{entityName}'", 2, 6))
+            {
+                existingXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+            }
 
             // Step 4: Parse existing XML
+            reporter.Report(3, 6, $"Applying {ops.Count} ribbon operation(s) and validating XSD for '{entityName}'...", force: true);
             var ribbonDoc = XDocument.Parse(existingXml);
 
             // Step 5: Execute operations via helper classes
@@ -171,13 +192,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             // Step 8: Backup current ribbon only when actually mutating (a genuine fetch failure bubbles to the entry-point catch)
+            reporter.Report(4, 6, $"Backing up current ribbon for '{entityName}'...", force: true);
             var backupPath = BackupCurrentRibbon(entityName);
 
             // Step 9: Build solution ZIP + import. Execute returns only after Dataverse finishes the import request.
+            reporter.Report(5, 6, $"Importing updated ribbon solution for '{entityName}'...", force: true);
             var solutionZip = BuildSolutionZip(entityName, ribbonDoc.Root);
-            SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            using (reporter.StartHeartbeat($"Importing ribbon solution for '{entityName}'", 5, 6))
+            {
+                SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            }
 
             // Step 10: Publish immediately after import completes (PublishAll async).
+            reporter.Report(6, 6, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
 
             // Step 11: Build result
@@ -249,13 +276,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false
                 });
 
+            var reporter = McpProgressContext.Current;
+            reporter.Report(1, 3, $"Backing up current ribbon before undo for '{entityName}'...", force: true);
             var preUndoBackupPath = BackupCurrentRibbon(entityName, "pre_undo");
 
             // Build and import. Execute returns only after Dataverse finishes the import request.
+            reporter.Report(2, 3, $"Importing restored ribbon solution for '{entityName}'...", force: true);
             var solutionZip = BuildSolutionZip(entityName, restoredXml.Root);
-            SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            using (reporter.StartHeartbeat($"Importing restored ribbon solution for '{entityName}'", 2, 3))
+            {
+                SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            }
 
             // Publish immediately after import completes (PublishAll async).
+            reporter.Report(3, 3, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
 
             return Success(

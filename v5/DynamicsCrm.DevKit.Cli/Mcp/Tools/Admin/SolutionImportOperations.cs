@@ -103,9 +103,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     $"Solution import was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
                     new { action = "import", status = "not_confirmed", elicitation = confirm.Diagnostic });
 
+            var reporter = McpProgressContext.Current;
             var importJobId = Guid.NewGuid();
             if (runAsync)
             {
+                await reporter.ReportAsync(
+                    1, 2,
+                    $"Submitting async import for solution '{zipInfo.UniqueName}' v{zipInfo.Version} ({zipInfo.SizeBytes:N0} bytes)...",
+                    force: true,
+                    cancellationToken).ConfigureAwait(false);
+
                 var asyncReq = new OrganizationRequest("ImportSolutionAsync")
                 {
                     ["CustomizationFile"] = zipBytes,
@@ -113,9 +120,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     ["PublishWorkflows"] = publishWorkflows,
                     ["HoldingSolution"] = holdingSolution
                 };
-                var resp = DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, asyncReq);
+                OrganizationResponse resp;
+                using (reporter.StartHeartbeat($"Submitting async import for '{zipInfo.UniqueName}'", 1, 2))
+                {
+                    resp = DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, asyncReq);
+                }
                 var asyncOpId = resp.Results.TryGetValue("AsyncOperationId", out var opObj) && opObj is Guid g ? g : Guid.Empty;
                 var jobKey = resp.Results.TryGetValue("ImportJobKey", out var jkObj) && jkObj is Guid jg ? jg : importJobId;
+
+                await reporter.ReportAsync(
+                    2, 2,
+                    $"Submitted async import for solution '{zipInfo.UniqueName}' v{zipInfo.Version}.",
+                    force: true,
+                    cancellationToken).ConfigureAwait(false);
 
                 return McpToolResults.Success(
                     $"Submitted async import for solution '{zipInfo.UniqueName}' v{zipInfo.Version} (asyncOperationId={asyncOpId:D}).",
@@ -131,6 +148,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     });
             }
 
+            await reporter.ReportAsync(
+                1, 3,
+                $"Uploading & importing {(zipInfo.IsManaged ? "managed" : "unmanaged")} solution '{zipInfo.UniqueName}' v{zipInfo.Version} ({zipInfo.SizeBytes:N0} bytes)...",
+                force: true,
+                cancellationToken).ConfigureAwait(false);
+
             var syncReq = new ImportSolutionRequest
             {
                 CustomizationFile = zipBytes,
@@ -139,7 +162,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 HoldingSolution = holdingSolution,
                 ImportJobId = importJobId
             };
-            DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, syncReq);
+            using (reporter.StartHeartbeat($"Importing solution '{zipInfo.UniqueName}' v{zipInfo.Version}", 2, 3))
+            {
+                DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, syncReq);
+            }
+
+            await reporter.ReportAsync(
+                3, 3,
+                $"Imported solution '{zipInfo.UniqueName}' v{zipInfo.Version}.",
+                force: true,
+                cancellationToken).ConfigureAwait(false);
 
             return McpToolResults.Success(
                 $"Imported {(zipInfo.IsManaged ? "managed" : "unmanaged")} solution '{zipInfo.UniqueName}' v{zipInfo.Version} into '{connection.EnvFolderName}' (importJobId={importJobId:D}).",

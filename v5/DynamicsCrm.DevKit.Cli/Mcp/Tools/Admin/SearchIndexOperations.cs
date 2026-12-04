@@ -251,10 +251,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var published = false;
             if (publish)
             {
-                DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+                var reporter = McpProgressContext.Current;
+                reporter.Report(1, 2, $"Publishing search index changes for '{meta.LogicalName}'...", force: true);
+                using (reporter.StartHeartbeat($"Publishing '{meta.LogicalName}'", 1, 2))
                 {
-                    ParameterXml = $"<importexportxml><entities><entity>{meta.LogicalName}</entity></entities></importexportxml>"
-                });
+                    DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+                    {
+                        ParameterXml = $"<importexportxml><entities><entity>{meta.LogicalName}</entity></entities></importexportxml>"
+                    });
+                }
+                reporter.Report(2, 2, $"Published search index changes for '{meta.LogicalName}'.", force: true);
                 published = true;
             }
 
@@ -376,10 +382,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var published = false;
             if (publish)
             {
-                DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+                var reporter = McpProgressContext.Current;
+                reporter.Report(1, 2, $"Publishing search index changes for '{meta.LogicalName}'...", force: true);
+                using (reporter.StartHeartbeat($"Publishing '{meta.LogicalName}'", 1, 2))
                 {
-                    ParameterXml = $"<importexportxml><entities><entity>{meta.LogicalName}</entity></entities></importexportxml>"
-                });
+                    DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+                    {
+                        ParameterXml = $"<importexportxml><entities><entity>{meta.LogicalName}</entity></entities></importexportxml>"
+                    });
+                }
+                reporter.Report(2, 2, $"Published search index changes for '{meta.LogicalName}'.", force: true);
                 published = true;
             }
 

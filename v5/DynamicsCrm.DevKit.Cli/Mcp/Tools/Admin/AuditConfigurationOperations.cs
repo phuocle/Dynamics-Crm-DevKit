@@ -359,8 +359,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 if (confirmError != null) return confirmError;
             }
 
+            var reporter = toUpdate.Count > 1 ? McpProgressContext.Current : McpProgressReporter.None;
+            var colScope = publish ? reporter.CreateSubScope(0, 50, 100) : reporter.CreateSubScope(0, 100, 100);
+            var updatedCount = 0;
             foreach (var attr in toUpdate)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 attr.IsAuditEnabled = new BooleanManagedProperty(reqAudit.Value);
                 DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new UpdateAttributeRequest
                 {
@@ -368,6 +372,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     Attribute = attr,
                     MergeLabels = true
                 });
+                updatedCount++;
+                if (toUpdate.Count > 1)
+                    colScope.ReportStep(updatedCount, toUpdate.Count, $"Updated audit on column {updatedCount}/{toUpdate.Count} ('{attr.LogicalName}') of '{meta.LogicalName}'...");
             }
 
             if (publish)

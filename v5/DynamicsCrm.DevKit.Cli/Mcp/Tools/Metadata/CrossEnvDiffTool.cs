@@ -57,6 +57,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                             ? "Example: resource='env_diff', name='MySolution', options={compare_env:'UAT', scope:'solution'}."
                             : "Example: resource='env_diff', name='account', options={compare_env:'UAT', scope:'table'}.");
 
+                var reporter = McpProgressContext.Current;
+                await reporter.ReportAsync(5, 100, $"Connecting to source and compare environment '{compareEnv}'...", force: true, cancellationToken).ConfigureAwait(false);
                 using var lease = connections.BeginInvocation();
                 var sourceConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
                 var targetConn = await connections.ResolveAsync(compareEnv, cancellationToken).ConfigureAwait(false);
@@ -66,6 +68,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                         $"Source environment '{sourceConn.EnvFolderName}' and compare_env '{targetConn.EnvFolderName}' resolve to the same connection ({sourceConn.EnvId}).",
                         "Pass a different environment ID or alias in options.compare_env.");
 
+                await reporter.ReportAsync(15, 100, $"Connected to '{sourceConn.EnvFolderName}' and '{targetConn.EnvFolderName}'. Running {scope} diff...", force: true, cancellationToken).ConfigureAwait(false);
                 return scope switch
                 {
                     "solution" => DiffSolution(sourceConn, targetConn, target, includeActiveLayers, cancellationToken),
@@ -102,6 +105,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
             if (srcSol == null && dstSol == null)
                 return McpToolResults.Error($"Solution '{solutionName}' was not found in either '{src.EnvFolderName}' or '{dst.EnvFolderName}'.");
 
+            var reporter = McpProgressContext.Current;
+            reporter.Report(20, 100, $"Reading solution '{solutionName}' components from '{src.EnvFolderName}' and '{dst.EnvFolderName}'...", force: true);
             var srcComps = srcSol != null ? ReadSolutionComponents(src.OrgService, srcSol.Id) : new Dictionary<(int Type, Guid ObjectId), Entity>();
             var dstComps = dstSol != null ? ReadSolutionComponents(dst.OrgService, dstSol.Id) : new Dictionary<(int Type, Guid ObjectId), Entity>();
 
@@ -116,7 +121,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
             var activeLayerWarnings = new List<string>();
             if (includeActiveLayers && dstSol != null && dstComps.Count > 0)
             {
-                foreach (var key in dstComps.Keys.Take(100))
+                var keysToCheck = dstComps.Keys.Take(100).ToArray();
+                var layerScope = reporter.CreateSubScope(35, 95, 100);
+                layerScope.ReportStep(0, keysToCheck.Length, $"Checking active layers on {keysToCheck.Length} component(s) in '{dst.EnvFolderName}'...", force: true);
+                var checkedCount = 0;
+                foreach (var key in keysToCheck)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     try
@@ -133,8 +142,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                         activeLayerWarnings.Add($"Layer check skipped for type {key.Type} ({key.ObjectId:D}): {ex.Message}");
                         if (activeLayerWarnings.Count >= 5) break;
                     }
+                    checkedCount++;
+                    layerScope.ReportStep(checkedCount, keysToCheck.Length, $"Checked active layers {checkedCount}/{keysToCheck.Length} in '{dst.EnvFolderName}'...");
                 }
             }
+
+            reporter.Report(100, 100, $"Completed solution diff for '{solutionName}'.", force: true);
 
             var srcVersion = srcSol?.GetAttributeValue<string>("version");
             var dstVersion = dstSol?.GetAttributeValue<string>("version");

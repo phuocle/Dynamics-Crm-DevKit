@@ -387,19 +387,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var response = (ExportSolutionResponse)connection.OrgService.Execute(new ExportSolutionRequest
+            var reporter = McpProgressContext.Current;
+            await reporter.ReportAsync(
+                1, 3,
+                $"Exporting {(managed ? "managed" : "unmanaged")} solution '{uniqueName}' v{version} from Dataverse...",
+                force: true,
+                cancellationToken).ConfigureAwait(false);
+
+            ExportSolutionResponse response;
+            using (reporter.StartHeartbeat($"Exporting solution '{uniqueName}' v{version}", 1, 3))
             {
-                SolutionName = uniqueName,
-                Managed = managed
-            });
+                response = (ExportSolutionResponse)connection.OrgService.Execute(new ExportSolutionRequest
+                {
+                    SolutionName = uniqueName,
+                    Managed = managed
+                });
+            }
             var bytes = response.ExportSolutionFile ?? Array.Empty<byte>();
             if (bytes.Length == 0)
                 return McpToolResults.Error($"Dataverse returned an empty archive for solution '{uniqueName}'.");
+
+            await reporter.ReportAsync(
+                2, 3,
+                $"Writing solution archive '{Path.GetFileName(filePath)}' ({bytes.Length:N0} bytes) to disk...",
+                force: true,
+                cancellationToken).ConfigureAwait(false);
 
             var dir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrWhiteSpace(dir))
                 Directory.CreateDirectory(dir);
             File.WriteAllBytes(filePath, bytes);
+
+            await reporter.ReportAsync(
+                3, 3,
+                $"Exported solution '{uniqueName}' v{version} ({bytes.Length:N0} bytes).",
+                force: true,
+                cancellationToken).ConfigureAwait(false);
 
             var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             return McpToolResults.Success(
@@ -485,15 +508,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
+            var reporter = McpProgressContext.Current;
+            await reporter.ReportAsync(
+                1, 2,
+                $"Running {actionName} on '{uniqueName}' (v{currentVersion} -> v{targetVersion})...",
+                force: true,
+                cancellationToken).ConfigureAwait(false);
+
             if (isPatch)
             {
-                var resp = (CloneAsPatchResponse)DataverseMutationExecutor.Execute(connection.Context, connection.OrgService,
-                    new CloneAsPatchRequest
-                    {
-                        ParentSolutionUniqueName = uniqueName,
-                        DisplayName = displayName,
-                        VersionNumber = targetVersion
-                    });
+                CloneAsPatchResponse resp;
+                using (reporter.StartHeartbeat($"Running {actionName} on '{uniqueName}'", 1, 2))
+                {
+                    resp = (CloneAsPatchResponse)DataverseMutationExecutor.Execute(connection.Context, connection.OrgService,
+                        new CloneAsPatchRequest
+                        {
+                            ParentSolutionUniqueName = uniqueName,
+                            DisplayName = displayName,
+                            VersionNumber = targetVersion
+                        });
+                }
+                await reporter.ReportAsync(
+                    2, 2,
+                    $"Created patch solution '{displayName}' v{targetVersion}.",
+                    force: true,
+                    cancellationToken).ConfigureAwait(false);
                 return McpToolResults.Success(
                     $"Created patch solution '{displayName}' v{targetVersion} (id={resp.SolutionId:D}).",
                     new
@@ -508,13 +547,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
             else
             {
-                var resp = (CloneAsSolutionResponse)DataverseMutationExecutor.Execute(connection.Context, connection.OrgService,
-                    new CloneAsSolutionRequest
-                    {
-                        ParentSolutionUniqueName = uniqueName,
-                        DisplayName = displayName,
-                        VersionNumber = targetVersion
-                    });
+                CloneAsSolutionResponse resp;
+                using (reporter.StartHeartbeat($"Running {actionName} on '{uniqueName}'", 1, 2))
+                {
+                    resp = (CloneAsSolutionResponse)DataverseMutationExecutor.Execute(connection.Context, connection.OrgService,
+                        new CloneAsSolutionRequest
+                        {
+                            ParentSolutionUniqueName = uniqueName,
+                            DisplayName = displayName,
+                            VersionNumber = targetVersion
+                        });
+                }
+                await reporter.ReportAsync(
+                    2, 2,
+                    $"Cloned solution '{displayName}' v{targetVersion}.",
+                    force: true,
+                    cancellationToken).ConfigureAwait(false);
                 return McpToolResults.Success(
                     $"Cloned solution '{displayName}' v{targetVersion} (id={resp.SolutionId:D}).",
                     new

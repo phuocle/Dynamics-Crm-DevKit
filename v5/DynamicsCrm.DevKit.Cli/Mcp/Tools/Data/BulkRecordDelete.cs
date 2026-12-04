@@ -198,13 +198,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
 
                 confirmationGranted = true;
                 cancellationToken.ThrowIfCancellationRequested();
+                var reporter = McpProgressContext.Current;
+                await reporter.ReportAsync(
+                    0, batches.Length,
+                    $"Deleting {rows.Length} record(s) from '{logicalName}' in {batches.Length} transaction batch(es)...",
+                    force: true,
+                    cancellationToken).ConfigureAwait(false);
+
                 var results = new BatchResult[batches.Length];
+                var completedBatches = 0;
                 // Retain the result of requests already sent if this invocation is cancelled.
                 await Parallel.ForEachAsync(Enumerable.Range(0, batches.Length),
                     new ParallelOptions { MaxDegreeOfParallelism = parallelism }, async (index, _) =>
                     {
                         results[index] = await ExecuteBatchAsync(connection, logicalName, batches[index], index + 1,
                             parallelism > 1, bypass, cancellationToken).ConfigureAwait(false);
+                        var done = Interlocked.Increment(ref completedBatches);
+                        await reporter.ReportAsync(
+                            done, batches.Length,
+                            $"Deleted batch {done}/{batches.Length} from '{logicalName}'...",
+                            force: done == batches.Length,
+                            cancellationToken).ConfigureAwait(false);
                     }).ConfigureAwait(false);
                 var deleted = results.Sum(batchResult => batchResult.deleted);
                 var summary = $"Dataverse confirmed deletion of {deleted} of {rows.Length} direct record(s) from '{logicalName}'.";

@@ -476,10 +476,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
         {
             try
             {
-                DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new PublishXmlRequest
+                var reporter = McpProgressContext.Current;
+                reporter.Report(1, 2, $"Publishing theme web resource '{webResourceId:D}'...", force: true);
+                using (reporter.StartHeartbeat($"Publishing theme web resource '{webResourceId:D}'", 1, 2))
                 {
-                    ParameterXml = $"<importexportxml><webresources><webresource>{webResourceId:B}</webresource></webresources></importexportxml>"
-                });
+                    DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new PublishXmlRequest
+                    {
+                        ParameterXml = $"<importexportxml><webresources><webresource>{webResourceId:B}</webresource></webresources></importexportxml>"
+                    });
+                }
+                reporter.Report(2, 2, $"Published theme web resource '{webResourceId:D}'.", force: true);
                 return true;
             }
             catch

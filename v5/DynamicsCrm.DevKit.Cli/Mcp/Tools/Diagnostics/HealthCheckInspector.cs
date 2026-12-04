@@ -66,31 +66,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
 
                 var findings = new List<HealthFinding>();
                 var skipped = new List<string>();
+                var reporter = McpProgressContext.Current;
+                var totalChecks = Math.Max(1, activeChecks.Count);
+                var completedChecks = 0;
 
                 if (activeChecks.Contains("active_layers"))
                 {
+                    var sliceStart = (completedChecks * 100.0) / totalChecks;
+                    var sliceEnd = ((completedChecks + 1) * 100.0) / totalChecks;
                     if (solution != null)
-                        CheckActiveLayers(orgService, solution, findings, skipped, cancellationToken);
+                        CheckActiveLayers(orgService, solution, findings, skipped, cancellationToken, reporter.CreateSubScope(sliceStart, sliceEnd, 100));
                     else
                         skipped.Add("active_layers requires options.solution_name.");
+                    completedChecks++;
                 }
 
                 if (activeChecks.Contains("missing_dependencies"))
                 {
+                    reporter.Report((completedChecks * 100.0) / totalChecks, 100, "Health check: inspecting missing dependencies...", force: true);
                     if (!string.IsNullOrWhiteSpace(solutionUniqueName))
                         CheckMissingDependencies(orgService, solutionUniqueName!, findings, skipped);
                     else
                         skipped.Add("missing_dependencies requires options.solution_name.");
+                    completedChecks++;
                 }
 
                 if (activeChecks.Contains("plugin_filtering"))
+                {
+                    reporter.Report((completedChecks * 100.0) / totalChecks, 100, "Health check: auditing unfiltered Update plugin steps...", force: true);
                     CheckUnfilteredUpdatePlugins(orgService, findings, skipped);
+                    completedChecks++;
+                }
 
                 if (activeChecks.Contains("env_vars"))
+                {
+                    reporter.Report((completedChecks * 100.0) / totalChecks, 100, "Health check: inspecting environment variables...", force: true);
                     CheckEnvironmentVariables(orgService, findings, skipped);
+                    completedChecks++;
+                }
 
                 if (activeChecks.Contains("audit_summary"))
+                {
+                    reporter.Report((completedChecks * 100.0) / totalChecks, 100, "Health check: summarizing audit & recent plugin traces...", force: true);
                     CheckAuditAndRecentTraces(orgService, findings, skipped);
+                    completedChecks++;
+                }
+
+                reporter.Report(100, 100, $"Health check completed ({activeChecks.Count} check(s)).", force: true);
 
                 var filtered = findings.Where(f => severityFilter switch
                 {
@@ -142,7 +164,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
             Entity solution,
             List<HealthFinding> findings,
             List<string> skipped,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            McpProgressSubScope? progressScope = null)
         {
             try
             {
@@ -153,13 +176,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                     TopCount = 100
                 };
                 compQuery.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solution.Id);
-                var comps = (IEnumerable<Entity>?)orgService.RetrieveMultiple(compQuery)?.Entities ?? Array.Empty<Entity>();
+                var comps = ((IEnumerable<Entity>?)orgService.RetrieveMultiple(compQuery)?.Entities ?? Array.Empty<Entity>()).ToList();
 
+                progressScope?.ReportStep(0, comps.Count, $"Health check: scanning active layers on {comps.Count} component(s)...", force: true);
+                var checkedCount = 0;
                 foreach (var comp in comps)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var type = comp.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0;
                     var objId = comp.GetAttributeValue<Guid?>("objectid") ?? Guid.Empty;
+                    checkedCount++;
                     if (type <= 0 || objId == Guid.Empty) continue;
 
                     try
@@ -182,6 +208,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                         skipped.Add($"active_layers skipped for {objId:D}: {ex.Message}");
                         break;
                     }
+                    progressScope?.ReportStep(checkedCount, comps.Count, $"Health check: scanned active layers {checkedCount}/{comps.Count}...");
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

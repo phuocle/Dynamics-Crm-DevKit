@@ -185,9 +185,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var requestUrl = $"{entitySetName ?? "accounts"}?sql={Uri.EscapeDataString(sql)}";
                 var truncated = false;
                 var pageSize = Math.Min(max_records, 5000);
+                var reporter = get_all ? Helper.McpProgressContext.Current : Helper.McpProgressReporter.None;
+                var pageNumber = 0;
 
                 while (true)
                 {
+                    pageNumber++;
+                    if (get_all && pageNumber > 1)
+                    {
+                        await reporter.ReportAsync(
+                            pageNumber, null,
+                            $"Fetching SQL page {pageNumber} ({rows.Count:N0} rows loaded)...",
+                            cancellationToken: cancellationToken).ConfigureAwait(false);
+                    }
+
                     var response = await _webApi.ExecuteWebRequestAsync(
                         HttpMethod.Get,
                         requestUrl,

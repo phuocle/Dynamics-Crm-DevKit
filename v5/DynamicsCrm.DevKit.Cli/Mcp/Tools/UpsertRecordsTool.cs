@@ -374,8 +374,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 var sw = Stopwatch.StartNew();
+                var reporter = McpProgressContext.Current;
+                var hasPotentialStatePass = stateChanges.Any(s => s != null);
+                var mainScope = reporter.CreateSubScope(0, hasPotentialStatePass ? 80 : 100, 100);
                 var (completed, chunkCount, batchedParallelism) = await ExecuteBatchesAsync(
-                    ready, parallelism, bypass_custom_logic, stateUpdate: false);
+                    ready, parallelism, bypass_custom_logic, stateUpdate: false, entityName, mainScope);
                 sortedItems.AddRange(completed);
                 sortedItems.Sort((left, right) => left.Index.CompareTo(right.Index));
 
@@ -403,7 +406,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (stateTargets.Count > 0)
                 {
-                    var (stateResults, _, _) = await ExecuteBatchesAsync(stateTargets, parallelism, bypass_custom_logic, stateUpdate: true);
+                    var stateScope = reporter.CreateSubScope(80, 100, 100);
+                    var (stateResults, _, _) = await ExecuteBatchesAsync(stateTargets, parallelism, bypass_custom_logic, stateUpdate: true, entityName, stateScope);
                     foreach (var stateResult in stateResults)
                     {
                         sortedItems[stateResult.Index].StateUpdate = new BatchStateUpdate
@@ -412,6 +416,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Error = stateResult.Error
                         };
                     }
+                }
+                else if (hasPotentialStatePass && ready.Count > 0)
+                {
+                    await reporter.ReportAsync(100, 100, $"Completed bulk upsert for '{entityName}' ({succeeded}/{elements.Length} succeeded).", force: true).ConfigureAwait(false);
                 }
                 sw.Stop();
                 var statesUpdated = sortedItems.Count(item => item.StateUpdate?.Status == "updated");
@@ -608,11 +616,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private async Task<(List<BatchCreateItem> items, int chunkCount, int concurrency)> ExecuteBatchesAsync(
-            List<(int index, Entity entity)> records, int parallelism, bool bypass, bool stateUpdate)
+            List<(int index, Entity entity)> records, int parallelism, bool bypass, bool stateUpdate,
+            string entityName = "", McpProgressSubScope progressScope = null)
         {
             var chunks = records.Chunk(ChunkSize).ToArray();
             var concurrency = Math.Min(parallelism, Math.Max(1, chunks.Length));
             var results = new ConcurrentBag<BatchCreateItem>();
+            var completedChunks = 0;
+            var processedRecords = 0;
+            var phaseLabel = stateUpdate ? "state transitions" : "upsert";
+            if (progressScope != null && chunks.Length > 0)
+            {
+                await progressScope.ReportStepAsync(
+                    0, chunks.Length,
+                    $"Starting bulk {phaseLabel} for '{entityName}' ({records.Count} record(s) in {chunks.Length} chunk(s))...",
+                    force: true).ConfigureAwait(false);
+            }
+
             await Parallel.ForEachAsync(chunks, new ParallelOptions { MaxDegreeOfParallelism = concurrency }, async (chunk, ct) =>
             {
                 List<BatchCreateItem> items;
@@ -630,6 +650,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
                 foreach (var item in items)
                     results.Add(item);
+
+                if (progressScope != null)
+                {
+                    var doneChunks = Interlocked.Increment(ref completedChunks);
+                    var doneRecords = Interlocked.Add(ref processedRecords, chunk.Length);
+                    await progressScope.ReportStepAsync(
+                        doneChunks, chunks.Length,
+                        $"Bulk {phaseLabel} '{entityName}': chunk {doneChunks}/{chunks.Length} ({doneRecords}/{records.Count} records)...",
+                        force: doneChunks == chunks.Length,
+                        cancellationToken: ct).ConfigureAwait(false);
+                }
             });
             return (results.ToList(), chunks.Length, concurrency);
         }

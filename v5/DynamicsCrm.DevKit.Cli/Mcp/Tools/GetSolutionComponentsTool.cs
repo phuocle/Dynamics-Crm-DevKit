@@ -783,6 +783,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // Track which request index maps to which objectId
             var requestMap = new List<Guid>();
+            var reporter = McpProgressContext.Current;
+            var totalBatches = (int)Math.Ceiling(components.Count / 200.0);
+            var batchIndex = 0;
+            reporter.Report(0, totalBatches, $"Checking active layers for {components.Count} solution component(s) ({totalBatches} batch(es))...", force: true);
 
             for (var i = 0; i < components.Count; i++)
             {
@@ -812,6 +816,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (bulk.Requests.Count == 200 || i == components.Count - 1)
                 {
+                    reporter.CancellationToken.ThrowIfCancellationRequested();
                     var bulkResponse = (ExecuteMultipleResponse)_orgService.Execute(bulk);
                     foreach (var response in bulkResponse.Responses)
                     {
@@ -827,6 +832,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     bulk.Requests.Clear();
                     requestMap.Clear();
+                    batchIndex++;
+                    reporter.Report(
+                        batchIndex,
+                        totalBatches,
+                        $"Checked active layers batch {batchIndex}/{totalBatches} ({i + 1}/{components.Count} components)...",
+                        force: batchIndex == totalBatches);
                 }
             }
 

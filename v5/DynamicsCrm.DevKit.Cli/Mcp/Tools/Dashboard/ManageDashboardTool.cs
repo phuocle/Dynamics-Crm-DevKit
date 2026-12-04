@@ -496,10 +496,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 if (!string.IsNullOrWhiteSpace(entity) && !string.Equals(entity, "none", StringComparison.OrdinalIgnoreCase))
                     return PublishHelper.PublishEntity(connection.Context, connection.OrgService, entity);
 
-                DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new PublishXmlRequest
+                var reporter = McpProgressContext.Current;
+                reporter.Report(1, 2, $"Publishing dashboard '{dashboardId:D}'...", force: true);
+                using (reporter.StartHeartbeat($"Publishing dashboard '{dashboardId:D}'", 1, 2))
                 {
-                    ParameterXml = $"<importexportxml><dashboards><dashboard>{dashboardId:B}</dashboard></dashboards></importexportxml>"
-                });
+                    DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new PublishXmlRequest
+                    {
+                        ParameterXml = $"<importexportxml><dashboards><dashboard>{dashboardId:B}</dashboard></dashboards></importexportxml>"
+                    });
+                }
+                reporter.Report(2, 2, $"Published dashboard '{dashboardId:D}'.", force: true);
                 return true;
             }
             catch

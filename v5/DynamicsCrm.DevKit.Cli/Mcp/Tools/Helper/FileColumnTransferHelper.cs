@@ -41,11 +41,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     FileName = fileName
                 });
 
+            var reporter = McpProgressContext.Current;
+            var totalBlocks = data.Length == 0 ? 0 : (int)Math.Ceiling((double)data.Length / BlockSize);
+            var totalSteps = totalBlocks + 2;
+            reporter.Report(1, totalSteps, $"Initialized upload for '{fileName}' ({FormatBytes(data.Length)}, {totalBlocks} block(s))...", force: true);
+
             var token = init.FileContinuationToken;
             var blockList = new List<string>();
             var offset = 0;
+            var blockIndex = 0;
             while (offset < data.Length)
             {
+                reporter.CancellationToken.ThrowIfCancellationRequested();
                 // Block ids must be unique base64 strings within one upload session.
                 var blockId = Convert.ToBase64String(Encoding.UTF8.GetBytes(Guid.NewGuid().ToString()));
                 var length = (int)Math.Min(BlockSize, data.Length - offset);
@@ -62,6 +69,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     });
                 blockList.Add(blockId);
                 offset += length;
+                blockIndex++;
+                reporter.Report(
+                    1 + blockIndex,
+                    totalSteps,
+                    $"Uploaded block {blockIndex}/{totalBlocks} of '{fileName}' ({FormatBytes(offset)} / {FormatBytes(data.Length)})...",
+                    force: blockIndex == totalBlocks);
             }
 
             var commit = (CommitFileBlocksUploadResponse)DataverseMutationExecutor.Execute(
@@ -74,6 +87,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     FileName = fileName,
                     MimeType = GetMimeType(fileName)
                 });
+            reporter.Report(totalSteps, totalSteps, $"Committed upload for '{fileName}' ({blockList.Count} block(s)).", force: true);
             return (commit.FileId, blockList.Count);
         }
 
@@ -95,10 +109,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     FileAttributeName = attributeLogicalName
                 });
 
+            var reporter = McpProgressContext.Current;
+            var downloadLabel = string.IsNullOrWhiteSpace(init.FileName) ? attributeLogicalName : init.FileName;
+            var totalBlocks = init.FileSizeInBytes <= 0 ? 0 : (int)Math.Ceiling((double)init.FileSizeInBytes / BlockSize);
+            var totalSteps = totalBlocks + 1;
+            reporter.Report(1, totalSteps, $"Initialized download for '{downloadLabel}' ({FormatBytes(init.FileSizeInBytes)}, {totalBlocks} block(s))...", force: true);
+
             var data = new byte[init.FileSizeInBytes];
             long offset = 0;
+            var blockIndex = 0;
             while (offset < init.FileSizeInBytes)
             {
+                reporter.CancellationToken.ThrowIfCancellationRequested();
                 var block = (DownloadBlockResponse)DataverseMutationExecutor.ExecuteReadOnly(
                     service,
                     new DownloadBlockRequest
@@ -109,8 +131,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     });
                 Array.Copy(block.Data, 0, data, offset, block.Data.Length);
                 offset += block.Data.Length;
+                blockIndex++;
+                reporter.Report(
+                    1 + blockIndex,
+                    totalSteps,
+                    $"Downloaded block {blockIndex}/{totalBlocks} of '{downloadLabel}' ({FormatBytes(offset)} / {FormatBytes(init.FileSizeInBytes)})...",
+                    force: blockIndex == totalBlocks);
             }
             return (data, init.FileName);
+        }
+
+        private static string FormatBytes(long bytes)
+        {
+            if (bytes >= 1024 * 1024)
+                return $"{bytes / (1024.0 * 1024.0):F1} MB";
+            if (bytes >= 1024)
+                return $"{bytes / 1024.0:F1} KB";
+            return $"{bytes} B";
         }
 
         /// <summary>

@@ -369,9 +369,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var results = new List<RestoreResultEntry>();
+            var reporter = guids.Count > 1 ? McpProgressContext.Current : McpProgressReporter.None;
+            if (guids.Count > 1)
+                reporter.Report(0, guids.Count, $"Restoring {guids.Count} soft-deleted '{logicalName}' record(s)...", force: true);
+
             int restored = 0;
+            int processed = 0;
             foreach (var g in guids)
             {
+                reporter.CancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var target = new Entity(logicalName, Guid.Parse(g));
@@ -402,6 +408,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Message = ex.Message
                     });
                 }
+                processed++;
+                if (guids.Count > 1)
+                    reporter.Report(processed, guids.Count, $"Restored {processed}/{guids.Count} '{logicalName}' record(s)...", force: processed == guids.Count);
             }
 
             var failed = results.Count(r => r.Status == "failed");

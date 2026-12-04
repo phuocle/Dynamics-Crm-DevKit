@@ -26,9 +26,14 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed($"PublishXmlRequest entities={string.Join(",", entities)}");
-                orgService.Execute(new PublishXmlRequest { ParameterXml = parameterXml });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                var label = entities.Count == 1 ? $"table '{entities[0]}'" : $"{entities.Count} tables";
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest { ParameterXml = parameterXml },
+                    $"PublishXmlRequest entities={string.Join(",", entities)}",
+                    label,
+                    waitSeconds);
                 return true;
             }
             catch
@@ -60,9 +65,14 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed($"PublishXmlRequest optionsets={string.Join(",", optionSets)}");
-                orgService.Execute(new PublishXmlRequest { ParameterXml = parameterXml });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                var label = optionSets.Count == 1 ? $"choice '{optionSets[0]}'" : $"{optionSets.Count} choices";
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest { ParameterXml = parameterXml },
+                    $"PublishXmlRequest optionsets={string.Join(",", optionSets)}",
+                    label,
+                    waitSeconds);
                 return true;
             }
             catch
@@ -93,9 +103,14 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed($"PublishWebResources {string.Join(",", ids)}");
-                orgService.Execute(new PublishXmlRequest { ParameterXml = parameterXml });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                var label = ids.Count == 1 ? "web resource" : $"{ids.Count} web resources";
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest { ParameterXml = parameterXml },
+                    $"PublishWebResources {string.Join(",", ids)}",
+                    label,
+                    waitSeconds);
                 return true;
             }
             catch
@@ -128,9 +143,14 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed($"PublishAppModules {string.Join(",", ids)}");
-                orgService.Execute(new PublishXmlRequest { ParameterXml = parameterXml });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                var label = ids.Count == 1 ? "model-driven app" : $"{ids.Count} model-driven apps";
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest { ParameterXml = parameterXml },
+                    $"PublishAppModules {string.Join(",", ids)}",
+                    label,
+                    waitSeconds);
                 return true;
             }
             catch
@@ -156,12 +176,16 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed("PublishRibbon");
-                orgService.Execute(new PublishXmlRequest
-                {
-                    ParameterXml = "<importexportxml><ribbons><ribbon></ribbon></ribbons></importexportxml>"
-                });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest
+                    {
+                        ParameterXml = "<importexportxml><ribbons><ribbon></ribbon></ribbons></importexportxml>"
+                    },
+                    "PublishRibbon",
+                    "application ribbon",
+                    waitSeconds);
                 return true;
             }
             catch
@@ -184,9 +208,14 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed($"PublishDashboards {string.Join(",", ids)}");
-                orgService.Execute(new PublishXmlRequest { ParameterXml = parameterXml });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                var label = ids.Count == 1 ? "dashboard" : $"{ids.Count} dashboards";
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest { ParameterXml = parameterXml },
+                    $"PublishDashboards {string.Join(",", ids)}",
+                    label,
+                    waitSeconds);
                 return true;
             }
             catch
@@ -210,12 +239,16 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed("PublishSiteMap");
-                orgService.Execute(new PublishXmlRequest
-                {
-                    ParameterXml = "<importexportxml><sitemaps><sitemap></sitemap></sitemaps></importexportxml>"
-                });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest
+                    {
+                        ParameterXml = "<importexportxml><sitemaps><sitemap></sitemap></sitemaps></importexportxml>"
+                    },
+                    "PublishSiteMap",
+                    "sitemap",
+                    waitSeconds);
                 return true;
             }
             catch
@@ -236,9 +269,13 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed("PublishXmlRequest (targeted)");
-                orgService.Execute(new PublishXmlRequest { ParameterXml = parameterXml });
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest { ParameterXml = parameterXml },
+                    "PublishXmlRequest (targeted)",
+                    "targeted customizations",
+                    waitSeconds);
                 return true;
             }
             catch
@@ -335,15 +372,54 @@ public static class PublishHelper
 
             try
             {
-                context.AssertMutationAllowed("PublishAllXmlRequest");
-                orgService.Execute(new PublishAllXmlRequest());
-                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishAllXmlRequest(),
+                    "PublishAllXmlRequest",
+                    "all customizations",
+                    waitSeconds);
                 return true;
             }
             catch
             {
                 return false;
             }
+        }
+
+        private static void ExecutePublishAndWait(
+            McpExecutionContext context,
+            IOrganizationService orgService,
+            OrganizationRequest request,
+            string assertionOperation,
+            string progressLabel,
+            int waitSeconds)
+        {
+            context.AssertMutationAllowed(assertionOperation);
+
+            var reporter = McpProgressContext.Current;
+            if (!reporter.IsEnabled)
+            {
+                orgService.Execute(request);
+                MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
+                return;
+            }
+
+            reporter.Report(10, 100, $"Publishing {progressLabel}...", force: true);
+            using (reporter.StartHeartbeat($"Publishing {progressLabel}", 25, 100))
+            {
+                orgService.Execute(request);
+            }
+
+            if (waitSeconds > 0)
+            {
+                MetadataOperationWaitHelper.WaitAfterMutation(
+                    waitSeconds,
+                    $"Waiting for {progressLabel} publish propagation",
+                    reporter.CreateSubScope(50, 95));
+            }
+
+            reporter.Report(100, 100, $"Published {progressLabel}.", force: true);
         }
     }
 }

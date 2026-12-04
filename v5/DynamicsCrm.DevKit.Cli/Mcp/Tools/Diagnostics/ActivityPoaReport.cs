@@ -115,19 +115,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
             }
 
             // Aggregate queries can exceed the platform limit. Restart this branch with row paging.
+            var reporter = McpProgressContext.Current;
+            var branchLabel = fromPointer ? "activitypointer" : "concrete activity";
             var fetch = BuildFetch(codes, activityId, fromPointer, false);
             string? cookie = null;
+            long rowsLoaded = 0;
             for (var page = 1; ; page++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                reporter.Report(page, null, $"POA report ({branchLabel}): paging fallback page {page} ({rowsLoaded:N0} rows counted)...");
                 fetch.SetAttributeValue("page", page);
                 fetch.SetAttributeValue("paging-cookie", cookie);
                 var response = Read(orgService, fetch);
                 foreach (var row in response.Entities)
                     Accumulate(row, 1, counts, codesByName);
+                rowsLoaded += response.Entities.Count;
 
                 if (!response.MoreRecords)
+                {
+                    reporter.Report(page, null, $"POA report ({branchLabel}): counted {rowsLoaded:N0} rows across {page} page(s).", force: true);
                     return;
+                }
                 if (string.IsNullOrWhiteSpace(response.PagingCookie) ||
                     string.Equals(response.PagingCookie, cookie, StringComparison.Ordinal) || response.Entities.Count == 0)
                     throw new InvalidOperationException("Dataverse did not return a usable POA paging cookie. Narrow the report and retry.");
