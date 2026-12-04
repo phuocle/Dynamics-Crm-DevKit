@@ -33,7 +33,7 @@ the CLI output:
 
 Following [AGENTS.md](../../../AGENTS.md), finish after CLI artifact
 verification, including when MCP code changed. Skip any runtime proof prompt
-printed by the script. Restart the MCP connector, call `whoami`, or run live MCP
+printed by the script. Restart the MCP connector, call `get_context(action="whoami")`, or run live MCP
 tests only if the user explicitly requests live MCP verification as separate
 work.
 

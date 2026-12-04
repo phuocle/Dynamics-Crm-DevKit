@@ -1,5 +1,7 @@
 # Work-unit Plan: `devkit reportdataset` — Port "Manage Datasets" từ VSIX sang CLI
 
+> Bản kế hoạch lịch sử (2026-11-04). Với MCP hiện tại, dùng [`manage_assets`](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_assets) với `resource="report"` và `action="add_dataset"` hoặc `"update_dataset"`.
+>
 > Status: **PLAN — CHỜ REVIEW APhước** (2026-11-04, soạn trên branch v5.5)
 > Nguồn phân tích: 3 agent đọc đầy đủ VSIX dialog stack + CLI command patterns + MCP surface.
 > Quyết định đã chốt với APhước: (1) **Move** logic sang Shared — 1 implementation duy nhất; (2) command **luôn connect** org như các report command khác, không đụng `DevKitCommand<T>`; (3) làm ngay trên **v5.5**; (4) **không đụng MCP** trong work-unit này (align là follow-up).

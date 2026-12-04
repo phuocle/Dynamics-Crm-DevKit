@@ -40,7 +40,8 @@ Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to co
 `poaRows` is the sum of four disjoint counts: `directOnlyRows`, `inheritedOnlyRows`, `bothRows`, and `noRightsRows`. A single activity can have several POA rows. The report uses aggregate counts and falls back to paged reads if the aggregate limit is reached. `max_records` applies to other diagnostics resources and does not cap this report.
 
 ## manage_data(resource='bulk') -- Batch create and upsert
-- Provide inline rows as a JSON array in `payload.records_json` or the path to a local `.json` or `.csv` file in `payload.records_file_path`. Use one field per request. A batch accepts up to 5000 records and can partially succeed.
+- Each `action="upsert"` call accepts up to **5,000 rows**. Choose one input source: an inline array in `payload.records_json` or the path to a local `.json` or `.csv` file in `payload.records_file_path`.
+- Successful rows remain committed if other rows fail. Check `items` before retrying. If a row was saved but its follow-up state update failed, use the saved record ID when retrying that state change.
 - Per-record execution mode:
   - Without primary key (`<entity>id`) and without `key_fields`: runs `CreateRequest` (Dataverse generates the GUID and stamps the shared `importSequenceNumber`).
   - With primary key (`<entity>id` as a GUID string): runs `UpsertRequest` with `Entity(logicalName, id)` to create with that exact GUID or update if the record already exists. Duplicate primary keys in one batch are rejected per item.
@@ -58,9 +59,9 @@ Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to co
 {"resource":"bulk","action":"delete","entity_name":"account","payload":{"importsequencenumber":999990,"preview":true}}
 ```
 
-Use an exact table logical name and at least one selector. `importsequencenumber` is a positive integer, such as the `importSequenceNumber` from a completed pure-create upsert. `record_ids` is an array of distinct record GUIDs. When supplied together, every supplied GUID must match that import sequence. Import sequence values can be reused, so review the matched records. The limit is 100 directly selected records. This synchronous transactional action is intended for selections of up to 100 records. For larger sets, use `action='delete_job'` to create a native asynchronous job without passing GUIDs through the client.
+Use an exact table logical name and at least one selector. `importsequencenumber` is a positive integer, such as the `importSequenceNumber` from a completed pure-create upsert. `record_ids` is an array of distinct record GUIDs. When supplied together, every supplied GUID must match that import sequence. Import sequence values can be reused, so review the matched records. Protected system tables are blocked. The limit is 100 directly selected records. This synchronous transactional action is intended for selections of up to 100 records. For larger sets, use `action='delete_job'` to create a native asynchronous job without passing GUIDs through the client.
 
-**AI must always obtain the user's explicit confirmation once per actual batch.** Preview defaults to `true`. Show the user the environment, table, matched count, records, and cascade risk. To request execution, pass the selectors with `preview:false`. The server opens one MCP form with the definitive list of GUIDs, environment, and table. Let the user respond to the form. A prior chat message, tool argument, or AI-generated reply cannot satisfy this gate. If form confirmation is unavailable, stop and report that the client can only preview. Do not use repeated single-record deletes, raw Web API actions, or another tool to bypass the gate.
+Preview defaults to `true`. Review the environment, table, matched count, records, and cascade risk before requesting execution with `preview:false`. If the client advertises form support, the server opens one MCP Elicitation form with the definitive GUIDs, environment, and table. The user responds in the client. Chat replies and tool arguments cannot supply the form approval. Clients without form support can preview by default. An operator-set startup policy can allow execution when form support is absent. Report a blocked, declined, or cancelled confirmation and stop.
 
 Preview and server dry-run submit zero deletes. Once approved, the tool splits the approved GUIDs into batches of up to `batch_size` records (default 25, range 1–100) and sends up to `max_parallelism` batches concurrently (default 4, range 1–4). Each batch is one Dataverse transaction of row-version-checked deletes. A rejected row rolls back its batch. Other batches commit independently. Use `batch_size:100` when all approved records must share one transaction. Pass `bypass_custom_logic:true` (JSON Boolean, default `false`; requires System Administrator / `prvBypassCustomBusinessLogic`) to attach `BypassBusinessLogicExecution=CustomSync,CustomAsync` to every `DeleteRequest` in the batch.
 
@@ -71,19 +72,19 @@ Tables without row-version checks are blocked. Cascade rules and plug-ins can af
 Use the native Dataverse `BulkDeleteRequest` for more than 100 records, including filtered selections and table-wide deletions (100,000+). The selection stays in Dataverse as a `QueryExpression`; record GUIDs are not returned to the MCP client. Use `delete` above for small, explicit GUID sets that need synchronous transaction and row-version guarantees. Note: `BulkDeleteRequest` queues an asynchronous server job and does not accept `bypass_custom_logic`.
 
 ```json
-{"resource":"bulk","action":"delete_job","payload":{"entity_name":"account","preview":true}}
+{"resource":"bulk","action":"delete_job","entity_name":"account","payload":{"preview":true}}
 ```
 
-The table must be an exact lowercase logical name. It can be passed as the tool-level `entity_name` or `payload.entity_name`. Omit `fetchxml` to target every row in that table; provide a FetchXML query to filter the selection. `job_name` defaults to `MCP Bulk Delete - <entity> - <UTC yyyyMMdd-HHmmss>`. `send_email` defaults to false.
+Pass the exact lowercase logical name as top-level `entity_name`. Protected system tables are blocked. Use `payload.fetchxml` to restrict the selection. Omitting it, supplying no conditions, or supplying conditions only under outer joins is treated as a full-table request for confirmation. `job_name` defaults to `MCP Bulk Delete - <entity> - <UTC yyyyMMdd-HHmmss>`. `send_email` defaults to false.
 
 Preview is the default. It validates the table/query, estimates matching rows, returns up to five sample IDs and primary names, and lists relationships configured to cascade deletes. For an unfiltered table, the estimate uses Dataverse's `RetrieveTotalRecordCountRequest`; this table statistic may be cached. For filtered FetchXML, the query's returned total count is capped at 5,000, with `countExceeded5000` indicating when the cap was exceeded. Preview and server dry-run submit no jobs and return `status="preview"` with `confirmationRequired=true`.
 
-To submit a job, pass `preview:false`. The server requests MCP Elicitation confirmation and shows the environment, host, entity, filter, estimated count, job name, and cascade risk. A client without elicitation returns `status="elicitation_unsupported"`; a declined form returns `status="declined"`. Neither submits a job. Chat approval, payload flags, and other delete routes cannot bypass this gate. Confirmed requests return `status="submitted"` and `jobId` (the asyncoperation ID).
+To request submission, pass `payload.preview:false`. The MCP Elicitation form shows the environment, host, table, filter scope, estimated count, matching samples when available, job name, and cascade risk. For a full-table job the user also types the exact table logical name in the form. With the default startup policy, a client without form support returns `status="elicitation_unsupported"`. A declined or cancelled form stops submission. Submitted jobs return `status="submitted"` and `jobId` (the asyncoperation ID).
 
-Check progress with `action='delete_job_status'` and `payload.job_id`, or pass the GUID through `record_id`. The response includes normalized `status`, `statusReason`, `successCount`, `failureCount`, `startedOn`, `completedOn`, and `errorMessage` when present.
+Check progress with `action='delete_job_status'` and pass the job GUID in top-level `record_id`. The response includes normalized `status`, `statusReason`, `successCount`, `failureCount`, `startedOn`, `completedOn`, and `errorMessage` when present.
 
 ```json
-{"resource":"bulk","action":"delete_job_status","payload":{"job_id":"11111111-1111-1111-1111-111111111111"}}
+{"resource":"bulk","action":"delete_job_status","record_id":"11111111-1111-1111-1111-111111111111"}
 ```
 
 ## manage_data(resource='record') -- Field Type Formats

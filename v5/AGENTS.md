@@ -70,7 +70,7 @@ MCP uses mutually exclusive configuration sources. The instance name with option
 
 ## MCP
 
-- MCP exposes one catalog of enabled tools. Each method's `[McpServerTool(ReadOnly = ...)]` describes its behavior to MCP clients. Dry-run protects mutations at execution time.
+- MCP exposes one consolidated catalog of enabled tools. Verify names with `devkit mcp --tools` and connection setup with `devkit mcp --setup-guide`. Each public tool method's `[McpServerTool(ReadOnly = ...)]` describes its behavior to clients. Dry-run is startup-only and protects mutations at execution time. Use `get_context` with `action=whoami` or `action=connections` for connection checks.
 - Apply `[McpServerToolType]` only to tool classes, never helpers.
 - Keep entry classes in `DynamicsCrm.DevKit.Cli.Mcp.Tools`; put extracted domain helpers in subnamespaces such as `Tools.Form`, `Tools.Ribbon`, and `Tools.SiteMap`.
 - Maintain `DisabledToolSet` and `ToolResourceMap` in `McpServerHost.cs` when adding tools; use `nameof()` for tool type references.
@@ -78,7 +78,7 @@ MCP uses mutually exclusive configuration sources. The instance name with option
 
 After editing `DynamicsCrm.DevKit.Cli/Mcp/**`, rebuild and reinstall using the devkit-skill-build-release-cli skill (`.agents/skills/devkit-skill-shared/scripts/Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release`).
 
-A separate AI handles live MCP testing for MCP fixes. Skip the release skill's live MCP verification steps, including restarting the connector, calling `whoami`, and running live MCP tool calls, unless the user explicitly requests live MCP testing. CLI build and artifact verification and explicitly requested unit tests still apply.
+A separate AI handles live MCP testing for MCP fixes. Skip the release skill's live MCP verification steps, including restarting the connector, calling `get_context(action="whoami")`, and running live MCP tool calls, unless the user explicitly requests live MCP testing. CLI build and artifact verification and explicitly requested unit tests still apply.
 
 ## Verification
 

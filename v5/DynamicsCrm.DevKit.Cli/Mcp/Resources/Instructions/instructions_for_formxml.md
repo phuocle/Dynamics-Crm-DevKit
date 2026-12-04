@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'set_state'|'delete'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
+> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'set_state'|'copy'|'delete'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
 
 
 # FormXML Manipulation Rules
@@ -47,7 +47,7 @@ A live change requires System Administrator. The tool blocks protected forms and
 
 Use the Main Form GUID as the sole selector. Server-level dry-run shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last Main Forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Main Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
 
-Live execution requires System Administrator access with server dry-run disabled. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
+Live execution requires System Administrator access with server dry-run disabled and follows the MCP Elicitation confirmation policy. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
 
 ## CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
@@ -360,7 +360,7 @@ When you disable the view picker or change the default view while the picker is 
 
 ## manage_webresource Operation
 
-Pass these operation objects in the serialized `operations` JSON array of `manage_form(action="update")`. They place existing HTML or image web resources (PNG, JPG, GIF, ICO, SVG) in the body of an entity form. The operation resolves the unique name in Dataverse on add or replacement and writes `Url` and `WebResourceId`. The form is validated against `schema://formxml` before saving and publishing.
+Pass these operation objects in the `payload.operations` JSON array of `manage_ui(resource='form', action='update')`. They place existing HTML or image web resources (PNG, JPG, GIF, ICO, SVG) in the body of an entity form. The operation resolves the unique name in Dataverse on add or replacement and writes `Url` and `WebResourceId`. The form is validated against `schema://formxml` before saving and publishing.
 
 ### Add
 

@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Read-only inspection → inspect_automation(resource='plugins'|'workflows'|'flows'|'bpfs'|'business_rules'|'messages', entity_name=..., id=..., name=..., status=..., max_records=..., options={...}). Mutations → manage_logic(resource='custom_api'|'function'|'flow'|'workflow'|'business_rule'|'bpf', action=..., name=..., id=..., entity_name=..., solution_name=..., payload={...}).
+> **Consolidated MCP Routing:** Read-only inspection → inspect_automation(resource='plugins'|'workflows'|'flows'|'bpfs'|'business_rules'|'slas'|'duplicate_rules'|'messages', entity_name=..., id=..., name=..., status=..., max_records=..., options={...}). Mutations → manage_logic(resource='custom_api'|'function'|'flow'|'workflow'|'business_rule'|'bpf', action=..., name=..., id=..., entity_name=..., solution_name=..., payload={...}).
 
 
 # Server-Side Logic Guide
@@ -148,6 +148,8 @@ Both item arrays accept optional string fields `description` and `logical_entity
 Mutable API fields are `display_name`, `description`, `is_private`, and `execute_privilege_name`. Item actions are `add`, `update`, and `remove`. For `add`, include `type` and optionally top-level `solution_name`. For `update`, change `display_name` or `description`. For `remove`, supply the item's `name`.
 
 ### Delete
+
+Live deletion and updates that delete request parameters or response properties follow the MCP Elicitation confirmation policy.
 
 ```json
 {"resource":"custom_api","action":"delete","name":"prefix_MyApi"}

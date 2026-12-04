@@ -1,5 +1,7 @@
 # DynamicsCrm.DevKit MCP — Full 14-Tool Live Test Report (TestAllMcpCall3)
 
+> Historical live test results recorded at the build under test. See the [current MCP tool catalog](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/MCP-Tools) for the current contract and supported arguments.
+
 - **Generated:** 2026-12-03 11:00:30
 - **Environments:** `mcp-0` (Fresh Live), `mcp-1` & `mcp-2` (Dry-Run)
 - **Total Duration (Sum of 14 Suites):** 1614.9s

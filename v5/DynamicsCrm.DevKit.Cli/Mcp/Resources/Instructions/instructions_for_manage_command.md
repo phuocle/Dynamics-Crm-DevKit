@@ -41,7 +41,7 @@ When `scope` is omitted, the lookup selects `app` if an app is supplied, `table`
 
 ## Dependencies and publishing
 
-The tool checks the entire child tree, including flyout and split button groups. A managed target or child blocks deletion. Rules used only by the commands being deleted are removed first. Shared rules remain available to the other commands that use them. A managed rule that would need to be deleted also blocks the operation. The rule and command deletes run in one transaction, with children deleted before parents.
+Live `delete` and `remove_flyout_item` follow the MCP Elicitation confirmation policy. For deletion the tool checks the entire child tree, including flyout and split button groups. A managed target or child blocks deletion. Rules used only by the commands being deleted are removed first. Shared rules remain available to the other commands that use them. A managed rule that would need to be deleted also blocks the operation. The rule and command deletes run in one transaction, with children deleted before parents.
 
 After deletion, the tool publishes the table linked through `contextentity`, if present. If the publish fails, the response reports that the deletion succeeded and points to `manage_admin(resource='publish')` to retry publishing. The MCP server's dry-run mode previews the requested operation without reading, deleting, or publishing records.
 

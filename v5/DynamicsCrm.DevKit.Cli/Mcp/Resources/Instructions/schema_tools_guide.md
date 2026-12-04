@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** All schema writes go through manage_schema(resource='table'|'column'|'relationship'|'choice', action=..., entity_name=..., name=..., solution_name=..., payload={...}). Read-only metadata inspection → inspect_metadata(resource='tables'|'solution_components'|'component_layers'|'dependencies'|'custom_controls', ...). Publish changes → manage_admin(resource='publish', ...).
+> **Consolidated MCP Routing:** All schema writes go through manage_schema(resource='table'|'column'|'relationship'|'key'|'choice', action=..., entity_name=..., name=..., solution_name=..., payload={...}). Read-only metadata inspection → inspect_metadata(resource='tables'|'solution_components'|'component_layers'|'dependencies'|'custom_controls', ...). Publish changes → manage_admin(resource='publish', ...).
 
 
 # Schema Tools Guide
@@ -102,7 +102,7 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
  "payload":{"has_notes":true,"change_tracking":true}}
 ```
 
-- Requires System Administrator and one interactive MCP form confirmation (Elicitation). Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
+- Live execution requires System Administrator and follows the MCP Elicitation confirmation policy. Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
 - `execute_webapi` allows writes to verified row CRUD endpoints only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
 
 ## manage_schema(resource='key') — Composite Alternate Keys
@@ -114,7 +114,7 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
  "payload":{"display_name":"External Code + Year","key_attributes":["prefix_code","prefix_year"]}}
 ```
 
-- Use `reactivate` when an alternate key index enters `Failed` state. Server-level dry-run previews without writing.
+- Live key deletion follows the MCP Elicitation confirmation policy. Use `reactivate` when an alternate key index enters `Failed` state. Server-level dry-run previews without writing.
 
 ### Post-Create Workflow
 1. `manage_schema(resource='table')` -- create entity
@@ -278,7 +278,7 @@ Manage Dataverse System Charts (`savedqueryvisualization`).
 {"resource":"chart","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Use the System Chart GUID in `id`. Optional `entity_name` must match the chart's table. Managed charts are rejected first, followed by default or protected charts. The `for_delete` dependency check for component type `59` must succeed and find no blockers. A dry-run performs those checks and returns `not_executed` before any file or Dataverse writes.
+Live deletion follows the MCP Elicitation confirmation policy. Use the System Chart GUID in `id`. Optional `entity_name` must match the chart's table. Managed charts are rejected first, followed by default or protected charts. The `for_delete` dependency check for component type `59` must succeed and find no blockers. A dry-run performs those checks and returns `not_executed` before any file or Dataverse writes.
 
 The tool writes a `.chart.json` backup before deleting and returns `backupPath`. `undo` can restore the definition of an existing chart only. The tool publishes the table by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry the publish using `manage_admin(resource='publish')`.
 
@@ -328,6 +328,8 @@ Workflow:
 ---
 
 ## manage_schema(resource='relationship')
+
+Live `delete` and `remove_target` follow the MCP Elicitation confirmation policy.
 
 ### Actions
 

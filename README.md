@@ -51,7 +51,7 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 | Visual Studio extension        | Project templates, item templates, wizards, context-menu commands, and editor commands for Dataverse development.                                                                                                    |
 | Visual Studio 2019 report VSIX | Lightweight`DynamicsCrm.DevKit.2019` extension for uploading SSRS reports from Visual Studio 2019.                                                                                                                 |
 | CLI                            | `generator`, `server`, `webresource`, `modelbuilder`, `solution`, `downloadreport`, `uploadreport`, `downloadwebresource`, `datasource`, `mcp`, and compatibility commands for older task names. |
-| MCP server                     | Stdio MCP host with tool-category loading, setup guide output, tool listing, and dry-run mode for read-first workflows.                                                                                              |
+| MCP server                     | Stdio MCP host with 14 tools, multi-environment routing, built-in prompts, and startup dry-run policies.                                                                                              |
 | Code generation                | JavaScript form, TypeScript form, JavaScript Web API, TypeScript Web API, C# late-bound classes, and PAC modelbuilder-backed early-bound classes.                                                                    |
 | Deployment                     | Server assemblies, plugin packages, managed identity metadata, web resources, compiled TypeScript web resources, reports, and solution pack/unpack automation.                                                       |
 | Analyzers                      | Compile-time diagnostics for filtering attributes, plugin images, stateless plugins, parallel execution, HTTP calls, tracing, file IO, data providers, and common Dataverse runtime risks.                           |
@@ -163,14 +163,19 @@ The two catalogs list template IDs without a Dataverse connection. Create projec
 
 ## 🤖 MCP Server
 
-The CLI includes an MCP server for Dataverse-aware AI agents. Use `--tools` to list available tools. Start with an instance name to use the project `.env`, or pass complete connection arguments for a single organization.
+The CLI hosts 14 MCP tools for Dataverse. Start with an instance name and optional `--env` to load project `.env` connection groups, or pass complete connection arguments for one organization. Each Dataverse call can select a configured group with `env`. [Setup and policy](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-mcp) · [Tool catalog](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/MCP-Tools)
 
 ```powershell
 devkit mcp --setup-guide
 devkit mcp --tools
+devkit mcp --prompts
 devkit mcp devkit-codex
 devkit mcp devkit-codex --auth FromPac --pacprofile DEV --dry-run
 ```
+
+After startup, use `get_context` with `{"action":"connections"}` to list groups, then `{"action":"whoami","env":"dev"}` to verify a configured group named `dev`.
+
+For bulk upserts, use `manage_data` with `resource="bulk"` and `action="upsert"`. Each call accepts up to **5,000 rows**.
 
 Copy/paste prompts to try with the MCP server:
 

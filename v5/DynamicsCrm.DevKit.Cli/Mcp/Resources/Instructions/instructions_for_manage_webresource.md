@@ -23,6 +23,8 @@ Update accepts `file_path`, `display_name`, and `description` as strings. Use an
 
 ## Delete
 
+Live deletion follows the MCP Elicitation confirmation policy.
+
 ```json
 {"resource":"webresource","action":"delete","id":"prefix_/review.js"}
 ```

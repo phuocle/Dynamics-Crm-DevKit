@@ -27,11 +27,11 @@ Delete
 {"resource":"role","action":"delete","target":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Role mutations require System Administrator. For `assign` or `unassign`, pass the role GUID in `target` and select the user or team in `payload.user_id` or `payload.team_id`. For `copy`, use the source role GUID as `target` and the new name in `payload.role_name`. For `restore`, pass the update or delete result's `backupPath` in `payload.backup_path`.
+Role mutations require System Administrator. Live role deletion follows the MCP Elicitation confirmation policy. For `assign` or `unassign`, pass the role GUID in `target` and select the user or team in `payload.user_id` or `payload.team_id`. For `copy`, use the source role GUID as `target` and the new name in `payload.role_name`. For `restore`, pass the update or delete result's `backupPath` in `payload.backup_path`.
 
 ## Environment variable
 
-For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target` or `payload.variable_name`. `clear` removes the current value so the default can take effect. Optional `payload.description` is a string on create or update.
+For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target` or `payload.variable_name`. `clear` removes the current value so the default can take effect. Live `delete` and `clear` follow the MCP Elicitation confirmation policy. Optional `payload.description` is a string on create or update.
 
 Create
 
@@ -145,7 +145,7 @@ Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'
 
 ## Solution Lifecycle
 
-Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
 
 ```json
 {"resource":"solution","action":"create",
@@ -154,7 +154,7 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 
 - `list` returns unmanaged visible solutions by default (`payload.include_managed=true` includes managed).
 - `export` saves the `.zip` archive to `{workspace}/.devkit/{envId}/solution/` (or a workspace-scoped `payload.output_path`) and returns `savedPath`, `sizeBytes`, and `sha256`.
-- `delete` targets unmanaged custom solutions only and requires interactive MCP form confirmation + System Administrator. Server-level dry-run previews without writing.
+- Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only. Server-level dry-run previews without writing.
 
 ## Remove an unmanaged Active layer
 
@@ -164,7 +164,7 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 
 Pass the component's `objectId` in `target` and its integer type in `payload.component_type`. Use `inspect_metadata(resource='component_layers')` to inspect the stack. Server-level dry-run previews the Active layer and the next layer without writing. The only-layer/base case is blocked.
 
-Live removal requires System Administrator. The server opens one interactive MCP form showing the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
+Live removal requires System Administrator and follows the MCP Elicitation confirmation policy. When the client supports forms, the server shows the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
 
 ## Publish
 
