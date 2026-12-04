@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rà soát thao tác xóa qua MCP trên v5.5</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182d3c;
+      --muted: #475e6e;
+      --accent: #006a64;
+      --line: #cedde4;
+      --paper: #fff;
+      --wash: #eef4f6;
+      --soft: #e6f5f2;
+      --warning: #833b16;
+      --warning-bg: #fff3e7;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--wash);
+      font: 1rem/1.65 system-ui, sans-serif;
+      overflow-wrap: anywhere;
+    }
+    a { color: var(--accent); text-underline-offset: .18em; }
+    a:focus-visible, [tabindex]:focus-visible { outline: 3px solid #008b83; outline-offset: 3px; }
+    code { font: .92em ui-monospace, monospace; background: #edf3f5; border-radius: .25em; padding: .08em .25em; }
+    .skip {
+      position: absolute;
+      inset: .75rem auto auto .75rem;
+      z-index: 1;
+      padding: .4rem .7rem;
+      background: var(--paper);
+      transform: translateY(-200%);
+    }
+    .skip:focus { transform: none; }
+    .hero {
+      background: #0e3440;
+      color: #fff;
+      border-bottom: 4px solid #47b6aa;
+    }
+    .hero-inner { max-width: 76rem; margin: auto; padding: 2.8rem 1.5rem; }
+    .hero h1 { max-width: 24ch; margin: 0 0 .8rem; font-size: clamp(2rem, 4.8vw, 3.35rem); line-height: 1.15; }
+    .hero p { max-width: 75ch; margin: .65rem 0; }
+    .hero .revision, .hero a { color: #c1e9e5; }
+    .layout {
+      max-width: 76rem;
+      margin: 1.5rem auto 3rem;
+      padding: 0 1.5rem;
+      display: grid;
+      grid-template-columns: 12.5rem minmax(0, 1fr);
+      gap: 1.5rem;
+      align-items: start;
+    }
+    nav, section { background: var(--paper); border: 1px solid var(--line); border-radius: .8rem; }
+    nav { position: sticky; top: 1rem; padding: .9rem; }
+    nav h2 { margin: 0 0 .4rem; font-size: 1rem; }
+    nav ul { margin: 0; padding: 0; list-style: none; }
+    nav a { display: block; padding: .3rem .1rem; }
+    section { margin-bottom: 1rem; padding: clamp(1rem, 3vw, 1.6rem); scroll-margin-top: 1rem; }
+    h2, h3 { line-height: 1.3; }
+    section h2 { margin: 0 0 .65rem; font-size: 1.5rem; }
+    h3 { margin: 1.2rem 0 .45rem; font-size: 1.12rem; }
+    p { margin: .5rem 0 .85rem; }
+    li + li { margin-top: .4rem; }
+    .callout {
+      border-inline-start: .25rem solid var(--accent);
+      background: var(--soft);
+      padding: .75rem 1rem;
+      margin: .9rem 0;
+    }
+    .callout p:last-child { margin-bottom: 0; }
+    .warning { border-color: var(--warning); background: var(--warning-bg); }
+    .source { color: var(--muted); font-size: .87rem; margin: .45rem 0 0; }
+    .table-wrap { overflow-x: auto; margin: .85rem 0; }
+    table { width: 100%; min-width: 36rem; border-collapse: collapse; text-align: left; font-size: .94rem; }
+    caption { text-align: left; color: var(--muted); padding-bottom: .45rem; }
+    th, td { border-bottom: 1px solid var(--line); padding: .65rem .7rem; vertical-align: top; }
+    thead { background: var(--wash); }
+    tbody th { width: 29%; font-weight: 650; }
+    td p:first-child { margin-top: 0; }
+    blockquote { margin: .9rem 0; padding: .75rem 1rem; background: var(--soft); border-inline-start: .25rem solid var(--accent); }
+    blockquote p { margin: .35rem 0; }
+    footer { color: var(--muted); font-size: .9rem; }
+
+    @media (max-width: 54rem) {
+      .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+      nav { position: static; }
+      nav ul { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+    }
+    @media (max-width: 38rem) {
+      .hero-inner, .layout { padding-inline: .85rem; }
+    }
+    @media print {
+      body, .hero { color: #000; background: #fff; }
+      .skip, nav { display: none; }
+      .hero { border-color: #333; }
+      .hero-inner, .layout { max-width: none; padding: .5rem 0; }
+      .hero .revision, .hero a { color: #333; }
+      .layout { display: block; }
+      section { border: 0; padding: .3rem 0; }
+      .table-wrap { overflow: visible; }
+      table { min-width: 0; }
+      tr, blockquote { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Đến nội dung</a>
+  <header class="hero">
+    <div class="hero-inner">
+      <h1>Rà soát thao tác xóa qua MCP trên v5.5</h1>
+      <p>MCP đã hỏi xác nhận cho hai luồng bulk và một số thao tác quản trị. Xóa một bản ghi và HTTP DELETE vẫn có thể ghi ngay khi tài khoản Dataverse có quyền và môi trường cho phép ghi.</p>
+      <p class="revision">Nhánh v5.5 · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/commit/4bad31476e50204fe48bd5defb313eed564638b1">Commit phân tích 4bad3147</a></p>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav aria-labelledby="muc-luc">
+      <h2 id="muc-luc">Mục lục</h2>
+      <ul>
+        <li><a href="#ket-luan">Kết luận và phạm vi</a></li>
+        <li><a href="#co-che">Cơ chế xác nhận</a></li>
+        <li><a href="#da-hoi">Các luồng đã hỏi</a></li>
+        <li><a href="#chua-hoi">Các luồng chưa hỏi</a></li>
+        <li><a href="#xoa-gian-tiep">Thao tác xóa gián tiếp</a></li>
+        <li><a href="#de-xuat">Đề xuất theo ưu tiên</a></li>
+        <li><a href="#kiem-thu">Bằng chứng và kiểm thử</a></li>
+      </ul>
+    </nav>
+
+    <main id="noi-dung" tabindex="-1">
+      <section id="ket-luan" aria-labelledby="ket-luan-title">
+        <h2 id="ket-luan-title">Kết luận và phạm vi</h2>
+        <p><strong>Ưu tiên sửa đồng thời <code>manage_data → record.delete</code> và <code>execute_webapi → DELETE</code>.</strong> Cả hai thực hiện xóa dòng khi quyền và cấu hình cho phép. Elicitation hiện được gắn theo từng handler, nên bảo vệ của một luồng bulk chỉ có hiệu lực trong chính luồng đó.</p>
+        <p>Phân tích lần theo các tool công khai đến SDK hoặc Web API, gồm xóa bản ghi, xóa cấu hình, gỡ thành phần làm mất dữ liệu và thay đổi chính sách khôi phục. Các hành động như gỡ membership khỏi solution, gỡ quyền chia sẻ hoặc bỏ liên kết có tác động riêng. Chúng không được tính là xóa bản ghi gốc.</p>
+        <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageDataTool.cs#L170-L207">Router dữ liệu</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRecordTool.cs#L512-L546">Xóa một bản ghi</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ExecuteWebApiTool.cs#L124-L176">Web API</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/data_operations_guide.md#L91-L103">Hướng dẫn dữ liệu</a></p>
+      </section>
+
+      <section id="co-che" aria-labelledby="co-che-title">
+        <h2 id="co-che-title">Cơ chế xác nhận</h2>
+        <ul>
+          <li><strong>Dry-run</strong> chặn executor ghi vào Dataverse theo cấu hình kết nối. Một số handler còn có chế độ preview riêng để đọc trước phạm vi dự kiến.</li>
+          <li><strong>Quyền và điều kiện nghiệp vụ</strong> kiểm tra khả năng thực thi, chẳng hạn quyền System Administrator, trạng thái managed/default, dependency hoặc phiên bản bản ghi.</li>
+          <li><strong>MCP Elicitation</strong> hỏi người dùng về một lần thực thi cụ thể. Server kiểm tra <code>Elicitation.Form</code>, gửi câu hỏi với một trường Boolean bắt buộc và đặt thời hạn hai phút. Điều kiện duyệt là <code>action = accept</code> cùng giá trị JSON Boolean <code>true</code>.</li>
+        </ul>
+        <p>Thiếu capability, từ chối, hủy, hết hạn, thiếu trường hoặc gửi chuỗi <code>"true"</code> đều không cấp phép ở các luồng có cổng xác nhận. Một tin nhắn đồng ý trong chat và một cờ truyền vào tool không thay thế được phản hồi form.</p>
+        <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/McpExecutionContext.cs#L59-L69">Chặn ghi khi dry-run</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/InteractiveConfirmation.cs#L19-L108">Capability, form và phản hồi</a></p>
+        <div class="callout">
+          <p><strong><code>Destructive = true</code> là metadata của tool.</strong> Request filter của host chỉ ghi nhận tên client. SDK executor và Web API executor kiểm tra quyền ghi theo dry-run. Cổng elicitation được áp dụng tại từng handler.</p>
+          <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/McpServerHost.cs#L103-L114">Bộ lọc MCP host</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/DataverseMutationExecutor.cs#L64-L72">SDK executor</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/DataverseWebApiMutationExecutor.cs#L15-L45">Web API executor</a></p>
+        </div>
+      </section>
+
+      <section id="da-hoi" aria-labelledby="da-hoi-title">
+        <h2 id="da-hoi-title">Các luồng đã hỏi người dùng</h2>
+        <div class="table-wrap" role="region" aria-label="Bảng thao tác có elicitation" tabindex="0">
+          <table>
+            <caption>Câu hỏi hiện tại và điều kiện server kiểm tra</caption>
+            <thead>
+              <tr><th scope="col">Thao tác MCP</th><th scope="col">Câu hỏi và bảo vệ</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>manage_data</code><br><code>bulk.delete</code></th>
+                <td>
+                  <p>Mặc định preview. Chọn bằng GUID, import sequence hoặc cả hai. Server chặn truy vấn thiếu bộ chọn, hơn 100 bản ghi khớp, GUID không khớp hoặc bảng thiếu khả năng kiểm tra phiên bản.</p>
+                  <p>Form hiển thị môi trường, host, bảng, số lượng, danh sách GUID, cascade hoặc plugin và số batch. Nếu bỏ qua custom logic, form cũng nêu rõ và server kiểm tra quyền admin. Sau duyệt, server chỉ xóa các GUID đã chọn với <code>IfRowVersionMatches</code>. Mỗi batch có transaction riêng, nên có thể thành công một phần.</p>
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkRecordDelete.cs#L42-L132">Chọn nhóm bản ghi</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkRecordDelete.cs#L157-L209">Câu hỏi và kết quả</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkRecordDelete.cs#L227-L267">Transaction và row version</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_data</code><br><code>bulk.delete_job</code><br><code>bulk.async_delete</code></th>
+                <td>
+                  <p>Mặc định preview. Form hiển thị môi trường, host, bảng, phạm vi toàn bảng hoặc có lọc, số lượng ước tính, tên job và cascade. Với FetchXML, form chỉ ghi “the supplied FetchXML filter”. Preview có tối đa năm mẫu, còn form chưa có mẫu và chưa diễn giải điều kiện lọc.</p>
+                  <p>Người dùng duyệt việc gửi một truy vấn bất đồng bộ cho Dataverse. Nếu thiếu FetchXML, truy vấn chọn toàn bảng. Tập bản ghi có thể thay đổi trước lúc job chạy. <code>submitted</code> cùng <code>jobId</code> xác nhận việc gửi job. <code>delete_job_status</code> đọc tiến độ và số lượng sau đó.</p>
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs#L59-L129">Preview, form và gửi job</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs#L137-L171">Đọc trạng thái job</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs#L189-L219">Ước lượng và mẫu</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_admin</code><br><code>solution.delete</code></th>
+                <td>
+                  Xác nhận xóa container unmanaged theo tên, môi trường và số tham chiếu component. Server chặn solution managed hoặc solution hệ thống được bảo vệ và yêu cầu System Administrator. Các component bên dưới vẫn thuộc Default Solution.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionManagement.cs#L507-L591">Bảo vệ và câu hỏi xóa solution</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_admin</code><br><code>solution.remove_active_layer</code></th>
+                <td>
+                  Xác nhận gỡ unmanaged Active layer và hiển thị layer kế tiếp. Server chặn trường hợp layer duy nhất hoặc thứ tự layer không rõ, yêu cầu System Administrator và đọc lại layer stack sau khi duyệt. Nếu stack đã đổi, thao tác dừng.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Metadata/ActiveLayerRemoval.cs#L25-L85">Kiểm tra và xác nhận gỡ layer</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_ui</code><br><code>theme.delete</code></th>
+                <td>
+                  Xác nhận theo tên, GUID, môi trường và host. Server chặn theme mặc định đang hoạt động và yêu cầu System Administrator.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Theme/ManageThemeTool.cs#L391-L434">Xóa classic theme</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_ui</code><br><code>view.delete</code> cho Personal View</th>
+                <td>
+                  Nhánh <code>is_personal_view = true</code> hỏi theo tên view, GUID, bảng, môi trường và host. Public View được chuyển sang handler riêng.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs#L352-L358">Định tuyến Personal View</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/View/ViewPersonalAndCopyOperations.cs#L101-L140">Câu hỏi xóa view</a></p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="chua-hoi" aria-labelledby="chua-hoi-title">
+        <h2 id="chua-hoi-title">Các luồng xóa trực tiếp chưa hỏi</h2>
+        <div class="table-wrap" role="region" aria-label="Bảng thao tác xóa thiếu elicitation" tabindex="0">
+          <table>
+            <caption>Lớp bảo vệ hiện có và phần còn thiếu</caption>
+            <thead>
+              <tr><th scope="col">Thao tác MCP</th><th scope="col">Hành vi hiện tại</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>manage_data</code><br><code>record.delete</code></th>
+                <td>
+                  Kiểm định dạng GUID, phân giải bảng và tôn trọng dry-run. Khi chạy thật, handler gửi lệnh xóa trực tiếp. Chưa đọc tên bản ghi cho người dùng, chưa khóa theo <code>RowVersion</code> và chưa hỏi về cascade. Tùy chọn bỏ qua custom logic có kiểm quyền System Administrator.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRecordTool.cs#L121-L161">Kiểm tra đầu vào và quyền</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRecordTool.cs#L512-L546">Lệnh xóa</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>execute_webapi</code><br>HTTP <code>DELETE</code></th>
+                <td>
+                  Xác thực URL tương đối và entity set, chặn batch, action bulk thô và một số endpoint cấu hình. Nếu một yêu cầu xóa dòng qua các kiểm tra và môi trường cho phép ghi, worker gửi HTTP DELETE trực tiếp. Chữ “confirm” trong mô tả tool hiện chưa có bước elicitation tương ứng.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ExecuteWebApiTool.cs#L48-L85">Mô tả và điểm vào</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ExecuteWebApiTool.cs#L124-L176">Kiểm tra rồi ghi</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ExecuteWebApiTool.cs#L529-L593">Giới hạn CRUD và endpoint</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_data</code><br><code>file.delete</code></th>
+                <td>
+                  Kiểm bản ghi và cột. File dùng <code>DeleteFileRequest</code>, còn ảnh được xóa bằng cách đặt cột về <code>null</code>. Có dry-run cho cả hai loại.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRecordFileTool.cs#L366-L403">Xóa file hoặc nội dung ảnh</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_ui</code><br>Form, Public View, System Chart</th>
+                <td>
+                  Các handler kiểm managed/default/deletable, dependency và tạo backup. Form kiểm thêm các ràng buộc về Main Form cuối, form đang hoạt động hoặc fallback, thay đổi chưa publish, quyền admin và row version. Các biện pháp này đều chạy trước lệnh xóa mà chưa có form xác nhận.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Form/FormDelete.cs#L48-L133">Form</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageViewTool.cs#L908-L985">Public View</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageChartTool.cs#L812-L882">System Chart</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_ui</code><br><code>dashboard.delete</code></th>
+                <td>
+                  Dashboard chuẩn và interactive có kiểm managed/default, dependency, quyền admin và backup. Nhánh Power BI chỉ kiểm GUID và dry-run trước lệnh xóa trong handler.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Dashboard/ManageDashboardTool.cs#L290-L327">Dashboard chuẩn và interactive</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Dashboard/ManageDashboardTool.cs#L400-L409">Power BI</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_admin</code><br><code>role.delete</code>, <code>env_var.delete</code>, <code>env_var.clear</code></th>
+                <td>
+                  Role yêu cầu System Administrator, chặn managed role và tạo backup. Xóa biến môi trường xóa giá trị trước rồi mới xóa definition. Nếu lần ghi thứ hai lỗi, definition có thể còn trong khi giá trị đã mất. <code>clear</code> xóa override để biến quay về default.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRoleTool.cs#L104-L109">Quyền admin</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRoleTool.cs#L925-L970">Xóa và backup role</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageEnvironmentVariableTool.cs#L449-L532">Biến môi trường</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_assets</code>, <code>manage_logic</code>, <code>manage_commanding</code></th>
+                <td>
+                  Web resource tra đối tượng và kiểm managed/customizable. Custom API chặn managed API và API đứng sau Power Fx function. Modern command bar kiểm đối tượng managed và có thể xóa command con cùng rule riêng trong transaction. Các handler có dry-run và chưa hỏi.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageWebResourceTool.cs#L569-L615">Web resource</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageCustomApiTool.cs#L604-L644">Custom API</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Command/CommandDelete.cs#L36-L89">Modern command bar</a></p>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>manage_schema</code><br>Relationship, lookup target, alternate key</th>
+                <td>
+                  Các handler phân giải đối tượng và hỗ trợ dry-run. <code>relationship.remove_target</code> xóa relationship của polymorphic lookup và cảnh báo mất dữ liệu đã lưu theo target đó. Xóa trực tiếp định nghĩa bảng hoặc cột bị từ chối ở router.
+                  <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRelationshipTool.cs#L524-L557">Relationship</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRelationshipTool.cs#L656-L705">Lookup target</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/ManageEntityKeyTool.cs#L265-L303">Alternate key</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageSchemaTool.cs#L128-L142">Giới hạn xóa schema</a></p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout warning">
+          <p><strong>Khác biệt giữa tài liệu và mã thực thi.</strong> Hướng dẫn bulk yêu cầu agent dừng nếu client thiếu elicitation. Server thực thi yêu cầu đó ở hai handler bulk. Các handler xóa dòng độc lập hiện vẫn chạy mà chưa có điều kiện duyệt tương đương. Một lời nhắc trong hướng dẫn chỉ ràng buộc được các client làm theo hướng dẫn.</p>
+          <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/data_operations_guide.md#L55-L81">Hướng dẫn bulk</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRecordTool.cs#L512-L546">Handler xóa dòng</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ExecuteWebApiTool.cs#L146-L176">Handler Web API</a></p>
+        </div>
+      </section>
+
+      <section id="xoa-gian-tiep" aria-labelledby="xoa-gian-tiep-title">
+        <h2 id="xoa-gian-tiep-title">Thao tác xóa gián tiếp</h2>
+        <ul>
+          <li><strong>Choice và column.</strong> <code>choice.update</code> có thể xóa option qua <code>remove_options</code>. <code>column.update</code> có thể xóa option và status reason qua <code>delete_options</code>, hoặc xóa alternate key khi tắt <code>is_alternate_key</code>. Một request update có thể gồm cả ghi metadata và xóa. <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageChoiceTool.cs#L301-L322">Choice</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs#L3120-L3151">Key</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs#L3504-L3523">Picklist</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs#L3592-L3609">Status reason</a></li>
+          <li><strong>Custom API.</strong> <code>custom_api.update</code> có thể tạo lệnh xóa request parameter và response property. Handler đã lập danh sách thêm, sửa và xóa trước khi gửi mutation. <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageCustomApiTool.cs#L533-L578">Lập kế hoạch</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageCustomApiTool.cs#L929-L933">Lệnh xóa thành phần</a></li>
+          <li><strong>UI.</strong> <code>remove_flyout_item</code> xóa command con. <code>offline_profile.remove_entity</code> xóa cấu hình bảng khỏi profile. Các operation chỉnh FormXML cũng có thể gỡ tab, section hoặc field khỏi layout. <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Command/CommandFlyout.cs#L891-L929">Flyout</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Ui/MobileOfflineProfileOperations.cs#L165-L209">Offline profile</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Form/FormXmlOperationsRunner.cs#L100-L141">FormXML</a></li>
+          <li><strong>Khả năng khôi phục.</strong> <code>deleted.turn</code> với <code>off</code> thay đổi trạng thái Recycle Bin cấp môi trường. Server kiểm System Administrator và dry-run, sau đó gửi lệnh đổi trạng thái. Các lệnh xóa về sau có thể mất khả năng khôi phục. <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageDeletedRecordsTool.cs#L493-L550">Kiểm tra quyền và dry-run</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageDeletedRecordsTool.cs#L595-L623">Tắt Recycle Bin</a></li>
+        </ul>
+      </section>
+
+      <section id="de-xuat" aria-labelledby="de-xuat-title">
+        <h2 id="de-xuat-title">Đề xuất theo ưu tiên</h2>
+        <h3>1. Dùng chung chính sách xóa bản ghi</h3>
+        <p>Đọc bản ghi trước khi hỏi, ghi nhận môi trường, loại đối tượng, định danh, tên và ảnh hưởng đã biết. Sau khi người dùng duyệt, kiểm <code>RowVersion</code> nếu bảng hỗ trợ optimistic concurrency. Chặn HTTP DELETE thô và trả về hướng dẫn dùng tool chuyên dụng. Áp dụng cùng quy tắc phân loại đối tượng cho xóa đơn lẻ và bulk để bản ghi cấu hình đi qua handler quản trị có kiểm tra riêng.</p>
+        <blockquote>
+          <p>Xóa bản ghi <strong>Contoso</strong> (<code>&lt;GUID&gt;</code>) trong bảng <strong>Account</strong> tại <strong>Production</strong> (<code>&lt;host&gt;</code>)?</p>
+          <p>Dataverse có thể xóa hoặc thay đổi bản ghi liên quan theo cascade và plugin. Khả năng khôi phục phụ thuộc cấu hình Recycle Bin.</p>
+          <p>☐ Tôi xác nhận xóa bản ghi đã hiển thị.</p>
+        </blockquote>
+        <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkRecordDelete.cs#L129-L178">Câu hỏi bulk hiện tại</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkRecordDelete.cs#L227-L239">Mẫu kiểm phiên bản</a></p>
+
+        <h3>2. Hiển thị rõ phạm vi bulk job trước khi duyệt</h3>
+        <p>Đưa điều kiện lọc đã diễn giải, vài mẫu và giới hạn ước lượng vào form. Với truy vấn có phạm vi toàn bảng, yêu cầu chọn chế độ toàn bảng rõ ràng và nhập lại tên bảng trong form. Xác định phạm vi từ truy vấn đã phân tích, kể cả khi người gọi cung cấp FetchXML không giới hạn tập bản ghi. Hiển thị <code>jobId</code> sau khi gửi và để tool trạng thái báo tiến độ.</p>
+        <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs#L59-L129">Phạm vi và câu hỏi hiện tại</a></p>
+
+        <h3>3. Xác nhận theo tác động thực tế</h3>
+        <p>Bổ sung form cho các lệnh xóa cấu hình, file/ảnh, quyền, biến môi trường và các nhánh mất dữ liệu trong <code>update</code> hoặc <code>remove</code>. Với lệnh có cả thêm, sửa và xóa, lập kế hoạch đầy đủ rồi hỏi một lần trước lần ghi đầu tiên. Giữ các kiểm tra quyền, dependency, backup và publish. Đọc lại điều kiện bảo vệ nếu đối tượng có thể đổi trong lúc chờ duyệt. Gộp xóa giá trị biến môi trường và definition vào transaction nếu Dataverse hỗ trợ cặp thao tác đó.</p>
+        <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Metadata/ActiveLayerRemoval.cs#L59-L79">Mẫu đọc lại sau khi duyệt</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageEnvironmentVariableTool.cs#L494-L522">Hai thao tác ghi của biến môi trường</a></p>
+
+        <h3>4. Chuẩn hóa kết quả để client xử lý đúng</h3>
+        <p>Giữ <code>status</code> là chỉ dấu kết quả nghiệp vụ và chuẩn hóa các trạng thái <code>preview</code>, <code>declined</code>, <code>cancelled</code>, <code>elicitation_unsupported</code>, <code>elicitation_unavailable</code>, <code>submitted</code> và <code>deleted</code>. Hiện bulk có thể trả về kết quả MCP thành công với <code>elicitation_unsupported</code>, trong khi một số handler UI trả lỗi xác nhận. Test phải kiểm số lệnh ghi quan sát được và trạng thái nghiệp vụ, kể cả khi transport trả thành công.</p>
+        <p class="source"><a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkRecordDelete.cs#L138-L192">Trạng thái bulk đồng bộ</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs#L222-L228">Trạng thái bulk job</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/View/ViewPersonalAndCopyOperations.cs#L123-L137">Trạng thái Personal View</a></p>
+      </section>
+
+      <section id="kiem-thu" aria-labelledby="kiem-thu-title">
+        <h2 id="kiem-thu-title">Bằng chứng và tiêu chí kiểm thử</h2>
+        <h3>Bằng chứng đã đọc trong repository</h3>
+        <ul>
+          <li>Test bulk đồng bộ dựng một phiên MCP với dịch vụ Dataverse giả lập và kiểm có đúng một yêu cầu xác nhận trước xóa. Các test khác kiểm client thiếu elicitation, response sai kiểu, từ chối, hủy và rollback từng batch. <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageRecord/BulkRecordDeleteTests.cs#L81-L214">BulkRecordDeleteTests.cs</a></li>
+          <li>Test bulk job phân biệt thiếu hỗ trợ, từ chối, hủy và chấp nhận. Test Web API kiểm các endpoint bulk, batch và active layer bị chặn trước khi phát HTTP request. <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageRecord/BulkDeleteJobTests.cs#L59-L117">BulkDeleteJobTests.cs</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ExecuteWebApi/ExecuteWebApiFakeExecutorCoverageTests.cs#L141-L173">ExecuteWebApiFakeExecutorCoverageTests.cs</a></li>
+          <li>Test record hiện kỳ vọng thao tác xóa thành công qua handler trực tiếp. Test Active layer kiểm quyết định xác nhận và từ chối ghi khi layer đã thay đổi. <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageRecord/ManageRecordExtraCoverageTests.cs#L102-L127">ManageRecordExtraCoverageTests.cs</a> · <a href="https://github.com/phuocle/Dynamics-Crm-DevKit/blob/4bad31476e50204fe48bd5defb313eed564638b1/v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/CrossTool/ActiveLayerRemovalTests.cs#L58-L125">ActiveLayerRemovalTests.cs</a></li>
+        </ul>
+        <h3>Điều kiện nghiệm thu cho PR triển khai sau này</h3>
+        <ul>
+          <li>Dry-run, thiếu capability, từ chối, hủy, hết hạn hoặc phản hồi sai kiểu đều phát sinh <strong>0 SDK/HTTP write</strong>.</li>
+          <li>Phản hồi hợp lệ chỉ thực thi phạm vi và môi trường trên form. Thay đổi bản ghi hoặc điều kiện bảo vệ trong lúc chờ duyệt làm lần thực thi dừng theo chính sách.</li>
+          <li>Đường gọi API thô và các mutation tương đương chịu cùng chính sách. Lệnh update hỗn hợp chỉ bắt đầu ghi sau khi người dùng duyệt phần xóa.</li>
+          <li>Job bất đồng bộ hiển thị phạm vi đã duyệt. Kết quả gửi job, kết quả xóa thực tế và thành công một phần có trạng thái riêng.</li>
+        </ul>
+        <p><strong>Giới hạn xác minh.</strong> Đây là phân tích tĩnh tại commit nêu trên. Các test được đọc để đối chiếu hành vi. Bộ test và thao tác trên Dataverse thật chưa được chạy trong lần rà soát này. Các mục đề xuất mô tả thay đổi dự kiến.</p>
+      </section>
+
+      <footer><a href="Mcp.ElicitationAndSafety.Review.html">Báo cáo liên quan về elicitation và an toàn MCP</a></footer>
+    </main>
+  </div>
+</body>
+</html>
