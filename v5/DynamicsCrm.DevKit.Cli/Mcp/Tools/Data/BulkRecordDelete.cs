@@ -75,6 +75,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 return McpToolResults.Error("Specify payload.record_ids, payload.importsequencenumber, or both. An unfiltered bulk delete is blocked.");
 
             var logicalName = entityName.Trim().ToLowerInvariant();
+            var systemBlock = ProtectedSystemTables.CheckRecordMutation(logicalName, "bulk delete");
+            if (systemBlock != null)
+                return McpToolResults.Error(systemBlock.Value.Message, systemBlock.Value.Hint);
             var orgService = connection.OrgService;
             var environment = connection.EnvFolderName;
             var environmentHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;

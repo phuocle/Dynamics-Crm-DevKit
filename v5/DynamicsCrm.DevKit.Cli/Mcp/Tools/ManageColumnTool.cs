@@ -3045,7 +3045,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         });
                 }
 
-                if (!string.IsNullOrWhiteSpace(deleteOptions) && deleteOptions.Trim() != "[]")
+                if (HasNonEmptyDeleteOptions(deleteOptions) &&
+                    metadata is PicklistAttributeMetadata or MultiSelectPicklistAttributeMetadata or StatusAttributeMetadata)
                 {
                     var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
                     var optBlocked = InteractiveConfirmation.Confirm(
@@ -3800,6 +3801,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             [JsonPropertyName("formulaDefinition")]
             public string FormulaDefinition { get; set; }
+        }
+
+        private static bool HasNonEmptyDeleteOptions(string deleteOptions)
+        {
+            if (string.IsNullOrWhiteSpace(deleteOptions))
+                return false;
+            try
+            {
+                using var doc = JsonDocument.Parse(deleteOptions);
+                return doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
     }

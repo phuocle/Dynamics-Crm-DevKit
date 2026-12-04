@@ -319,4 +319,73 @@ public sealed class Phase2ElicitationTests
         Assert.IsNotNull(block);
         StringAssert.Contains(block.Value.Message, table);
     }
+
+    [TestMethod]
+    [DataRow("solution")]
+    [DataRow("role")]
+    [DataRow("theme")]
+    [DataRow("savedquery")]
+    [DataRow("powerbidashboard")]
+    public async Task BulkDelete_And_BulkDeleteJob_BlockProtectedSystemTables(string systemTable)
+    {
+        using var fake = new FakeSdkClient();
+        var conn = MakeBundle(fake, bypass: true);
+
+        var ids = JsonSerializer.SerializeToElement(new[] { Guid.NewGuid().ToString("D") });
+        var bulkDel = await BulkRecordDelete.RunAsync(conn, null, systemTable, ids, null,
+            JsonSerializer.SerializeToElement(false), CancellationToken.None);
+        Assert.IsTrue(bulkDel.IsError == true, Text(bulkDel));
+        StringAssert.Contains(Text(bulkDel), systemTable);
+
+        var bulkJob = await BulkDeleteJob.SubmitAsync(conn, systemTable, null, null, false, false, null, CancellationToken.None);
+        Assert.IsTrue(bulkJob.IsError == true, Text(bulkJob));
+        StringAssert.Contains(Text(bulkJob), systemTable);
+    }
+
+    [TestMethod]
+    public async Task BulkDeleteJob_OuterJoinConditionStillRequiresFullTableConfirmation()
+    {
+        using var fake = new FakeSdkClient();
+        var meta = TestMetadata.Entity("account", "Account");
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.PrimaryIdAttribute))!.SetValue(meta, "accountid");
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.PrimaryNameAttribute))!.SetValue(meta, "name");
+        var submitted = false;
+
+        fake.OnExecute = req => req switch
+        {
+            RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = meta } },
+            FetchXmlToQueryExpressionRequest => new FetchXmlToQueryExpressionResponse { Results = { ["Query"] = new QueryExpression("account") } },
+            BulkDeleteRequest => MarkSubmitted(),
+            _ => throw new InvalidOperationException(req.RequestName)
+        };
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new[] { new Entity("account", Guid.NewGuid()) { ["name"] = "Outer Row" } })
+        {
+            TotalRecordCount = 1
+        };
+
+        OrganizationResponse MarkSubmitted() { submitted = true; return new BulkDeleteResponse { Results = { ["JobId"] = Guid.NewGuid() } }; }
+
+        const string outerJoinFetch = """
+            <fetch>
+              <entity name="account">
+                <link-entity name="contact" from="parentcustomerid" to="accountid" link-type="outer">
+                  <filter><condition attribute="lastname" operator="eq" value="Smith" /></filter>
+                </link-entity>
+              </entity>
+            </fetch>
+            """;
+
+        var conn = MakeBundle(fake);
+        // Without confirmTableName, outer-join-only filter must be treated as full-table delete and rejected
+        var rejected = await BulkDeleteJob.SubmitAsync(conn, "account", outerJoinFetch, null, false, false,
+            Accept("confirmDeleteJob"), CancellationToken.None);
+        Assert.IsTrue(rejected.IsError == true, Text(rejected));
+        Assert.IsFalse(submitted);
+
+        // With exact confirmTableName, succeeds
+        var accepted = await BulkDeleteJob.SubmitAsync(conn, "account", outerJoinFetch, null, false, false,
+            Accept("confirmDeleteJob", "confirmTableName", "account"), CancellationToken.None);
+        Assert.IsFalse(accepted.IsError == true, Text(accepted));
+        Assert.IsTrue(submitted);
+    }
 }

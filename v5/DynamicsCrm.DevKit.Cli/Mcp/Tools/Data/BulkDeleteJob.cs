@@ -35,8 +35,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             if (!string.Equals(logicalName, logicalName.ToLowerInvariant(), StringComparison.Ordinal) ||
                 logicalName.Any(character => !(char.IsAsciiLetterOrDigit(character) || character == '_')))
                 return McpToolResults.Error("entity_name must be an exact lowercase Dataverse table logical name.");
-            if (!string.IsNullOrWhiteSpace(jobName) && jobName.Trim().Length > 256)
+            if (string.IsNullOrWhiteSpace(jobName) == false && jobName.Trim().Length > 256)
                 return McpToolResults.Error("payload.job_name must be 256 characters or fewer.");
+
+            var systemBlock = ProtectedSystemTables.CheckRecordMutation(logicalName, "bulk delete");
+            if (systemBlock != null)
+                return McpToolResults.Error(systemBlock.Value.Message, systemBlock.Value.Hint);
 
             var orgService = connection.OrgService;
             var environment = connection.EnvFolderName;
@@ -198,7 +202,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             try
             {
                 var doc = System.Xml.Linq.XDocument.Parse(fetchXml);
-                return doc.Descendants().Any(e => string.Equals(e.Name.LocalName, "condition", StringComparison.OrdinalIgnoreCase));
+                return doc.Descendants()
+                    .Where(e => string.Equals(e.Name.LocalName, "condition", StringComparison.OrdinalIgnoreCase))
+                    .Any(c => !c.Ancestors().Any(a =>
+                        string.Equals(a.Name.LocalName, "link-entity", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(a.Attribute("link-type")?.Value?.Trim(), "outer", StringComparison.OrdinalIgnoreCase)));
             }
             catch
             {
