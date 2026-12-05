@@ -5,8 +5,6 @@
 
 Use `manage_ui(resource='app')` for model-driven app metadata, navigation, security roles, settings, and table, system view, form, chart, and dashboard membership.
 
-For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
-
 ## `app_roles` — App Security Roles
 
 ```json
@@ -77,6 +75,8 @@ When a table in the app displays all its system charts by default, `remove_compo
 The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` in `payload.operations` with `action='undo'` to restore memberships changed by that call. Earlier navigation backups still restore the sitemap.
 
 ## `read_before_write` — Read Before Write Workflow
+
+For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
 
 1. Inspect the app:
 

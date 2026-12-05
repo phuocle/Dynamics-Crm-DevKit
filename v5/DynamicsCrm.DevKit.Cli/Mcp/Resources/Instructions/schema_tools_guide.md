@@ -5,8 +5,6 @@
 
 Reference for `manage_schema(resource='table')`, `manage_schema(resource='column')`, `manage_schema(resource='relationship')`, and `manage_schema(resource='choice')`. Delete is available for relationships only.
 
-For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
-
 ## `dependencies` — inspect_metadata(resource='dependencies')
 
 Use `options.component_type` (positive integer) and `options.object_id` (the component object's GUID from `solution_components`, not the solution component row ID). Set `options.mode` to `for_delete` (default) for dependencies that can block deletion, `dependent` for direct consumers, or `required` for direct prerequisites.
@@ -35,6 +33,9 @@ Use the integer `typeId` and component `objectId` from `solution_components` as 
 - Publisher prefix comes from top-level `solution_name` (required for create). Use top-level `name` as the table selector.
 
 ### Create Mode
+
+For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
+
 ```json
 {"resource":"table","action":"create","solution_name":"MySolution",
  "payload":{"display_name":"Ticket","display_collection_name":"Tickets","schema_name":"prefix_Ticket","table_type":"Standard"}}
@@ -119,7 +120,7 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
 ### Post-Create Workflow
 1. `manage_schema(resource='table')` -- create entity
 2. `manage_schema(resource='column')` -- add columns
-3. Customize the form with `manage_ui(resource='form', action='update')` and a JSON array in `payload.operations`. See `docs://instructions_for_formxml`.
+3. Customize the form with `manage_ui(resource='form', action='update')` and a JSON array in `payload.operations`. See `docs://instructions_for_formxml` section `operation_contract`.
 4. Check each tool's published status. If publishing is needed, pass the table in `manage_admin(resource='publish', target=...)`.
 
 ---
@@ -127,6 +128,8 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
 ## `column` — manage_schema(resource='column')
 
 ### Create
+
+For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
 
 ```json
 {"resource":"column","action":"create","entity_name":"prefix_ticket","solution_name":"MySolution",
@@ -200,7 +203,28 @@ Optional column payload fields include string `description` and booleans `is_aud
 | 1 | Organization (use org-level pricing precision) |
 | 2 | Currency (use currency record's precision) |
 
-### Autonumber (string)
+### Create-Only Properties (Cannot Change After Creation)
+- attribute_type -- type is permanently set
+- lookup_target -- target entity fixed
+- global_optionset_name -- option set binding fixed
+
+### StatusType (statuscode) Options
+`statuscode` is a system attribute of type StatusType. Use `manage_schema(resource='column')` with
+top-level `name='statuscode'` and `payload.add_options`, `payload.update_options`, or `payload.delete_options`.
+
+Each option in `add_options` can include a `"state"` field (integer) that links the
+status to a `statecode` value (0=Active, 1=Inactive by default). Defaults to 0 if omitted.
+
+add_options:    [{"label":"Under Review","value":100000001,"state":0}]
+update_options: [{"label":"Renamed Status","value":100000001}]
+delete_options: [100000001]
+
+`state` is required to control which statecode the new status appears under.
+`statecode` column itself is read-only and cannot be managed via `manage_schema(resource='column')`.
+
+Autonumber columns (`auto_number_format`, `auto_number_seed`) have their own rules and examples: read section `column_autonumber` of this guide.
+
+## `column_autonumber` — Autonumber (string)
 
 An autonumber column is a plain `string` column with an `auto_number_format` pattern.
 Only `string` supports it (not memo or any other type); `format` must stay `Text`
@@ -231,25 +255,6 @@ Examples:
 - Create: use `payload.attribute_type="string"`, `payload.auto_number_format="TKT-{SEQNUM:5}-{RANDSTRING:3}"`, and optionally an integer `payload.auto_number_seed`.
 - Convert an existing Text column: use its logical name as top-level `name` and pass the pattern in `payload.auto_number_format`.
 - inspect_metadata(resource='tables') shows the current pattern in `autoNumberFormat`.
-
-### Create-Only Properties (Cannot Change After Creation)
-- attribute_type -- type is permanently set
-- lookup_target -- target entity fixed
-- global_optionset_name -- option set binding fixed
-
-### StatusType (statuscode) Options
-`statuscode` is a system attribute of type StatusType. Use `manage_schema(resource='column')` with
-top-level `name='statuscode'` and `payload.add_options`, `payload.update_options`, or `payload.delete_options`.
-
-Each option in `add_options` can include a `"state"` field (integer) that links the
-status to a `statecode` value (0=Active, 1=Inactive by default). Defaults to 0 if omitted.
-
-add_options:    [{"label":"Under Review","value":100000001,"state":0}]
-update_options: [{"label":"Renamed Status","value":100000001}]
-delete_options: [100000001]
-
-`state` is required to control which statecode the new status appears under.
-`statecode` column itself is read-only and cannot be managed via `manage_schema(resource='column')`.
 
 ---
 

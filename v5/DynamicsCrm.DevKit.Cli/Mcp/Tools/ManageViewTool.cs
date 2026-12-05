@@ -561,7 +561,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var (instructions, parseError) = ParseCellUpdates(cellUpdatesJson);
                 if (parseError != null)
                     return Error(parseError,
-                        "Expected format: [{\"cell_name\":\"...\",\"set_attributes\":{\"ishidden\":\"1\"}}]. See docs://instructions_for_views.");
+                        "Expected format: [{\"cell_name\":\"...\",\"set_attributes\":{\"ishidden\":\"1\"}}]. Call read_instruction(name='docs://instructions_for_views', section='hidden_columns').");
 
                 var cellNameErrors = NormalizeCellUpdateNames(instructions, effectiveFetchXml, entityName);
                 if (cellNameErrors.Count > 0)
@@ -571,7 +571,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var iconError = NormalizeAndValidateIconUpdates(instructions);
                 if (iconError != null)
                     return Error($"UPDATE view '{currentViewName}' ({updateId}) on '{entityName}' blocked — {iconError}",
-                        "See docs://instructions_for_views — Custom Icons section for the cell attribute contract.");
+                        "Call read_instruction(name='docs://instructions_for_views', section='custom_icons') for the cell attribute contract.");
 
                 var (patchedXml, patchErrors, patchWarnings) = ViewXmlHelper.ApplyCellAttributeUpdates(newLayoutXml, instructions);
                 if (patchErrors.Count > 0)
@@ -1671,7 +1671,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return null;
         }
 
-        private const string ValidationFailedHint = "Fix the validation errors and retry. Rules: docs://instructions_for_views.";
+        private const string ValidationFailedHint = "Fix the validation errors and retry. Call read_instruction(name='docs://instructions_for_views', section='fetchxml_query, structure, layoutxml') for the FetchXML and layout rules.";
         private const string ServerValidationHint = "Fix the FetchXML and retry. Read schema://fetchxml for valid FetchXML structure.";
 
         private static string NameResolutionMessage(string actionName, string entityName, List<string> errors) =>

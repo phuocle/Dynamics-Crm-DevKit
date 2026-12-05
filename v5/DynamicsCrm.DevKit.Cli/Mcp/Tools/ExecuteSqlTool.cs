@@ -89,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (string.IsNullOrWhiteSpace(sql))
                     return Error("sql is required.",
-                        "Provide a SQL SELECT query. Read docs://instructions_for_sql for syntax examples.");
+                        "Provide a SQL SELECT query. Call read_instruction(name='docs://instructions_for_sql', section='inspect_schema, conversion_cheat_sheet') for syntax examples.");
 
                 sql = sql.Trim();
 
@@ -131,7 +131,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var firstWord = sql.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                 if (firstWord.Length == 0)
                     return Error("sql is required.",
-                        "Provide a SQL SELECT query. Read docs://instructions_for_sql for syntax examples.");
+                        "Provide a SQL SELECT query. Call read_instruction(name='docs://instructions_for_sql', section='inspect_schema, conversion_cheat_sheet') for syntax examples.");
 
                 if (!string.Equals(firstWord[0], "SELECT", StringComparison.OrdinalIgnoreCase))
                     return Error("Only SELECT statements are supported.",
@@ -150,7 +150,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (Regex.IsMatch(syntaxSql, @"\bwhere\b[^)]*\(\s*select\b", RegexOptions.IgnoreCase) ||
                     SqlQueryResult.ExistsRegex.IsMatch(syntaxSql))
                     return Error("Subqueries in WHERE clause are not supported.",
-                        "Rewrite with INNER JOIN on the related table instead. Read docs://instructions_for_sql for the conversion cheat sheet.");
+                        "Rewrite with INNER JOIN on the related table instead. Call read_instruction(name='docs://instructions_for_sql', section='conversion_cheat_sheet') for the conversion cheat sheet.");
 
                 if (SqlQueryResult.OffsetFetchRegex.IsMatch(syntaxSql))
                     return Error("OFFSET/FETCH is not supported.",

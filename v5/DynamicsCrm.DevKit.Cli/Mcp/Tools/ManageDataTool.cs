@@ -65,7 +65,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
             "- 'deleted': list (default) | detail | restore | status | turn — Recycle Bin / soft-deleted records\n" +
             "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
-            "Optional read_instruction (docs://data_operations_guide): sections field_formats, record_share, bulk_upsert, bulk_delete, bulk_delete_job. For read-only queries, use query_data.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://data_operations_guide | sections: record share=record_share; record fields=field_formats; bulk upsert=bulk_upsert; bulk delete=bulk_delete; bulk delete job=bulk_delete_job\n" +
+            "For read-only queries, use query_data.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,

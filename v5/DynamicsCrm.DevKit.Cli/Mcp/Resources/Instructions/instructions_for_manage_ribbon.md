@@ -3,6 +3,8 @@
 
 # manage_commanding(resource='ribbon'): classic RibbonDiffXml operations
 
+## `operation_contract` — Operation contract
+
 Use `manage_commanding(resource='ribbon')` for classic ribbon customizations; `manage_commanding(resource='command')` manages modern appaction commands. First use `buttons` or `detail` for the entity to inspect existing controls and obtain IDs. Verify JS and image web resources with `manage_assets(resource='webresource')`. Do not invent IDs, names, functions, or operation fields.
 
 Use tool-level `action='update'` and a non-empty JSON array in `payload.operations`. Each operation has its own `action`. JSON property names below are case-sensitive. Operations execute in array order.
@@ -14,8 +16,6 @@ Use tool-level `action='update'` and a non-empty JSON array in `payload.operatio
  "enable_library":"prefix_/review.js","enable_function":"Example.canReview",
  "dependency_libraries":["prefix_/shared.js"]}]}]}}
 ```
-
-## `operation_contract` — Operation contract
 
 `surface` is `form`, `main_grid`, or `sub_grid`. JS `library` and `enable_library` are web resource names; `function` is the click handler and `enable_function` is the enable-rule handler. Resource names resolve by display name first, then logical/unique/schema name; ambiguous matches fail.
 

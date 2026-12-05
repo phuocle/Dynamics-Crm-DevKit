@@ -3,8 +3,6 @@
 
 # Dataverse SQL Query Rules
 
-Use the [Microsoft Dataverse Web API SQL subset](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/sql) as the SQL reference.
-
 ## `inspect_schema` — CRITICAL: Inspect Table Schema Before Composing SQL
 - Never guess column names or publisher prefixes on custom tables (e.g. `new_`, `hs_`, `crm_`).
 - ALWAYS call `inspect_metadata(resource='tables', name='account', detail_level='standard')` FIRST if you do not know the exact column logical names; replace `account` with the real logical name. Use `inspect_metadata(resource='tables')` to list tables.
@@ -47,3 +45,5 @@ Use the [Microsoft Dataverse Web API SQL subset](https://learn.microsoft.com/en-
 | `WHERE createdon >= GETDATE() - 7` | `WHERE createdon >= DATEADD(day, -7, GETUTCDATE())` | Use the documented DATEADD/GETUTCDATE exception in WHERE; do not generalize it to all functions or dateparts. |
 | `SELECT 'Total', COUNT(*)` | `SELECT COUNT(*) AS total_count` | Literal values in `SELECT` list unsupported. |
 | `WHERE 1=1` | Omit dummy condition | Literal-to-literal comparisons unsupported. |
+
+Use the [Microsoft Dataverse Web API SQL subset](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/sql) as the SQL reference.

@@ -32,7 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "update: non-empty JSON array serialized as a string. Each object has an action and action-specific fields. " +
             "The optional dependency_libraries field (string[]) preloads JS web resources in order on add_button, update_button, and the main action of add_split_button and update_split_button. " +
             "It is also accepted on each item in add_split_button, update_split_button, add_flyout_static, and update_flyout_static. " +
-            "On update, omit it to keep the existing dependencies or pass [] to clear them. Read docs://instructions_for_manage_ribbon for the complete contract and examples.";
+            "On update, omit it to keep the existing dependencies or pass [] to clear them. Call read_instruction(name='docs://instructions_for_manage_ribbon', section='operation_contract') for the complete contract and examples.";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 

@@ -74,7 +74,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'audit': status (default) | set_org | set_table | set_column (Elicitation when disabling audit)\n" +
             "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; Elicitation when disabling org search)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
-            "Optional read_instruction (docs://instructions_for_manage_admin): sections role, field_security, env_var, org_settings, publisher, solution_lifecycle, remove_active_layer, audit, publish. Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; org_setting=org_settings; publisher; solution=solution_lifecycle; remove_active_layer, audit, publish\n" +
+            "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'field_security', 'env_var', 'org_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'search_index', or 'publish'.")] string? resource = null,

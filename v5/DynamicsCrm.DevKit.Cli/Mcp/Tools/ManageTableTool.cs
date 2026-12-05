@@ -257,7 +257,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Required for create: display_name, display_collection_name, solution_name.");
             if (string.IsNullOrWhiteSpace(solution_name) && string.IsNullOrWhiteSpace(resolvedPrefix))
                 return Error("solution_name is required when creating a new entity (needed to resolve the publisher prefix).",
-                    "Required for create: display_name, display_collection_name, solution_name. Read docs://schema_tools_guide for prefix resolution and solution requirements.");
+                    "Required for create: display_name, display_collection_name, solution_name. Call read_instruction(name='docs://schema_tools_guide', section='table') for prefix resolution and solution requirements.");
             if (is_search_enabled == true)
                 return Error("Enabling Dataverse Search requires an existing table with Change Tracking already enabled.",
                     "Omit is_search_enabled or pass false to create the table with Search disabled.");

@@ -88,7 +88,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         "Important: operation.action is the operation family, not the verb. Use 'manage_action' for add/update/remove/move.\n" +
                         "Example: {\"action\":\"manage_subgrid\",\"manage_action\":\"add\",...}\n" +
                         "Valid actions: manage_tab, manage_section, manage_fields, manage_subgrid, manage_library, manage_event, manage_navigation, manage_custom_control, manage_webresource, manage_quick_view, manage_form_component, manage_timeline, manage_iframe, manage_lookup, manage_form_properties, manage_spacer, manage_timer, manage_kb_search.\n" +
-                        "Read docs://instructions_for_formxml for operation format and examples.");
+                        "Call read_instruction(name='docs://instructions_for_formxml', section='operation_contract') for the operation format and examples.");
 
                 var action       = actionProp.GetString()?.ToLowerInvariant();
                 var manageAction = NormalizeManageAction(FormXmlHelpers.GetStringProp(op, "manage_action"));
@@ -219,7 +219,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                             $"operation.action must be the operation family, not the verb. Use manage_action='{action}' only if the operation action is one of the valid families.\n" +
                             $"Example: {{\"action\":\"manage_subgrid\",\"manage_action\":\"{action}\",...}}\n" +
                             $"Valid action families: manage_tab | manage_section | manage_fields | manage_subgrid | manage_library | manage_event | manage_navigation | manage_custom_control | manage_webresource | manage_quick_view | manage_form_component | manage_timeline | manage_iframe | manage_lookup | manage_form_properties | manage_spacer | manage_timer | manage_kb_search.\n" +
-                            $"Read docs://instructions_for_formxml for operation format and examples.");
+                            $"Call read_instruction(name='docs://instructions_for_formxml', section='operation_contract') for the operation format and examples.");
                 }
                 if (previousIds != null)
                     FormCustomControlOperations.RemoveDeletedBindings(formDoc, previousIds);

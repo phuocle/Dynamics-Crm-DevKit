@@ -57,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
             catch (ArgumentException ex)
             {
-                return McpToolResults.Error(ex.Message, "Check payload types and retry. Read docs://instructions_for_manage_admin.");
+                return McpToolResults.Error(ex.Message, "Check payload types and retry. Call read_instruction(name='docs://instructions_for_manage_admin', section='solution_lifecycle') for the solution fields and examples.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

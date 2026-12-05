@@ -483,7 +483,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 result.Status = "blocked_validation";
                 result.ValidationErrors = errors;
                 return Error($"FormXML validation failed for new form '{formName}' — {errors.Count} error(s). First: {errors[0]}",
-                    "Fix the FormXML errors and retry. Read schema://formxml and docs://instructions_for_formxml.", result);
+                    "Fix the FormXML errors and retry. Read schema://formxml via resources/read and call read_instruction(name='docs://instructions_for_formxml', section='structure_reference').", result);
             }
 
             if (_options.DryRun || _context.MutationsBlocked)
@@ -558,7 +558,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!hasOperations && !hasFormxml)
                 return Error(
                     "Provide 'operations' (recommended) or 'formxml' for action='update'.",
-                    "- operations: JSON array of form operations (auto-builds + imports)\n- formxml: raw FormXML string or file path from a previous export. Read docs://instructions_for_formxml.");
+                    "- operations: JSON array of form operations (auto-builds + imports)\n- formxml: raw FormXML string or file path from a previous export. Call read_instruction(name='docs://instructions_for_formxml', section='operation_contract').");
 
             if (hasOperations && hasFormxml)
                 return Error(
@@ -577,7 +577,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // 1. Parse operations JSON (JsonException bubbles to entry catch)
             var ops = JsonSerializer.Deserialize<List<JsonElement>>(operations);
             if (ops == null || ops.Count == 0)
-                return Error("operations must be a non-empty JSON array.", "Read docs://instructions_for_formxml for format and examples.");
+                return Error("operations must be a non-empty JSON array.", "Call read_instruction(name='docs://instructions_for_formxml', section='operation_contract') for format and examples.");
 
             // 2. Retrieve current form
             var currentForm = RetrieveForm(id);
@@ -612,7 +612,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (warnings.Count > 0) allIssues.AddRange(warnings);
                 return Error(
                     $"FormXML validation failed for form '{formName}' ({id}) — {errors.Count} error(s). First: {errors[0]}",
-                    "Fix the FormXML errors and retry. Read schema://formxml and docs://instructions_for_formxml.",
+                    "Fix the FormXML errors and retry. Read schema://formxml via resources/read and call read_instruction(name='docs://instructions_for_formxml', section='structure_reference').",
                     new UpsertFormResult
                     {
                         Action = "update",
@@ -716,7 +716,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (warnings.Count > 0) allIssues.AddRange(warnings);
                 return Error(
                     $"FormXML validation failed for form '{formName}' ({id}) — {errors.Count} error(s). First: {errors[0]}",
-                    "Fix the FormXML errors and retry. Read schema://formxml and docs://instructions_for_formxml.",
+                    "Fix the FormXML errors and retry. Read schema://formxml via resources/read and call read_instruction(name='docs://instructions_for_formxml', section='structure_reference').",
                     new UpsertFormResult
                     {
                         Action = "update",

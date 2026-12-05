@@ -2,6 +2,8 @@
 
 # manage_assets(resource='report'): SSRS reports and RDL datasets
 
+## `actions` — Actions, reading Dataverse and deployment
+
 `list`, `detail`, and `download` read Dataverse. `update` writes an existing unmanaged report. `create`, `add_dataset`, and `update_dataset` work on local RDL files only; deploy new reports through VSIX or CLI.
 
 For `list`, use optional `name` or `payload.name_filter` as a contains filter, top-level `solution_name`, and integer `payload.max_records`. For `detail` and `download`, use top-level `id` (GUID, name, or RDL file name).

@@ -43,7 +43,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'custom_api': list | detail | create | update | delete\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n\n" +
             "- 'flow' | 'workflow' | 'business_rule' | 'bpf': activate | deactivate by definition GUID in id\n\n" +
-            "Optional read_instruction (docs://server_logic_guide): sections custom_api, function, set_state. For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://server_logic_guide | sections: custom_api, function; activate/deactivate=set_state\n" +
+            "For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', or 'bpf'.")] string? resource = null,
             [Description("Action: custom_api='list'|'detail'|'create'|'update'|'delete'; function='list'|'detail'|'validate'|'invoke'; automation='activate'|'deactivate'.")] string? action = null,

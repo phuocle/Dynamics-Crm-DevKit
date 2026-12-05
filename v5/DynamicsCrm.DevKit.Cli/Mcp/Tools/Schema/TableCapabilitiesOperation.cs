@@ -199,7 +199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             }
             catch (ArgumentException ex)
             {
-                return McpToolResults.Error(ex.Message, "Check payload types and retry. Read docs://schema_tools_guide.");
+                return McpToolResults.Error(ex.Message, "Check payload types and retry. Call read_instruction(name='docs://schema_tools_guide', section='table') for the capability fields and examples.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

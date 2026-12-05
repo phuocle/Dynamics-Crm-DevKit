@@ -45,7 +45,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'slas': Service Level Agreements & SLA items (id set = detail)\n" +
             "- 'duplicate_rules': Duplicate Detection Rules & conditions (id set = detail)\n" +
             "- 'messages': SDK messages and legacy workflow Custom Actions (MIGRATION RULE: inspect/convert ONE custom action at a time in detail mode)\n\n" +
-            "Optional read_instruction (docs://server_logic_guide): sections tool_overview, list_vs_detail, plugins, workflows, flows, bpfs, business_rules, messages.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://server_logic_guide | sections: tool_overview, list_vs_detail, plugins, workflows, flows, bpfs, business_rules, messages")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'slas', 'duplicate_rules', or 'messages'.")] string? resource = null,

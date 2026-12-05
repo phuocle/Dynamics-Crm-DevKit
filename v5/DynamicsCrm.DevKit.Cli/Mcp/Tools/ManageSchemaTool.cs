@@ -84,7 +84,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | reactivate\n" +
             "- 'choice': list | detail | create | update\n\n" +
             "(Table and column deletion are intentionally unsupported — remove dependencies first and delete in Power Apps Maker Portal.)\n\n" +
-            "Optional read_instruction (docs://schema_tools_guide): sections table, key, column, relationship, choice. Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://schema_tools_guide | sections: table, column; autonumber=column_autonumber; relationship, key, choice\n" +
+            "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,

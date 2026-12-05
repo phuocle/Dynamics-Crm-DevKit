@@ -39,9 +39,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'webresource': list | detail | create | update | delete\n" +
             "- 'report': list | detail | create | download | update | add_dataset | update_dataset\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_webresource | sections: create, update, delete\n" +
-            "- docs://instructions_for_manage_report | sections: local_files, update_language, local_datasets\n" +
-            "- docs://instructions_for_views | sections: dataset fetchxml=fetchxml_query")]
+            "- docs://instructions_for_manage_webresource | sections: list/detail=list_detail; create, update, delete\n" +
+            "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
+            "- docs://instructions_for_views | sections: add_dataset=fetchxml_query")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'webresource' or 'report'.")] string? resource = null,

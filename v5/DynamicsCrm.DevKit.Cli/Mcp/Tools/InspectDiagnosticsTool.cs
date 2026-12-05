@@ -37,7 +37,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'record_access': inspect direct shares for entity_name + record_id and effective rights for one optional User or Team\n" +
             "- 'poa_report': count Activity POA rows by type and access source\n" +
             "- 'health_check': pre-release audit for active layers, missing dependencies, unfiltered Update plugins, empty env vars, and audit/trace summary\n\n" +
-            "Optional read_instruction (docs://data_operations_guide): sections record_access, poa_report.")]
+            "Optional read_instruction (name | sections):\n" +
+            "- docs://data_operations_guide | sections: record_access, poa_report")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', or 'health_check'.")] string? resource = null,
             [Description("Record GUID. Required for record_access. For audit record detail, also pass entity_name. For poa_report, optionally filter by one activity GUID.")] string? record_id = null,

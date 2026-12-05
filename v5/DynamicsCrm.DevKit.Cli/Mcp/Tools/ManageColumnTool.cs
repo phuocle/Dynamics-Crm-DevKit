@@ -248,7 +248,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!Array.Exists(validTypes, t => t == normalizedType))
                     return Error(
                         $"Unknown attribute_type '{attribute_type}'.",
-                        "Valid types: string, memo, integer, bigint, decimal, money, float, boolean, datetime, lookup, customer, picklist, multipicklist, image, file. Read docs://schema_tools_guide for the column type matrix.");
+                        "Valid types: string, memo, integer, bigint, decimal, money, float, boolean, datetime, lookup, customer, picklist, multipicklist, image, file. Call read_instruction(name='docs://schema_tools_guide', section='column') for the column type matrix.");
             }
 
             if (!string.IsNullOrWhiteSpace(required_level))
@@ -322,7 +322,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var patternError = AutoNumberFormatValidator.Validate(autoNumberFormat, out autoNumberMinLength, out autoNumberWarnings);
                     if (patternError != null)
-                        return Error(patternError, "Fix the pattern; see docs://schema_tools_guide → Autonumber (string).");
+                        return Error(patternError, "Fix the pattern; call read_instruction(name='docs://schema_tools_guide', section='column_autonumber').");
                 }
             }
 
@@ -512,7 +512,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(solution_name) && string.IsNullOrWhiteSpace(resolvedPrefix))
                 return Error(
                     "solution_name is required when creating a new column (needed to resolve the publisher prefix).",
-                    "Required for create: attribute_type, display_name, solution_name. Read docs://schema_tools_guide for prefix resolution and solution requirements.");
+                    "Required for create: attribute_type, display_name, solution_name. Call read_instruction(name='docs://schema_tools_guide', section='column') for prefix resolution and solution requirements.");
 
             // Determine SchemaName (CREATE-only override):
             // - schema_name provided → use AS-IS (must start with publisher prefix).
@@ -626,7 +626,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     default:
                         return Error(
                             $"Unknown attribute_type '{attribute_type}'.",
-                            "Valid types: string, memo, integer, bigint, decimal, money, float, boolean, datetime, lookup, customer, picklist, multipicklist, image, file. Read docs://schema_tools_guide for the column type matrix.");
+                            "Valid types: string, memo, integer, bigint, decimal, money, float, boolean, datetime, lookup, customer, picklist, multipicklist, image, file. Call read_instruction(name='docs://schema_tools_guide', section='column') for the column type matrix.");
                 }
             }
 
@@ -2925,7 +2925,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     trueLabel, falseLabel, behavior, precisionSource, changes, structuredChanges, canStoreFullImage,
                     autoNumberFormat, clearAutoNumber, autoNumberMinLength, autoNumberWarnings);
                 if (typeError != null)
-                    return Error(typeError, "Check format/behavior values against the attribute type; see docs://schema_tools_guide.");
+                    return Error(typeError, "Check format/behavior values against the attribute type; call read_instruction(name='docs://schema_tools_guide', section='column').");
 
                 // Seed is tracked in the structured changes (OldValue "" — reading the
                 // current seed would cost an extra request per update) but NOT in the

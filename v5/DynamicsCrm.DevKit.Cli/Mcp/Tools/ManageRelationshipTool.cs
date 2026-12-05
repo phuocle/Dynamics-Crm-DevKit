@@ -150,10 +150,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             if (string.IsNullOrWhiteSpace(referencedEntity))
                 return Error("referenced_entity is required for create_1n (the parent/referenced entity).",
-                    "Read docs://schema_tools_guide for relationship creation examples.");
+                    "Call read_instruction(name='docs://schema_tools_guide', section='relationship') for creation examples.");
             if (string.IsNullOrWhiteSpace(referencingEntity))
                 return Error("referencing_entity is required for create_1n (the child/referencing entity).",
-                    "Read docs://schema_tools_guide for relationship creation examples.");
+                    "Call read_instruction(name='docs://schema_tools_guide', section='relationship') for creation examples.");
 
             if (!TryResolveEntityInput(referencedEntity, "referenced_entity", out referencedEntity, out var resolveError))
                 return resolveError;
@@ -281,10 +281,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             if (string.IsNullOrWhiteSpace(entity1))
                 return Error("entity1 is required for create_nn.",
-                    "Read docs://schema_tools_guide for relationship creation examples.");
+                    "Call read_instruction(name='docs://schema_tools_guide', section='relationship') for creation examples.");
             if (string.IsNullOrWhiteSpace(entity2))
                 return Error("entity2 is required for create_nn.",
-                    "Read docs://schema_tools_guide for relationship creation examples.");
+                    "Call read_instruction(name='docs://schema_tools_guide', section='relationship') for creation examples.");
 
             if (!TryResolveEntityInput(entity1, "entity1", out entity1, out var resolveError))
                 return resolveError;
@@ -378,7 +378,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             if (string.IsNullOrWhiteSpace(relationshipName))
                 return Error("relationship_name is required for update.",
-                    "Use inspect_metadata(resource='tables') with entity_name to find relationship_name. Read docs://schema_tools_guide for cascade preset and type values.");
+                    "Use inspect_metadata(resource='tables') with entity_name to find relationship_name. Call read_instruction(name='docs://schema_tools_guide', section='relationship') for cascade preset and type values.");
 
             relationshipName = relationshipName.Trim();
 
@@ -772,7 +772,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "nocascade" => CascadeType.NoCascade,
                 "removelink" => CascadeType.RemoveLink,
                 "restrict" => CascadeType.Restrict,
-                _ => throw new ArgumentException($"Invalid cascade type '{value}'.\nValid values: Cascade, Active, UserOwned, NoCascade, RemoveLink, Restrict.\nRead docs://schema_tools_guide for cascade behavior details.")
+                _ => throw new ArgumentException($"Invalid cascade type '{value}'.\nValid values: Cascade, Active, UserOwned, NoCascade, RemoveLink, Restrict.\nCall read_instruction(name='docs://schema_tools_guide', section='relationship') for cascade behavior details.")
             };
         }
 
@@ -818,7 +818,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     };
                     break;
                 default:
-                    throw new ArgumentException($"Invalid cascade_preset '{preset}'.\nValid values: Parental, Referential, ReferentialRestrictDelete.\nRead docs://schema_tools_guide for cascade preset behavior details.");
+                    throw new ArgumentException($"Invalid cascade_preset '{preset}'.\nValid values: Parental, Referential, ReferentialRestrictDelete.\nCall read_instruction(name='docs://schema_tools_guide', section='relationship') for cascade preset behavior details.");
             }
 
             CascadeType? v;
