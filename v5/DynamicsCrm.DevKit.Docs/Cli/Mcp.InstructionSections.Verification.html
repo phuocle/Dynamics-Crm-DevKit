@@ -73,7 +73,7 @@ footer{padding-bottom:32px;color:var(--muted);font-size:.9rem}
 
 <section id="status">
   <h2>Trạng thái: các gap đã được fix</h2>
-  <div class="note"><strong>Cập nhật 05/12/2026, sau khi aP approve.</strong> Sáu gap G1 đến G6 nêu trong báo cáo này đã được sửa trong working tree, chưa commit. Toàn bộ phần bên dưới, từ "Kết luận" đến "Phạm vi và giới hạn", giữ nguyên đúng nội dung kiểm chứng <em>trước</em> fix tại <code>92b982a5d</code>. Kết quả sau fix nằm ở mục cuối: <a href="#after">Trạng thái sau fix</a>.</div>
+  <div class="note"><strong>Cập nhật 05/12/2026, sau khi aP approve.</strong> Sáu gap G1 đến G6 nêu trong báo cáo này đã được sửa và commit trên nhánh <code>v5.5</code> (8 commit ở repo chính, 1 commit ở submodule Wiki), chưa push. Toàn bộ phần bên dưới, từ "Kết luận" đến "Phạm vi và giới hạn", giữ nguyên đúng nội dung kiểm chứng <em>trước</em> fix tại <code>92b982a5d</code>. Kết quả sau fix nằm ở mục cuối: <a href="#after">Trạng thái sau fix</a>.</div>
 </section>
 
 <section id="verdict">
@@ -422,7 +422,7 @@ footer{padding-bottom:32px;color:var(--muted);font-size:.9rem}
 </section>
 <section id="after">
   <h2>Trạng thái sau fix (05/12/2026)</h2>
-  <p>Phần này ghi kết quả sau khi aP approve sửa các gap nêu trên. Mọi thay đổi nằm trong working tree của nhánh <code>v5.5</code> trên nền <code>92b982a5d</code>, <strong>chưa commit</strong>. Các phần phía trên giữ nguyên đúng nội dung kiểm chứng trước fix.</p>
+  <p>Phần này ghi kết quả sau khi aP approve sửa các gap nêu trên. Mọi thay đổi đã được commit lên nhánh <code>v5.5</code> trên nền <code>92b982a5d</code>, <strong>chưa push</strong>; danh sách commit ở cuối mục này. Các phần phía trên giữ nguyên đúng nội dung kiểm chứng trước fix.</p>
 
   <div class="stats">
     <div class="stat"><strong>110/110</strong><span>section được ít nhất một tool quảng bá (trước fix: 83 trên 107)</span></div>
@@ -500,27 +500,30 @@ footer{padding-bottom:32px;color:var(--muted);font-size:.9rem}
   <h3>Chưa làm, hoặc cần aP quyết</h3>
   <div class="note warning"><strong>Cần khởi động lại MCP connector.</strong> Script release đã dừng 3 tiến trình MCP đang chạy (<code>devkit-zcode</code>, <code>devkit-codex</code>, <code>devkit-anti-agent-v5</code>) để nhả khóa assembly. Theo quy định tôi không khởi động lại, nên các connector đó phải restart mới dùng được build 11:35:40.</div>
   <ul>
-    <li><strong>Chưa commit, chưa gọi live MCP hay Dataverse.</strong> Cả 40 file của repo chính, 16 file của submodule Wiki và nupkg với manifest trong <code>Published/4.44.44.44/</code> đều đang nằm trong working tree.</li>
+    <li><strong>Đã commit local, chưa push, chưa gọi live MCP hay Dataverse.</strong> 40 file của repo chính (gồm nupkg với manifest trong <code>Published/4.44.44.44/</code>) nằm trong 7 commit, 16 file của submodule Wiki nằm trong commit <code>d31938b</code>. Push phải làm riêng cho repo chính và cho submodule.</li>
     <li><strong>Capture live còn cũ:</strong> <code>TestAllMcpCall/39.read_instruction.md</code>, <code>TestAllMcpCall2/6.read_instruction.md</code>, <code>TestAllMcpCall3/6.read_instruction.md</code> và <code>TestMCP/Results/06.json</code> vẫn là output của hành vi cũ. Cần AI phụ trách live test chạy lại suite 06 rồi capture mới.</li>
     <li><strong>Đánh đổi của việc quảng bá đủ section:</strong> một lần gọi lấy mọi key được quảng bá của cùng một guide thì lớn lên. formxml: 15 key, 8.820 token thành 26 key, 10.488 token. views: 7 key, 2.794 thành 16 key, 4.241. app: 8 key, 2.973 thành 11 key, 3.704. Mô tả tool có nhãn theo action nên AI thường chỉ lấy một nhóm. Nếu aP muốn giữ trần thấp hơn, hướng khác là chỉ quảng bá nhóm theo action.</li>
     <li><strong>Ngoài 5 mục đã approve, chưa làm:</strong> router gợi ý đúng key của action thay vì "xem mô tả tool"; trần kích thước và số đo định kỳ (G7).</li>
     <li><strong>Để nguyên:</strong> 21 mô tả của các lớp tool nhỏ cũ vẫn ghi "Read docs://" (21 file, không có <code>[McpServerToolType]</code>). Đã xác nhận bằng <code>tools/list</code> rằng chúng không lên wire. <code>resources/read</code> với URI <code>docs://</code> vẫn trả lỗi "Unknown resource URI" của SDK.</li>
-    <li>Trong working tree có thêm file untracked <code>DynamicsCrm.DevKit.Docs/Cli/Mcp.Landscape.Comparison.html</code> không do phiên này tạo. Tôi không chạm vào.</li>
+    <li>Còn lại untracked và không thuộc phạm vi commit: <code>DynamicsCrm.DevKit.Docs/Cli/Mcp.Landscape.Comparison.html</code> và hai file trong <code>temp_mcp_progress_test/</code>, đều không do phiên này tạo. Tôi không chạm vào.</li>
   </ul>
 
-  <details>
-    <summary>Đề xuất tách commit (chưa thực hiện)</summary>
-    <ol>
-      <li><code>feat(mcp)</code>: 6 guide, mô tả 11 tool, 31 hint backend, <code>SchemaResources.cs</code> (G1, G2, G4, G5).</li>
-      <li><code>feat(mcp)</code>: <code>ReadInstructionTool</code> báo lỗi sai kiểu và <code>schema_not_found</code>, bỏ field chết, <code>McpInputSchemaEnricher</code> (G6).</li>
-      <li><code>test(mcp)</code>: <code>ReadInstructionToolTests.cs</code> và <code>McpInputSchemaEnricherTests.cs</code>.</li>
-      <li><code>docs(mcp)</code>: README trong gói, suite TestMCP 06 và T02.</li>
-      <li><code>build(release)</code>: nupkg và manifest CLI.</li>
-      <li>Wiki: 16 file trong submodule, rồi bump gitlink ở repo chính.</li>
-    </ol>
-  </details>
-</section>
+  <h3>Các commit đã tạo (05/12/2026, local, chưa push)</h3>
+  <p>Repo chính: nhánh <code>v5.5</code>, 8 commit trên nền <code>92b982a5d</code> (7 commit liệt kê dưới đây và 1 commit ghi trạng thái vào báo cáo này), <code>origin/v5.5</code> vẫn dừng ở đó. Submodule Wiki: nhánh <code>master</code>, 1 commit trước <code>origin/master</code>.</p>
+  <ol>
+    <li><code>8238af9fe</code> <code>feat(mcp)</code>: index mọi section của guide trong mô tả tool và hint. 29 file, +95/−75: 6 guide, <code>SchemaResources.cs</code>, mô tả 11 tool, 31 hint backend (G1, G2, G4, G5).</li>
+    <li><code>8b28f98e9</code> <code>feat(mcp)</code>: <code>ReadInstructionTool</code> báo lỗi có hướng dẫn khi tham số sai kiểu, thêm <code>schema_not_found</code>, bỏ field chết; <code>McpInputSchemaEnricher</code> cố định <code>type: string</code> (G6). 3 file, +60/−62.</li>
+    <li><code>aea504d4e</code> <code>test(mcp)</code>: test cho section index và lỗi tham số. 2 file, +278/−35.</li>
+    <li><code>0a358f89d</code> <code>docs(mcp)</code>: README trong gói, suite TestMCP 06 và T02. 3 file, +131/−47.</li>
+    <li><code>20c385aba</code> <code>docs(mcp)</code>: chính báo cáo này. 1 file mới.</li>
+    <li><code>e451d7758</code> <code>build(release)</code>: nupkg và manifest CLI. 2 file.</li>
+    <li><code>49beb09c5</code> <code>docs(mcp)</code>: bump gitlink Wiki từ <code>0de8460</code> sang <code>d31938b</code>. 1 file.</li>
+    <li>Wiki <code>d31938b</code> <code>docs(mcp)</code>: 16 file, +155/−137 (14 trang tool, <code>MCP-Tools.md</code>, <code>mcp_template_doc.md</code>).</li>
+  </ol>
+  <p>Commit thứ 8 ở repo chính, ngay sau <code>49beb09c5</code>, chỉ ghi trạng thái đã commit vào báo cáo này nên không tự ghi được hash của nó. So với đề xuất ban đầu có hai điểm lệch: báo cáo này thành một commit riêng, và commit ghi trạng thái vừa nêu.</p>
+  <p>Đã kiểm trước khi commit: build CLI ở hai commit <code>feat</code> riêng lẻ đều 0 lỗi, 0 warning, project test vẫn biên dịch được. Chưa chạy test ở các commit trung gian; test định dạng mô tả cũ (<code>AllToolDescriptions_EveryReferencedGuideAndSectionKey_ResolvesCleanly</code>) dự kiến đỏ từ commit <code>feat</code> đầu tiên cho tới khi commit <code>test</code> thay nó bằng bản mới. 7715 test lấy trên cùng nội dung này trước khi commit.</p>
+  </section>
 </main>
-<footer class="wrap">Báo cáo kiểm chứng · DynamicsCrm.DevKit v5 · Source <code>92b982a5d</code> · Cập nhật sau fix 05/12/2026 · Đối chiếu <code>Mcp.InstructionSections.Review.html</code></footer>
+<footer class="wrap">Báo cáo kiểm chứng · DynamicsCrm.DevKit v5 · Source <code>92b982a5d</code> · Cập nhật sau fix 05/12/2026 · Ghi trạng thái commit 05/12/2026 · Đối chiếu <code>Mcp.InstructionSections.Review.html</code></footer>
 </body>
 </html>
