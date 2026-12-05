@@ -123,6 +123,17 @@ public sealed class McpInputSchemaEnricherTests
                 Assert.AreEqual("object", logic[field]!["items"]!["type"]!.GetValue<string>());
             }
 
+            // read_instruction binds JsonNode so a wrong JSON type gets the tool's [Error]/[Hint]/[Detail] shape,
+            // but the wire schema must still advertise plain strings.
+            var instruction = ParseSchema(response.Tools.Single(tool => tool.Name == "read_instruction"))["properties"]!.AsObject();
+            foreach (var field in new[] { "name", "section" })
+            {
+                var property = instruction[field]!.AsObject();
+                Assert.AreEqual("string", property["type"]!.GetValue<string>(), $"read_instruction.{field}");
+                CollectionAssert.AreEquivalent(new[] { "type", "description" }, property.Select(p => p.Key).ToArray(),
+                    $"read_instruction.{field} must advertise only type + description.");
+            }
+
             var path = Path.Combine(TestContext.ResultsDirectory!, "mcp-tools-list.json");
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
             {
@@ -131,6 +142,59 @@ public sealed class McpInputSchemaEnricherTests
             }, new JsonSerializerOptions { WriteIndented = true }), timeout.Token);
             TestContext.AddResultFile(path);
             TestContext.WriteLine(path);
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            try { await serverRun; } catch (OperationCanceledException) { }
+        }
+    }
+
+    [TestMethod]
+    [DataRow("section", "[\"bulk_upsert\"]", "array")]
+    [DataRow("section", "5", "number")]
+    [DataRow("section", "true", "boolean")]
+    [DataRow("section", "{\"key\":\"bulk_upsert\"}", "object")]
+    [DataRow("name", "[\"docs://data_operations_guide\"]", "array")]
+    public async Task ToolsCall_ReadInstructionWithNonStringArgument_ReturnsThreePartErrorOverTheWire(
+        string parameter, string json, string receivedType)
+    {
+        using var services = BuildServerServices();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var pipeName = Guid.NewGuid().ToString("N");
+        using var serverPipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var clientPipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(serverPipe.WaitForConnectionAsync(timeout.Token), clientPipe.ConnectAsync(timeout.Token));
+
+        var options = services.GetRequiredService<IOptions<McpServerOptions>>().Value;
+        await using var server = McpServer.Create(new StreamServerTransport(serverPipe, serverPipe), options, serviceProvider: services);
+        var serverRun = server.RunAsync(timeout.Token);
+        try
+        {
+            await using var client = await McpClient.CreateAsync(new StreamClientTransport(clientPipe, clientPipe), cancellationToken: timeout.Token);
+            var arguments = new Dictionary<string, object?>
+            {
+                ["name"] = "docs://data_operations_guide",
+                ["section"] = "bulk_upsert"
+            };
+            arguments[parameter] = JsonNode.Parse(json);
+
+            var result = await client.CallToolAsync("read_instruction", arguments, cancellationToken: timeout.Token);
+
+            Assert.IsTrue(result.IsError == true);
+            var text = string.Join("\n", result.Content.OfType<TextContentBlock>().Select(block => block.Text));
+            StringAssert.StartsWith(text, $"[Error] Parameter '{parameter}' must be a JSON string.\n[Hint] ");
+            StringAssert.Contains(text, "\"code\":\"invalid_argument_type\"");
+            StringAssert.Contains(text, $"\"receivedType\":\"{receivedType}\"");
+            Assert.IsFalse(text.Contains("An error occurred invoking"), text);
+
+            // The same call with plain strings still succeeds over the wire.
+            var ok = await client.CallToolAsync("read_instruction", new Dictionary<string, object?>
+            {
+                ["name"] = "docs://data_operations_guide",
+                ["section"] = "bulk_upsert"
+            }, cancellationToken: timeout.Token);
+            Assert.IsFalse(ok.IsError == true, string.Join("\n", ok.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         }
         finally
         {

@@ -198,8 +198,36 @@ public sealed class ReadInstructionToolTests
         Assert.AreEqual(expectedCode, ErrorCode(result));
         var payload = Structured(result);
         Assert.IsNull(payload["content"]);
-        Assert.IsNull(payload["instructions"]);
-        Assert.IsNull(payload["schemas"]);
+        // Errors carry only the 3-part shape; no legacy catalog/entry/schema fields may reappear.
+        CollectionAssert.AreEquivalent(new[] { "error", "hint", "details" }, payload.Select(p => p.Key).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("name", "[\"docs://data_operations_guide\"]", "array")]
+    [DataRow("name", "42", "number")]
+    [DataRow("name", "true", "boolean")]
+    [DataRow("name", "{}", "object")]
+    [DataRow("section", "[\"bulk_upsert\"]", "array")]
+    [DataRow("section", "1", "number")]
+    [DataRow("section", "false", "boolean")]
+    [DataRow("section", "{\"key\":\"bulk_upsert\"}", "object")]
+    public async Task NonStringJsonArgument_ReturnsThreePartError_InsteadOfSdkBindingFailure(
+        string parameter, string json, string receivedType)
+    {
+        var node = JsonNode.Parse(json);
+        var result = await new ReadInstructionTool().read_instruction(
+            name: parameter == "name" ? node : "docs://data_operations_guide",
+            section: parameter == "section" ? node : "bulk_upsert");
+
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("invalid_argument_type", ErrorCode(result));
+        var text = Text(result);
+        StringAssert.StartsWith(text, $"[Error] Parameter '{parameter}' must be a JSON string.\n[Hint] ");
+        StringAssert.Contains(text, "read_instruction(name='docs://data_operations_guide', section='bulk_upsert')");
+        var payload = Structured(result);
+        Assert.AreEqual(parameter, payload["details"]?["parameter"]?.GetValue<string>());
+        Assert.AreEqual(receivedType, payload["details"]?["receivedType"]?.GetValue<string>());
+        Assert.IsNull(payload["content"]);
     }
 
     [TestMethod]
@@ -257,6 +285,55 @@ public sealed class ReadInstructionToolTests
         Assert.IsTrue(result.IsError ?? false);
         Assert.AreEqual("schema_use_resource", ErrorCode(result));
         StringAssert.Contains(Text(result), "resources/read");
+    }
+
+    [TestMethod]
+    [DataRow("schema://unknown")]
+    [DataRow("schema://formxml/extra")]
+    [DataRow("SCHEMA://nosuch")]
+    public async Task UnknownSchemaUri_ReturnsSchemaNotFound_WithKnownSchemaList(string name)
+    {
+        var result = await CallAsync(name, "table");
+
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("schema_not_found", ErrorCode(result));
+        var text = Text(result);
+        StringAssert.StartsWith(text, "[Error] XML schema '");
+        StringAssert.Contains(text, "not found.");
+        StringAssert.Contains(text, "schema://formxml, schema://layoutxml, schema://fetchxml, schema://sitemapxml");
+        StringAssert.Contains(text, "resources/read");
+        Assert.IsNull(Structured(result)["content"]);
+    }
+
+    [TestMethod]
+    [DataRow("docs://schema_tools_guide", "column_autonumber", "{RANDSTRING:n}")]
+    [DataRow("docs://instructions_for_manage_report", "actions", "deploy new reports through VSIX or CLI")]
+    [DataRow("docs://instructions_for_manage_webresource", "list_detail", "payload.include_content=true")]
+    [DataRow("docs://instructions_for_manage_app", "read_before_write", "For `list`, use optional `name`")]
+    [DataRow("docs://instructions_for_sql", "conversion_cheat_sheet", "as the SQL reference.")]
+    [DataRow("docs://instructions_for_manage_ribbon", "operation_contract", "add_flyout_static")]
+    public async Task GuidanceFormerlyInUnreachablePreamble_IsReadableUnderASectionKey(
+        string guide, string section, string expectedText)
+    {
+        var result = await CallAsync(guide, section);
+
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        StringAssert.Contains(Structured(result)["content"]?.GetValue<string>() ?? "", expectedText);
+    }
+
+    [TestMethod]
+    public async Task AutonumberSection_IsSeparateFromColumnSection_AndColumnPointsToIt()
+    {
+        var column = await CallAsync("docs://schema_tools_guide", "column");
+        var autonumber = await CallAsync("docs://schema_tools_guide", "column_autonumber");
+
+        Assert.IsFalse(column.IsError ?? false, Text(column));
+        Assert.IsFalse(autonumber.IsError ?? false, Text(autonumber));
+        var columnContent = Structured(column)["content"]?.GetValue<string>() ?? "";
+        var autonumberContent = Structured(autonumber)["content"]?.GetValue<string>() ?? "";
+        StringAssert.Contains(autonumberContent, "{SEQNUM:n}");
+        StringAssert.Contains(columnContent, "read section `column_autonumber`");
+        Assert.IsFalse(columnContent.Contains("{SEQNUM:n}"), "Autonumber rules must live in column_autonumber, not in column.");
     }
 
     [TestMethod]
@@ -327,42 +404,36 @@ public sealed class ReadInstructionToolTests
             uris);
     }
 
-    [TestMethod]
-    public async Task AllToolDescriptions_EveryReferencedGuideAndSectionKey_ResolvesCleanly()
-    {
-        var toolMethods = typeof(McpServerHost).Assembly.GetTypes()
+    private const string ReadInstructionIndexHeader = "Optional read_instruction (name | sections):";
+
+    // The one index format every tool description uses for read_instruction:
+    //   Optional read_instruction (name | sections):
+    //   - docs://<guide> | sections: <label>=<keys>, <keys>; <keys>
+    // A "label=key" group must stand alone in its own ";" group.
+    private static readonly Regex DescriptionIndexLineRegex = new(
+        @"^- (docs://[a-z0-9_]+) \| sections:\s*(.+)$",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    private static IEnumerable<MethodInfo> IndexedToolMethods() =>
+        typeof(McpServerHost).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() != null && t != typeof(ReadInstructionTool))
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
-            .Where(m => m.GetCustomAttribute<McpServerToolAttribute>() != null)
-            .ToList();
+            .Where(m => m.GetCustomAttribute<McpServerToolAttribute>() != null);
 
-        var singleGuideRegex = new Regex(
-            @"Optional read_instruction \((docs://[a-z0-9_]+)\):\s*sections\s+([^\n.]+)",
-            RegexOptions.CultureInvariant);
-        var multiGuideLineRegex = new Regex(
-            @"^- (docs://[a-z0-9_]+) \| sections:\s*(.+)$",
-            RegexOptions.Multiline | RegexOptions.CultureInvariant);
-
-        var totalChecked = 0;
-
-        foreach (var method in toolMethods)
+    // (Tool, Guide, SectionArgument, Keys). SectionArgument is the advertised text of one ";" group
+    // without an optional "label=" prefix, so it is exactly what a caller may pass as `section`.
+    private static List<(string Tool, string Guide, string SectionArgument, string[] Keys)> DescriptionIndexEntries()
+    {
+        var entries = new List<(string, string, string, string[])>();
+        foreach (var method in IndexedToolMethods())
         {
             var toolName = method.GetCustomAttribute<McpServerToolAttribute>()!.Name ?? method.Name;
             var desc = method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? "";
 
-            var pairs = new List<(string Guide, string Mapping)>();
-            foreach (Match m in singleGuideRegex.Matches(desc))
-                pairs.Add((m.Groups[1].Value, m.Groups[2].Value));
-            foreach (Match m in multiGuideLineRegex.Matches(desc))
-                pairs.Add((m.Groups[1].Value, m.Groups[2].Value));
-
-            foreach (var (guide, mapping) in pairs)
+            foreach (Match m in DescriptionIndexLineRegex.Matches(desc))
             {
-                var trimmedMapping = mapping.Trim();
-                if (trimmedMapping.StartsWith("sections ", StringComparison.OrdinalIgnoreCase))
-                    trimmedMapping = trimmedMapping.Substring("sections ".Length).Trim();
-
-                foreach (var entry in trimmedMapping.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                var guide = m.Groups[1].Value;
+                foreach (var entry in m.Groups[2].Value.Split(';', StringSplitOptions.RemoveEmptyEntries))
                 {
                     var part = entry.Trim();
                     var eq = part.IndexOf('=');
@@ -374,14 +445,122 @@ public sealed class ReadInstructionToolTests
                             $"Tool '{toolName}' has redundant self-mapping '{label}={keysPart}'; write '{keysPart}' directly.");
                         part = keysPart;
                     }
-                    var res = await CallAsync(guide, part);
-                    Assert.IsFalse(res.IsError ?? false,
-                        $"Tool '{toolName}' references '{guide}' section '{part}' which failed: {Text(res)}");
-                    totalChecked++;
+
+                    var keys = part.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(k => k.Trim()).ToArray();
+                    Assert.IsTrue(keys.Length > 0, $"Tool '{toolName}' advertises an empty section group for '{guide}'.");
+                    entries.Add((toolName, guide, part, keys));
                 }
             }
         }
+        return entries;
+    }
 
-        Assert.IsTrue(totalChecked >= 20, $"Expected to verify >= 20 tool description guide entries, checked {totalChecked}.");
+    [TestMethod]
+    public async Task AllToolDescriptions_EveryAdvertisedSectionArgument_ResolvesCleanly()
+    {
+        var entries = DescriptionIndexEntries();
+
+        foreach (var (toolName, guide, sectionArgument, _) in entries)
+        {
+            var res = await CallAsync(guide, sectionArgument);
+            Assert.IsFalse(res.IsError ?? false,
+                $"Tool '{toolName}' references '{guide}' section '{sectionArgument}' which failed: {Text(res)}");
+        }
+
+        Assert.IsTrue(entries.Count >= 20, $"Expected to verify >= 20 tool description guide entries, checked {entries.Count}.");
+    }
+
+    [TestMethod]
+    public async Task EveryGuideSection_IsAdvertisedByAtLeastOneToolDescription()
+    {
+        // read_instruction has no catalog/TOC mode, so an unadvertised section is unreachable for agents.
+        var advertised = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (_, guide, _, keys) in DescriptionIndexEntries())
+            foreach (var key in keys)
+                advertised.Add(guide + "|" + key);
+
+        var total = 0;
+        foreach (var entry in ReadInstructionTool.GuideEntries)
+        {
+            foreach (var section in ReadInstructionTool.ParseSections(await entry.Load()))
+            {
+                Assert.IsTrue(advertised.Contains(entry.Uri + "|" + section.Key),
+                    $"Section '{section.Key}' of '{entry.Uri}' is readable but no tool description advertises it.");
+                total++;
+            }
+        }
+
+        Assert.IsTrue(total >= 100, $"Expected >= 100 guide sections, found {total}.");
+    }
+
+    [TestMethod]
+    public void ToolDescriptionsThatMentionReadInstruction_UseTheSingleIndexFormat_WithNoRawGuideMentions()
+    {
+        var methods = IndexedToolMethods().ToList();
+        Assert.AreEqual(13, methods.Count);
+
+        var indexedTools = 0;
+        foreach (var method in methods)
+        {
+            var toolName = method.GetCustomAttribute<McpServerToolAttribute>()!.Name ?? method.Name;
+            var desc = method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? "";
+            if (!desc.Contains("read_instruction") && !desc.Contains("docs://"))
+                continue;
+            indexedTools++;
+
+            var lines = desc.Split('\n');
+            var headerIndex = Array.IndexOf(lines, ReadInstructionIndexHeader);
+            Assert.IsTrue(headerIndex >= 0,
+                $"Tool '{toolName}' must list read_instruction sections under the '{ReadInstructionIndexHeader}' header.");
+            Assert.IsTrue(headerIndex + 1 < lines.Length && DescriptionIndexLineRegex.IsMatch(lines[headerIndex + 1]),
+                $"Tool '{toolName}': the index header must be followed directly by '- docs://<guide> | sections: ...' lines.");
+            Assert.IsFalse(desc.Contains("Optional read_instruction (docs://"),
+                $"Tool '{toolName}' still uses the legacy single-line read_instruction format.");
+
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (!lines[i].Contains("docs://")) continue;
+                Assert.IsTrue(DescriptionIndexLineRegex.IsMatch(lines[i]),
+                    $"Tool '{toolName}' line {i + 1} mentions a docs:// guide outside the index format: {lines[i]}");
+            }
+        }
+
+        Assert.IsTrue(indexedTools >= 11, $"Expected >= 11 tools advertising read_instruction sections, found {indexedTools}.");
+    }
+
+    [TestMethod]
+    public async Task AllTwelveGuides_BeforeFirstKeyedH2_OnlyTitleCalloutAndOneTagline()
+    {
+        // read_instruction returns keyed H2 sections only, so body text before the first keyed H2 can never be read.
+        var keyedH2Regex = new Regex(@"^##\s+`", RegexOptions.CultureInvariant);
+        var guidanceLineRegex = new Regex(@"^\s*(?:[-*+]\s|\d+[.)]\s|\||#|>|`{3,}|~{3,})", RegexOptions.CultureInvariant);
+
+        foreach (var entry in ReadInstructionTool.GuideEntries)
+        {
+            var lines = (await entry.Load()).Replace("\r\n", "\n").Split('\n');
+            var firstKeyedH2 = Array.FindIndex(lines, keyedH2Regex.IsMatch);
+            Assert.IsTrue(firstKeyedH2 >= 0, $"Guide '{entry.Name}' has no keyed H2 section.");
+
+            var preamble = lines.Take(firstKeyedH2).ToList();
+            Assert.AreEqual(1, preamble.Count(l => l.StartsWith("# ", StringComparison.Ordinal)),
+                $"Guide '{entry.Name}' must have exactly one H1 title before its first keyed H2.");
+
+            // Before the H1: only the optional routing callout.
+            var beforeTitle = preamble.TakeWhile(l => !l.StartsWith("# ", StringComparison.Ordinal))
+                .Where(l => l.Trim().Length > 0).ToList();
+            Assert.IsTrue(beforeTitle.All(l => l.StartsWith("> ", StringComparison.Ordinal)),
+                $"Guide '{entry.Name}' has body text before its H1 that read_instruction can never return: " +
+                string.Join(" | ", beforeTitle));
+
+            // After the H1: at most one short plain-text tagline; no lists, tables, fences, or rules.
+            var afterTitle = preamble.SkipWhile(l => !l.StartsWith("# ", StringComparison.Ordinal)).Skip(1)
+                .Where(l => l.Trim().Length > 0).ToList();
+            Assert.IsTrue(afterTitle.Count <= 1,
+                $"Guide '{entry.Name}' has {afterTitle.Count} body line(s) between its H1 and its first keyed H2 that read_instruction can never return: " +
+                string.Join(" | ", afterTitle));
+            var tagline = afterTitle.FirstOrDefault() ?? "";
+            Assert.IsTrue(tagline.Length <= 300 && !guidanceLineRegex.IsMatch(tagline),
+                $"Guide '{entry.Name}': the line under the H1 must be one short plain sentence, not guidance: {tagline}");
+        }
     }
 }
