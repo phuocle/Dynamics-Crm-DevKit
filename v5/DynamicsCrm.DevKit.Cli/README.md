@@ -133,7 +133,7 @@ When an AI agent reads this repository and needs to configure MCP, use this sequ
 2. Choose an auth mode. `FromPac` is the simplest local developer setup when a PAC CLI profile already exists and has an active Dataverse environment; `ClientSecret` is the best unattended setup for a service principal.
 3. Configure the connection in the project `.env`. Add the MCP client entry with `command: "devkit"` and `args: ["mcp", "DynamicsCrm.DevKit"]` and launch it from the project directory.
 4. Start the client. Call `get_context` with `{"action":"connections"}` to list configured groups, then with `{"action":"whoami"}` to verify the startup organization. Pass its ID or alias as `env` to check another group.
-5. Read MCP resources such as `schema://fetchxml`, `schema://formxml`, `docs://data_operations_guide`, `docs://schema_tools_guide`, `docs://instructions_for_formxml`, `docs://instructions_for_views`, and `docs://instructions_for_manage_app` before editing Dataverse metadata.
+5. Read the `schema://` XML schemas with MCP `resources/read`, and read `docs://` instruction sections with `read_instruction` (`name` and `section` are both listed in each tool's description) before editing Dataverse metadata.
 
 Quick checks that do not connect to Dataverse:
 
@@ -213,9 +213,9 @@ For bulk upserts, call `manage_data(resource="bulk", action="upsert")` with up t
 
 For example, discover installed PCF controls with `inspect_metadata(resource='custom_controls')`. Use `manage_ui(resource='form', action='update')` with `manage_custom_control` operations in `payload.operations` to bind, update, or unbind a control on a field or subgrid.
 
-### 📚 MCP Resources
+### 📚 MCP Resources and Instructions
 
-Call `read_instruction` with no arguments to list the 12 guides and four XML schema resources. Pass the URI as `name` to read one. For large guides, use `section` with comma-separated keywords, `toc`, or `all`.
+XML schemas are MCP resources. Read them with `resources/read`:
 
 | Resource URI | Purpose |
 |---|---|
@@ -223,12 +223,17 @@ Call `read_instruction` with no arguments to list the 12 guides and four XML sch
 | `schema://formxml` | FormXML schema reference for `manage_ui(resource='form')`. |
 | `schema://layoutxml` | LayoutXML schema reference for `manage_ui(resource='view')`. |
 | `schema://sitemapxml` | Sitemap XML reference for model-driven app navigation work. |
-| `docs://data_operations_guide` | Record payloads, lookup syntax, polymorphic lookups, and FetchXML data patterns. |
-| `docs://schema_tools_guide` | Table, column, relationship, solution prefix, and publish guidance. |
-| `docs://server_logic_guide` | Automation inspection, Custom APIs, Power Fx functions, and activation. |
-| `docs://instructions_for_formxml` | Form operations, including PCF binding for entity form fields and subgrids. |
-| `docs://instructions_for_views` | View FetchXML/LayoutXML synchronization rules and update workflow. |
-| `docs://instructions_for_manage_app` | Model-driven app and navigation operation workflow. |
+
+The 12 `docs://` instruction guides are not resources. Each tool's description ends with an index of the guide sections relevant to that tool. Read those sections with `read_instruction`, which requires both arguments:
+
+- `name`: the guide from the tool's description, for example `docs://schema_tools_guide` or `schema_tools_guide`.
+- `section`: one or more exact section keys from the same index, separated by space, comma, or semicolon, for example `column` or `table, column`.
+
+```json
+{"name":"docs://schema_tools_guide","section":"column_autonumber"}
+```
+
+There is no full-guide, catalog, or table-of-contents mode. An unknown, invalid, or reserved key (`all`, `null`, `default`, `toc`) returns an error with no content.
 
 ### ⚙️ MCP Options
 

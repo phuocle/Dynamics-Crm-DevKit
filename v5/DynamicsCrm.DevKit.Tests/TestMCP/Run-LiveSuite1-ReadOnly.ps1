@@ -51,12 +51,13 @@ try {
         return "tools=14, prompts=6"
     }
 
-    Invoke-TestCase "T02" "read_instruction: catalog + Auto-TOC + section filter" {
-        $cat = Assert-ToolOk ($session.CallTool("read_instruction", @{}, 30)) "catalog"
-        $toc = Assert-ToolOk ($session.CallTool("read_instruction", @{ name = "schema_tools_guide" }, 30)) "auto-toc"
-        $sec = Assert-ToolOk ($session.CallTool("read_instruction", @{ name = "schema_tools_guide"; section = "dependencies" }, 30)) "section"
-        if ($toc.mode -ne "toc" -and -not $toc.isTableOfContents) { throw "Expected Auto-TOC for large schema_tools_guide (mode=$($toc.mode))" }
-        return "catalog=$($cat.count), mode=$($toc.mode), sectionChars=$($sec.characterCount)"
+    Invoke-TestCase "T02" "read_instruction: required name + exact section (no catalog or full-guide mode)" {
+        $empty = $session.CallTool("read_instruction", @{}, 30)
+        if ($empty.isError -ne $true) { throw "read_instruction without arguments must be rejected (no catalog mode)" }
+        $sec = Assert-ToolOk ($session.CallTool("read_instruction", @{ name = "schema_tools_guide"; section = "table, dependencies" }, 30)) "sections"
+        if ($sec.mode -ne "section") { throw "Expected mode=section, got $($sec.mode)" }
+        if ((@($sec.matchedSections) -join ",") -ne "table,dependencies") { throw "Expected matchedSections=table,dependencies, got $(@($sec.matchedSections) -join ',')" }
+        return "mode=$($sec.mode), matched=$(@($sec.matchedSections) -join ','), lines=$($sec.lines)/$($sec.totalLines)"
     }
 
     Invoke-TestCase "T03" "inspect_metadata(tables): account full (mcp-0)" {
