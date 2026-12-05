@@ -17,7 +17,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             string[] Required,
             Dictionary<string, string[]> Enums,
             string? ObjectParamName = null,
-            JsonObject? ObjectProperties = null);
+            JsonObject? ObjectProperties = null,
+            string[]? StringParams = null);
 
         private static JsonObject Str(string desc, string? defaultValue = null) => Prop("string", desc, defaultValue);
         private static JsonObject Bool(string desc, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
@@ -118,7 +119,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         {
             ["read_instruction"] = new(
                 Required: ["name", "section"],
-                Enums: new(StringComparer.Ordinal)),
+                Enums: new(StringComparer.Ordinal),
+                StringParams: ["name", "section"]),
 
             ["get_context"] = new(
                 Required: [],
@@ -777,6 +779,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 }
                 if (reqArray.Count > 0)
                     root["required"] = reqArray;
+            }
+
+            // 1b. Parameters bound to JsonNode are generated without a type; the tool accepts strings only.
+            if (spec.StringParams != null)
+            {
+                foreach (var paramName in spec.StringParams)
+                {
+                    if (properties[paramName] is JsonObject stringProp)
+                        stringProp["type"] = "string";
+                }
             }
 
             // 2. Add enum constraints for fixed-value string parameters.

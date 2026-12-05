@@ -7,6 +7,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -93,9 +95,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Read one or more exact H2 sections from a docs:// instruction guide listed in a tool description. " +
             "Both name and section are required. Separate multiple section keys with space, comma, or semicolon. " +
             "No full-guide, catalog, or TOC mode; read schema:// XML schemas via resources/read.")]
-        public async Task<CallToolResult> read_instruction(
-            [Description("Guide URI or name listed in a tool description, e.g. 'docs://data_operations_guide' or 'data_operations_guide'. Required.")] string name = null,
-            [Description("One or more exact snake_case section keys listed in a tool description (separated by space, comma, or semicolon), e.g. 'bulk_upsert' or 'table, column'. Reserved values (all, null, default, toc) are rejected. Required.")] string section = null)
+        public Task<CallToolResult> read_instruction(
+            [Description("Guide URI or name listed in a tool description, e.g. 'docs://data_operations_guide' or 'data_operations_guide'. Required.")] JsonNode name = null,
+            [Description("One or more exact snake_case section keys listed in a tool description (separated by space, comma, or semicolon), e.g. 'bulk_upsert' or 'table, column'. Reserved values (all, null, default, toc) are rejected. Required.")] JsonNode section = null)
+        {
+            // Both arguments bind as JsonNode so a wrong JSON type gets the [Error]/[Hint]/[Detail] shape
+            // below instead of the SDK's generic "An error occurred invoking" text. McpInputSchemaEnricher
+            // still advertises both as type "string".
+            var (nameText, nameError) = ReadStringArgument(name, "name");
+            if (nameError != null) return Task.FromResult(nameError);
+            var (sectionText, sectionError) = ReadStringArgument(section, "section");
+            if (sectionError != null) return Task.FromResult(sectionError);
+            return ReadSectionsAsync(nameText, sectionText);
+        }
+
+        private static (string Text, CallToolResult Error) ReadStringArgument(JsonNode node, string parameter)
+        {
+            if (node == null || node.GetValueKind() == JsonValueKind.Null) return (null, null);
+            if (node is JsonValue value && value.TryGetValue<string>(out var text)) return (text, null);
+
+            var kind = node.GetValueKind();
+            var receivedType = kind == JsonValueKind.True || kind == JsonValueKind.False
+                ? "boolean"
+                : kind.ToString().ToLowerInvariant();
+            return (null, McpToolResults.Error(
+                $"Parameter '{parameter}' must be a JSON string.",
+                "Pass one string per parameter, e.g. read_instruction(name='docs://data_operations_guide', section='bulk_upsert'). " +
+                "Separate multiple section keys with space, comma, or semicolon inside the section string.",
+                details: new { code = "invalid_argument_type", parameter, receivedType }));
+        }
+
+        private static async Task<CallToolResult> ReadSectionsAsync(string name, string section)
         {
             if (string.IsNullOrWhiteSpace(name))
             {
@@ -109,14 +139,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var normalizedName = name.Trim().TrimEnd('/');
 
-            if (SchemaUriMap.TryGetValue(normalizedName, out var schemaUri)
-                || normalizedName.StartsWith("schema://", StringComparison.OrdinalIgnoreCase))
+            if (SchemaUriMap.TryGetValue(normalizedName, out var schemaUri))
             {
-                var targetSchemaUri = schemaUri ?? normalizedName;
                 return McpToolResults.Error(
-                    $"XML schema '{targetSchemaUri}' is not served by read_instruction.",
-                    $"Read '{targetSchemaUri}' directly via MCP resources/read.",
-                    details: new { code = "schema_use_resource", uri = targetSchemaUri });
+                    $"XML schema '{schemaUri}' is not served by read_instruction.",
+                    $"Read '{schemaUri}' directly via MCP resources/read.",
+                    details: new { code = "schema_use_resource", uri = schemaUri });
+            }
+
+            if (normalizedName.StartsWith("schema://", StringComparison.OrdinalIgnoreCase))
+            {
+                var knownSchemaUris = SchemaUriMap.Values.Distinct().ToList();
+                return McpToolResults.Error(
+                    $"XML schema '{normalizedName}' not found.",
+                    $"Known schema URIs: {string.Join(", ", knownSchemaUris)}. Read them via MCP resources/read.",
+                    details: new { code = "schema_not_found", name = normalizedName, knownSchemaUris });
             }
 
             if (section == null)
