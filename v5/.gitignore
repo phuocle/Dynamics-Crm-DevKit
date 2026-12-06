@@ -34,6 +34,7 @@ DynamicsCrm.DevKit.Tool/Test/
 
 # IDE
 **/.vscode/*
+!.vscode/mcp.json
 **/.idea/
 
 # OS files
@@ -49,14 +50,15 @@ Published/**
 !.codex/
 !.codex/*.example
 
-# Local Codex config may contain credentials or per-user settings
-.codex/config.toml
+# Local Codex config (tracked for shared MCP server setup)
+# .codex/config.toml
 
-# Local Claude Code MCP server config (may contain credentials)
-.mcp.json
+# Claude Code MCP server config (tracked for shared MCP server setup)
+# .mcp.json
 
-# ZCode local session data
-.zcode/
+# ZCode local session data (track config.json only)
+.zcode/*
+!.zcode/config.json
 .zcodeignore
 
 # Visual Studio Report Designer user state (created when the solution loads a .rptproj project)

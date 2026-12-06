@@ -1,0 +1,24 @@
+# [mcp_servers.devkit-codex]
+# command = "devkit"
+# args = ["mcp", "devkit-codex"]
+# startup_timeout_sec = 20
+# tool_timeout_sec = 600
+# 
+# [mcp_servers.devkit-codex-2]
+# command = "devkit"
+# args = ["mcp","devkit-codex-2","--env","1", "--dry-run"]
+# startup_timeout_sec = 20
+# tool_timeout_sec = 600
+
+# Single MCP process; connection aliases and per-group policy live in project .env.
+[mcp_servers.devkit-codex]
+command = "devkit"
+args = ["mcp", "devkit-codex"]
+startup_timeout_sec = 20
+tool_timeout_sec = 600
+
+[mcp_servers.test-mcp]
+command = "dotnet"
+args = ["run", "--project", "DynamicsCrm.DevKit.TestMCP", "-c", "Release", "--no-build"]
+startup_timeout_sec = 20
+tool_timeout_sec = 600
