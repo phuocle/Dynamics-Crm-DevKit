@@ -1,0 +1,478 @@
+# DynamicsCrm.DevKit.TestMCP — Client Test Results & Checklist
+
+Tài liệu lưu kết quả test thực tế của từng AI client đối với `DynamicsCrm.DevKit.TestMCP`.
+- Có thể cập nhật thủ công hoặc để AI gọi tool `test_mcp_record_result` sau khi chạy test.
+- Ký hiệu: `[ ]` chưa test | `[x]` work | `[-]` không hỗ trợ / fail
+- **Cách test**: `Auto` (AI tự gọi tool/resource) | `Manual` (cần người dùng thao tác hoặc quan sát trực tiếp trên UI của app client)
+
+---
+
+## Tổng quan nhanh (Summary)
+
+| STT | Tính năng | Prompt | Cách test | Antigravity | Claude Desktop | Claude CLI | Codex App | Copilot (VS Ext) | ZCode |
+|---:|---|---|---|---|---:|---:|---:|---:|---:|
+| 1 | Capabilities | `test mcp capabilities` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 2 | Progress (Process) | `test mcp process` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 3 | Elicitation | `test mcp elicitation` | Manual (Form UI) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 4 | MCP App (Dialog UI) | `test mcp app` | Manual (Iframe UI) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 5 | MCP App Callback | `gọi test_mcp_app_last_result` | Manual (Click OK/Cancel) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 6 | Logging | `test mcp logging` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 7 | Sampling | `test mcp sampling` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 8 | Roots | `test mcp roots` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 9 | Cancellation | `test mcp cancellation` | Manual (Click Stop) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 10 | Annotations ReadOnly | `test mcp annotations readonly` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 11 | Annotations Destructive | `test mcp annotations destructive` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 12 | MCP Prompts | `test_mcp_prompt` | Manual (Slash cmd) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 13 | Resource Static | `đọc resource test://info` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 14 | Resource Template | `đọc resource test://echo/hello-mcp` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 15 | Elicitation (URL Mode) | `test mcp elicitation url` | Manual (URL prompt) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 16 | Image Content Block | `test mcp image` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 17 | Output Schema | `test mcp output schema` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 18 | MCP App (Side Pane / Global) | `test mcp app pane` | Manual (Pane/Sidebar UI) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 19 | Audio Content Block | `test mcp audio` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 20 | Resource Link & Embedded | `test mcp resource blocks` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 21 | Content Annotations | `test mcp content annotations` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 22 | Tool Error Handling | `test mcp error` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 23 | Dynamic List Changed | `test mcp list changed` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 24 | Completions | `test mcp completions` | Manual (Prompt UI) | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 25 | Resource Subscriptions | `test mcp subscribe` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 26 | Binary Blob Resource | `đọc resource test://logo.png` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 27 | Server Instructions | `test mcp instructions` | Auto | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 28 | Tool & Resource Icons | `test mcp icons` | Manual (Visual UI) | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 29 | Elicitation (Advanced) | `test mcp elicitation advanced` | Manual (Form UI) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 30 | Elicitation (URL Error) | `test mcp elicitation url required` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 31 | Logging SetLevel | `test mcp logging setlevel` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 32 | Prompt (Multi-Message) | `test_mcp_prompt_multi` | Manual (Slash cmd) | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 33 | MCP App (Extended) | `test mcp app extended` | Manual (Click UI btns) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 34 | MCP App (File Entrypoint) | `test mcp app file` | Manual (File UI) | [x] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 35 | MCP Tasks (SEP-2663) | `test mcp task` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+| 36 | MCP Skills (SEP-2640) | `test mcp skills` | Auto | [-] | [ ] | [ ] | [ ] | [ ] | [ ] |
+
+---
+
+## Antigravity
+
+- [x] **Capabilities** (`test mcp capabilities`)
+  ```text
+  Kết quả gọi test_mcp_capabilities trên devkit_test-mcp:
+  Server: DynamicsCrm.DevKit.TestMCP (4.44.44.44) | negotiatedProtocolVersion: 2026-07-28 | isMrtrSupported: true
+  Client: antigravity-client (v1.0.0)
+  Capabilities khai báo:
+  - elicitation: true (elicitationForm: true, elicitationUrl: true)
+  - sampling: false (samplingTools: false, samplingContext: false)
+  - roots: false
+  - extensions:
+    - io.modelcontextprotocol/ui (mimeTypes: ["text/html;profile=mcp-app"]) — hỗ trợ MCP App
+    - com.google.antigravity/ui (entrypoints: ["aux_pane", "global", "file"])
+  ```
+- [x] **Progress (Process)** (`test mcp process`)
+  ```text
+  Kết quả gọi test_mcp_process trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  progressTokenPresent: true (881bef99-cc8b-4eec-8797-8cd255beccc5:160)
+  notificationsSent: 21
+  steps: 10 (mode: determinate)
+  stepDelaysMs: [3994, 8409, 6762, 3603, 3155, 3702, 4299, 4945, 3748, 6658]
+  elapsedMs: 49370 (~49.4s)
+  Note: Client supplied a progressToken and notifications/progress were sent.
+  ```
+- [x] **Elicitation** (`test mcp elicitation`)
+  ```text
+  Kết quả gọi test_mcp_elicitation trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  clientDeclaredCapability: true | supported: true
+  action: accept (isAccepted: true)
+  content: { "userName": "PhuocLe ??", "confirmFlag": true, "sampleCount": 10, "environment": "UAT" }
+  ```
+- [x] **MCP App (Dialog UI)** (`test mcp app`)
+  ```text
+  Kết quả gọi test_mcp_app trên devkit_test-mcp:
+  Render thành công iframe dialog (ui://test-mcp/dialog.html, mimeType: text/html;profile=mcp-app) với Textbox, Single Checkbox, Multiple Checkboxes, OK và Cancel.
+  ```
+- [x] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+  ```text
+  Kết quả bấm OK trên dialog + gọi test_mcp_app_last_result:
+  - updateModelContext & sendMessage: OK ([test_mcp_app] User clicked OK | textbox="Hello MCP App ?????" | checkbox=true | multi=[Option A - Progress, Option D - Sampling])
+  - callServerTool (test_mcp_app_submit): hasSubmission=true, Action="ok", TextValue="Hello MCP App ?????", SingleCheckbox=true, MultiCheckboxes=["Option A - Progress", "Option D - Sampling"]
+  ```
+- [x] **Logging** (`test mcp logging`)
+  ```text
+  Kết quả gọi test_mcp_logging trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  sentCount: 4 | levels: ["Debug", "Info", "Warning", "Error"] (notifications/message gửi thành công)
+  ```
+- [-] **Sampling** (`test mcp sampling`)
+  ```text
+  Kết quả gọi test_mcp_sampling trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  clientDeclaredCapability: false | supported: false
+  errorType: InvalidOperationException | error: "Client does not support sampling."
+  ```
+- [-] **Roots** (`test mcp roots`)
+  ```text
+  Kết quả gọi test_mcp_roots trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  clientDeclaredCapability: false | supported: false
+  errorType: InvalidOperationException | error: "Client does not support roots."
+  ```
+- [x] **Cancellation** (`test mcp cancellation`)
+  ```text
+  Kết quả test_mcp_cancellation trên Antigravity:
+  - Thanh progress của tool không có nút Stop riêng, nhưng nút Stop ở khung chat hoạt động: khi bấm Stop, host hủy tool call và trả về "Tool execution was canceled".
+  - Khi để chạy hết 15s không bấm Stop: cancelled=false, elapsedMs=15118.
+  ```
+- [x] **Annotations ReadOnly** (`test mcp annotations readonly`)
+  ```text
+  Kết quả gọi test_mcp_annotations_readonly trên Antigravity:
+  Auto-run không hỏi xác nhận (mode: "readOnly", executedAtUtc: "2026-12-06T02:27:39.5921538Z").
+  ```
+- [x] **Annotations Destructive** (`test mcp annotations destructive`)
+  ```text
+  Kết quả gọi test_mcp_annotations_destructive trên Antigravity:
+  Chạy trực tiếp không bật hộp thoại xác nhận với policy hiện tại (mode: "destructive (no-op)", executedAtUtc: "2026-12-06T02:28:24.8779089Z").
+  ```
+- [x] **MCP Prompts** (`test_mcp_prompt`)
+  ```text
+  Kết quả gọi /mcp:devkit_test-mcp:test_mcp_prompt trên Antigravity:
+  Hỗ trợ qua slash command `/mcp:devkit_test-mcp:test_mcp_prompt`, client lấy được prompt message từ server và chèn đúng nội dung vào context.
+  ```
+- [x] **Resource Static** (`đọc resource test://info`)
+  ```text
+  Kết quả list_resources & read_resource("test://info") trên devkit_test-mcp:
+  Trả về đúng JSON (mimeType: application/json, name: "DynamicsCrm.DevKit.TestMCP", version: "4.44.44.44", dataverseRequired: false).
+  ```
+- [x] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+  ```text
+  Kết quả read_resource("test://echo/hello-mcp") trên devkit_test-mcp:
+  Trả về đúng "TestMCP Echo: hello-mcp" (mimeType: text/plain).
+  ```
+- [x] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+  ```text
+  Kết quả gọi test_mcp_elicitation_url trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  clientDeclaredUrlCapability: true | supported: true
+  action: accept (isAccepted: true) | url: https://example.com
+  ```
+- [x] **Image Content Block** (`test mcp image`)
+  ```text
+  Kết quả gọi test_mcp_image trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  Nhận và hiển thị thành công TextContentBlock ("Returned a 64x64 PNG ImageContentBlock (mimeType: image/png).") và ImageContentBlock (64x64 PNG màu teal, mimeType: image/png).
+  ```
+- [x] **Output Schema** (`test mcp output schema`)
+  ```text
+  Kết quả gọi test_mcp_output_schema trên devkit_test-mcp:
+  Trả về JSON hợp lệ: {"status":"ok","itemCount":3,"tags":["mcp","outputSchema","structuredContent"],"generatedAtUtc":"2026-12-06T03:08:58.9871246Z"}.
+  ```
+- [x] **MCP App (Side Pane / Global)** (`test mcp app pane`)
+  ```text
+  Kết quả gọi test_mcp_app_pane & test_mcp_app_last_result trên devkit_test-mcp:
+  Render thành công dialog (ui://test-mcp/dialog.html) với aux_pane / global entrypoint; bấm OK gửi context ([test_mcp_app] User clicked OK | textbox="Opened via aux_pane / global entrypoint" | checkbox=true | multi=[Option B - Elicitation, Option D - Sampling]) và callServerTool ghi nhận hasSubmission=true, Action="ok", SubmittedAtUtc="2026-12-06T03:07:38.9521757Z".
+  ```
+- [-] **Audio Content Block** (`test mcp audio`)
+  ```text
+  Kết quả gọi test_mcp_audio trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0)
+  Tool chạy không lỗi, nhưng client chỉ chuyển TextContentBlock ("Returned a 0.25s 440Hz WAV AudioContentBlock (2044 bytes, mimeType: audio/wav).") về cho model; phần nhị phân AudioContentBlock (audio/wav) không được đính kèm/render làm media input cho model (khác với ImageContentBlock).
+  ```
+- [x] **Resource Link & Embedded** (`test mcp resource blocks`)
+  ```text
+  Kết quả gọi test_mcp_resource_blocks trên devkit_test-mcp:
+  Nhận được TextContentBlock và nội dung inline từ EmbeddedResourceBlock ("Embedded resource content delivered inline inside CallToolResult."). Lưu ý: ResourceLinkBlock (test://info) không tự động bung nội dung hay hiển thị link text trong output trả về cho model.
+  ```
+- [x] **Content Annotations** (`test mcp content annotations`)
+  ```text
+  Kết quả gọi test_mcp_content_annotations trên devkit_test-mcp:
+  Serialize/deserialize thành công trên ModelContextProtocol 2.4.1 (không lỗi); nhận đủ cả 3 TextContentBlock ([AUDIENCE=USER_ONLY, PRIORITY=1.0], [AUDIENCE=ASSISTANT_ONLY, PRIORITY=0.9], [AUDIENCE=BOTH, PRIORITY=0.5]). Lưu ý: Antigravity chuyển cả block có audience=["user"] vào context model (chưa lọc theo audience).
+  ```
+- [x] **Tool Error Handling** (`test mcp error`)
+  ```text
+  Kết quả gọi test_mcp_error trên devkit_test-mcp:
+  - mode="tool_error" (IsError=true): Trả lỗi sạch về cho model ("Simulated tool execution error (isError: true). The client should pass this error back to the model.").
+  - mode="protocol_error" (McpProtocolException InvalidParams): Trả lỗi JSON-RPC về cho model ("calling \"tools/call\": Simulated JSON-RPC protocol error (InvalidParams) from test_mcp_error.").
+  ```
+- [x] **Dynamic List Changed** (`test mcp list changed`)
+  ```text
+  Kết quả test test_mcp_dynamic_tool trên devkit_test-mcp:
+  - action="enable": added=true, totalToolCount=30, phát notifications/tools/list_changed.
+  - Gọi ngay test_mcp_dynamic_ping không cần restart server: thành công ({"dynamicTool": "test_mcp_dynamic_ping", "ok": true}).
+  - action="disable": removed=true, totalToolCount=29.
+  ```
+- [-] **Completions** (`test mcp completions`)
+  ```text
+  Kết quả test trên UI Antigravity & xác minh lại qua stdio:
+  Antigravity không hiển thị ô nhập tham số hay dropdown gợi ý (completion/complete) khi gõ `/mcp:devkit_test-mcp:test_mcp_prompt` hoặc `/mcp:devkit_test-mcp:test_mcp_prompt_multi`, mà gọi thẳng prompts/get không có arguments (dù server khai báo serverCapabilities.completions=true và trả về đúng suggestions qua stdio).
+  ```
+- [-] **Resource Subscriptions** (`test mcp subscribe`)
+  ```text
+  Kết quả kiểm tra test_mcp_counter_bump & read_resource("test://counter"):
+  Server bật resourcesSubscribe=true và tăng counter=1 kèm notificationSent=true, nhưng wasSubscribed=false / isSubscribed=false; Antigravity không cung cấp API/tool resources/subscribe.
+  ```
+- [x] **Binary Blob Resource** (`đọc resource test://logo.png`)
+  ```text
+  Kết quả read_resource("test://logo.png") trên devkit_test-mcp:
+  Đọc thành công BlobResourceContents (mimeType: "image/png", inlineData base64 PNG 64x64 màu teal) và hiển thị ảnh hợp lệ cho model.
+  ```
+- [x] **Server Instructions** (`test mcp instructions`)
+  ```text
+  Kết quả kiểm tra ServerInstructions trên devkit_test-mcp:
+  Antigravity lưu đầy đủ InitializeResult.instructions (bao gồm [TESTMCP_INSTRUCTIONS_TOKEN=DEVKIT-MCP-4444]) vào file cache `C:\Users\dev\.gemini\antigravity\mcp\devkit_test-mcp\instructions.md` và hướng dẫn agent trong system prompt đọc file này khi dùng MCP server. Đã đọc trực tiếp file và xác nhận đúng token DEVKIT-MCP-4444.
+  ```
+- [-] **Tool & Resource Icons** (`test mcp icons`)
+  ```text
+  Kết quả test_mcp_icons & kiểm tra trực quan trên UI Antigravity:
+  Server gắn icon PNG 64x64 màu teal trên ServerInfo, tools, prompts và resources (serverHasIcon=true), nhưng người dùng xác nhận không thấy icon nào hiển thị trên giao diện Antigravity (bảng MCP, tool call, hoặc slash command).
+  ```
+- [x] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+  ```text
+  Kết quả gọi test_mcp_elicitation_advanced trên devkit_test-mcp:
+  Client: antigravity-client (v1.0.0) | supported: true | action: accept (isAccepted: true)
+  Render và nhận đủ cả 5 schema nâng cao: contactEmail (format=email: "test@example.com"), targetDate (format=date: "2026-12-17"), titledSingle (oneOf: "fast"), untitledMulti (["Tools", "Resources", "Apps"]), titledMulti (anyOf: ["stdio", "tasks"]).
+  ```
+- [-] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+  ```text
+  Kết quả gọi test_mcp_elicitation_url_required trên devkit_test-mcp:
+  Antigravity không tự động chặn mã lỗi JSON-RPC -32042 (UrlElicitationRequired) để mở hộp thoại URL; lỗi được trả nguyên văn về model ("calling \"tools/call\": URL-mode elicitation is required before this operation can proceed.").
+  ```
+- [-] **Logging SetLevel** (`test mcp logging setlevel`)
+  ```text
+  Kết quả gọi test_mcp_logging_level trên devkit_test-mcp:
+  serverCapabilitiesLogging=true, nhưng configuredLoggingLevel="unset" (Antigravity không gửi logging/setLevel để thay đổi mức log tối thiểu; server phát cả 4 mức Debug, Info, Warning, Error).
+  ```
+- [-] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
+  ```text
+  Kết quả gõ `/mcp:devkit_test-mcp:test_mcp_prompt_multi` trên Antigravity:
+  Client báo lỗi `calling "prompts/get": An error occurred.` do Antigravity không có UI nhập tham số required (`target`) cho prompt nên gửi `arguments: {}` (đã xác minh qua stdio: khi truyền `arguments: {"target":"Antigravity"}`, server trả về đủ 3 message User/Assistant/User hợp lệ).
+  ```
+- [x] **MCP App (Extended)** (`test mcp app extended`)
+  ```text
+  Kết quả test trực tiếp 8 nút mở rộng trên dialog ui://test-mcp/dialog.html (Antigravity):
+  - Open Link (app.openLink): [x] Hoạt động — mở được URL https://modelcontextprotocol.io.
+  - Toggle Aux Pane (com.google.antigravity/toggle-aux-pane): [x] Hoạt động — mở được pane bên phải.
+  - Msg (New Conv) (app.sendMessage với _meta.target="new"): [x] Hoạt động — tạo được conversation mới.
+  - Send Log (app.sendLog): [x] Gửi không lỗi (badge đổi OK, host nhận nội bộ không in ra chat).
+  - Display Mode (app.requestDisplayMode): [-] Chỉ hỗ trợ inline, UI không đổi sang fullscreen.
+  - Download JSON (app.downloadFile): [-] Không thấy tải file / capability không được host cung cấp trên UI.
+  - Read Resource (app.readServerResource): [-] Không trả nội dung / capability serverResources không bật trên host.
+  - Teardown (app.requestTeardown): [-] Gửi notification thành công ({"sent": true}) nhưng host không thực hiện ui/resource-teardown để đóng dialog.
+  ```
+- [x] **MCP App (File Entrypoint)** (`test mcp app file`)
+  ```text
+  Kết quả gọi test_mcp_app_file & test_mcp_app_last_result trên devkit_test-mcp:
+  Render thành công dialog (ui://test-mcp/dialog.html) qua entrypoint "file"; bấm OK gửi context ([test_mcp_app] User clicked OK | textbox="Opened via file entrypoint" | checkbox=true | multi=[Option A - Progress, Option D - Sampling]) và callServerTool ghi nhận Action="ok", TextValue="Opened via file entrypoint".
+  ```
+- [-] **MCP Tasks (SEP-2663)** (`test mcp task`)
+  ```text
+  Kết quả gọi test_mcp_task (steps=2, delayMs=300) trên devkit_test-mcp:
+  clientDeclaredTasksExtension=false (server khai báo io.modelcontextprotocol/tasks, nhưng Antigravity không khai báo extension này nên tool chạy đồng bộ 616ms theo fallback McpTaskExecutionMode.Optional).
+  ```
+- [-] **MCP Skills (SEP-2640)** (`test mcp skills`)
+  ```text
+  Kết quả kiểm tra test_mcp_capabilities + list_resources + read_resource("skill://test-mcp-diagnostic/SKILL.md"):
+  Antigravity chưa khai báo extension io.modelcontextprotocol/skills trong clientCapabilities; tuy nhiên resource skill://test-mcp-diagnostic/SKILL.md vẫn xuất hiện trong resources/list và đọc được nội dung Markdown qua read_resource.
+  ```
+
+---
+
+## Claude Desktop
+
+- [ ] **Capabilities** (`test mcp capabilities`)
+- [ ] **Progress (Process)** (`test mcp process`)
+- [ ] **Elicitation** (`test mcp elicitation`)
+- [ ] **MCP App (Dialog UI)** (`test mcp app`)
+- [ ] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+- [ ] **Logging** (`test mcp logging`)
+- [ ] **Sampling** (`test mcp sampling`)
+- [ ] **Roots** (`test mcp roots`)
+- [ ] **Cancellation** (`test mcp cancellation`)
+- [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
+- [ ] **Annotations Destructive** (`test mcp annotations destructive`)
+- [ ] **MCP Prompts** (`test_mcp_prompt`)
+- [ ] **Resource Static** (`đọc resource test://info`)
+- [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+- [ ] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+- [ ] **Image Content Block** (`test mcp image`)
+- [ ] **Output Schema** (`test mcp output schema`)
+- [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
+- [ ] **Audio Content Block** (`test mcp audio`)
+- [ ] **Resource Link & Embedded** (`test mcp resource blocks`)
+- [ ] **Content Annotations** (`test mcp content annotations`)
+- [ ] **Tool Error Handling** (`test mcp error`)
+- [ ] **Dynamic List Changed** (`test mcp list changed`)
+- [ ] **Completions** (`test mcp completions`)
+- [ ] **Resource Subscriptions** (`test mcp subscribe`)
+- [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
+- [ ] **Server Instructions** (`test mcp instructions`)
+- [ ] **Tool & Resource Icons** (`test mcp icons`)
+- [ ] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+- [ ] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+- [ ] **Logging SetLevel** (`test mcp logging setlevel`)
+- [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
+- [ ] **MCP App (Extended)** (`test mcp app extended`)
+- [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
+- [ ] **MCP Tasks (SEP-2663)** (`test mcp task`)
+- [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
+
+---
+
+## Claude CLI
+
+- [ ] **Capabilities** (`test mcp capabilities`)
+- [ ] **Progress (Process)** (`test mcp process`)
+- [ ] **Elicitation** (`test mcp elicitation`)
+- [ ] **MCP App (Dialog UI)** (`test mcp app`)
+- [ ] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+- [ ] **Logging** (`test mcp logging`)
+- [ ] **Sampling** (`test mcp sampling`)
+- [ ] **Roots** (`test mcp roots`)
+- [ ] **Cancellation** (`test mcp cancellation`)
+- [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
+- [ ] **Annotations Destructive** (`test mcp annotations destructive`)
+- [ ] **MCP Prompts** (`test_mcp_prompt`)
+- [ ] **Resource Static** (`đọc resource test://info`)
+- [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+- [ ] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+- [ ] **Image Content Block** (`test mcp image`)
+- [ ] **Output Schema** (`test mcp output schema`)
+- [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
+- [ ] **Audio Content Block** (`test mcp audio`)
+- [ ] **Resource Link & Embedded** (`test mcp resource blocks`)
+- [ ] **Content Annotations** (`test mcp content annotations`)
+- [ ] **Tool Error Handling** (`test mcp error`)
+- [ ] **Dynamic List Changed** (`test mcp list changed`)
+- [ ] **Completions** (`test mcp completions`)
+- [ ] **Resource Subscriptions** (`test mcp subscribe`)
+- [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
+- [ ] **Server Instructions** (`test mcp instructions`)
+- [ ] **Tool & Resource Icons** (`test mcp icons`)
+- [ ] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+- [ ] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+- [ ] **Logging SetLevel** (`test mcp logging setlevel`)
+- [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
+- [ ] **MCP App (Extended)** (`test mcp app extended`)
+- [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
+- [ ] **MCP Tasks (SEP-2663)** (`test mcp task`)
+- [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
+
+---
+
+## Codex App
+
+- [ ] **Capabilities** (`test mcp capabilities`)
+- [ ] **Progress (Process)** (`test mcp process`)
+- [ ] **Elicitation** (`test mcp elicitation`)
+- [ ] **MCP App (Dialog UI)** (`test mcp app`)
+- [ ] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+- [ ] **Logging** (`test mcp logging`)
+- [ ] **Sampling** (`test mcp sampling`)
+- [ ] **Roots** (`test mcp roots`)
+- [ ] **Cancellation** (`test mcp cancellation`)
+- [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
+- [ ] **Annotations Destructive** (`test mcp annotations destructive`)
+- [ ] **MCP Prompts** (`test_mcp_prompt`)
+- [ ] **Resource Static** (`đọc resource test://info`)
+- [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+- [ ] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+- [ ] **Image Content Block** (`test mcp image`)
+- [ ] **Output Schema** (`test mcp output schema`)
+- [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
+- [ ] **Audio Content Block** (`test mcp audio`)
+- [ ] **Resource Link & Embedded** (`test mcp resource blocks`)
+- [ ] **Content Annotations** (`test mcp content annotations`)
+- [ ] **Tool Error Handling** (`test mcp error`)
+- [ ] **Dynamic List Changed** (`test mcp list changed`)
+- [ ] **Completions** (`test mcp completions`)
+- [ ] **Resource Subscriptions** (`test mcp subscribe`)
+- [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
+- [ ] **Server Instructions** (`test mcp instructions`)
+- [ ] **Tool & Resource Icons** (`test mcp icons`)
+- [ ] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+- [ ] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+- [ ] **Logging SetLevel** (`test mcp logging setlevel`)
+- [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
+- [ ] **MCP App (Extended)** (`test mcp app extended`)
+- [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
+- [ ] **MCP Tasks (SEP-2663)** (`test mcp task`)
+- [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
+
+---
+
+## Copilot (VS Ext)
+
+- [ ] **Capabilities** (`test mcp capabilities`)
+- [ ] **Progress (Process)** (`test mcp process`)
+- [ ] **Elicitation** (`test mcp elicitation`)
+- [ ] **MCP App (Dialog UI)** (`test mcp app`)
+- [ ] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+- [ ] **Logging** (`test mcp logging`)
+- [ ] **Sampling** (`test mcp sampling`)
+- [ ] **Roots** (`test mcp roots`)
+- [ ] **Cancellation** (`test mcp cancellation`)
+- [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
+- [ ] **Annotations Destructive** (`test mcp annotations destructive`)
+- [ ] **MCP Prompts** (`test_mcp_prompt`)
+- [ ] **Resource Static** (`đọc resource test://info`)
+- [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+- [ ] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+- [ ] **Image Content Block** (`test mcp image`)
+- [ ] **Output Schema** (`test mcp output schema`)
+- [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
+- [ ] **Audio Content Block** (`test mcp audio`)
+- [ ] **Resource Link & Embedded** (`test mcp resource blocks`)
+- [ ] **Content Annotations** (`test mcp content annotations`)
+- [ ] **Tool Error Handling** (`test mcp error`)
+- [ ] **Dynamic List Changed** (`test mcp list changed`)
+- [ ] **Completions** (`test mcp completions`)
+- [ ] **Resource Subscriptions** (`test mcp subscribe`)
+- [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
+- [ ] **Server Instructions** (`test mcp instructions`)
+- [ ] **Tool & Resource Icons** (`test mcp icons`)
+- [ ] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+- [ ] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+- [ ] **Logging SetLevel** (`test mcp logging setlevel`)
+- [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
+- [ ] **MCP App (Extended)** (`test mcp app extended`)
+- [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
+- [ ] **MCP Tasks (SEP-2663)** (`test mcp task`)
+- [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
+
+---
+
+## ZCode
+
+- [ ] **Capabilities** (`test mcp capabilities`)
+- [ ] **Progress (Process)** (`test mcp process`)
+- [ ] **Elicitation** (`test mcp elicitation`)
+- [ ] **MCP App (Dialog UI)** (`test mcp app`)
+- [ ] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+- [ ] **Logging** (`test mcp logging`)
+- [ ] **Sampling** (`test mcp sampling`)
+- [ ] **Roots** (`test mcp roots`)
+- [ ] **Cancellation** (`test mcp cancellation`)
+- [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
+- [ ] **Annotations Destructive** (`test mcp annotations destructive`)
+- [ ] **MCP Prompts** (`test_mcp_prompt`)
+- [ ] **Resource Static** (`đọc resource test://info`)
+- [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+- [ ] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+- [ ] **Image Content Block** (`test mcp image`)
+- [ ] **Output Schema** (`test mcp output schema`)
+- [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
+- [ ] **Audio Content Block** (`test mcp audio`)
+- [ ] **Resource Link & Embedded** (`test mcp resource blocks`)
+- [ ] **Content Annotations** (`test mcp content annotations`)
+- [ ] **Tool Error Handling** (`test mcp error`)
+- [ ] **Dynamic List Changed** (`test mcp list changed`)
+- [ ] **Completions** (`test mcp completions`)
+- [ ] **Resource Subscriptions** (`test mcp subscribe`)
+- [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
+- [ ] **Server Instructions** (`test mcp instructions`)
+- [ ] **Tool & Resource Icons** (`test mcp icons`)
+- [ ] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+- [ ] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+- [ ] **Logging SetLevel** (`test mcp logging setlevel`)
+- [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
+- [ ] **MCP App (Extended)** (`test mcp app extended`)
+- [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
+- [ ] **MCP Tasks (SEP-2663)** (`test mcp task`)
+- [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
