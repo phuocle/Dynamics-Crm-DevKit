@@ -70,4 +70,16 @@ public sealed class McpServerHostCoverageTests
         StringAssert.Contains(explicitInstructions, "Connection source: command-line arguments (fallback not used)");
         StringAssert.Contains(explicitInstructions, "Impersonating: Alice (alice@contoso.com)");
     }
+
+    [TestMethod]
+    public void CreateServerIcons_ReturnsEmbeddedPngDataUri()
+    {
+        var icons = McpServerHost.CreateServerIcons();
+
+        Assert.IsNotNull(icons);
+        Assert.AreEqual(1, icons.Count);
+        Assert.AreEqual("image/png", icons[0].MimeType);
+        StringAssert.StartsWith(icons[0].Source, "data:image/png;base64,");
+        CollectionAssert.Contains(icons[0].Sizes?.ToArray(), "128x128");
+    }
 }

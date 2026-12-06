@@ -4,9 +4,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.PowerPlatform.Dataverse.Client;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -29,6 +31,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         }
 
         private const string DefaultServerName = "DynamicsCrm.DevKit";
+        private const string EmbeddedIconResourceName = "DynamicsCrm.DevKit.Cli.icon.png";
+        private static readonly Lazy<string> IconDataUri = new(LoadIconDataUri);
 
         // Tools permanently disabled (set = type names using nameof() for compile-time safety)
         internal static readonly HashSet<string> DisabledToolSet = new()
@@ -82,7 +86,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     options.ServerInfo = new()
                     {
                         Name = serverName,
-                        Version = DynamicsCrm.DevKit.Shared.Const.Version
+                        Version = DynamicsCrm.DevKit.Shared.Const.Version,
+                        Icons = CreateServerIcons()
                     };
                     options.ServerInstructions = BuildServerInstructions(
                         serverName,
@@ -126,6 +131,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ? GetDisabledResourceNames()
                 : null;
 
+            var icons = CreateServerIcons();
+
             if (options.ToolCollection != null)
             {
                 if (allowedToolNames != null)
@@ -138,17 +145,68 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 }
 
                 foreach (var tool in options.ToolCollection)
+                {
                     McpInputSchemaEnricher.Enrich(tool.ProtocolTool);
+                    if (icons != null)
+                        tool.ProtocolTool.Icons ??= icons;
+                }
             }
 
-            if (disabledResourceNames is { Count: > 0 } && options.ResourceCollection != null)
+            if (options.ResourceCollection != null)
             {
-                var toRemove = options.ResourceCollection
-                    .Where(r => disabledResourceNames.Contains(r.ProtocolResource.Name))
-                    .ToList();
-                foreach (var resource in toRemove)
-                    options.ResourceCollection.Remove(resource);
+                if (disabledResourceNames is { Count: > 0 })
+                {
+                    var toRemove = options.ResourceCollection
+                        .Where(r => r.ProtocolResource != null && disabledResourceNames.Contains(r.ProtocolResource.Name))
+                        .ToList();
+                    foreach (var resource in toRemove)
+                        options.ResourceCollection.Remove(resource);
+                }
+
+                if (icons != null)
+                {
+                    foreach (var resource in options.ResourceCollection)
+                    {
+                        if (resource.ProtocolResource != null)
+                            resource.ProtocolResource.Icons ??= icons;
+                        if (resource.ProtocolResourceTemplate != null)
+                            resource.ProtocolResourceTemplate.Icons ??= icons;
+                    }
+                }
             }
+
+            if (icons != null && options.PromptCollection != null)
+            {
+                foreach (var prompt in options.PromptCollection)
+                {
+                    if (prompt.ProtocolPrompt != null)
+                        prompt.ProtocolPrompt.Icons ??= icons;
+                }
+            }
+        }
+
+        private static string LoadIconDataUri()
+        {
+            using var stream = typeof(McpServerHost).Assembly.GetManifestResourceStream(EmbeddedIconResourceName);
+            if (stream == null) return null;
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
+        }
+
+        internal static IList<Icon> CreateServerIcons()
+        {
+            var source = IconDataUri.Value;
+            if (string.IsNullOrEmpty(source)) return null;
+            return new List<Icon>
+            {
+                new Icon
+                {
+                    Source = source,
+                    MimeType = "image/png",
+                    Sizes = new[] { "128x128" }
+                }
+            };
         }
 
         internal static string BuildConnectionInstructions(IMcpConnectionResolver connections)
