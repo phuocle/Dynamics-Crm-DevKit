@@ -11,42 +11,42 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 
 | STT | Tính năng | Prompt | Cách test | Antigravity | Claude Desktop | Claude CLI | Codex App | Copilot (VS Ext) | ZCode |
 |---:|---|---|---|---|---:|---:|---:|---:|---:|
-| 1 | Capabilities | `test mcp capabilities` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 2 | Progress (Process) | `test mcp process` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 3 | Elicitation | `test mcp elicitation` | Manual (Form UI) | [x] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 4 | MCP App (Dialog UI) | `test mcp app` | Manual (Iframe UI) | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 5 | MCP App Callback | `gọi test_mcp_app_last_result` | Manual (Click OK/Cancel) | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 6 | Logging | `test mcp logging` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 7 | Sampling | `test mcp sampling` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 8 | Roots | `test mcp roots` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 9 | Cancellation | `test mcp cancellation` | Manual (Click Stop) | [x] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 10 | Annotations ReadOnly | `test mcp annotations readonly` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 11 | Annotations Destructive | `test mcp annotations destructive` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 12 | MCP Prompts | `test_mcp_prompt` | Manual (Slash cmd) | [x] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 13 | Resource Static | `đọc resource test://info` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 14 | Resource Template | `đọc resource test://echo/hello-mcp` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 15 | Elicitation (URL Mode) | `test mcp elicitation url` | Manual (URL prompt) | [x] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 16 | Image Content Block | `test mcp image` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 17 | Output Schema | `test mcp output schema` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 18 | MCP App (Side Pane / Global) | `test mcp app pane` | Manual (Pane/Sidebar UI) | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 19 | Audio Content Block | `test mcp audio` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 20 | Resource Link & Embedded | `test mcp resource blocks` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 21 | Content Annotations | `test mcp content annotations` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 22 | Tool Error Handling | `test mcp error` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 23 | Dynamic List Changed | `test mcp list changed` | Auto | [x] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 24 | Completions | `test mcp completions` | Manual (Prompt UI) | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 25 | Resource Subscriptions | `test mcp subscribe` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 26 | Binary Blob Resource | `đọc resource test://logo.png` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 27 | Server Instructions | `test mcp instructions` | Auto | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 28 | Tool & Resource Icons | `test mcp icons` | Manual (Visual UI) | [-] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 29 | Elicitation (Advanced) | `test mcp elicitation advanced` | Manual (Form UI) | [x] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 30 | Elicitation (URL Error) | `test mcp elicitation url required` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 31 | Logging SetLevel | `test mcp logging setlevel` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 32 | Prompt (Multi-Message) | `test_mcp_prompt_multi` | Manual (Slash cmd) | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 33 | MCP App (Extended) | `test mcp app extended` | Manual (Click UI btns) | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 34 | MCP App (File Entrypoint) | `test mcp app file` | Manual (File UI) | [x] | [ ] | [ ] | [x] | [ ] | [ ] |
-| 35 | MCP Tasks (SEP-2663) | `test mcp task` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
-| 36 | MCP Skills (SEP-2640) | `test mcp skills` | Auto | [-] | [ ] | [ ] | [-] | [ ] | [ ] |
+| 1 | Capabilities | `test mcp capabilities` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 2 | Progress (Process) | `test mcp process` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 3 | Elicitation | `test mcp elicitation` | Manual (Form UI) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
+| 4 | MCP App (Dialog UI) | `test mcp app` | Manual (Iframe UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
+| 5 | MCP App Callback | `gọi test_mcp_app_last_result` | Manual (Click OK/Cancel) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
+| 6 | Logging | `test mcp logging` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 7 | Sampling | `test mcp sampling` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 8 | Roots | `test mcp roots` | Auto | [-] | [ ] | [x] | [-] | [ ] | [ ] |
+| 9 | Cancellation | `test mcp cancellation` | Manual (Click Stop) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
+| 10 | Annotations ReadOnly | `test mcp annotations readonly` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 11 | Annotations Destructive | `test mcp annotations destructive` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 12 | MCP Prompts | `test_mcp_prompt` | Manual (Slash cmd) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
+| 13 | Resource Static | `đọc resource test://info` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 14 | Resource Template | `đọc resource test://echo/hello-mcp` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 15 | Elicitation (URL Mode) | `test mcp elicitation url` | Manual (URL prompt) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
+| 16 | Image Content Block | `test mcp image` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 17 | Output Schema | `test mcp output schema` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 18 | MCP App (Side Pane / Global) | `test mcp app pane` | Manual (Pane/Sidebar UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
+| 19 | Audio Content Block | `test mcp audio` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 20 | Resource Link & Embedded | `test mcp resource blocks` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 21 | Content Annotations | `test mcp content annotations` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 22 | Tool Error Handling | `test mcp error` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 23 | Dynamic List Changed | `test mcp list changed` | Auto | [x] | [ ] | [x] | [-] | [ ] | [ ] |
+| 24 | Completions | `test mcp completions` | Manual (Prompt UI) | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 25 | Resource Subscriptions | `test mcp subscribe` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 26 | Binary Blob Resource | `đọc resource test://logo.png` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 27 | Server Instructions | `test mcp instructions` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 28 | Tool & Resource Icons | `test mcp icons` | Manual (Visual UI) | [-] | [ ] | [-] | [x] | [ ] | [ ] |
+| 29 | Elicitation (Advanced) | `test mcp elicitation advanced` | Manual (Form UI) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
+| 30 | Elicitation (URL Error) | `test mcp elicitation url required` | Auto | [-] | [ ] | [x] | [-] | [ ] | [ ] |
+| 31 | Logging SetLevel | `test mcp logging setlevel` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 32 | Prompt (Multi-Message) | `test_mcp_prompt_multi` | Manual (Slash cmd) | [-] | [ ] | [x] | [-] | [ ] | [ ] |
+| 33 | MCP App (Extended) | `test mcp app extended` | Manual (Click UI btns) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
+| 34 | MCP App (File Entrypoint) | `test mcp app file` | Manual (File UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
+| 35 | MCP Tasks (SEP-2663) | `test mcp task` | Auto | [-] | [ ] | [x] | [-] | [ ] | [ ] |
+| 36 | MCP Skills (SEP-2640) | `test mcp skills` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
 
 ---
 
@@ -317,42 +317,150 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 
 ## Claude CLI
 
-- [ ] **Capabilities** (`test mcp capabilities`)
-- [ ] **Progress (Process)** (`test mcp process`)
-- [ ] **Elicitation** (`test mcp elicitation`)
-- [ ] **MCP App (Dialog UI)** (`test mcp app`)
-- [ ] **MCP App Callback** (`gọi test_mcp_app_last_result`)
-- [ ] **Logging** (`test mcp logging`)
-- [ ] **Sampling** (`test mcp sampling`)
-- [ ] **Roots** (`test mcp roots`)
-- [ ] **Cancellation** (`test mcp cancellation`)
-- [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
-- [ ] **Annotations Destructive** (`test mcp annotations destructive`)
-- [ ] **MCP Prompts** (`test_mcp_prompt`)
-- [ ] **Resource Static** (`đọc resource test://info`)
-- [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
-- [ ] **Elicitation (URL Mode)** (`test mcp elicitation url`)
-- [ ] **Image Content Block** (`test mcp image`)
-- [ ] **Output Schema** (`test mcp output schema`)
-- [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
-- [ ] **Audio Content Block** (`test mcp audio`)
-- [ ] **Resource Link & Embedded** (`test mcp resource blocks`)
-- [ ] **Content Annotations** (`test mcp content annotations`)
-- [ ] **Tool Error Handling** (`test mcp error`)
-- [ ] **Dynamic List Changed** (`test mcp list changed`)
-- [ ] **Completions** (`test mcp completions`)
-- [ ] **Resource Subscriptions** (`test mcp subscribe`)
-- [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
-- [ ] **Server Instructions** (`test mcp instructions`)
-- [ ] **Tool & Resource Icons** (`test mcp icons`)
-- [ ] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
-- [ ] **Elicitation (URL Error)** (`test mcp elicitation url required`)
-- [ ] **Logging SetLevel** (`test mcp logging setlevel`)
-- [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
-- [ ] **MCP App (Extended)** (`test mcp app extended`)
-- [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
-- [ ] **MCP Tasks (SEP-2663)** (`test mcp task`)
-- [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
+- [x] **Capabilities** (`test mcp capabilities`)
+  ```text
+  Client: claude-code (v2.1.337). Negotiated protocol 2026-07-28; declares elicitation (form + url), roots (listChanged=true), and extension io.modelcontextprotocol/tasks. Sampling=false; no io.modelcontextprotocol/ui or io.modelcontextprotocol/skills.
+  ```
+- [x] **Progress (Process)** (`test mcp process`)
+  ```text
+  Client: claude-code (v2.1.337). progressTokenPresent=true (token="26"), notificationsSent=5 over 2 determinate steps (~14.1s).
+  ```
+- [x] **Elicitation** (`test mcp elicitation`)
+  ```text
+  Client: claude-code (v2.1.337). clientDeclaredCapability=true, supported=true, action=accept, isAccepted=true, content={"userName":"PhuocLe","confirmFlag":false,"environment":"UAT","sampleCount":4}.
+  ```
+- [-] **MCP App (Dialog UI)** (`test mcp app`)
+  ```text
+  Client: claude-code (v2.1.337). Client does not declare io.modelcontextprotocol/ui; test_mcp_app returned JSON metadata only and no dialog/iframe UI opened.
+  ```
+- [-] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+  ```text
+  Client: claude-code (v2.1.337). Not supported because MCP App UI is unavailable; test_mcp_app_last_result returned hasSubmission=false, lastSubmission=null.
+  ```
+- [x] **Logging** (`test mcp logging`)
+  ```text
+  Client: claude-code (v2.1.337). sentCount=4 across Debug, Info, Warning, Error; currentLoggingLevel=null.
+  ```
+- [-] **Sampling** (`test mcp sampling`)
+  ```text
+  Client: claude-code (v2.1.337). clientDeclaredCapability=false, supported=false; InvalidOperationException: "Client does not support sampling."
+  ```
+- [x] **Roots** (`test mcp roots`)
+  ```text
+  Client: claude-code (v2.1.337). clientDeclaredCapability=true, supported=true; returned root URI file:///D:/github/Dynamics-Crm-DevKit/v5.
+  ```
+- [x] **Cancellation** (`test mcp cancellation`)
+  ```text
+  Client: claude-code (v2.1.337). User pressed Esc while test_mcp_cancellation (15s) was running; Claude CLI immediately cancelled tool execution and surfaced '[Request interrupted by user for tool use]'.
+  ```
+- [x] **Annotations ReadOnly** (`test mcp annotations readonly`)
+  ```text
+  Client: claude-code (v2.1.337). ReadOnly no-op ran directly without confirmation prompt (mode="readOnly", executedAtUtc="2026-12-06T04:59:36.5082095Z").
+  ```
+- [x] **Annotations Destructive** (`test mcp annotations destructive`)
+  ```text
+  Client: claude-code (v2.1.337). Destructive-marked safe no-op executed directly under current session permission mode without confirmation dialog (mode="destructive (no-op)").
+  ```
+- [x] **MCP Prompts** (`test_mcp_prompt`)
+  ```text
+  Client: claude-code (v2.1.337). Slash command /mcp__test-mcp__test_mcp_prompt ran and expanded the server prompt message ('Run a diagnostic check for all MCP features using the DynamicsCrm.DevKit.TestMCP tools (start with test_mcp_capabilities).') directly into the conversation.
+  ```
+- [x] **Resource Static** (`đọc resource test://info`)
+  ```text
+  Client: claude-code (v2.1.337). ReadMcpResourceTool("test://info") returned valid JSON with name, version 4.44.44.44, features list, and instructionsToken DEVKIT-MCP-4444.
+  ```
+- [x] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+  ```text
+  Client: claude-code (v2.1.337). ReadMcpResourceTool("test://echo/hello-mcp") returned "TestMCP Echo: hello-mcp" (mimeType: text/plain).
+  ```
+- [x] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+  ```text
+  Client: claude-code (v2.1.337). clientDeclaredUrlCapability=true, supported=true, action=accept, isAccepted=true, url="https://example.com".
+  ```
+- [x] **Image Content Block** (`test mcp image`)
+  ```text
+  Client: claude-code (v2.1.337). Returned TextContentBlock and 64x64 teal PNG ImageContentBlock (mimeType: image/png); saved blob and displayed image to model.
+  ```
+- [x] **Output Schema** (`test mcp output schema`)
+  ```text
+  Client: claude-code (v2.1.337). Returned valid structured JSON: status='ok', itemCount=3, tags=['mcp','outputSchema','structuredContent'].
+  ```
+- [-] **MCP App (Side Pane / Global)** (`test mcp app pane`)
+  ```text
+  Client: claude-code (v2.1.337). Client does not declare io.modelcontextprotocol/ui; test_mcp_app_pane returned JSON metadata only and no side pane/global UI opened.
+  ```
+- [-] **Audio Content Block** (`test mcp audio`)
+  ```text
+  Client: claude-code (v2.1.337). Client saved the 0.25s 440Hz WAV AudioContentBlock (2044 bytes, audio/wav) to tool-results/ on disk, but did not attach audio media to the model or show/play any audio in the CLI UI.
+  ```
+- [x] **Resource Link & Embedded** (`test mcp resource blocks`)
+  ```text
+  Client: claude-code (v2.1.337). Surfacing both ResourceLinkBlock ([Resource link: test_mcp_info] test://info) and inline EmbeddedResourceBlock (test://embedded/sample.txt: 'Embedded resource content delivered inline inside CallToolResult.').
+  ```
+- [x] **Content Annotations** (`test mcp content annotations`)
+  ```text
+  Client: claude-code (v2.1.337). Received all three TextContentBlocks ([AUDIENCE=USER_ONLY, PRIORITY=1.0], [AUDIENCE=ASSISTANT_ONLY, PRIORITY=0.9], [AUDIENCE=BOTH, PRIORITY=0.5]); client passes USER_ONLY block to model as well.
+  ```
+- [x] **Tool Error Handling** (`test mcp error`)
+  ```text
+  Client: claude-code (v2.1.337). Both tool_error (isError=true) and protocol_error (InvalidParams) surfaced cleanly to the model.
+  ```
+- [x] **Dynamic List Changed** (`test mcp list changed`)
+  ```text
+  Client: claude-code (v2.1.337). Enable added test_mcp_dynamic_ping (totalToolCount=30) with notifications/tools/list_changed; Claude CLI dynamically exposed mcp__test-mcp__test_mcp_dynamic_ping via ToolSearch and executed it (ok=true) without restart; disable removed it (totalToolCount=29).
+  ```
+- [-] **Completions** (`test mcp completions`)
+  ```text
+  Client: claude-code (v2.1.337). Slash command displays parameter placeholder (e.g., topic) from prompts/list, but typing '/mcp__test-mcp__test_mcp_prompt pro' did not show any completion/complete dropdown suggestions from the server.
+  ```
+- [-] **Resource Subscriptions** (`test mcp subscribe`)
+  ```text
+  Client: claude-code (v2.1.337). test_mcp_counter_bump incremented counter=1 and sent notification, but wasSubscribed=false and isSubscribed=false; Claude CLI has no resources/subscribe client tool/API.
+  ```
+- [x] **Binary Blob Resource** (`đọc resource test://logo.png`)
+  ```text
+  Client: claude-code (v2.1.337). ReadMcpResourceTool('test://logo.png') saved 245-byte image/png BlobResourceContents to tool-results file, and Read rendered the 64x64 teal PNG image cleanly.
+  ```
+- [x] **Server Instructions** (`test mcp instructions`)
+  ```text
+  Client: claude-code (v2.1.337). Client injected full test-mcp InitializeResult.instructions including [TESTMCP_INSTRUCTIONS_TOKEN=DEVKIT-MCP-4444] directly into the model's # MCP Server Instructions system prompt.
+  ```
+- [-] **Tool & Resource Icons** (`test mcp icons`)
+  ```text
+  Client: claude-code (v2.1.337). Server provides 64x64 PNG icons on ServerInfo, tools, prompts, and resources (serverHasIcon=true), but user confirmed no icons are displayed in the Claude CLI terminal UI.
+  ```
+- [x] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+  ```text
+  Client: claude-code (v2.1.337). clientDeclaredCapability=true, supported=true, action=accept; rendered and returned all 5 advanced form fields (contactEmail='test@example.com', targetDate='2026-12-06', titledSingle='thorough', untitledMulti=['Tools','Resources','Prompts'], titledMulti=['stdio','tasks']).
+  ```
+- [x] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+  ```text
+  Client: claude-code (v2.1.337). Client intercepted JSON-RPC -32042 (UrlElicitationRequiredException), displayed the URL elicitation prompt, and user confirmed opening https://example.com in the browser worked (tool then surfaced 'URL elicitation was canceled by the user' because the test tool always throws -32042).
+  ```
+- [-] **Logging SetLevel** (`test mcp logging setlevel`)
+  ```text
+  Client: claude-code (v2.1.337). serverCapabilitiesLogging=true, but configuredLoggingLevel='unset'; client did not send logging/setLevel.
+  ```
+- [x] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
+  ```text
+  Client: claude-code (v2.1.337). Slash command /mcp__test-mcp__test_mcp_prompt_multi supports required arguments (shows usage error when omitted) and expanded all 3 User/Assistant/User messages into the prompt context (note: space-separated unquoted/quoted args split on space, so '"Claude CLI"' passed target='"Claude').
+  ```
+- [-] **MCP App (Extended)** (`test mcp app extended`)
+  ```text
+  Client: claude-code (v2.1.337). Not supported because MCP App UI (io.modelcontextprotocol/ui) is not supported in Claude CLI.
+  ```
+- [-] **MCP App (File Entrypoint)** (`test mcp app file`)
+  ```text
+  Client: claude-code (v2.1.337). Client does not declare io.modelcontextprotocol/ui; test_mcp_app_file returned JSON metadata only and no file-entrypoint UI opened.
+  ```
+- [x] **MCP Tasks (SEP-2663)** (`test mcp task`)
+  ```text
+  Client: claude-code (v2.1.337). Declared io.modelcontextprotocol/tasks extension; test_mcp_task (steps=2, delayMs=200) started background server-side task and delivered <task-notification> on completion (elapsedMs=416, clientDeclaredTasksExtension=true).
+  ```
+- [-] **MCP Skills (SEP-2640)** (`test mcp skills`)
+  ```text
+  Client: claude-code (v2.1.337). Client did not declare io.modelcontextprotocol/skills in clientCapabilities; skill://test-mcp-diagnostic/SKILL.md is still listed in ListMcpResourcesTool and readable via ReadMcpResourceTool.
+  ```
 
 ---
 
