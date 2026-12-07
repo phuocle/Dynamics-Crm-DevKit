@@ -84,10 +84,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     : $", fallback {(isFallbackBefore == null ? "unset" : isFallbackBefore.Value ? "true" : "false")} → {(isFallback == true ? "true" : "false")}";
                 var change = $"role configuration for Main Form '{formName}' ({formId:D}) on '{entity}': " +
                     $"{rolesAdded.Length} added, {rolesRemoved.Length} removed, access mode {accessModeBefore} → {accessModeDesired}{fallbackDesc}.";
-                object Details(string status, bool published = false, string? backupPath = null) => new
+                object Details(string status, bool published = false, string? backupPath = null, object? unpublishedForms = null) => new
                 {
                     action = "set_roles", status, formId, formName, entity, accessModeBefore, accessModeDesired,
-                    isFallbackBefore, isFallback, rolesBefore, rolesDesired, rolesAdded, rolesRemoved, published, backupPath
+                    isFallbackBefore, isFallback, rolesBefore, rolesDesired, rolesAdded, rolesRemoved, published, backupPath, unpublishedForms
                 };
 
                 if (accessModeBefore == accessModeDesired && config.RoleIds.SetEquals(effectiveDesiredIds) && isFallbackBefore == isFallback)
@@ -109,11 +109,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var draft = (RetrieveUnpublishedResponse)orgService.Execute(new RetrieveUnpublishedRequest
                 {
                     Target = new EntityReference("systemform", formId),
-                    ColumnSet = new ColumnSet("formxml", "versionnumber")
+                    ColumnSet = new ColumnSet("formxml", "versionnumber", "componentstate", MainFormRecords.ActivationState)
                 });
-                if (!string.Equals(currentXml, draft.Entity?.GetAttributeValue<string>("formxml"), StringComparison.Ordinal))
-                    return McpToolResults.Error("The Main Form has unpublished FormXML changes. Resolve them before setting roles.",
-                        details: Details("blocked_unpublished"));
+                if (MainFormRecords.HasUnpublishedFormChange(form, draft.Entity, out var unpublishedReason))
+                    return McpToolResults.Error(
+                        $"The Main Form '{formName}' ({formId:D}) has unpublished FormXML changes ({unpublishedReason}). Resolve them before setting roles.",
+                        details: Details("blocked_unpublished", unpublishedForms: new[] { new MainFormRecords.UnpublishedFormInfo(formId, formName, unpublishedReason) }));
                 var version = GetFormRowVersion(draft.Entity);
                 if (version == null)
                     return McpToolResults.Error("Dataverse did not return a usable row version for the Main Form.",
@@ -173,7 +174,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         {
             var query = new QueryExpression("systemform")
             {
-                ColumnSet = new ColumnSet("name", "objecttypecode", "type", "formxml"),
+                ColumnSet = new ColumnSet("name", "objecttypecode", "type", "formxml", "versionnumber", "componentstate", MainFormRecords.ActivationState),
                 TopCount = 1
             };
             if (includeCustomizability)

@@ -97,7 +97,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 {
                     var published = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
                     if (published.TryGetValue(formId, out var after) && MainFormRecords.GetState(after) == desired &&
-                        string.Equals(form.GetAttributeValue<string>("formxml"), after.GetAttributeValue<string>("formxml"), StringComparison.Ordinal))
+                        MainFormRecords.CanonicalXmlEquals(form.GetAttributeValue<string>("formxml"), after.GetAttributeValue<string>("formxml")))
                         return McpToolResults.Success($"Changed {target} from {previousState} to {requestedState} and verified the published form.",
                             Details("updated", published: true));
                     return McpToolResults.Partial($"Published {target}. The published state or FormXML did not match the expected result.",

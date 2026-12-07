@@ -4,7 +4,10 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 {
@@ -13,6 +16,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         internal const string ActivationState = "formactivationstate";
         internal const int Inactive = 0;
         internal const int Active = 1;
+        internal const int ComponentStatePublished = 0;
+
+        internal sealed record UnpublishedFormInfo(Guid formId, string name, string reason);
 
         internal static int? GetState(Entity form) => form.GetAttributeValue<OptionSetValue>(ActivationState)?.Value;
 
@@ -25,7 +31,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         {
             var query = new QueryExpression("systemform")
             {
-                ColumnSet = new ColumnSet("name", "type", "formxml", "iscustomizable", ActivationState, "versionnumber"),
+                ColumnSet = new ColumnSet("name", "type", "formxml", "iscustomizable", ActivationState, "versionnumber", "componentstate"),
                 PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
             };
             query.ColumnSet.AddColumns(additionalColumns);
@@ -48,17 +54,121 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return forms;
         }
 
-        internal static bool HasUnpublishedChanges(Dictionary<Guid, Entity> published, Dictionary<Guid, Entity> drafts)
+        internal static bool HasUnpublishedChanges(Dictionary<Guid, Entity> published, Dictionary<Guid, Entity> drafts) =>
+            FindUnpublishedChanges(published, drafts).Count > 0;
+
+        internal static List<UnpublishedFormInfo> FindUnpublishedChanges(Dictionary<Guid, Entity> published, Dictionary<Guid, Entity> drafts)
         {
-            if (published.Count != drafts.Count)
-                return true;
+            var issues = new List<UnpublishedFormInfo>();
             foreach (var (id, form) in published)
             {
-                if (!drafts.TryGetValue(id, out var draft) || GetState(form) != GetState(draft) ||
-                    !string.Equals(form.GetAttributeValue<string>("formxml"), draft.GetAttributeValue<string>("formxml"), StringComparison.Ordinal))
-                    return true;
+                var name = form.GetAttributeValue<string>("name") ?? id.ToString("D");
+                if (!drafts.TryGetValue(id, out var draft))
+                {
+                    issues.Add(new UnpublishedFormInfo(id, name, "missing_in_drafts"));
+                    continue;
+                }
+                if (HasUnpublishedFormChange(form, draft, out var reason))
+                    issues.Add(new UnpublishedFormInfo(id, name, reason));
             }
+            foreach (var (id, draft) in drafts)
+            {
+                if (!published.ContainsKey(id))
+                {
+                    var name = draft.GetAttributeValue<string>("name") ?? id.ToString("D");
+                    issues.Add(new UnpublishedFormInfo(id, name, "draft_only"));
+                }
+            }
+            return issues;
+        }
+
+        internal static bool HasUnpublishedFormChange(Entity published, Entity? draft, out string reason)
+        {
+            if (draft == null)
+            {
+                reason = "missing_in_drafts";
+                return true;
+            }
+            if (GetState(published) != GetState(draft))
+            {
+                reason = "state_mismatch";
+                return true;
+            }
+
+            // When Dataverse's RetrieveUnpublished returns componentstate=0 (Published) with a
+            // matching versionnumber, there is no unpublished draft row at all.
+            var draftComponentState = draft.GetAttributeValue<OptionSetValue>("componentstate")?.Value;
+            if (draftComponentState == ComponentStatePublished)
+            {
+                var pubVersion = FormSecurityRoles.GetFormRowVersion(published);
+                var draftVersion = FormSecurityRoles.GetFormRowVersion(draft);
+                if (pubVersion == null || draftVersion == null || string.Equals(pubVersion, draftVersion, StringComparison.Ordinal))
+                {
+                    reason = "";
+                    return false;
+                }
+            }
+
+            var publishedXml = published.GetAttributeValue<string>("formxml");
+            var draftXml = draft.GetAttributeValue<string>("formxml");
+            if (!CanonicalXmlEquals(publishedXml, draftXml))
+            {
+                reason = "formxml_differs";
+                return true;
+            }
+
+            reason = "";
             return false;
+        }
+
+        internal static bool CanonicalXmlEquals(string? left, string? right)
+        {
+            if (string.Equals(left, right, StringComparison.Ordinal))
+                return true;
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+                return string.IsNullOrWhiteSpace(left) && string.IsNullOrWhiteSpace(right);
+
+            try
+            {
+                var leftRoot = XDocument.Parse(left, LoadOptions.None).Root;
+                var rightRoot = XDocument.Parse(right, LoadOptions.None).Root;
+                if (leftRoot == null || rightRoot == null)
+                    return leftRoot == null && rightRoot == null;
+                return XNode.DeepEquals(CanonicalizeElement(leftRoot), CanonicalizeElement(rightRoot));
+            }
+            catch (XmlException)
+            {
+                return false;
+            }
+        }
+
+        private static XElement CanonicalizeElement(XElement element)
+        {
+            var attrs = element.Attributes()
+                .OrderBy(a => a.Name.NamespaceName, StringComparer.Ordinal)
+                .ThenBy(a => a.Name.LocalName, StringComparer.Ordinal)
+                .Select(a => new XAttribute(a.Name, a.Value));
+
+            var hasChildElements = element.HasElements;
+            var children = new List<object>();
+            foreach (var node in element.Nodes())
+            {
+                switch (node)
+                {
+                    case XElement child:
+                        children.Add(CanonicalizeElement(child));
+                        break;
+                    case XCData cdata:
+                        children.Add(new XCData(cdata.Value.Replace("\r\n", "\n")));
+                        break;
+                    case XText text:
+                        if (!hasChildElements || !string.IsNullOrWhiteSpace(text.Value))
+                            children.Add(new XText(text.Value.Replace("\r\n", "\n")));
+                        break;
+                }
+            }
+
+            return new XElement(element.Name, attrs.Cast<object>().Concat(children));
         }
     }
 }

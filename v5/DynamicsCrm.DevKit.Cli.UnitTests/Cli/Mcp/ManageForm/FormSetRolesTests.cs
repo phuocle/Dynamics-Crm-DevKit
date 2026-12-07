@@ -92,6 +92,30 @@ public sealed class FormSetRolesTests
     }
 
     [TestMethod]
+    public async Task FormattingOnlyXmlDifferencesDoNotTriggerBlockedUnpublished()
+    {
+        using var probe = new Probe();
+        // Pretty-print + add XML declaration + reorder attributes on the draft copy (semantically identical)
+        var parsed = System.Xml.Linq.XDocument.Parse(probe.OriginalXml);
+        probe.DraftXml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" + parsed.ToString(System.Xml.Linq.SaveOptions.None);
+
+        var output = Output(await probe.Apply(false, [probe.NewRoleId]), "updated");
+        Assert.IsTrue(output.GetProperty("published").GetBoolean());
+        Assert.HasCount(2, probe.Writes);
+    }
+
+    [TestMethod]
+    public async Task BlockedUnpublishedIncludesOffendingFormDetail()
+    {
+        using var probe = new Probe { DraftXml = "<form><tabs /></form>" };
+        var result = Output(await probe.Apply(false, [probe.NewRoleId]), "blocked_unpublished", isError: true);
+        var unpublished = result.GetProperty("unpublishedForms");
+        Assert.AreEqual(1, unpublished.GetArrayLength());
+        Assert.AreEqual(probe.FormId, unpublished[0].GetProperty("formId").GetGuid());
+        Assert.AreEqual("formxml_differs", unpublished[0].GetProperty("reason").GetString());
+    }
+
+    [TestMethod]
     public async Task NoChangeAndUnresolvedDesiredRolesDoNotPublish()
     {
         using var probe = new Probe();

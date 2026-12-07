@@ -44,9 +44,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var currentOrder = forms.Values.OrderBy(form => form.Order == null).ThenBy(form => form.Order)
                     .ThenBy(form => form.Id).Select(form => form.Describe(form.Order)).ToArray();
                 object Details(string status, FormEntry[]? desiredOrder = null, int changedCount = 0,
-                    bool published = false, object? backups = null) => new
+                    bool published = false, object? backups = null, object? unpublishedForms = null) => new
                 {
-                    action = "set_order", status, entity, formType, currentOrder, desiredOrder, changedCount, published, backups
+                    action = "set_order", status, entity, formType, currentOrder, desiredOrder, changedCount, published, backups, unpublishedForms
                 };
                 if (desiredIds == null)
                     return McpToolResults.Success($"Found {forms.Count} {formKind}(s) for '{entity}'.", Details("current_order"));
@@ -61,9 +61,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     return McpToolResults.Success($"No changes to {change}", Details("no_changes", desiredOrder));
 
                 var drafts = MainFormRecords.ReadTable(orgService, entity, unpublished: true, formType, cancellationToken);
-                if (MainFormRecords.HasUnpublishedChanges(records, drafts))
-                    return McpToolResults.Error($"The table has unpublished {formKind} changes. Resolve them before setting the order.",
-                        details: Details("blocked_unpublished", desiredOrder, changes.Length));
+                var unpublishedForms = MainFormRecords.FindUnpublishedChanges(records, drafts);
+                if (unpublishedForms.Count > 0)
+                {
+                    var summaryList = string.Join(", ", unpublishedForms.Select(f => $"'{f.name}' ({f.formId:D}, {f.reason})"));
+                    return McpToolResults.Error($"The table has unpublished {formKind} changes ({summaryList}). Resolve them before setting the order.",
+                        details: Details("blocked_unpublished", desiredOrder, changes.Length, unpublishedForms: unpublishedForms));
+                }
 
                 var requests = new OrganizationRequestCollection();
                 foreach (var target in changes)

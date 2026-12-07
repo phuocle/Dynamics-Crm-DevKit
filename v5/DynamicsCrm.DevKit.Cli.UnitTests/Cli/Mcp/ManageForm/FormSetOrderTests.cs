@@ -112,6 +112,34 @@ public sealed class FormSetOrderTests
     }
 
     [TestMethod]
+    public async Task FormattingDifferencesAndPublishedComponentStateDoNotTriggerBlockedUnpublished()
+    {
+        using var probe = new Probe();
+        // Draft 1 differs only in XML formatting/indentation; Draft 2 explicitly reports componentstate=0 (Published)
+        var prettyFirst = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
+            XDocument.Parse(probe.Drafts[probe.First].GetAttributeValue<string>("formxml")).ToString(SaveOptions.None);
+        probe.Drafts[probe.First]["formxml"] = prettyFirst;
+        probe.Drafts[probe.Second]["componentstate"] = new OptionSetValue(0);
+
+        var output = Output(await probe.Apply(false, [probe.Second, probe.First]), "updated");
+        Assert.IsTrue(output.GetProperty("published").GetBoolean());
+        Assert.HasCount(2, probe.Writes);
+    }
+
+    [TestMethod]
+    public async Task BlockedUnpublishedReportsWhichFormsHaveUnpublishedChanges()
+    {
+        using var probe = new Probe();
+        probe.Drafts[probe.First]["formxml"] = Xml(8);
+
+        var output = Output(await probe.Apply(false, [probe.Second, probe.First]), "blocked_unpublished", isError: true);
+        var unpublished = output.GetProperty("unpublishedForms");
+        Assert.AreEqual(1, unpublished.GetArrayLength());
+        Assert.AreEqual(probe.First, unpublished[0].GetProperty("formId").GetGuid());
+        Assert.AreEqual("formxml_differs", unpublished[0].GetProperty("reason").GetString());
+    }
+
+    [TestMethod]
     public async Task BacksUpBothFormsAndChangesOnlyOrderInOneConditionalTransactionThenPublishes()
     {
         using var probe = new Probe();
