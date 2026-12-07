@@ -183,14 +183,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Confirm permanent Web API DELETE request",
                         System.Threading.CancellationToken.None,
                         _context.BypassElicitation).GetAwaiter().GetResult();
-                    if (confirm.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
-                        return Error(
-                            $"HTTP DELETE '{trimmedUrl}' requires interactive MCP Elicitation confirmation (decision: {confirm.Decision}). No request was sent.",
-                            InteractiveConfirmation.AntiWorkaroundHint,
-                            new { method = "DELETE", url = trimmedUrl, status = "confirmation_unavailable", elicitation = confirm.Diagnostic });
                     if (confirm.Decision != ConfirmationDecision.Accepted)
-                        return Success(
-                            $"HTTP DELETE '{trimmedUrl}' was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
+                        return InteractiveConfirmation.BuildBlockedResult(
+                            confirm,
+                            $"HTTP DELETE '{trimmedUrl}'",
                             new WebApiResult { Method = "DELETE", Url = trimmedUrl, StatusCode = 0, StatusText = "Not confirmed", IsSuccess = false });
                 }
 

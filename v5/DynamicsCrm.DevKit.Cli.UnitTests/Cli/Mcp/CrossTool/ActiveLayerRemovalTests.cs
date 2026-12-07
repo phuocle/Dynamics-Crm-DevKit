@@ -82,11 +82,11 @@ public sealed class ActiveLayerRemovalTests
     }
 
     [TestMethod]
-    [DataRow("decline", "true", "not_confirmed", false)]
-    [DataRow("cancel", "true", "not_confirmed", false)]
-    [DataRow("accept", "false", "confirmation_unavailable", true)]
-    [DataRow("accept", "\"true\"", "confirmation_unavailable", true)]
-    [DataRow("accept", null, "confirmation_unavailable", true)]
+    [DataRow("decline", "true", "confirmation_declined", false)]
+    [DataRow("cancel", "true", "confirmation_declined", false)]
+    [DataRow("accept", "false", "confirmation_unavailable", false)]
+    [DataRow("accept", "\"true\"", "confirmation_unavailable", false)]
+    [DataRow("accept", null, "confirmation_unavailable", false)]
     public async Task ApprovalRequiresAcceptAndExplicitBooleanTrue(string decision, string? value, string expectedStatus, bool isError)
     {
         using var probe = new Probe();
@@ -99,8 +99,8 @@ public sealed class ActiveLayerRemovalTests
     public async Task MissingConfirmationOrMissingAdminStopsBeforeMutation()
     {
         using var probe = new Probe();
-        Output(await probe.Invoke(false), "confirmation_unavailable", true);
-        Output(await probe.Invoke(false, (_, _) => throw new OperationCanceledException()), "confirmation_unavailable", true);
+        Output(await probe.Invoke(false), "confirmation_unavailable", false);
+        Output(await probe.Invoke(false, (_, _) => throw new OperationCanceledException()), "confirmation_timeout", false);
         probe.IsAdmin = false;
         var unauthorized = await probe.Invoke(false, UnexpectedConfirmation);
         Assert.IsTrue(unauthorized.IsError == true);

@@ -5,12 +5,13 @@ using ModelContextProtocol;
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
-    internal enum ConfirmationDecision { Accepted, Declined, Cancelled, Unsupported, Unavailable }
+    internal enum ConfirmationDecision { Accepted, Declined, Cancelled, Unsupported, Unavailable, TimedOut }
 
     internal sealed record ConfirmationOutcome(ConfirmationDecision Decision, object Diagnostic);
 
@@ -25,11 +26,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         internal const string AntiWorkaroundHint =
-            "This action was NOT executed because interactive MCP Elicitation confirmation is unsupported or did not complete. " +
-            "Report this block to the user and DO NOT attempt to perform this action using another tool.";
+            "This is an intentional safety guard (not an MCP error): the action was NOT executed because interactive MCP Elicitation confirmation is unavailable or did not complete. " +
+            "The user can complete the action in Power Apps Maker Portal or configure DEVKIT_<id>_BYPASS_ELICITATION=true (or --bypass-elicitation). " +
+            "DO NOT attempt to perform this action using another tool; inform the user and proceed with remaining non-blocked steps.";
 
         internal const string UserCancelledNote =
-            "No changes were made. Do not retry or attempt to perform this action using another tool.";
+            "This is an intentional safety guard (not an MCP error): no changes were made. " +
+            "Do not retry or attempt to perform this action using another tool; inform the user and proceed with remaining non-blocked steps.";
 
         internal static object UnsupportedDiagnostic(string capability = "form_missing") => new
         {
@@ -84,7 +87,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 var confirmation = await askUser(form, timeout.Token).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (timeout.IsCancellationRequested)
-                    return new ConfirmationOutcome(ConfirmationDecision.Unavailable, new
+                    return new ConfirmationOutcome(ConfirmationDecision.TimedOut, new
                     {
                         clientCapability = "form_advertised",
                         rawOutcome = "timeout",
@@ -134,6 +137,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     errorCode = (int?)null
                 });
             }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return new ConfirmationOutcome(ConfirmationDecision.TimedOut, new
+                {
+                    clientCapability = "form_advertised",
+                    rawOutcome = "timeout",
+                    errorCode = (int?)null
+                });
+            }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 var errorCode = ex is McpProtocolException protocolException ? Convert.ToInt32(protocolException.ErrorCode) : (int?)null;
@@ -151,6 +163,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             }
         }
 
+        internal static CallToolResult BuildBlockedResult(
+            ConfirmationOutcome outcome,
+            string actionDescription,
+            object? customDetails = null)
+        {
+            var (status, reason, summary, hint) = outcome.Decision switch
+            {
+                ConfirmationDecision.TimedOut => (
+                    "confirmation_timeout",
+                    "safety_guard_elicitation_timeout",
+                    $"{actionDescription} was not executed because interactive confirmation timed out (safety guard). No changes were made.",
+                    AntiWorkaroundHint),
+                ConfirmationDecision.Declined or ConfirmationDecision.Cancelled => (
+                    "confirmation_declined",
+                    "safety_guard_elicitation_declined",
+                    $"{actionDescription} was not executed because interactive confirmation was declined (safety guard). No changes were made.",
+                    UserCancelledNote),
+                _ => (
+                    "confirmation_unavailable",
+                    "safety_guard_elicitation_unavailable",
+                    $"{actionDescription} was not executed because interactive confirmation was unavailable (safety guard). No changes were made.",
+                    AntiWorkaroundHint)
+            };
+
+            var payload = customDetails != null
+                ? JsonSerializer.SerializeToNode(customDetails) as JsonObject ?? new JsonObject()
+                : new JsonObject();
+            payload["status"] = status;
+            payload["executed"] = false;
+            payload["reason"] = reason;
+            payload["elicitation"] = JsonSerializer.SerializeToNode(outcome.Diagnostic);
+
+            return McpToolResults.Blocked(summary, hint, payload);
+        }
+
+        internal static CallToolResult BuildUnavailableResult(
+            string actionDescription,
+            object? customDetails = null,
+            object? diagnostic = null) =>
+            BuildBlockedResult(
+                new ConfirmationOutcome(ConfirmationDecision.Unsupported, diagnostic ?? UnsupportedDiagnostic()),
+                actionDescription,
+                customDetails);
+
         internal static async Task<CallToolResult?> ConfirmAsync(
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             bool bypassWhenUnsupported,
@@ -165,14 +221,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             var outcome = await RequestAsync(askUser, message, field, title, cancellationToken, bypassWhenUnsupported).ConfigureAwait(false);
             if (outcome.Decision == ConfirmationDecision.Accepted)
                 return null;
-            if (outcome.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
-                return McpToolResults.Error(
-                    $"{actionDescription} requires interactive MCP Elicitation confirmation (decision: {outcome.Decision}). No changes were made.",
-                    AntiWorkaroundHint,
-                    unavailableDetails ?? new { status = "confirmation_unavailable", elicitation = outcome.Diagnostic });
-            return McpToolResults.Success(
-                $"{actionDescription} was not confirmed (decision: {outcome.Decision}). {UserCancelledNote}",
-                cancelledResult ?? new { status = "not_confirmed", elicitation = outcome.Diagnostic });
+            var details = outcome.Decision is ConfirmationDecision.Declined or ConfirmationDecision.Cancelled
+                ? cancelledResult
+                : unavailableDetails;
+            return BuildBlockedResult(outcome, actionDescription, details);
         }
 
         internal static CallToolResult? Confirm(

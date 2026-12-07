@@ -153,7 +153,7 @@ public sealed class BulkRecordDeleteTests
             }, cancellationToken: timeout.Token);
 
             var result = await client.CallToolAsync("manage_data", cancellationToken: timeout.Token);
-            var data = ErrorWithStatus(result, "elicitation_unsupported");
+            var data = BlockedWithStatus(result, "elicitation_unsupported");
             Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
             Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
             Assert.AreEqual("form_missing", data.GetProperty("elicitationDetail").GetProperty("clientCapability").GetString());
@@ -169,21 +169,19 @@ public sealed class BulkRecordDeleteTests
     }
 
     [TestMethod]
-    [DataRow("decline", "true", "declined")]
-    [DataRow("cancel", "true", "cancelled")]
-    [DataRow("accept", "false", "elicitation_unavailable")]
-    [DataRow("accept", "\"true\"", "elicitation_unavailable")]
-    [DataRow("accept", null, "elicitation_unavailable")]
+    [DataRow("decline", "true", "confirmation_declined")]
+    [DataRow("cancel", "true", "confirmation_declined")]
+    [DataRow("accept", "false", "confirmation_unavailable")]
+    [DataRow("accept", "\"true\"", "confirmation_unavailable")]
+    [DataRow("accept", null, "confirmation_unavailable")]
     public async Task DeclineCancelAndUnapprovedResponsesNeverWrite(string decision, string? approved, string expectedStatus)
     {
         using var probe = new Probe();
         var result = await probe.Invoke(sequence: "1", preview: "false", ask: (_, _) => Respond(decision, approved));
-        var data = expectedStatus == "elicitation_unavailable"
-            ? ErrorWithStatus(result, expectedStatus)
-            : Success(result, expectedStatus);
+        var data = BlockedWithStatus(result, expectedStatus);
         Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
         Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
-        Assert.AreEqual(decision, data.GetProperty("elicitationDetail").GetProperty("rawOutcome").GetString());
+        Assert.AreEqual(decision, data.GetProperty("elicitation").GetProperty("rawOutcome").GetString());
         Assert.IsNull(probe.Transaction);
     }
 
@@ -193,13 +191,13 @@ public sealed class BulkRecordDeleteTests
         using var probe = new Probe();
         var result = await probe.Invoke(sequence: "1", preview: "false",
             ask: (_, _) => throw new McpProtocolException("Elicitation method not found.", McpErrorCode.MethodNotFound));
-        var data = ErrorWithStatus(result, "elicitation_unsupported");
+        var data = BlockedWithStatus(result, "confirmation_unavailable");
 
         Assert.IsTrue(data.GetProperty("confirmationRequired").GetBoolean());
         Assert.AreEqual(0, data.GetProperty("deleted").GetInt32());
-        Assert.AreEqual("form_advertised", data.GetProperty("elicitationDetail").GetProperty("clientCapability").GetString());
-        Assert.AreEqual("exception", data.GetProperty("elicitationDetail").GetProperty("rawOutcome").GetString());
-        Assert.AreEqual(-32601, data.GetProperty("elicitationDetail").GetProperty("errorCode").GetInt32());
+        Assert.AreEqual("form_advertised", data.GetProperty("elicitation").GetProperty("clientCapability").GetString());
+        Assert.AreEqual("exception", data.GetProperty("elicitation").GetProperty("rawOutcome").GetString());
+        Assert.AreEqual(-32601, data.GetProperty("elicitation").GetProperty("errorCode").GetInt32());
         Assert.IsNull(probe.Transaction);
     }
 
@@ -207,13 +205,13 @@ public sealed class BulkRecordDeleteTests
     public async Task MissingOrBrokenConfirmationNeverWrites()
     {
         using var probe = new Probe();
-        var unsupported = ErrorWithStatus(await probe.Invoke(sequence: "1", preview: "false"), "elicitation_unsupported");
+        var unsupported = BlockedWithStatus(await probe.Invoke(sequence: "1", preview: "false"), "elicitation_unsupported");
         Assert.IsTrue(unsupported.GetProperty("confirmationRequired").GetBoolean());
         Assert.AreEqual(0, unsupported.GetProperty("deleted").GetInt32());
-        var unavailable = ErrorWithStatus(await probe.Invoke(sequence: "1", preview: "false",
-            ask: (_, _) => throw new OperationCanceledException()), "elicitation_unavailable");
-        Assert.IsTrue(unavailable.GetProperty("confirmationRequired").GetBoolean());
-        Assert.AreEqual(0, unavailable.GetProperty("deleted").GetInt32());
+        var timedOut = BlockedWithStatus(await probe.Invoke(sequence: "1", preview: "false",
+            ask: (_, _) => throw new OperationCanceledException()), "confirmation_timeout");
+        Assert.IsTrue(timedOut.GetProperty("confirmationRequired").GetBoolean());
+        Assert.AreEqual(0, timedOut.GetProperty("deleted").GetInt32());
         Assert.IsNull(probe.Transaction);
     }
 
@@ -358,6 +356,16 @@ public sealed class BulkRecordDeleteTests
         Assert.IsFalse(result.IsError == true, Text(result));
         Assert.AreEqual(status, result.StructuredContent!.Value.GetProperty("status").GetString());
         return result.StructuredContent.Value;
+    }
+
+    private static JsonElement BlockedWithStatus(CallToolResult result, string status)
+    {
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.StartsWith(Text(result), "[Blocked] ");
+        var payload = result.StructuredContent!.Value;
+        Assert.AreEqual(status, payload.GetProperty("status").GetString());
+        Assert.IsFalse(payload.GetProperty("executed").GetBoolean());
+        return payload;
     }
 
     private static JsonElement ErrorWithStatus(CallToolResult result, string status)

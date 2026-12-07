@@ -93,15 +93,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 $"Import solution {zipInfo.UniqueName}",
                 cancellationToken,
                 connection.Context.BypassElicitation).ConfigureAwait(false);
-            if (confirm.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
-                return McpToolResults.Error(
-                    $"Solution import requires interactive MCP Elicitation confirmation (decision: {confirm.Decision}). No changes were applied.",
-                    InteractiveConfirmation.AntiWorkaroundHint,
-                    new { action = "import", status = "confirmation_unavailable", elicitation = confirm.Diagnostic });
             if (confirm.Decision != ConfirmationDecision.Accepted)
-                return McpToolResults.Success(
-                    $"Solution import was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
-                    new { action = "import", status = "not_confirmed", elicitation = confirm.Diagnostic });
+                return InteractiveConfirmation.BuildBlockedResult(confirm, $"Importing solution '{zipInfo.UniqueName}'", new { action = "import" });
 
             var reporter = McpProgressContext.Current;
             var importJobId = Guid.NewGuid();

@@ -150,8 +150,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         bypassCustomLogic = bypass ? (bool?)true : null,
                         batches = batchResults, elicitationDetail
                     };
-                    if (status is "elicitation_unsupported" or "elicitation_unavailable")
-                        return McpToolResults.Error(summary, InteractiveConfirmation.AntiWorkaroundHint, details);
+                    if (status is "elicitation_unsupported" or "elicitation_unavailable" or "confirmation_unavailable" or "confirmation_timeout" or "confirmation_declined" or "cancelled" or "declined")
+                        return McpToolResults.Blocked(summary, InteractiveConfirmation.AntiWorkaroundHint, details);
                     if (status == "partial")
                         return McpToolResults.Partial(summary, details);
                     if (status == "failed")
@@ -169,7 +169,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. No records were deleted.",
                         elicitationDetail: InteractiveConfirmation.UnsupportedDiagnostic());
                 if (string.IsNullOrWhiteSpace(environmentHost))
-                    return McpToolResults.Error("Bulk delete requires an identifiable environment and interactive MCP form confirmation.", InteractiveConfirmation.AntiWorkaroundHint);
+                    return InteractiveConfirmation.BuildUnavailableResult($"Bulk deleting records in '{logicalName}'");
 
                 var filter = sequence is int batch ? $" Import sequence: {batch}." : "";
                 var bypassNote = bypass
@@ -181,20 +181,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
                     "Confirm deletion of the listed records", cancellationToken, connection.Context.BypassElicitation).ConfigureAwait(false);
-                if (confirmation.Decision == ConfirmationDecision.Unsupported)
-                    return Report("elicitation_unsupported", 0,
-                        "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. No records were deleted.",
-                        elicitationDetail: confirmation.Diagnostic);
-                if (confirmation.Decision == ConfirmationDecision.Unavailable)
-                    return Report("elicitation_unavailable", 0,
-                        "MCP Elicitation confirmation could not be completed. No records were deleted.",
-                        elicitationDetail: confirmation.Diagnostic);
-                if (confirmation.Decision == ConfirmationDecision.Cancelled)
-                    return Report("cancelled", 0, $"The user cancelled the bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}",
-                        elicitationDetail: confirmation.Diagnostic);
-                if (confirmation.Decision == ConfirmationDecision.Declined)
-                    return Report("declined", 0, $"The user declined the bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}",
-                        elicitationDetail: confirmation.Diagnostic);
+                if (confirmation.Decision != ConfirmationDecision.Accepted)
+                    return InteractiveConfirmation.BuildBlockedResult(
+                        confirmation,
+                        $"Bulk deleting {rows.Length} record(s) from '{logicalName}'",
+                        new
+                        {
+                            environment,
+                            environmentHost,
+                            entityName = logicalName,
+                            importSequenceNumber = sequence,
+                            matched = rows.Length,
+                            deleted = 0,
+                            confirmationRequired = true
+                        });
 
                 confirmationGranted = true;
                 cancellationToken.ThrowIfCancellationRequested();

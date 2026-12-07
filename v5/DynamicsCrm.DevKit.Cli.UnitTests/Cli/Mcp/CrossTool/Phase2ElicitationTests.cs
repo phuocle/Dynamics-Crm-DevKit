@@ -143,10 +143,12 @@ public sealed class Phase2ElicitationTests
 
         var conn = MakeBundle(fake);
 
-        // Wrong table name typed -> Unavailable (IsError=true), NOT submitted
+        // Wrong table name typed -> Blocked (IsError=false, executed=false), NOT submitted
         var wrongName = await BulkDeleteJob.SubmitAsync(conn, "account", null, null, false, false,
             Accept("confirmDeleteJob", "confirmTableName", "contact"), CancellationToken.None);
-        Assert.IsTrue(wrongName.IsError == true, Text(wrongName));
+        Assert.IsFalse(wrongName.IsError == true, Text(wrongName));
+        StringAssert.StartsWith(Text(wrongName), "[Blocked] ");
+        Assert.IsFalse(wrongName.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         Assert.IsFalse(submitted);
 
         // Exact table name typed -> Accepted and submitted; message includes sample & ALL RECORDS warning
@@ -193,8 +195,10 @@ public sealed class Phase2ElicitationTests
         var tool = new ManageDeletedRecordsTool(fake.Client, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false), A.Fake<IWebApiExecutor>());
 
         var unsupported = tool.manage_deleted_records(action: "turn", turn: "off");
-        Assert.IsTrue(unsupported.IsError == true, Text(unsupported));
+        Assert.IsFalse(unsupported.IsError == true, Text(unsupported));
+        StringAssert.StartsWith(Text(unsupported), "[Blocked] ");
         StringAssert.Contains(Text(unsupported), "DO NOT attempt to perform this action using another tool");
+        Assert.IsFalse(unsupported.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         Assert.IsFalse(setStateCalled);
 
         tool.AskUser = Decline();
@@ -247,10 +251,12 @@ public sealed class Phase2ElicitationTests
         StringAssert.Contains(Text(nonAdmin), "System Administrator");
         Assert.IsFalse(cloned);
 
-        // Admin without Elicitation -> Error
+        // Admin without Elicitation -> Blocked (IsError=false, executed=false)
         isAdmin = true;
         var unsupported = await SolutionManagement.RunAsync(conn, "clone_patch", "MyCustomSol", McpPayload.From(null), () => Task.FromResult<string?>(null), null, CancellationToken.None);
-        Assert.IsTrue(unsupported.IsError == true, Text(unsupported));
+        Assert.IsFalse(unsupported.IsError == true, Text(unsupported));
+        StringAssert.StartsWith(Text(unsupported), "[Blocked] ");
+        Assert.IsFalse(unsupported.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         Assert.IsFalse(cloned);
 
         // Admin with Elicitation accepted -> Succeeds
@@ -270,7 +276,9 @@ public sealed class Phase2ElicitationTests
         var payload = McpPayload.From(new JsonObject { ["kind"] = "powerbi" });
 
         var unsupported = await ManageDashboardTool.RunAsync(conn, "delete", null, id, null, null, payload, () => Task.FromResult(""), CancellationToken.None, null);
-        Assert.IsTrue(unsupported.IsError == true, Text(unsupported));
+        Assert.IsFalse(unsupported.IsError == true, Text(unsupported));
+        StringAssert.StartsWith(Text(unsupported), "[Blocked] ");
+        Assert.IsFalse(unsupported.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         Assert.IsFalse(deleted);
 
         var declined = await ManageDashboardTool.RunAsync(conn, "delete", null, id, null, null, payload, () => Task.FromResult(""), CancellationToken.None, Decline());
@@ -300,7 +308,9 @@ public sealed class Phase2ElicitationTests
 
         var conn = MakeBundle(fake);
         var unsupported = ManageEntityKeyTool.Run(conn, "delete", "account", "dev_code_key", null, McpPayload.From(null), CancellationToken.None, null);
-        Assert.IsTrue(unsupported.IsError == true, Text(unsupported));
+        Assert.IsFalse(unsupported.IsError == true, Text(unsupported));
+        StringAssert.StartsWith(Text(unsupported), "[Blocked] ");
+        Assert.IsFalse(unsupported.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         Assert.IsFalse(deleted);
 
         var ok = ManageEntityKeyTool.Run(conn, "delete", "account", "dev_code_key", null, McpPayload.From(null), CancellationToken.None, Accept("confirmDeleteAlternateKey"));
@@ -376,10 +386,12 @@ public sealed class Phase2ElicitationTests
             """;
 
         var conn = MakeBundle(fake);
-        // Without confirmTableName, outer-join-only filter must be treated as full-table delete and rejected
+        // Without confirmTableName, outer-join-only filter must be treated as full-table delete and blocked
         var rejected = await BulkDeleteJob.SubmitAsync(conn, "account", outerJoinFetch, null, false, false,
             Accept("confirmDeleteJob"), CancellationToken.None);
-        Assert.IsTrue(rejected.IsError == true, Text(rejected));
+        Assert.IsFalse(rejected.IsError == true, Text(rejected));
+        StringAssert.StartsWith(Text(rejected), "[Blocked] ");
+        Assert.IsFalse(rejected.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         Assert.IsFalse(submitted);
 
         // With exact confirmTableName, succeeds

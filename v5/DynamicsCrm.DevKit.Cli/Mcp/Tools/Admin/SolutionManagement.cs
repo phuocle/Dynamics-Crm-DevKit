@@ -631,9 +631,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
 
             if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
-                return McpToolResults.Error(
-                    "Deleting a solution requires an identifiable environment and interactive MCP form confirmation.",
-                    InteractiveConfirmation.AntiWorkaroundHint,
+                return InteractiveConfirmation.BuildUnavailableResult(
+                    $"Deleting solution '{uniqueName}'",
                     Details("confirmation_unavailable"));
 
             if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } roleError)
@@ -644,11 +643,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmDeleteSolution", "Confirm deletion of the unmanaged solution container", cancellationToken,
                 connection.Context.BypassElicitation).ConfigureAwait(false);
 
-            if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
-                return McpToolResults.Error("Interactive confirmation did not complete. No delete request was sent.",
-                    InteractiveConfirmation.AntiWorkaroundHint, Details("confirmation_unavailable"));
             if (confirmation.Decision != ConfirmationDecision.Accepted)
-                return McpToolResults.Success($"Solution deletion was not confirmed. {InteractiveConfirmation.UserCancelledNote}", Details("not_confirmed"));
+                return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Deleting solution '{uniqueName}'", Details("confirmation_unavailable"));
 
             cancellationToken.ThrowIfCancellationRequested();
             DataverseMutationExecutor.Delete(connection.Context, connection.OrgService, "solution", solution.Id);

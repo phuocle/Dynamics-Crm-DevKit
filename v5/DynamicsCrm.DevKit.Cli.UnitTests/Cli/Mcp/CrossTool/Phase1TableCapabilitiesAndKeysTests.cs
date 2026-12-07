@@ -68,7 +68,8 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
             (_, _) => Task.FromResult(new ElicitResult { Action = "decline" }),
             CancellationToken.None);
         Assert.IsFalse(declined.IsError == true);
-        Assert.AreEqual("not_confirmed", declined.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual("confirmation_declined", declined.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(declined.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         Assert.AreEqual(0, executed.Count);
 
         // Accepted elicitation updates entity and publishes (including feedback, BPF, sending email)

@@ -174,15 +174,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "Disable organization Dataverse Search",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
-                if (outcome.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
-                    return McpToolResults.Error(
-                        $"Disabling Dataverse Search requires interactive MCP Elicitation confirmation (decision: {outcome.Decision}). No changes were applied.",
-                        InteractiveConfirmation.AntiWorkaroundHint,
-                        new { action = "set_org", status = "confirmation_unavailable", elicitation = outcome.Diagnostic });
                 if (outcome.Decision != ConfirmationDecision.Accepted)
-                    return McpToolResults.Success(
-                        $"Disabling Dataverse Search was not confirmed (decision: {outcome.Decision}). {InteractiveConfirmation.UserCancelledNote}",
-                        new { action = "set_org", status = "not_confirmed", elicitation = outcome.Diagnostic });
+                    return InteractiveConfirmation.BuildBlockedResult(outcome, "Disabling Dataverse Search", new { action = "set_org" });
             }
 
             var update = new Entity("organization", org.Id)

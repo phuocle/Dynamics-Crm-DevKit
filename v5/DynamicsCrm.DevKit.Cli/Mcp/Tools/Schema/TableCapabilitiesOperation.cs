@@ -117,9 +117,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 }
 
                 if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
-                    return McpToolResults.Error(
-                        "Enabling irreversible table capabilities requires an identifiable environment and interactive MCP form confirmation.",
-                        InteractiveConfirmation.AntiWorkaroundHint,
+                    return InteractiveConfirmation.BuildUnavailableResult(
+                        $"Enabling irreversible table capabilities on '{metadata.LogicalName ?? logicalName}'",
                         Details("confirmation_unavailable"));
 
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } roleError)
@@ -133,15 +132,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     cancellationToken,
                     connection.Context.BypassElicitation).ConfigureAwait(false);
 
-                if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
-                    return McpToolResults.Error(
-                        "Interactive confirmation did not complete. No metadata update was sent.",
-                        InteractiveConfirmation.AntiWorkaroundHint,
-                        Details("confirmation_unavailable"));
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
-                    return McpToolResults.Success(
-                        $"Enabling table capabilities was not confirmed. {InteractiveConfirmation.UserCancelledNote}",
-                        Details("not_confirmed"));
+                    return InteractiveConfirmation.BuildBlockedResult(
+                        confirmation,
+                        $"Enabling irreversible table capabilities on '{metadata.LogicalName ?? logicalName}'",
+                        Details("confirmation_unavailable"));
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var updateEntity = new EntityMetadata

@@ -573,14 +573,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 $"Confirm permanent deletion of {entityName} record",
                 System.Threading.CancellationToken.None,
                 _context.BypassElicitation).GetAwaiter().GetResult();
-            if (confirm.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
-                return Error(
-                    $"Deleting '{entityName}' record {displayLabel} requires interactive MCP Elicitation confirmation (decision: {confirm.Decision}). No delete request was sent.",
-                    InteractiveConfirmation.AntiWorkaroundHint,
-                    new { action = "delete", entity = entityName, id = id.ToString(), status = "confirmation_unavailable", elicitation = confirm.Diagnostic });
             if (confirm.Decision != ConfirmationDecision.Accepted)
-                return Success(
-                    $"Deletion of '{entityName}' record {displayLabel} was not confirmed (decision: {confirm.Decision}). {InteractiveConfirmation.UserCancelledNote}",
+                return InteractiveConfirmation.BuildBlockedResult(
+                    confirm,
+                    $"Deleting '{entityName}' record {displayLabel}",
                     new CrudResult
                     {
                         Action = "delete",

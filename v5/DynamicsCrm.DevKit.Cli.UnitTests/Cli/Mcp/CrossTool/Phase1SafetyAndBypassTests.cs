@@ -185,18 +185,36 @@ public sealed class Phase1SafetyAndBypassTests
 
         var id = Guid.NewGuid().ToString("D");
 
-        // 1. No Elicitation + Bypass=false -> Error with AntiWorkaroundHint, no delete
+        // 1. No Elicitation + Bypass=false -> Blocked (IsError=false, executed=false) with AntiWorkaroundHint, no delete
         var strictTool = new ManageRecordTool(fake.Client, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false, bypassElicitation: false));
         var unsupported = strictTool.manage_record(action: "delete", entity_name: "account", record_id: id);
-        Assert.IsTrue(unsupported.IsError == true, Text(unsupported));
+        Assert.IsFalse(unsupported.IsError == true, Text(unsupported));
+        StringAssert.StartsWith(Text(unsupported), "[Blocked] ");
         StringAssert.Contains(Text(unsupported), "DO NOT attempt to perform this action using another tool");
+        Assert.AreEqual("confirmation_unavailable", unsupported.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(unsupported.StructuredContent!.Value.GetProperty("executed").GetBoolean());
+        Assert.AreEqual("safety_guard_elicitation_unavailable", unsupported.StructuredContent!.Value.GetProperty("reason").GetString());
         Assert.AreEqual(0, deletedCount);
 
-        // 2. Elicitation declined -> Success (IsError=false), no delete
+        // 2. Elicitation declined -> Blocked (IsError=false, executed=false), no delete
         strictTool.AskUser = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" });
         var declined = strictTool.manage_record(action: "delete", entity_name: "account", record_id: id);
         Assert.IsFalse(declined.IsError == true, Text(declined));
-        Assert.AreEqual("not_confirmed", declined.StructuredContent!.Value.GetProperty("status").GetString());
+        StringAssert.StartsWith(Text(declined), "[Blocked] ");
+        Assert.AreEqual("confirmation_declined", declined.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(declined.StructuredContent!.Value.GetProperty("executed").GetBoolean());
+        Assert.AreEqual("safety_guard_elicitation_declined", declined.StructuredContent!.Value.GetProperty("reason").GetString());
+        Assert.AreEqual(0, deletedCount);
+
+        // 2b. Elicitation timed out (TaskCanceledException) -> Blocked (IsError=false, confirmation_timeout), no delete
+        strictTool.AskUser = (_, _) => Task.FromException<ElicitResult>(new TaskCanceledException("Timed out"));
+        var timedOut = strictTool.manage_record(action: "delete", entity_name: "account", record_id: id);
+        Assert.IsFalse(timedOut.IsError == true, Text(timedOut));
+        StringAssert.StartsWith(Text(timedOut), "[Blocked] ");
+        Assert.AreEqual("confirmation_timeout", timedOut.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(timedOut.StructuredContent!.Value.GetProperty("executed").GetBoolean());
+        Assert.AreEqual("safety_guard_elicitation_timeout", timedOut.StructuredContent!.Value.GetProperty("reason").GetString());
+        Assert.AreEqual("timeout", timedOut.StructuredContent!.Value.GetProperty("elicitation").GetProperty("rawOutcome").GetString());
         Assert.AreEqual(0, deletedCount);
 
         // 3. No Elicitation + Bypass=true -> Deleted
@@ -224,19 +242,23 @@ public sealed class Phase1SafetyAndBypassTests
 
         const string url = "accounts(00000000-0000-0000-0000-000000000001)";
 
-        // 1. No Elicitation + Bypass=false -> Error with AntiWorkaroundHint
+        // 1. No Elicitation + Bypass=false -> Blocked (IsError=false) with AntiWorkaroundHint
         var strictTool = new ExecuteWebApiTool(webApi, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false, bypassElicitation: false), connInfo)
         {
             OrgService = fake.Client
         };
         var unsupported = strictTool.execute_webapi("DELETE", url);
-        Assert.IsTrue(unsupported.IsError == true, Text(unsupported));
+        Assert.IsFalse(unsupported.IsError == true, Text(unsupported));
+        StringAssert.StartsWith(Text(unsupported), "[Blocked] ");
         StringAssert.Contains(Text(unsupported), "DO NOT attempt to perform this action using another tool");
+        Assert.IsFalse(unsupported.StructuredContent!.Value.GetProperty("executed").GetBoolean());
 
-        // 2. Elicitation declined -> Success (IsError=false)
+        // 2. Elicitation declined -> Blocked (IsError=false)
         strictTool.AskUser = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" });
         var declined = strictTool.execute_webapi("DELETE", url);
         Assert.IsFalse(declined.IsError == true, Text(declined));
+        StringAssert.StartsWith(Text(declined), "[Blocked] ");
+        Assert.AreEqual("confirmation_declined", declined.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.AreEqual("Not confirmed", declined.StructuredContent!.Value.GetProperty("statusText").GetString());
 
         // 3. No Elicitation + Bypass=true -> Succeeds

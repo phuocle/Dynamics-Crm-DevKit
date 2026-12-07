@@ -429,15 +429,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (outcome.Decision == ConfirmationDecision.Accepted)
                 return null;
 
-            if (outcome.Decision is ConfirmationDecision.Unsupported or ConfirmationDecision.Unavailable)
-                return McpToolResults.Error(
-                    $"Disabling audit requires interactive MCP Elicitation confirmation (decision: {outcome.Decision}). No changes were applied.",
-                    InteractiveConfirmation.AntiWorkaroundHint,
-                    new { status = "confirmation_unavailable", elicitation = outcome.Diagnostic });
-
-            return McpToolResults.Success(
-                $"Disabling audit was not confirmed (decision: {outcome.Decision}). {InteractiveConfirmation.UserCancelledNote}",
-                new { status = "not_confirmed", elicitation = outcome.Diagnostic });
+            return InteractiveConfirmation.BuildBlockedResult(outcome, "Disabling audit");
         }
     }
 }

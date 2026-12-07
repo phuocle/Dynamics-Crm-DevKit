@@ -117,19 +117,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     requiredTextField: isFullTable ? "confirmTableName" : null,
                     requiredTextTitle: isFullTable ? $"Type '{logicalName}' to confirm full-table deletion" : null,
                     expectedTextValue: isFullTable ? logicalName : null).ConfigureAwait(false);
-                if (confirmation.Decision == ConfirmationDecision.Unsupported)
-                    return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
-                        "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",
-                        confirmation.Diagnostic);
-                if (confirmation.Decision == ConfirmationDecision.Unavailable)
-                    return ConfirmationResult("elicitation_unavailable", logicalName, estimate, exceeded5000,
-                        "MCP Elicitation confirmation could not be completed. No job was submitted.", confirmation.Diagnostic);
-                if (confirmation.Decision == ConfirmationDecision.Cancelled)
-                    return ConfirmationResult("cancelled", logicalName, estimate, exceeded5000,
-                        $"The user cancelled the asynchronous bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}", confirmation.Diagnostic);
-                if (confirmation.Decision == ConfirmationDecision.Declined)
-                    return ConfirmationResult("declined", logicalName, estimate, exceeded5000,
-                        $"The user declined the asynchronous bulk delete confirmation. {InteractiveConfirmation.UserCancelledNote}", confirmation.Diagnostic);
+                if (confirmation.Decision != ConfirmationDecision.Accepted)
+                    return InteractiveConfirmation.BuildBlockedResult(
+                        confirmation,
+                        $"Submitting asynchronous bulk delete job on '{logicalName}'",
+                        new
+                        {
+                            entityName = logicalName,
+                            estimatedCount = estimate,
+                            countExceeded5000 = exceeded5000,
+                            confirmationRequired = true,
+                            jobId = (Guid?)null
+                        });
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var response = (BulkDeleteResponse)DataverseMutationExecutor.Execute(connection.Context, orgService, new BulkDeleteRequest
@@ -262,12 +261,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
         {
             var details = new
             {
-                status, entityName, estimatedCount = estimate, countExceeded5000 = exceeded5000,
-                confirmationRequired = true, jobId = (Guid?)null, elicitationDetail
+                status,
+                executed = false,
+                reason = "safety_guard_elicitation_unavailable",
+                entityName,
+                estimatedCount = estimate,
+                countExceeded5000 = exceeded5000,
+                confirmationRequired = true,
+                jobId = (Guid?)null,
+                elicitation = elicitationDetail,
+                elicitationDetail
             };
-            if (status is "elicitation_unsupported" or "elicitation_unavailable" or "confirmation_unavailable")
-                return McpToolResults.Error(message, InteractiveConfirmation.AntiWorkaroundHint, details);
-            return McpToolResults.Success(message, details);
+            return McpToolResults.Blocked(message, InteractiveConfirmation.AntiWorkaroundHint, details);
         }
 
         private static string ResolveJobName(string entityName, string? jobName)

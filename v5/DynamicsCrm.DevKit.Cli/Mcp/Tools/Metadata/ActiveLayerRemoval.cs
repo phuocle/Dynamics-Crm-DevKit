@@ -51,8 +51,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                 if (preview)
                     return McpToolResults.DryRun($"Would {removal}", Details("not_executed"));
                 if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
-                    return McpToolResults.Error("Removing an Active layer requires an identifiable environment and interactive MCP form confirmation.",
-                        ConfirmationHint, Details("confirmation_unavailable"));
+                    return InteractiveConfirmation.BuildUnavailableResult($"Removing Active layer from {component}", Details("confirmation_unavailable"));
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } roleError)
                     return roleError;
 
@@ -60,11 +59,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                     $"Permanently {removal}\nUnmanaged customizations will be discarded. Dataverse may merge layers for some component types.",
                     "confirmRemoveActiveLayer", "Confirm removal of the displayed unmanaged Active layer", cancellationToken,
                     connection.Context.BypassElicitation).ConfigureAwait(false);
-                if (confirmation.Decision is ConfirmationDecision.Unavailable or ConfirmationDecision.Unsupported)
-                    return McpToolResults.Error("Interactive confirmation did not complete. No removal request was sent.",
-                        ConfirmationHint, Details("confirmation_unavailable"));
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
-                    return McpToolResults.Success($"Active layer removal was not confirmed. {InteractiveConfirmation.UserCancelledNote}", Details("not_confirmed"));
+                    return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Removing Active layer from {component}", Details("confirmation_unavailable"));
 
                 var currentRows = SolutionLayerInspector.ReadLayers(orgService, layerComponentName, objectId, cancellationToken, includeDetails: true);
                 if (!rows.Select(GetSnapshot).SequenceEqual(currentRows.Select(GetSnapshot)))

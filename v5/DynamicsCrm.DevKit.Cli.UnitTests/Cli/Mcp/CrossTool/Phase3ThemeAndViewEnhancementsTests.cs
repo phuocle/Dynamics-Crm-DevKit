@@ -134,10 +134,12 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Assert.IsFalse(pubRes.IsError == true);
             Assert.IsTrue(published);
 
-            // Delete without elicitation -> blocked (confirmation_unavailable)
+            // Delete without elicitation -> blocked (IsError=false, confirmation_unavailable)
             var delNoElicit = await ManageThemeTool.RunAsync(bundle, "delete", customThemeId.ToString("D"), null, null,
                 McpPayload.From(null), askUser: null, CancellationToken.None);
-            Assert.IsTrue(delNoElicit.IsError == true);
+            Assert.IsFalse(delNoElicit.IsError == true);
+            Assert.AreEqual("confirmation_unavailable", delNoElicit.StructuredContent!.Value.GetProperty("status").GetString());
+            Assert.IsFalse(delNoElicit.StructuredContent!.Value.GetProperty("executed").GetBoolean());
             Assert.AreEqual(0, deleted.Count);
 
             // Delete with accepted elicitation -> succeeds
@@ -221,10 +223,12 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Assert.IsFalse(copyRes.IsError == true);
             Assert.AreEqual("My VIP Accounts Copy", created[1]["name"]);
 
-            // 3. Delete Personal View without elicitation -> blocked!
+            // 3. Delete Personal View without elicitation -> blocked (IsError=false, confirmation_unavailable)!
             var delBlocked = await ViewPersonalAndCopyOperations.DeletePersonalViewAsync(
                 bundle, userQueryId, McpPayload.From(null), askUser: null, CancellationToken.None);
-            Assert.IsTrue(delBlocked.IsError == true);
+            Assert.IsFalse(delBlocked.IsError == true);
+            Assert.AreEqual("confirmation_unavailable", delBlocked.StructuredContent!.Value.GetProperty("status").GetString());
+            Assert.IsFalse(delBlocked.StructuredContent!.Value.GetProperty("executed").GetBoolean());
             Assert.AreEqual(0, deleted.Count);
 
             // 4. Delete Personal View with accepted elicitation -> succeeds!

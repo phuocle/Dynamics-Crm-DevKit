@@ -33,6 +33,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal const string DryRunPrefix = "[DryRun]";
         internal const string PartialPrefix = "[Partial]";
         internal const string FailedPrefix = "[Failed]";
+        internal const string BlockedPrefix = "[Blocked]";
         internal const string HintLabel = "Hint";
 
         private static readonly JsonSerializerOptions AntigravityDetailJsonOptions = new()
@@ -162,6 +163,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// text-only clients lose no information. The structured payload is the
         /// tool's own result DTO (not <see cref="McpErrorResult"/>).
         /// </summary>
+        internal static CallToolResult Blocked(string summary, string? hint = null, object? details = null)
+        {
+            var summaryLine = $"{BlockedPrefix} {StripPrefix(summary, BlockedPrefix)}";
+            var sb = new StringBuilder(summaryLine);
+            if (!string.IsNullOrWhiteSpace(hint))
+                sb.Append($"\n[{HintLabel}] {hint}");
+
+            var payload = JsonSerializer.SerializeToNode(details) as JsonObject ?? new JsonObject();
+            if (!payload.ContainsKey("executed"))
+                payload["executed"] = false;
+            if (!payload.ContainsKey("summary"))
+                payload["summary"] = summaryLine;
+
+            sb.Append($"\n[Detail] {SerializeTextDetail(payload)}");
+            return new CallToolResult
+            {
+                Content = [new TextContentBlock { Text = sb.ToString() }],
+                StructuredContent = JsonSerializer.SerializeToElement(payload),
+                IsError = false
+            };
+        }
+
         internal static CallToolResult Partial(string summary, object structured)
         {
             var text = $"{PartialPrefix} {StripPrefix(summary, PartialPrefix)}\n[Detail] {SerializeTextDetail(structured)}";

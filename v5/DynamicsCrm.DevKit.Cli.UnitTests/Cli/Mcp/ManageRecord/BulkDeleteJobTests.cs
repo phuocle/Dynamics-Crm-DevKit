@@ -60,36 +60,36 @@ public sealed class BulkDeleteJobTests
     public async Task Submit_RequiresElicitationAndDistinguishesUnsupportedDeclinedAndAccepted()
     {
         using var unsupportedProbe = new Probe();
-        var unsupported = ErrorWithStatus(await unsupportedProbe.Submit(), "elicitation_unsupported");
+        var unsupported = BlockedWithStatus(await unsupportedProbe.Submit(), "elicitation_unsupported");
         Assert.IsTrue(unsupported.GetProperty("confirmationRequired").GetBoolean());
-        Assert.AreEqual("form_missing", unsupported.GetProperty("elicitationDetail").GetProperty("clientCapability").GetString());
+        Assert.AreEqual("form_missing", unsupported.GetProperty("elicitation").GetProperty("clientCapability").GetString());
         Assert.IsNull(unsupportedProbe.BulkRequest);
 
         using var declinedProbe = new Probe();
-        var declined = Success(await declinedProbe.Submit(ask: (_, _) => Respond("decline", null)), "declined");
+        var declined = BlockedWithStatus(await declinedProbe.Submit(ask: (_, _) => Respond("decline", null)), "confirmation_declined");
         Assert.IsTrue(declined.GetProperty("confirmationRequired").GetBoolean());
         Assert.IsNull(declinedProbe.BulkRequest);
 
         using var cancelledProbe = new Probe();
-        var cancelled = Success(await cancelledProbe.Submit(ask: (_, _) => Respond("cancel", null)), "cancelled");
+        var cancelled = BlockedWithStatus(await cancelledProbe.Submit(ask: (_, _) => Respond("cancel", null)), "confirmation_declined");
         Assert.IsTrue(cancelled.GetProperty("confirmationRequired").GetBoolean());
-        Assert.AreEqual("cancel", cancelled.GetProperty("elicitationDetail").GetProperty("rawOutcome").GetString());
+        Assert.AreEqual("cancel", cancelled.GetProperty("elicitation").GetProperty("rawOutcome").GetString());
         Assert.IsNull(cancelledProbe.BulkRequest);
 
         using var missingMethodProbe = new Probe();
-        var missingMethod = ErrorWithStatus(await missingMethodProbe.Submit(ask: (_, _) =>
-            throw new McpProtocolException("Elicitation method not found.", McpErrorCode.MethodNotFound)), "elicitation_unsupported");
-        Assert.AreEqual(-32601, missingMethod.GetProperty("elicitationDetail").GetProperty("errorCode").GetInt32());
+        var missingMethod = BlockedWithStatus(await missingMethodProbe.Submit(ask: (_, _) =>
+            throw new McpProtocolException("Elicitation method not found.", McpErrorCode.MethodNotFound)), "confirmation_unavailable");
+        Assert.AreEqual(-32601, missingMethod.GetProperty("elicitation").GetProperty("errorCode").GetInt32());
         Assert.IsNull(missingMethodProbe.BulkRequest);
 
         using var notSupportedProbe = new Probe();
-        var notSupported = ErrorWithStatus(await notSupportedProbe.Submit(ask: (_, _) => throw new NotSupportedException("Forms are unsupported.")), "elicitation_unsupported");
-        Assert.AreEqual(nameof(NotSupportedException), notSupported.GetProperty("elicitationDetail").GetProperty("errorType").GetString());
+        var notSupported = BlockedWithStatus(await notSupportedProbe.Submit(ask: (_, _) => throw new NotSupportedException("Forms are unsupported.")), "confirmation_unavailable");
+        Assert.AreEqual(nameof(NotSupportedException), notSupported.GetProperty("elicitation").GetProperty("errorType").GetString());
         Assert.IsNull(notSupportedProbe.BulkRequest);
 
         using var mcpExceptionProbe = new Probe();
-        var mcpException = ErrorWithStatus(await mcpExceptionProbe.Submit(ask: (_, _) => throw new McpException("Elicitation is unavailable.")), "elicitation_unsupported");
-        Assert.AreEqual(nameof(McpException), mcpException.GetProperty("elicitationDetail").GetProperty("errorType").GetString());
+        var mcpException = BlockedWithStatus(await mcpExceptionProbe.Submit(ask: (_, _) => throw new McpException("Elicitation is unavailable.")), "confirmation_unavailable");
+        Assert.AreEqual(nameof(McpException), mcpException.GetProperty("elicitation").GetProperty("errorType").GetString());
         Assert.IsNull(mcpExceptionProbe.BulkRequest);
 
         using var acceptedProbe = new Probe();
@@ -162,6 +162,16 @@ public sealed class BulkDeleteJobTests
         Assert.IsFalse(result.IsError == true, Text(result));
         Assert.AreEqual(status, result.StructuredContent!.Value.GetProperty("status").GetString());
         return result.StructuredContent.Value;
+    }
+
+    private static System.Text.Json.JsonElement BlockedWithStatus(CallToolResult result, string status)
+    {
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.StartsWith(Text(result), "[Blocked] ");
+        var payload = result.StructuredContent!.Value;
+        Assert.AreEqual(status, payload.GetProperty("status").GetString());
+        Assert.IsFalse(payload.GetProperty("executed").GetBoolean());
+        return payload;
     }
 
     private static System.Text.Json.JsonElement ErrorWithStatus(CallToolResult result, string status)

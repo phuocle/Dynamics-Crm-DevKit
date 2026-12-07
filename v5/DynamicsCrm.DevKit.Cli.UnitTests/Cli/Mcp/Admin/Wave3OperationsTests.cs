@@ -121,13 +121,14 @@ public sealed class Wave3OperationsTests
         Assert.AreEqual("DevKitTestSol", Structured(dryRes).GetProperty("package").GetProperty("uniqueName").GetString());
         Assert.IsFalse(syncExecuted);
 
-        // Live declined -> cancelled without executing (IsError=false per standardized Elicitation policy)
+        // Live declined -> blocked without executing (IsError=false per standardized Elicitation policy)
         Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> decline = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" });
         var decRes = await SolutionImportOperations.HandleImportAsync(conn,
             McpPayload.From(new JsonObject { ["file_path"] = zipPath }),
             () => Task.FromResult<string?>(Path.GetTempPath()), decline, CancellationToken.None);
         Assert.IsFalse(decRes.IsError == true, decRes.GetText());
-        Assert.AreEqual("not_confirmed", Structured(decRes).GetProperty("status").GetString());
+        Assert.AreEqual("confirmation_declined", Structured(decRes).GetProperty("status").GetString());
+        Assert.IsFalse(Structured(decRes).GetProperty("executed").GetBoolean());
         Assert.IsFalse(syncExecuted);
 
         // Live accepted sync
