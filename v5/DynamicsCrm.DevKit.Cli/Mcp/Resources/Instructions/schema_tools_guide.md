@@ -153,7 +153,7 @@ For `table` and `column`, `create` and `update` use the same automatic detection
 - Publisher prefix comes from solution_name (required for CREATE); the column is added to that solution.
 - There is NO attribute_name parameter. The column's technical names come ONLY from logical_name / schema_name (or are auto-derived from display_name).
 
-Optional column payload fields include string `description` and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). Use boolean `can_store_full_image` on image columns. For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
+Optional column payload fields include string `description` and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). For image columns, use `max_length` (1–30720 KB, default 10240), boolean `can_store_full_image`, and boolean `is_primary_image` (create: omit/null = Dataverse default, true = promote to primary, false = non-primary; update: true = promote to primary). For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
 
 ### Attribute Type Matrix
 
@@ -165,21 +165,21 @@ Optional column payload fields include string `description` and booleans `is_aud
 | bigint | same | -- | No range limits |
 | decimal | same | min_value, max_value, precision | precision=2 (max 10) |
 | money | same | min_value, max_value, precision, precision_source | precision=2 (max 4), source=0 (Attribute) |
-| float | same | min_value, max_value, precision | precision=2 (max 10) |
+| float / double | same | min_value, max_value, precision | precision=2 (max 5) |
 | boolean | same | true_label, false_label | 'Yes'/'No' |
 | datetime | same | format, behavior | format='DateAndTime', behavior='UserLocal' |
 | lookup | same + lookup_target | lookup_relationship_name | Auto-creates 1:N relationship |
 | customer | same | -- | Polymorphic: account + contact |
 | picklist | same + options OR global_optionset_name | -- | Local or global option set |
 | multipicklist | same + options OR global_optionset_name | -- | Multi-select version of picklist |
-| image | same | -- | -- |
+| image | same | max_length, can_store_full_image, is_primary_image | max_length=10240 (KB, max 30720) |
 | file | same | max_length | max_length=32768 (KB) |
 
 ### Formula columns
 
 - In `inspect_metadata(resource='tables')` with `detail_level="full"`, `formulaDefinition` is the `entity:attribute` clone reference. `rawFormulaDefinition` is the exact Dataverse formula text or XML, including whitespace. An empty string indicates an unset definition. Compact and standard details omit both fields.
 - Use `formula_definition` on create or on update of an existing formula column. Copy the `formulaDefinition` reference from `inspect_metadata(resource='tables')` in the form `source_table_logical_name:source_column_logical_name`. The tool reads the source formula and rewrites references for the target. A Power Fx target requires a Power Fx source.
-- To enter Power Fx directly, pass `entity_name`, the existing column's `logical_name`, and `formula_expression` (for example, `=Text(ab_union_fee_id.ab_date, "yyyy-mm-dd")`). Omit `formula_definition`, `formula_source_type`, and `raw_formula_definition`. The expression must be valid for the target column's existing data type.
+- To enter Power Fx directly, pass `formula_expression` (for example, `=Text(ab_union_fee_id.ab_date, "yyyy-mm-dd")`) on CREATE (with `attribute_type`, `display_name`, `solution_name`) or on UPDATE (with `entity_name` and `logical_name`). Omit `formula_definition`, `formula_source_type`, and `raw_formula_definition`. Power Fx supports `string`, `integer`, `decimal`, `float`/`double`, `boolean`, `datetime`, and `picklist` (money, memo, and min/max bounds are rejected).
 - To set or update a Calculated or Rollup formula directly with raw XAML (`<Activity ...>`), pass `raw_formula_definition` as either a path to an existing XAML/XML file (or `.formula.json` backup file) or the inline `<Activity ...>` XML string (taken from `rawFormulaDefinition` in `inspect_metadata(resource='tables', detail_level="full")` and remapped for table/column/relationship names as needed). The XAML must be well-formed XML with an `<Activity ...>` root element. On UPDATE, target an existing Calculated (`SourceType = 1`) or Rollup (`SourceType = 2`) column by `logical_name`; on CREATE, pass `raw_formula_definition` with `formula_source_type="calculated"` or `"rollup"` (or let the tool infer the kind from the XAML). `raw_formula_definition` is mutually exclusive with `formula_definition` and `formula_expression`.
 - **Mandatory backup on formula update**: Before executing `UpdateAttributeRequest` for any formula change (Power Fx, Calculated, or Rollup — via `formula_expression`, `formula_definition`, or `raw_formula_definition`), `manage_schema(resource='column')` saves a pre-change snapshot (`metadataId`, `entityName`, `logicalName`, `sourceType`, `timestamp`, `timestampUtc`, `formulaDefinition`) to `{workspaceFolder}/.devkit/{envId}/column/{entity_name}/{metadataId:N}-{yyyyMMddHHmmss}-{logical_name}-formula.formula.json` and returns `backupPath` in the structured result. To restore the previous formula, pass the saved `formulaDefinition` back via `formula_expression` (for Power Fx) or pass the backup file path / `formulaDefinition` via `raw_formula_definition` (for Calculated/Rollup).
 - The tool checks the Power Fx formula in Dataverse metadata before publishing the table. The result includes the previous and saved formula under `changes.formulaDefinition`. Pass `solution_name` to add the column to an unmanaged solution.
@@ -191,7 +191,7 @@ Optional column payload fields include string `description` and booleans `is_aud
 | Type | Valid Formats |
 |------|-------------|
 | string | Text (default), Email, Url, Phone, TextArea, TickerSymbol, RichText |
-| memo | Text (default), RichText |
+| memo | Text (default), TextArea, RichText |
 | integer | None (default), Duration, TimeZone, Language, Locale |
 | datetime format | DateOnly, DateAndTime (default) |
 | datetime behavior | UserLocal (default), DateOnly, TimeZoneIndependent |

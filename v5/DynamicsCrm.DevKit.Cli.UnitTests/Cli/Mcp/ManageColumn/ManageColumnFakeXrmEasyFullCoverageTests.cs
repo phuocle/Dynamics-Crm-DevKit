@@ -274,8 +274,9 @@ public sealed class ManageColumnFakeXrmEasyFullCoverageTests
     public void Create_DecimalInvalidPrecision_ReturnsError()
     {
         var result = NewTool().manage_column(entity_name: "account", attribute_type: "decimal",
-            display_name: "Dev Bad", precision: 11);
+            display_name: "Dev Bad", precision: 11, solution_name: "DevKit");
         Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "Invalid precision 11 for decimal");
     }
 
     [TestMethod]
@@ -291,8 +292,9 @@ public sealed class ManageColumnFakeXrmEasyFullCoverageTests
     public void Create_MoneyInvalidPrecision_ReturnsError()
     {
         var result = NewTool().manage_column(entity_name: "account", attribute_type: "money",
-            display_name: "Dev Bad", precision: 5);
+            display_name: "Dev Bad", precision: 5, solution_name: "DevKit");
         Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "Invalid precision 5 for money");
     }
 
     [TestMethod]

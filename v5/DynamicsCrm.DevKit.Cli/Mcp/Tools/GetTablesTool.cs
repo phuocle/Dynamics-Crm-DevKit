@@ -629,8 +629,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 entry.FalseLabel = null;
                 entry.IsGlobal = null;
                 entry.GlobalOptionSetName = null;
+                entry.CanStoreFullImage = null;
+                entry.IsPrimaryImage = null;
                 if (entry.Options != null)
-                    foreach (var o in entry.Options) o.Color = null;
+                    foreach (var o in entry.Options) { o.Color = null; o.Description = null; }
                 if (entry.Options is { Count: 0 })
                     entry.Options = null;
             }
@@ -792,7 +794,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     break;
 
                 case ImageAttributeMetadata img:
-                    // No additional clone-friendly scalars for image in current manage_column signature
+                    entry.MaxLength = img.MaxSizeInKB;
+                    entry.CanStoreFullImage = img.CanStoreFullImage;
+                    entry.IsPrimaryImage = img.IsPrimaryImage;
                     break;
 
                 case FileAttributeMetadata file:
@@ -815,7 +819,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         Value = o.Value ?? 0,
                         Label = o.Label?.UserLocalizedLabel?.Label ?? "",
-                        Color = o.Color
+                        Color = o.Color,
+                        Description = Norm(o.Description?.UserLocalizedLabel?.Label)
                     })
                     .ToList();
                 entry.Options = options.Count > 0 ? options : null;

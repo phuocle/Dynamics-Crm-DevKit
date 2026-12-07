@@ -79,7 +79,7 @@ public sealed class ManageColumnValidationCoverageTests
         var result = Invoke("UpdateExistingAttribute", "account", "devkit_name", metadata,
             "New name", "New description", "Required", 5000, null, null, -1, "Email", "", "",
             "", "", "", null, true, true, true, "", -1, "", null,
-            "", false, null, null, 0);
+            "", false, null, null, 0, null);
 
         Assert.IsFalse(result.IsError == true);
         var text = result.Content!.OfType<TextContentBlock>().Single().Text!;
@@ -98,7 +98,7 @@ public sealed class ManageColumnValidationCoverageTests
         var picklist = new PicklistAttributeMetadata { LogicalName = "devkit_choice", DefaultFormValue = 1 };
         var picklistResult = Invoke("UpdateExistingAttribute", "account", "devkit_choice", picklist,
             "", "", "", 0, null, null, -1, "", "", "", "[]", "", "", null, null, null, null, "", -1, "2", null,
-            "", false, null, null, 0);
+            "", false, null, null, 0, null);
         Assert.IsFalse(picklistResult.IsError == true);
         StringAssert.Contains(picklistResult.Content!.OfType<TextContentBlock>().Single().Text!, "DefaultFormValue");
         StringAssert.Contains(picklistResult.Content!.OfType<TextContentBlock>().Single().Text!, "add options");
@@ -106,7 +106,7 @@ public sealed class ManageColumnValidationCoverageTests
         var boolean = new BooleanAttributeMetadata { LogicalName = "devkit_enabled", DefaultValue = false };
         var booleanResult = Invoke("UpdateExistingAttribute", "account", "devkit_enabled", boolean,
             "", "", "", 0, null, null, -1, "", "", "", "", "", "", null, null, null, null, "", -1, "true", null,
-            "", false, null, null, 0);
+            "", false, null, null, 0, null);
         Assert.IsFalse(booleanResult.IsError == true);
         Assert.IsTrue(boolean.DefaultValue == true);
     }
@@ -117,7 +117,7 @@ public sealed class ManageColumnValidationCoverageTests
         var multi = new MultiSelectPicklistAttributeMetadata { LogicalName = "devkit_tags" };
         var result = Invoke("UpdateExistingAttribute", "account", "devkit_tags", multi,
             "", "", "", 0, null, null, -1, "", "", "", "", "", "", null, null, null, null, "", -1, "1", null,
-            "", false, null, null, 0);
+            "", false, null, null, 0, null);
         AssertError(result, "not supported for multipicklist");
     }
 

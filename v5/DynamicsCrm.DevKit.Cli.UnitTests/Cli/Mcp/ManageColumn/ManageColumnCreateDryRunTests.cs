@@ -50,31 +50,43 @@ public class ManageColumnCreateDryRunTests
     [TestMethod]
     public void CreateDecimalAttribute_DryRun_ClampsPrecision()
     {
-        var result = InvokeCreate("CreateDecimalAttribute",
+        var valid = InvokeCreate("CreateDecimalAttribute",
+            "account", "devkit_ratio", "devkit_Ratio", "Ratio", "",
+            0d, 100d, 10, "devkit", null, null);
+        AssertDryRun(valid, "Decimal", "devkit_ratio");
+
+        var invalid = InvokeCreate("CreateDecimalAttribute",
             "account", "devkit_ratio", "devkit_Ratio", "Ratio", "",
             0d, 100d, 99, "devkit", null, null);
-
-        AssertDryRun(result, "Decimal", "devkit_ratio");
+        Assert.IsTrue(invalid.IsError == true);
     }
 
     [TestMethod]
     public void CreateMoneyAttribute_DryRun_AcceptsPrecisionSource()
     {
-        var result = InvokeCreate("CreateMoneyAttribute",
+        var valid = InvokeCreate("CreateMoneyAttribute",
+            "account", "devkit_budget", "devkit_Budget", "Budget", "",
+            0d, 1_000d, 4, 2, "devkit", null, null);
+        AssertDryRun(valid, "Money", "devkit_budget");
+
+        var invalid = InvokeCreate("CreateMoneyAttribute",
             "account", "devkit_budget", "devkit_Budget", "Budget", "",
             0d, 1_000d, 8, 2, "devkit", null, null);
-
-        AssertDryRun(result, "Money", "devkit_budget");
+        Assert.IsTrue(invalid.IsError == true);
     }
 
     [TestMethod]
     public void CreateFloatAttribute_DryRun_AcceptsPrecision()
     {
-        var result = InvokeCreate("CreateFloatAttribute",
+        var valid = InvokeCreate("CreateFloatAttribute",
+            "account", "devkit_score", "devkit_Score", "Score", "",
+            -10d, 10d, 5, "devkit", null, null);
+        AssertDryRun(valid, "Float", "devkit_score");
+
+        var invalid = InvokeCreate("CreateFloatAttribute",
             "account", "devkit_score", "devkit_Score", "Score", "",
             -10d, 10d, 12, "devkit", null, null);
-
-        AssertDryRun(result, "Float", "devkit_score");
+        Assert.IsTrue(invalid.IsError == true);
     }
 
     [TestMethod]
@@ -103,7 +115,7 @@ public class ManageColumnCreateDryRunTests
         var result = InvokeCreate("CreatePicklistAttribute",
             "account", "devkit_priority", "devkit_Priority", "Priority", "",
             """[{"label":"Low","value":100000000,"color":"#00AA00"},{"label":"High","value":100000001}]""",
-            "", false, "devkit", "", null);
+            "", false, "devkit", "", null, null, 0);
 
         AssertDryRun(result, "Picklist", "devkit_priority");
     }
@@ -114,7 +126,7 @@ public class ManageColumnCreateDryRunTests
         var result = InvokeCreate("CreatePicklistAttribute",
             "account", "devkit_tags", "devkit_Tags", "Tags", "",
             """[{"label":"Internal","value":100000000},{"label":"External","value":100000001}]""",
-            "", true, "devkit", "", null);
+            "", true, "devkit", "", null, null, 0);
 
         AssertDryRun(result, "MultiSelectPicklist", "devkit_tags");
     }
@@ -154,7 +166,7 @@ public class ManageColumnCreateDryRunTests
     {
         var result = InvokeCreate("CreateImageAttribute",
             "account", "devkit_photo", "devkit_Photo", "Photo", "",
-            "devkit", null, null);
+            "devkit", null, null, 0, null);
 
         AssertDryRun(result, "Image", "devkit_photo");
     }

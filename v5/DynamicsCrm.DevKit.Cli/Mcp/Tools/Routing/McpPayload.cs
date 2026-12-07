@@ -96,7 +96,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing
             if (node is JsonValue v)
             {
                 if (v.TryGetValue<int>(out var i)) return i;
-                if (v.TryGetValue<long>(out var l)) return (int)l;
+                if (v.TryGetValue<long>(out var l))
+                {
+                    if (l is >= int.MinValue and <= int.MaxValue) return (int)l;
+                    throw new ArgumentException($"Option '{key}' must be a 32-bit integer.");
+                }
                 if (v.TryGetValue<string>(out var s) && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
                     return parsed;
             }

@@ -52,17 +52,20 @@ public sealed class ManageColumnBranchCoverageTests
         Assert.AreEqual(50, integerMeta.MaxValue);
 
         var decimalMeta = new DecimalAttributeMetadata { MinValue = 0, MaxValue = 1, Precision = 2 };
-        Assert.IsNull(Apply(tool, decimalMeta, 0, -1.5, 2.5, 99, ""));
+        Assert.IsNull(Apply(tool, decimalMeta, 0, -1.5, 2.5, 10, ""));
         Assert.AreEqual(10, decimalMeta.Precision);
+        StringAssert.Contains(Apply(tool, decimalMeta, 0, null, null, 99, ""), "Invalid precision");
 
         var moneyMeta = new MoneyAttributeMetadata { MinValue = 0, MaxValue = 1, Precision = 2, PrecisionSource = 0 };
-        Assert.IsNull(Apply(tool, moneyMeta, 0, -2.5, 3.5, 99, "", precisionSource: 2));
+        Assert.IsNull(Apply(tool, moneyMeta, 0, -2.5, 3.5, 4, "", precisionSource: 2));
         Assert.AreEqual(4, moneyMeta.Precision);
         Assert.AreEqual(2, moneyMeta.PrecisionSource);
+        StringAssert.Contains(Apply(tool, moneyMeta, 0, null, null, 99, ""), "Invalid precision");
 
         var doubleMeta = new DoubleAttributeMetadata { MinValue = 0, MaxValue = 1, Precision = 2 };
-        Assert.IsNull(Apply(tool, doubleMeta, 0, -3.5, 4.5, 99, ""));
-        Assert.AreEqual(10, doubleMeta.Precision);
+        Assert.IsNull(Apply(tool, doubleMeta, 0, -3.5, 4.5, 5, ""));
+        Assert.AreEqual(5, doubleMeta.Precision);
+        StringAssert.Contains(Apply(tool, doubleMeta, 0, null, null, 6, ""), "Invalid precision");
 
         var booleanMeta = new BooleanAttributeMetadata
         {
@@ -136,12 +139,12 @@ public sealed class ManageColumnBranchCoverageTests
         StringAssert.Contains(mapping.ToString(), "Could not find the Rollup relationship reference");
 
         var previewMethod = ToolType.GetMethods(PrivateInstance)
-            .Single(method => method.Name == "DryRunCreatePreview" && method.GetParameters().Length == 10 &&
+            .Single(method => method.Name == "DryRunCreatePreview" && method.GetParameters().Length == 12 &&
                 method.GetParameters()[3].ParameterType == typeof(AttributeMetadata));
         var preview = (CallToolResult)previewMethod.Invoke(tool, new object?[]
         {
             "account", "devkit_name", "devkit_Name", new StringAttributeMetadata(), "Name",
-            AttributeRequiredLevel.None, "devkit", null, null, null
+            AttributeRequiredLevel.None, "devkit", null, null, null, null, null
         })!;
         StringAssert.Contains(Text(preview), "Would CREATE String column");
     }
@@ -155,7 +158,7 @@ public sealed class ManageColumnBranchCoverageTests
         var structured = new Dictionary<string, UpdateAttributeChange>();
         return Invoke<string>(tool, "ApplyTypeSpecificUpdates", metadata, maxLength, minValue, maxValue, precision,
             format, trueLabel, falseLabel, behavior, precisionSource, changes, structured, canStoreFullImage,
-            "", false, 0, null);
+            "", false, 0, null, null, null);
     }
 
     private static void AssertError(CallToolResult result, string expected)

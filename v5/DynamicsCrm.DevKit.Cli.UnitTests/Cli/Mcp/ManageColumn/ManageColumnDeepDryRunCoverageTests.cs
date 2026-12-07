@@ -39,8 +39,8 @@ public sealed class ManageColumnDeepDryRunCoverageTests
     [TestMethod]
     public void PicklistCreate_DryRunRejectsMissingMalformedAndInvalidDefaults()
     {
-        AssertError(Invoke("CreatePicklistAttribute", "account", "devkit_choice", "devkit_Choice", "Choice", "", "", "", false, "devkit", "", null), "options or global_optionset_name is required");
-        AssertError(Invoke("CreatePicklistAttribute", "account", "devkit_choice", "devkit_Choice", "Choice", "", """[{"label":"One","value":1}]""", "", false, "devkit", "2", null), "does not match");
+        AssertError(Invoke("CreatePicklistAttribute", "account", "devkit_choice", "devkit_Choice", "Choice", "", "", "", false, "devkit", "", null, null, 0), "options or global_optionset_name is required");
+        AssertError(Invoke("CreatePicklistAttribute", "account", "devkit_choice", "devkit_Choice", "Choice", "", """[{"label":"One","value":1}]""", "", false, "devkit", "2", null, null, 0), "does not match");
     }
 
     private object NewFlags()

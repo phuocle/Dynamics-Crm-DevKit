@@ -36,7 +36,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "lookup_relationship_name", "true_label", "false_label", "add_options",
             "update_options", "delete_options", "is_audit_enabled", "is_valid_for_advanced_find",
             "is_secured", "is_sortable", "default_value", "schema_name", "formula_definition",
-            "formula_source_type", "can_store_full_image", "auto_number_format",
+            "formula_source_type", "can_store_full_image", "is_primary_image", "auto_number_format",
             "clear_auto_number", "auto_number_seed", "formula_expression",
             "raw_formula_definition"
         ];
@@ -235,7 +235,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableLong("auto_number_seed"),
                                 null,
                                 p.GetNullableString("formula_expression"),
-                                p.GetNullableString("raw_formula_definition"));
+                                p.GetNullableString("raw_formula_definition"),
+                                p.GetNullableBool("is_primary_image"));
                         }
 
                         case "relationship":

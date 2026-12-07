@@ -88,11 +88,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Unmanaged solution unique or display name. Required for CREATE to resolve the publisher prefix. Optional on UPDATE to add the changed column to the solution.")] string solution_name = "",
             [Description("Optional column description.")] string description = "",
             [Description("Required level for the column. CREATE: always applied (None when omitted — NOT a Dataverse default). UPDATE: omit=keep current.")] string required_level = "",
-            [Description("string 1-4000 (def 100); memo 1-1048576 (def 2000); file KB (def 32768).")] int max_length = 0,
+            [Description("string 1-4000 (def 100); memo 1-1048576 (def 2000); file KB (def 32768); image KB 1-30720 (def 10240).")] int max_length = 0,
             [Description("Numeric types: minimum value.")] double? min_value = null,
             [Description("Numeric types: maximum value.")] double? max_value = null,
-            [Description("decimal/money/float 0-10 (def 2; money max is 4). [update: omit=keep]")] int precision = -1,
-            [Description("string: Text/Email/Url/Phone/TextArea/TickerSymbol/RichText. datetime: DateOnly/DateAndTime. integer: None/Duration/TimeZone/Language/Locale.")] string format = "",
+            [Description("decimal 0-10, float/double 0-5, money 0-4 (def 2; money max is 4). [update: omit=keep]")] int precision = -1,
+            [Description("string: Text/Email/Url/Phone/TextArea/TickerSymbol/RichText. memo: Text/TextArea/RichText. datetime: DateOnly/DateAndTime. integer: None/Duration/TimeZone/Language/Locale.")] string format = "",
             [Description("datetime: UserLocal (def)/DateOnly/TimeZoneIndependent. DateOnly forces DateOnly format.")] string behavior = "",
             [Description("money: 0=Attribute (def), 1=Organization, 2=Currency.")] int precision_source = -1,
             [Description("picklist create: JSON array [{\"label\":\"Low\",\"value\":100000000}]. Optional 'color' field: {\"label\":\"Low\",\"value\":100000000,\"color\":\"#808080\"}.")] string options = "",
@@ -119,10 +119,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Create or remove a single-column Alternate Key (EntityKeyMetadata) for this column. CREATE: true creates an alternate key using the column's schema_name, logical_name, and display_name. UPDATE: true creates the alternate key if missing; false deletes it; omit = keep current.")] bool? is_alternate_key = null,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default,
-            [Description("UPDATE only on an existing Power Fx column. A Power Fx expression with an optional leading '='. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
+            [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
 #nullable enable
             [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
-            McpServer? server = null)
+            McpServer? server = null,
+            [Description("image only. CREATE: omit/null = Dataverse default (first image becomes primary), true = set as primary image, false = do not set as primary. UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
 #nullable restore
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
@@ -132,7 +133,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     _envFolder = conn.EnvFolderName,
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken)
                 };
-                return worker.manage_column(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name, lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition, formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key, formula_expression, raw_formula_definition);
+                return worker.manage_column(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name, lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition, formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key, formula_expression, raw_formula_definition, is_primary_image);
             }, cancellationToken);
         }
 
@@ -144,11 +145,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Unmanaged solution unique or display name. Required for CREATE to resolve the publisher prefix. Optional on UPDATE to add the changed column to the solution.")] string solution_name = "",
             [Description("Optional column description.")] string description = "",
             [Description("Required level for the column. CREATE: always applied (None when omitted — NOT a Dataverse default). UPDATE: omit=keep current.")] string required_level = "",
-            [Description("string 1-4000 (def 100); memo 1-1048576 (def 2000); file KB (def 32768).")] int max_length = 0,
+            [Description("string 1-4000 (def 100); memo 1-1048576 (def 2000); file KB (def 32768); image KB 1-30720 (def 10240).")] int max_length = 0,
             [Description("Numeric types: minimum value.")] double? min_value = null,
             [Description("Numeric types: maximum value.")] double? max_value = null,
-            [Description("decimal/money/float 0-10 (def 2; money max is 4). [update: omit=keep]")] int precision = -1,
-            [Description("string: Text/Email/Url/Phone/TextArea/TickerSymbol/RichText. datetime: DateOnly/DateAndTime. integer: None/Duration/TimeZone/Language/Locale.")] string format = "",
+            [Description("decimal 0-10, float/double 0-5, money 0-4 (def 2; money max is 4). [update: omit=keep]")] int precision = -1,
+            [Description("string: Text/Email/Url/Phone/TextArea/TickerSymbol/RichText. memo: Text/TextArea/RichText. datetime: DateOnly/DateAndTime. integer: None/Duration/TimeZone/Language/Locale.")] string format = "",
             [Description("datetime: UserLocal (def)/DateOnly/TimeZoneIndependent. DateOnly forces DateOnly format.")] string behavior = "",
             [Description("money: 0=Attribute (def), 1=Organization, 2=Currency.")] int precision_source = -1,
             [Description("picklist create: JSON array [{\"label\":\"Low\",\"value\":100000000}]. Optional 'color' field: {\"label\":\"Low\",\"value\":100000000,\"color\":\"#808080\"}.")] string options = "",
@@ -173,9 +174,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("string UPDATE only: true removes the autonumber pattern, turning the column back into plain text. Mutually exclusive with auto_number_format.")] bool? clear_auto_number = null,
             [Description("Autonumber seed (>=1; Dataverse default sequence starts at 1000). String autonumber columns only. Executed via SetAutoNumberSeed after the metadata create/update succeeds. Environment-only: NOT carried in solutions. Omit to keep the current seed.")] long? auto_number_seed = null,
             [Description("Create or remove a single-column Alternate Key (EntityKeyMetadata) for this column. CREATE: true creates an alternate key using the column's schema_name, logical_name, and display_name. UPDATE: true creates the alternate key if missing; false deletes it; omit = keep current.")] bool? is_alternate_key = null,
-            [Description("UPDATE only on an existing Power Fx column. A Power Fx expression with an optional leading '='. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
+            [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
 #nullable enable
-            [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null)
+            [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
+            [Description("image only. CREATE: omit/null = Dataverse default (first image becomes primary), true = set as primary image, false = do not set as primary. UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
 #nullable restore
         {
             _requestedAlternateKey = is_alternate_key;
@@ -275,7 +277,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 else if (normalizedType == "memo")
                 {
                     ResolveMemoFormat(format, out var fmtErr);
-                    if (fmtErr != null) return Error(fmtErr, "Valid values: 'Text' (default), 'RichText'.");
+                    if (fmtErr != null) return Error(fmtErr, "Valid values: 'Text' (default), 'TextArea', 'RichText'.");
+                }
+                else if (normalizedType == "datetime")
+                {
+                    ResolveDateTimeFormat(format, out var fmtErr);
+                    if (fmtErr != null) return Error(fmtErr, "Valid values: 'DateOnly', 'DateAndTime' (default).");
                 }
             }
 
@@ -287,6 +294,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ResolveDateTimeBehavior(behavior, out var behaviorErr);
                     if (behaviorErr != null) return Error(behaviorErr, "Valid values: 'UserLocal' (default), 'DateOnly', 'TimeZoneIndependent'.");
                 }
+            }
+
+            if (!string.IsNullOrWhiteSpace(attribute_type))
+            {
+                var normalizedType = attribute_type.Trim().ToLowerInvariant();
+                var precisionErr = ValidatePrecision(normalizedType, precision);
+                if (precisionErr != null)
+                    return Error(precisionErr, GetPrecisionHint(normalizedType));
+
+                var boundsErr = ValidateNumericBounds(normalizedType, min_value, max_value);
+                if (boundsErr != null)
+                    return Error(boundsErr, "Check min_value and max_value bounds for this numeric type.");
+
+                if ((is_primary_image.HasValue || can_store_full_image.HasValue) && normalizedType != "image")
+                    return Error(
+                        $"is_primary_image and can_store_full_image are only supported for attribute_type 'image', not '{normalizedType}'.",
+                        "Remove is_primary_image/can_store_full_image or set attribute_type='image'.");
+
+                if (normalizedType == "image" && (max_length < 0 || max_length > 30720))
+                    return Error(
+                        $"Invalid max_length {max_length} for image column (must be 1-30720 KB).",
+                        "Omit max_length to use the Dataverse default (10240 KB), or pass an integer between 1 and 30720.");
+
+                if (normalizedType == "file" && max_length < 0)
+                    return Error(
+                        $"Invalid max_length {max_length} for file column (must be 1-10485760 KB).",
+                        "Omit max_length to use the default (32768 KB), or pass a positive integer up to 10485760.");
             }
 
             // --- Autonumber early validation (mode-independent; also covers DryRun) ---
@@ -334,6 +368,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // ===== Resolve publisher prefix from solution (needed when schema_name/logical_name lack one) =====
             string resolvedPrefix = null;
+            int resolvedOptionValuePrefix = 0;
             string resolvedSolutionUniqueName = null;
             if (!string.IsNullOrWhiteSpace(solution_name))
             {
@@ -343,6 +378,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         solResult.Error.Split("\r\n")[0],
                         "Use inspect_metadata(resource='solution_components') to find valid solution names.");
                 resolvedPrefix = solResult.Prefix;
+                resolvedOptionValuePrefix = solResult.OptionValuePrefix;
                 resolvedSolutionUniqueName = solResult.UniqueName;
             }
             _effectiveSolutionName = resolvedSolutionUniqueName ?? solution_name;
@@ -442,16 +478,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     add_options, update_options, delete_options,
                     is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, behavior, precision_source,
                     default_value, can_store_full_image,
-                    autoNumberFormat, clearAutoNumber, autoNumberSeed, autoNumberWarnings, autoNumberMinLength);
+                    autoNumberFormat, clearAutoNumber, autoNumberSeed, autoNumberWarnings, autoNumberMinLength,
+                    is_primary_image);
             }
 
             // --- CREATE MODE ---
-            if (formula_expression != null)
-                return Error("formula_expression requires an existing Power Fx column.",
-                    "Use inspect_metadata(resource='tables') to verify entity_name and logical_name before updating the formula.");
-
             if (string.IsNullOrWhiteSpace(attribute_type))
             {
+                if (formula_expression != null)
+                    return Error("formula_expression requires an existing Power Fx column, or attribute_type + display_name + solution_name to create a new Power Fx column.",
+                        "Use inspect_metadata(resource='tables') to verify entity_name and logical_name before updating, or pass attribute_type + display_name + solution_name to create.");
                 if (string.IsNullOrWhiteSpace(logical_name))
                     return Error(
                         "logical_name is required to update an existing column, or attribute_type + display_name to create a new one.",
@@ -493,9 +529,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "Remove format (Text is the default) or set format='Text' together with auto_number_format.");
                 }
 
-                if (!string.IsNullOrWhiteSpace(formula_definition) || !string.IsNullOrWhiteSpace(formula_source_type) || raw_formula_definition != null)
+                if (!string.IsNullOrWhiteSpace(formula_definition) || !string.IsNullOrWhiteSpace(formula_source_type) || raw_formula_definition != null || formula_expression != null)
                     return Error(
-                        "auto_number_format cannot be combined with formula_definition/formula_source_type.",
+                        "auto_number_format cannot be combined with formula_definition/formula_source_type/formula_expression.",
                         "An autonumber value and a formula-computed value conflict — create the column as one or the other.");
 
                 var effectiveCreateMaxLength = max_length == 0 ? 100 : Math.Min(max_length, 4000);
@@ -558,10 +594,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // --- Resolve formula column (Power Fx / Calculated / Rollup) ---
             // formula_definition is the table:column reference returned by get_tables
             // (or raw Power Fx expression when formula_source_type='powerfx').
+            // formula_expression creates a Power Fx column directly on CREATE.
             var formulaBuildError = TryBuildFormulaSpec(entity_name, attributeName, attribute_type,
-                formula_definition, formula_source_type, raw_formula_definition, out var formulaSpec);
+                formula_definition, formula_source_type, raw_formula_definition, out var formulaSpec, formula_expression);
             if (formulaBuildError != null)
                 return formulaBuildError;
+
+            if (formulaSpec?.SourceType == 3 && (min_value.HasValue || max_value.HasValue))
+                return Error(
+                    "min_value and max_value are not supported for Power Fx formula columns.",
+                    "Remove min_value and max_value when creating a Power Fx formula column.");
 
             CallToolResult CreateTypedColumn(AttributeMetadata _ = null)
             {
@@ -616,11 +658,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     case "customer":
                         return CreateCustomerAttribute(entity_name, logical_name, schemaName, display_name, description, prefix, effectiveSolutionName, createFlags);
                     case "picklist":
-                        return CreatePicklistAttribute(entity_name, logical_name, schemaName, display_name, description, options, global_optionset_name, false, effectiveSolutionName, default_value, createFlags);
+                        return CreatePicklistAttribute(entity_name, logical_name, schemaName, display_name, description, options, global_optionset_name, false, effectiveSolutionName, default_value, createFlags, formulaSpec, resolvedOptionValuePrefix);
                     case "multipicklist":
-                        return CreatePicklistAttribute(entity_name, logical_name, schemaName, display_name, description, options, global_optionset_name, true, effectiveSolutionName, default_value, createFlags);
+                        return CreatePicklistAttribute(entity_name, logical_name, schemaName, display_name, description, options, global_optionset_name, true, effectiveSolutionName, default_value, createFlags, null, resolvedOptionValuePrefix);
                     case "image":
-                        return CreateImageAttribute(entity_name, logical_name, schemaName, display_name, description, effectiveSolutionName, createFlags, can_store_full_image);
+                        return CreateImageAttribute(entity_name, logical_name, schemaName, display_name, description, effectiveSolutionName, createFlags, can_store_full_image, max_length, is_primary_image);
                     case "file":
                         return CreateFileAttribute(entity_name, logical_name, schemaName, display_name, description, max_length == 0 ? 32768 : max_length, effectiveSolutionName, createFlags);
                     default:
@@ -636,24 +678,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             catch (Exception ex)
             {
-                if (formulaSpec != null)
-                {
-                    var originalFormulaSpec = formulaSpec;
-                    formulaSpec = new FormulaColumnSpec(
-                        originalFormulaSpec.SourceType, null, originalFormulaSpec.KindName);
-                    try
-                    {
-                        var fallbackResult = CreateTypedColumn();
-                        return AppendFormulaCloneWarning(fallbackResult,
-                            $"Dataverse rejected the cloned {originalFormulaSpec.KindName} formula. " +
-                            "The column was created with the same SourceType and an empty FormulaDefinition. " +
-                            $"Define the formula manually. Original error: {ex.Message}");
-                    }
-                    catch (Exception fallbackException)
-                    {
-                        return HandleException(fallbackException, entity_name, logical_name, effectiveSolutionName);
-                    }
-                }
                 return HandleException(ex, entity_name, logical_name, effectiveSolutionName);
             }
         }
@@ -768,7 +792,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (seedWarning != null) (warnings ??= new List<string>()).Add(seedWarning);
 
             return BuildResult(sb, entityName, logicalName, schemaName, "String", displayName, reqLevel, metadataId, solutionName, published,
-                extra: extra, description: description, warnings: warnings);
+                extra: extra, description: description, warnings: warnings, formula: formula);
         }
 
         // --- Memo ---
@@ -782,7 +806,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (maxLength > 1048576) maxLength = 1048576;
 
             var memoFormat = ResolveMemoFormat(format, out var formatError);
-            if (formatError != null) return Error(formatError, "Valid values: 'Text' (default), 'RichText'.");
+            if (formatError != null) return Error(formatError, "Valid values: 'Text' (default), 'TextArea', 'RichText'.");
             var attr = new MemoAttributeMetadata
             {
                 SchemaName = schemaName,
@@ -841,6 +865,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var resolvedFormat = ResolveIntegerFormat(format, out var formatError);
             if (formatError != null) return Error(formatError, "Valid values: 'None' (default), 'Duration', 'TimeZone', 'Language', 'Locale'.");
 
+            var boundsErr = ValidateNumericBounds("integer", minValue, maxValue);
+            if (boundsErr != null) return Error(boundsErr, "Integer min_value/max_value must be within Int32 range and min_value <= max_value.");
+
             var attr = new IntegerAttributeMetadata
             {
                 SchemaName = schemaName,
@@ -890,7 +917,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (minValue.HasValue) extra["minValue"] = ((int)minValue.Value).ToString();
             if (maxValue.HasValue) extra["maxValue"] = ((int)maxValue.Value).ToString();
             return BuildResult(sb, entityName, logicalName, schemaName, "Integer", displayName, reqLevel, metadataId, solutionName, published, extra,
-                description: description);
+                description: description, formula: formula);
         }
 
         // --- Decimal ---
@@ -900,8 +927,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ColumnFlags createFlags = null)
         {
             var reqLevel = createFlags?.RequiredLevel ?? AttributeRequiredLevel.None;
+            var precisionErr = ValidatePrecision("decimal", precision);
+            if (precisionErr != null) return Error(precisionErr, GetPrecisionHint("decimal"));
+            var boundsErr = ValidateNumericBounds("decimal", minValue, maxValue);
+            if (boundsErr != null) return Error(boundsErr, "Decimal min_value/max_value must be within ±100,000,000,000 and min_value <= max_value.");
             if (precision < 0) precision = 2;
-            if (precision > 10) precision = 10;
 
             var attr = new DecimalAttributeMetadata
             {
@@ -953,7 +983,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (minValue.HasValue) extra["minValue"] = minValue.Value.ToString(CultureInfo.InvariantCulture);
             if (maxValue.HasValue) extra["maxValue"] = maxValue.Value.ToString(CultureInfo.InvariantCulture);
             return BuildResult(sb, entityName, logicalName, schemaName, "Decimal", displayName, reqLevel, metadataId, solutionName, published, extra,
-                description: description);
+                description: description, formula: formula);
         }
 
         // --- Money ---
@@ -963,8 +993,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ColumnFlags createFlags = null)
         {
             var reqLevel = createFlags?.RequiredLevel ?? AttributeRequiredLevel.None;
+            var precisionErr = ValidatePrecision("money", precision);
+            if (precisionErr != null) return Error(precisionErr, GetPrecisionHint("money"));
+            var boundsErr = ValidateNumericBounds("money", minValue, maxValue);
+            if (boundsErr != null) return Error(boundsErr, "Money min_value/max_value must be within ±922,337,203,685,477 and min_value <= max_value.");
             if (precision < 0) precision = 2;
-            if (precision > 4) precision = 4;
             if (precisionSource < 0 || precisionSource > 2) precisionSource = 0;
 
             var attr = new MoneyAttributeMetadata
@@ -1020,7 +1053,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (minValue.HasValue) extra["minValue"] = minValue.Value.ToString(CultureInfo.InvariantCulture);
             if (maxValue.HasValue) extra["maxValue"] = maxValue.Value.ToString(CultureInfo.InvariantCulture);
             return BuildResult(sb, entityName, logicalName, schemaName, "Money", displayName, reqLevel, metadataId, solutionName, published, extra,
-                description: description);
+                description: description, formula: formula);
         }
 
         // --- Float/Double ---
@@ -1030,8 +1063,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ColumnFlags createFlags = null)
         {
             var reqLevel = createFlags?.RequiredLevel ?? AttributeRequiredLevel.None;
+            var precisionErr = ValidatePrecision("float", precision);
+            if (precisionErr != null) return Error(precisionErr, GetPrecisionHint("float"));
+            var boundsErr = ValidateNumericBounds("float", minValue, maxValue);
+            if (boundsErr != null) return Error(boundsErr, "Float min_value/max_value must be within ±100,000,000,000 and min_value <= max_value.");
             if (precision < 0) precision = 2;
-            if (precision > 10) precision = 10;
 
             var attr = new DoubleAttributeMetadata
             {
@@ -1083,7 +1119,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (minValue.HasValue) extra["minValue"] = minValue.Value.ToString(CultureInfo.InvariantCulture);
             if (maxValue.HasValue) extra["maxValue"] = maxValue.Value.ToString(CultureInfo.InvariantCulture);
             return BuildResult(sb, entityName, logicalName, schemaName, "Float", displayName, reqLevel, metadataId, solutionName, published, extra,
-                description: description);
+                description: description, formula: formula);
         }
 
         // --- Boolean ---
@@ -1157,7 +1193,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             return BuildResult(sb, entityName, logicalName, schemaName, "Boolean", displayName, reqLevel, metadataId, solutionName, published,
                 extra: new Dictionary<string, string> { { "trueLabel", trueLabel.Trim() }, { "falseLabel", falseLabel.Trim() } },
-                description: description);
+                description: description, formula: formula);
         }
 
         // --- DateTime ---
@@ -1169,12 +1205,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var reqLevel = createFlags?.RequiredLevel ?? AttributeRequiredLevel.None;
             var dtBehavior = ResolveDateTimeBehavior(behavior, out var behaviorError);
             if (behaviorError != null) return Error(behaviorError, "Valid values: 'UserLocal' (default), 'DateOnly', 'TimeZoneIndependent'.");
-            var dateFormat = DateTimeFormat.DateAndTime;
-            if (!string.IsNullOrWhiteSpace(format) && format.Trim().Equals("DateOnly", StringComparison.OrdinalIgnoreCase))
-                dateFormat = DateTimeFormat.DateOnly;
+            var dateFormat = ResolveDateTimeFormat(format, out var formatError);
+            if (formatError != null) return Error(formatError, "Valid values: 'DateOnly', 'DateAndTime' (default).");
+
+            List<string> dtWarnings = null;
             // DateOnly behavior forces DateOnly format
             if (dtBehavior.Value == DateTimeBehavior.DateOnly.Value)
+            {
+                if (!string.IsNullOrWhiteSpace(format) && dateFormat == DateTimeFormat.DateAndTime)
+                    dtWarnings = new List<string> { "DateOnly behavior requires DateOnly format; format was forced from DateAndTime to DateOnly." };
                 dateFormat = DateTimeFormat.DateOnly;
+            }
 
             var attr = new DateTimeAttributeMetadata
             {
@@ -1205,7 +1246,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (_options.DryRun)
-                return DryRunCreatePreview(entityName, logicalName, schemaName, attr, displayName, reqLevel, solutionName);
+                return DryRunCreatePreview(entityName, logicalName, schemaName, attr, displayName, reqLevel, solutionName,
+                    extra: new Dictionary<string, string> { { "format", dateFormat.ToString() }, { "behavior", dtBehavior.Value } },
+                    warnings: dtWarnings);
 
             var behaviorName = dtBehavior.Value;
             var sb = FormatHeader(entityName, logicalName, "DateTime", displayName, reqLevel);
@@ -1223,7 +1266,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             return BuildResult(sb, entityName, logicalName, schemaName, "DateTime", displayName, reqLevel, metadataId, solutionName, published,
                 extra: new Dictionary<string, string> { { "format", dateFormat.ToString() }, { "behavior", behaviorName } },
-                description: description);
+                description: description, warnings: dtWarnings, formula: formula);
+        }
+
+        private static DateTimeFormat ResolveDateTimeFormat(string format, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(format))
+                return DateTimeFormat.DateAndTime;
+            var result = format.Trim().ToLowerInvariant() switch
+            {
+                "dateonly" => (DateTimeFormat?)DateTimeFormat.DateOnly,
+                "dateandtime" => DateTimeFormat.DateAndTime,
+                _ => null
+            };
+            if (result == null)
+                error = $"Invalid format for datetime '{format}'.";
+            return result ?? DateTimeFormat.DateAndTime;
         }
 
         private static DateTimeBehavior ResolveDateTimeBehavior(string behavior, out string error)
@@ -1569,10 +1628,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult CreatePicklistAttribute(string entityName, string logicalName, string schemaName,
             string displayName, string description,
             string optionsJson, string globalOptionSetName, bool isMultiSelect,
-            string solutionName, string defaultValue, ColumnFlags createFlags = null)
+            string solutionName, string defaultValue, ColumnFlags createFlags = null,
+            FormulaColumnSpec formula = null, int optionValuePrefix = 0)
         {
             var reqLevel = createFlags?.RequiredLevel ?? AttributeRequiredLevel.None;
             var typeName = isMultiSelect ? "MultiSelectPicklist" : "Picklist";
+
+            if (!string.IsNullOrWhiteSpace(globalOptionSetName) && !string.IsNullOrWhiteSpace(optionsJson))
+                return Error(
+                    "options and global_optionset_name are mutually exclusive.",
+                    "Pass options for a local choice, or global_optionset_name to bind an existing global choice.");
 
             // Build the attribute metadata
             AttributeMetadata attr;
@@ -1617,20 +1682,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (parseError != null)
                     return Error(
                         $"Invalid options JSON for {typeName} — {parseError}.",
-                        "Expected format: [{\"label\":\"Low\",\"value\":100000000},{\"label\":\"High\",\"value\":100000001}]. Optional 'color' field per option.");
+                        "Expected format: [{\"label\":\"Low\",\"value\":100000000},{\"label\":\"High\",\"value\":100000001}]. Optional 'color' and 'description' fields per option.");
                 if (parsedOptions == null || parsedOptions.Count == 0)
                     return Error(
                         $"options or global_optionset_name is required for {typeName}.",
                         "Provide options as a JSON array or set global_optionset_name to an existing option set name.");
 
+                var validationErr = ValidateAndNormalizeOptions(parsedOptions, "options", requireLabel: true, autoAssignValues: true, optionValuePrefix: optionValuePrefix);
+                if (validationErr != null)
+                    return Error(validationErr, "Each option must have a non-empty 'label', unique integer 'value' (or omitted to auto-assign), and valid 6-digit hex 'color' (e.g. '#336699') when provided.");
+
+                var baseLcid = McpHelper.GetBaseLanguageCode(_orgService);
                 var optionSet = new OptionSetMetadata { IsGlobal = false, OptionSetType = OptionSetType.Picklist };
                 foreach (var opt in parsedOptions)
                 {
-                    var optMeta = new OptionMetadata(new Label(opt.Label, McpHelper.GetBaseLanguageCode(_orgService)), opt.Value);
-                    if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out var hex))
-                        optMeta.Color = hex;
+                    var optMeta = new OptionMetadata(new Label(opt.Label.Trim(), baseLcid), opt.Value);
+                    if (!string.IsNullOrWhiteSpace(opt.Color))
+                        optMeta.Color = opt.Color;
+                    if (!string.IsNullOrWhiteSpace(opt.Description))
+                        optMeta.Description = new Label(opt.Description.Trim(), baseLcid);
                     optionSet.Options.Add(optMeta);
-                    optionLabels.Add(string.IsNullOrWhiteSpace(opt.Color) ? $"{opt.Label} ({opt.Value})" : $"{opt.Label} ({opt.Value}) [{opt.Color}]");
+                    optionLabels.Add(string.IsNullOrWhiteSpace(opt.Color) ? $"{opt.Label.Trim()} ({opt.Value})" : $"{opt.Label.Trim()} ({opt.Value}) [{opt.Color}]");
                 }
 
                 if (isMultiSelect)
@@ -1639,7 +1711,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         SchemaName = schemaName,
                         LogicalName = logicalName,
-                        DisplayName = new Label(displayName.Trim(), McpHelper.GetBaseLanguageCode(_orgService)),
+                        DisplayName = new Label(displayName.Trim(), baseLcid),
                         OptionSet = optionSet
                     };
                 }
@@ -1649,7 +1721,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         SchemaName = schemaName,
                         LogicalName = logicalName,
-                        DisplayName = new Label(displayName.Trim(), McpHelper.GetBaseLanguageCode(_orgService)),
+                        DisplayName = new Label(displayName.Trim(), baseLcid),
                         OptionSet = optionSet
                     };
                 }
@@ -1663,6 +1735,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 attr.Description = new Label(description.Trim(), McpHelper.GetBaseLanguageCode(_orgService));
             // Apply flag overrides (audit / advanced find / field security / sort).
             createFlags?.Apply(attr);
+            formula?.Apply(attr);
 
             // Wrap create in retry to handle lock contention
             Guid metadataId = Guid.Empty;
@@ -1695,7 +1768,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             return BuildResult(sb, entityName, logicalName, schemaName, typeName, displayName, reqLevel, metadataId, solutionName, published,
                 extra: new Dictionary<string, string> { { "options", string.Join(", ", optionLabels) } },
-                description: description);
+                description: description, formula: formula);
         }
 
         // --- BigInt ---
@@ -1750,17 +1823,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         // --- Image ---
         private CallToolResult CreateImageAttribute(string entityName, string logicalName, string schemaName,
             string displayName, string description,
-            string solutionName, ColumnFlags createFlags = null, bool? canStoreFullImage = null)
+            string solutionName, ColumnFlags createFlags = null, bool? canStoreFullImage = null,
+            int maxSizeInKB = 0, bool? isPrimaryImage = null)
         {
             var reqLevel = createFlags?.RequiredLevel ?? AttributeRequiredLevel.None;
+            if (maxSizeInKB < 0 || maxSizeInKB > 30720)
+                return Error(
+                    $"Invalid max_length {maxSizeInKB} for image column (must be 1-30720 KB).",
+                    "Omit max_length to use the Dataverse default (10240 KB), or pass an integer between 1 and 30720.");
+
             var attr = new ImageAttributeMetadata
             {
                 SchemaName = schemaName,
                 LogicalName = logicalName,
                 DisplayName = new Label(displayName.Trim(), McpHelper.GetBaseLanguageCode(_orgService)),
-                IsPrimaryImage = false,
+                IsPrimaryImage = isPrimaryImage,
                 CanStoreFullImage = canStoreFullImage == true
             };
+            if (maxSizeInKB > 0)
+                attr.MaxSizeInKB = maxSizeInKB;
             if (!string.IsNullOrWhiteSpace(description))
                 attr.Description = new Label(description.Trim(), McpHelper.GetBaseLanguageCode(_orgService));
             // Apply flag overrides (required / audit / advanced find / field security / sort).
@@ -1781,10 +1862,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (_options.DryRun)
-                return DryRunCreatePreview(entityName, logicalName, schemaName, attr, displayName, reqLevel, solutionName);
+            {
+                var dryExtra = new Dictionary<string, string>
+                {
+                    { "canStoreFullImage", (attr.CanStoreFullImage == true ? "true" : "false") }
+                };
+                if (maxSizeInKB > 0) dryExtra["maxSizeInKB"] = maxSizeInKB.ToString();
+                if (isPrimaryImage.HasValue) dryExtra["isPrimaryImage"] = isPrimaryImage.Value ? "true" : "false";
+                return DryRunCreatePreview(entityName, logicalName, schemaName, attr, displayName, reqLevel, solutionName, extra: dryExtra);
+            }
+
+            List<string> imageWarnings = null;
+            bool? effectivePrimary = isPrimaryImage;
+            if (isPrimaryImage == true && metadataId != Guid.Empty)
+            {
+                var (createdMeta, _) = RetrieveCreatedAttribute(entityName, metadataId);
+                if (createdMeta is ImageAttributeMetadata createdImage && createdImage.IsPrimaryImage != true)
+                {
+                    try
+                    {
+                        createdImage.IsPrimaryImage = true;
+                        var promoteReq = new UpdateAttributeRequest
+                        {
+                            EntityName = entityName,
+                            Attribute = createdImage,
+                            MergeLabels = true
+                        };
+                        SolutionComponentCreateHelper.ApplySolutionUniqueName(promoteReq, solutionName);
+                        DataverseMutationExecutor.Execute(_context, _orgService, promoteReq);
+                        effectivePrimary = true;
+                    }
+                    catch (InvalidOperationException) when (_context.MutationsBlocked)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        effectivePrimary = false;
+                        imageWarnings = new List<string>
+                        {
+                            $"Image column '{logicalName}' (MetadataId={metadataId}) was created, but promoting it to Primary Image failed: {ex.Message}. Retry with action='update', logical_name='{logicalName}', is_primary_image=true."
+                        };
+                    }
+                }
+            }
 
             var sb = FormatHeader(entityName, logicalName, "Image", displayName, reqLevel);
             sb.AppendLine($"CanStoreFullImage: {(attr.CanStoreFullImage == true ? "True" : "False")}");
+            if (maxSizeInKB > 0) sb.AppendLine($"MaxSizeInKB: {maxSizeInKB}");
+            if (effectivePrimary.HasValue) sb.AppendLine($"IsPrimaryImage: {(effectivePrimary.Value ? "True" : "False")}");
             var published = PublishIfNeeded(entityName);
 
             // Wait for column metadata to propagate
@@ -1795,9 +1921,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             AppendFooter(sb, solutionName, published, metadataId);
 
+            var extra = new Dictionary<string, string> { { "canStoreFullImage", (attr.CanStoreFullImage == true ? "true" : "false") } };
+            if (maxSizeInKB > 0) extra["maxSizeInKB"] = maxSizeInKB.ToString();
+            if (effectivePrimary.HasValue) extra["isPrimaryImage"] = effectivePrimary.Value ? "true" : "false";
             return BuildResult(sb, entityName, logicalName, schemaName, "Image", displayName, reqLevel, metadataId, solutionName, published,
-                extra: new Dictionary<string, string> { { "canStoreFullImage", (attr.CanStoreFullImage == true ? "true" : "false") } },
-                description: description);
+                extra: extra,
+                description: description, warnings: imageWarnings);
         }
 
         // --- File ---
@@ -1965,11 +2094,51 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult BuildResult(StringBuilder sb, string entityName, string logicalName, string schemaName, string typeName,
             string displayName, AttributeRequiredLevel reqLevel, Guid metadataId, string solutionName, bool published,
-            Dictionary<string, string> extra = null, string description = null, List<string> warnings = null)
+            Dictionary<string, string> extra = null, string description = null, List<string> warnings = null,
+            FormulaColumnSpec formula = null)
         {
-            var actualLogicalName = ResolveCreatedAttributeLogicalName(entityName, metadataId, logicalName);
+            var (createdMetadata, retrieveError) = RetrieveCreatedAttribute(entityName, metadataId);
+            var actualLogicalName = createdMetadata?.LogicalName ?? logicalName;
             if (!string.Equals(actualLogicalName, logicalName, StringComparison.OrdinalIgnoreCase))
                 sb.Replace($"'{logicalName}'", $"'{actualLogicalName}'");
+
+            // Zero-extra-roundtrip formula read-back verification on CREATE
+            if (formula != null && !string.IsNullOrWhiteSpace(formula.FormulaDefinition) && metadataId != Guid.Empty && !_options.DryRun)
+            {
+                if (createdMetadata != null)
+                {
+                    var savedDef = FormulaColumnSpec.ReadDefinition(createdMetadata);
+                    if (createdMetadata.SourceType != formula.SourceType || string.IsNullOrWhiteSpace(savedDef))
+                    {
+                        EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+                        return Error(
+                            $"Column '{actualLogicalName}' (MetadataId={metadataId}) was created on '{entityName}', but Dataverse did not persist the {formula.KindName} formula definition.",
+                            "The column exists with an unverified or empty formula. Open Power Apps Maker Portal or update the column using its logical name.",
+                            details: new
+                            {
+                                entityName,
+                                logicalName = actualLogicalName,
+                                metadataId = metadataId.ToString(),
+                                expectedSourceType = formula.SourceType,
+                                actualSourceType = createdMetadata.SourceType
+                            });
+                    }
+                }
+                else if (retrieveError != null && IsRetrieveTimeoutError(retrieveError))
+                {
+                    EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+                    return Error(
+                        $"Column '{actualLogicalName}' (MetadataId={metadataId}) was created on '{entityName}', but reading back metadata to verify the {formula.KindName} formula timed out: {retrieveError.Message}",
+                        "Inspect the column with inspect_metadata(resource='tables', detail_level='full') before assuming the formula was saved.",
+                        details: new
+                        {
+                            entityName,
+                            logicalName = actualLogicalName,
+                            metadataId = metadataId.ToString(),
+                            expectedSourceType = formula.SourceType
+                        });
+                }
+            }
 
             if (_requestedAlternateKey == true && !_options.DryRun)
             {
@@ -2044,10 +2213,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 $"(lock contention). The column itself is fine — retry the seed: manage_schema(resource='column') with logical_name='{attributeName}' and auto_number_seed={seed}.";
         }
 
-        private string ResolveCreatedAttributeLogicalName(string entityName, Guid metadataId, string fallbackLogicalName)
+        private (AttributeMetadata Metadata, Exception Error) RetrieveCreatedAttribute(string entityName, Guid metadataId)
         {
             if (metadataId == Guid.Empty || _options.DryRun)
-                return fallbackLogicalName;
+                return (null, null);
 
             try
             {
@@ -2058,12 +2227,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     RetrieveAsIfPublished = true
                 });
 
-                return response.AttributeMetadata?.LogicalName ?? fallbackLogicalName;
+                return (response?.AttributeMetadata, null);
             }
-            catch
+            catch (Exception ex)
             {
-                return fallbackLogicalName;
+                return (null, ex);
             }
+        }
+
+        private static bool IsRetrieveTimeoutError(Exception ex) =>
+            ex is TimeoutException ||
+            (ex?.Message?.Contains("timeout", StringComparison.OrdinalIgnoreCase) == true) ||
+            (ex?.Message?.Contains("timed out", StringComparison.OrdinalIgnoreCase) == true);
+
+        private string ResolveCreatedAttributeLogicalName(string entityName, Guid metadataId, string fallbackLogicalName)
+        {
+            var (meta, _) = RetrieveCreatedAttribute(entityName, metadataId);
+            return meta?.LogicalName ?? fallbackLogicalName;
         }
 
         private static AttributeRequiredLevel? ParseRequiredLevel(string value)
@@ -2195,9 +2375,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult TryBuildFormulaSpec(string entityName, string attributeName, string attributeType,
-            string formulaDefinition, string formulaSourceType, string rawFormulaDefinition, out FormulaColumnSpec formulaSpec)
+            string formulaDefinition, string formulaSourceType, string rawFormulaDefinition, out FormulaColumnSpec formulaSpec,
+            string formulaExpression = null)
         {
             formulaSpec = null;
+            if (formulaExpression != null)
+            {
+                var normalizedExpr = NormalizePowerFxExpression(formulaExpression);
+                if (normalizedExpr.Length == 0)
+                    return Error("formula_expression must contain a Power Fx expression.",
+                        "Pass a valid Power Fx expression or omit formula_expression.");
+
+                var formulaCompatErr = ValidateFormulaAttributeType(attributeType, "powerfx");
+                if (formulaCompatErr != null)
+                    return Error(formulaCompatErr, GetFormulaAttributeTypeHint("powerfx"));
+
+                formulaSpec = new FormulaColumnSpec(3, normalizedExpr, "powerfx");
+                return null;
+            }
+
             if (rawFormulaDefinition != null)
             {
                 int sourceTypeVal;
@@ -2226,7 +2422,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var formulaCompatErr = ValidateFormulaAttributeType(attributeType, kind);
                 if (formulaCompatErr != null)
-                    return Error(formulaCompatErr, "Formula columns (Power Fx/Calculated/Rollup) only work on: string, memo, integer, decimal, money, float, double, boolean, datetime. Remove raw_formula_definition/formula_source_type for this attribute_type.");
+                    return Error(formulaCompatErr, GetFormulaAttributeTypeHint(kind));
 
                 formulaSpec = new FormulaColumnSpec(sourceTypeVal, rawFormulaDefinition, kind);
                 return null;
@@ -2237,10 +2433,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 formulaSourceType.Trim().Equals("powerfx", StringComparison.OrdinalIgnoreCase) &&
                 !IsFormulaCloneReference(formulaDefinition))
             {
-                var formulaCompatErr = ValidateFormulaAttributeType(attributeType, "powerfx");
-                if (formulaCompatErr != null) return Error(formulaCompatErr, "Formula columns (Power Fx/Calculated/Rollup) only work on: string, memo, integer, decimal, money, float, double, boolean, datetime. Remove formula_definition/formula_source_type for this attribute_type.");
+                var normalizedExpr = NormalizePowerFxExpression(formulaDefinition);
+                if (normalizedExpr.Length == 0)
+                    return Error("formula_definition must contain a Power Fx expression.",
+                        "Pass a valid Power Fx expression or omit formula_definition.");
 
-                formulaSpec = new FormulaColumnSpec(3, formulaDefinition.Trim(), "powerfx");
+                var formulaCompatErr = ValidateFormulaAttributeType(attributeType, "powerfx");
+                if (formulaCompatErr != null) return Error(formulaCompatErr, GetFormulaAttributeTypeHint("powerfx"));
+
+                formulaSpec = new FormulaColumnSpec(3, normalizedExpr, "powerfx");
                 return null;
             }
 
@@ -2259,7 +2460,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 var formulaCompatErr = ValidateFormulaAttributeType(attributeType, kind);
-                if (formulaCompatErr != null) return Error(formulaCompatErr, "Formula columns (Power Fx/Calculated/Rollup) only work on: string, memo, integer, decimal, money, float, double, boolean, datetime. Remove formula_definition/formula_source_type for this attribute_type.");
+                if (formulaCompatErr != null) return Error(formulaCompatErr, GetFormulaAttributeTypeHint(kind));
 
                 FormulaRelationshipMapping relationshipMapping = null;
                 if (kind == "rollup")
@@ -2298,7 +2499,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (kindErr != null) return Error(kindErr, "Valid values: 'powerfx' (default), 'calculated', 'rollup'.");
 
                 var formulaCompatErr = ValidateFormulaAttributeType(attributeType, kind);
-                if (formulaCompatErr != null) return Error(formulaCompatErr, "Formula columns (Power Fx/Calculated/Rollup) only work on: string, memo, integer, decimal, money, float, double, boolean, datetime. Remove formula_definition/formula_source_type for this attribute_type.");
+                if (formulaCompatErr != null) return Error(formulaCompatErr, GetFormulaAttributeTypeHint(kind));
 
                 formulaSpec = new FormulaColumnSpec(sourceTypeVal, null, kind);
             }
@@ -2618,22 +2819,109 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         /// <summary>
         /// Validate that the requested formula kind is supported on the given attribute_type.
-        /// Formula columns (Power Fx / Calculated / Rollup) are supported on: string, memo,
-        /// integer, decimal, money, float, double, boolean, datetime. Not on bigint, lookup,
-        /// customer, picklist, multipicklist, image, file.
+        /// Per-kind Dataverse matrix:
+        /// - powerfx (SourceType=3): string, integer, decimal, float, double, boolean, datetime, picklist.
+        /// - calculated (SourceType=1): string, integer, decimal, money, boolean, datetime, picklist.
+        /// - rollup (SourceType=2): integer, decimal, money, datetime.
+        /// MemoAttributeMetadata has no FormulaDefinition property in the SDK and is rejected for all kinds.
         /// </summary>
         private static string ValidateFormulaAttributeType(string attributeType, string kind)
         {
-            var formulaSupported = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            var normalizedKind = (kind ?? "").Trim().ToLowerInvariant();
+            var supported = normalizedKind switch
             {
-                "string", "memo", "integer", "decimal", "money",
-                "float", "double", "boolean", "datetime"
+                "powerfx" => new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "string", "integer", "decimal", "float", "double", "boolean", "datetime", "picklist"
+                },
+                "calculated" or "calc" => new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "string", "integer", "decimal", "money", "boolean", "datetime", "picklist"
+                },
+                "rollup" => new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "integer", "decimal", "money", "datetime"
+                },
+                _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "string", "integer", "decimal", "money", "float", "double", "boolean", "datetime", "picklist"
+                }
             };
-            if (!formulaSupported.Contains(attributeType))
+            if (!supported.Contains(attributeType))
             {
                 return
                     $"formula_definition ({kind}) is not supported on attribute_type '{attributeType}'. " +
-                    $"Remove formula_definition/formula_source_type for '{attributeType}' columns.";
+                    $"Remove formula_definition/formula_source_type/formula_expression/raw_formula_definition for '{attributeType}' columns.";
+            }
+            return null;
+        }
+
+        private static string GetFormulaAttributeTypeHint(string kind) => (kind ?? "").Trim().ToLowerInvariant() switch
+        {
+            "powerfx" => "Power Fx formula columns support: string, integer, decimal, float, double, boolean, datetime, picklist (money and memo are unsupported).",
+            "calculated" or "calc" => "Calculated columns support: string, integer, decimal, money, boolean, datetime, picklist (memo and float/double are unsupported).",
+            "rollup" => "Rollup columns support: integer, decimal, money, datetime (string, memo, boolean, float/double, picklist are unsupported).",
+            _ => "Use an attribute_type compatible with the selected formula kind."
+        };
+
+        private static string ValidatePrecision(string attributeType, int precision)
+        {
+            if (precision == -1) return null; // omitted sentinel
+            var normalized = (attributeType ?? "").Trim().ToLowerInvariant();
+            return normalized switch
+            {
+                "decimal" when precision < 0 || precision > 10 =>
+                    $"Invalid precision {precision} for decimal (valid range: 0-10).",
+                "money" when precision < 0 || precision > 4 =>
+                    $"Invalid precision {precision} for money (valid range: 0-4).",
+                "float" or "double" when precision < 0 || precision > 5 =>
+                    $"Invalid precision {precision} for {normalized} (valid range: 0-5).",
+                _ => null
+            };
+        }
+
+        private static string GetPrecisionHint(string attributeType) => (attributeType ?? "").Trim().ToLowerInvariant() switch
+        {
+            "decimal" => "Valid decimal precision is an integer from 0 to 10 (default 2).",
+            "money" => "Valid money precision is an integer from 0 to 4 (default 2).",
+            "float" or "double" => "Valid float/double precision is an integer from 0 to 5 (default 2).",
+            _ => "Omit precision for non-decimal/money/float columns."
+        };
+
+        private static string ValidateNumericBounds(string attributeType, double? minValue, double? maxValue)
+        {
+            if (minValue.HasValue && (double.IsNaN(minValue.Value) || double.IsInfinity(minValue.Value)))
+                return "Invalid min_value: must be a finite number.";
+            if (maxValue.HasValue && (double.IsNaN(maxValue.Value) || double.IsInfinity(maxValue.Value)))
+                return "Invalid max_value: must be a finite number.";
+            if (minValue.HasValue && maxValue.HasValue && minValue.Value > maxValue.Value)
+                return $"min_value ({minValue.Value}) cannot be greater than max_value ({maxValue.Value}).";
+
+            var normalized = (attributeType ?? "").Trim().ToLowerInvariant();
+            switch (normalized)
+            {
+                case "integer":
+                    if (minValue.HasValue && (minValue.Value < int.MinValue || minValue.Value > int.MaxValue))
+                        return $"min_value ({minValue.Value}) is outside the Int32 range ({int.MinValue} to {int.MaxValue}).";
+                    if (maxValue.HasValue && (maxValue.Value < int.MinValue || maxValue.Value > int.MaxValue))
+                        return $"max_value ({maxValue.Value}) is outside the Int32 range ({int.MinValue} to {int.MaxValue}).";
+                    break;
+                case "decimal":
+                case "float":
+                case "double":
+                    const double decFloatBound = 100_000_000_000d;
+                    if (minValue.HasValue && (minValue.Value < -decFloatBound || minValue.Value > decFloatBound))
+                        return $"min_value ({minValue.Value}) is outside the supported {normalized} range (-100000000000 to 100000000000).";
+                    if (maxValue.HasValue && (maxValue.Value < -decFloatBound || maxValue.Value > decFloatBound))
+                        return $"max_value ({maxValue.Value}) is outside the supported {normalized} range (-100000000000 to 100000000000).";
+                    break;
+                case "money":
+                    const double moneyBound = 922_337_203_685_477d;
+                    if (minValue.HasValue && (minValue.Value < -moneyBound || minValue.Value > moneyBound))
+                        return $"min_value ({minValue.Value}) is outside the supported money range (-922337203685477 to 922337203685477).";
+                    if (maxValue.HasValue && (maxValue.Value < -moneyBound || maxValue.Value > moneyBound))
+                        return $"max_value ({maxValue.Value}) is outside the supported money range (-922337203685477 to 922337203685477).";
+                    break;
             }
             return null;
         }
@@ -2686,6 +2974,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var result = format.Trim().ToLowerInvariant() switch
             {
                 "text" => MemoFormatName.Text,
+                "textarea" => MemoFormatName.TextArea,
                 "richtext" => MemoFormatName.RichText,
                 _ => (MemoFormatName)null
             };
@@ -2699,7 +2988,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string Label { get; set; }
             public int? Value { get; set; }
             public string Color { get; set; }
+            public string Description { get; set; }
             public int? State { get; set; }
+        }
+
+        private static string ValidateAndNormalizeOptions(List<OptionItem> items, string paramName,
+            bool requireLabel, bool autoAssignValues, int optionValuePrefix = 0)
+        {
+            if (items == null) return null;
+            var seenValues = new HashSet<int>();
+            for (int i = 0; i < items.Count; i++)
+            {
+                var opt = items[i];
+                if (opt == null)
+                    return $"{paramName}[{i}] cannot be null.";
+                if (requireLabel && string.IsNullOrWhiteSpace(opt.Label))
+                    return $"{paramName}[{i}].label is required and cannot be empty.";
+                if (opt.Value.HasValue && !seenValues.Add(opt.Value.Value))
+                    return $"Duplicate option value {opt.Value.Value} at {paramName}[{i}].";
+                if (!string.IsNullOrWhiteSpace(opt.Color))
+                {
+                    if (!ManageChoiceTool.TryNormalizeHexColor(opt.Color, out var normalizedHex))
+                        return $"Invalid hex color '{opt.Color}' at {paramName}[{i}]. Expected 6-digit hex (e.g. '#336699' or '336699').";
+                    opt.Color = normalizedHex;
+                }
+            }
+
+            if (autoAssignValues)
+            {
+                var nextValue = (optionValuePrefix > 0 ? optionValuePrefix : 10000) * 10000;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (!items[i].Value.HasValue)
+                    {
+                        while (seenValues.Contains(nextValue))
+                            nextValue++;
+                        items[i].Value = nextValue;
+                        seenValues.Add(nextValue);
+                        nextValue++;
+                    }
+                }
+            }
+            return null;
         }
 
         private static (List<OptionItem> Items, string Error) ParseOptions(string optionsJson)
@@ -2812,13 +3142,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool? isAuditEnabled, bool? isValidForAdvancedFind, bool? isSecured, bool? isSortable, string behavior, int precisionSource,
             string defaultValue = "", bool? canStoreFullImage = null,
             string autoNumberFormat = "", bool clearAutoNumber = false, long? autoNumberSeed = null,
-            List<string> autoNumberWarnings = null, int autoNumberMinLength = 0)
+            List<string> autoNumberWarnings = null, int autoNumberMinLength = 0,
+            bool? isPrimaryImage = null)
         {
             try
             {
                 var changes = new List<string>();
                 var structuredChanges = new Dictionary<string, UpdateAttributeChange>();
+                var typeWarnings = new List<string>();
                 var hasAutoNumberRequest = !string.IsNullOrWhiteSpace(autoNumberFormat) || clearAutoNumber || autoNumberSeed.HasValue;
+
+                if ((isPrimaryImage.HasValue || canStoreFullImage.HasValue) && metadata is not ImageAttributeMetadata)
+                    return Error(
+                        $"is_primary_image and can_store_full_image are only supported for image columns, but '{attributeName}' is {GetAttributeTypeName(metadata)}.",
+                        "Remove is_primary_image/can_store_full_image or target an image column.");
+
+                // Pre-validate picklist/status option payloads before DryRun or any SDK mutation.
+                if (metadata is PicklistAttributeMetadata or MultiSelectPicklistAttributeMetadata or StatusAttributeMetadata)
+                {
+                    if (!string.IsNullOrWhiteSpace(addOptions))
+                    {
+                        var (addParsed, addErr) = ParseOptions(addOptions);
+                        if (addErr != null)
+                            return Error($"Invalid add_options JSON — {addErr}.", "Expected JSON array of options with non-empty 'label'.");
+                        var addValErr = ValidateAndNormalizeOptions(addParsed, "add_options", requireLabel: true, autoAssignValues: false);
+                        if (addValErr != null)
+                            return Error(addValErr, "Fix add_options items and retry.");
+                    }
+                    if (!string.IsNullOrWhiteSpace(updateOptions))
+                    {
+                        var (updParsed, updErr) = ParseOptions(updateOptions);
+                        if (updErr != null)
+                            return Error($"Invalid update_options JSON — {updErr}.", "Expected JSON array of options with integer 'value' and 'label'.");
+                        var updValErr = ValidateAndNormalizeOptions(updParsed, "update_options", requireLabel: false, autoAssignValues: false);
+                        if (updValErr != null)
+                            return Error(updValErr, "Fix update_options items and retry.");
+                    }
+                }
 
                 // --- Generic property updates (all types) ---
                 if (!string.IsNullOrWhiteSpace(displayName))
@@ -2923,9 +3283,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // --- Type-specific property updates ---
                 var typeError = ApplyTypeSpecificUpdates(metadata, maxLength, minValue, maxValue, precision, format,
                     trueLabel, falseLabel, behavior, precisionSource, changes, structuredChanges, canStoreFullImage,
-                    autoNumberFormat, clearAutoNumber, autoNumberMinLength, autoNumberWarnings);
+                    autoNumberFormat, clearAutoNumber, autoNumberMinLength, autoNumberWarnings, isPrimaryImage, typeWarnings);
                 if (typeError != null)
-                    return Error(typeError, "Check format/behavior values against the attribute type; call read_instruction(name='docs://schema_tools_guide', section='column').");
+                    return Error(typeError, "Check format/behavior values (and precision/bounds) against the attribute type; call read_instruction(name='docs://schema_tools_guide', section='column').");
 
                 // Seed is tracked in the structured changes (OldValue "" — reading the
                 // current seed would cost an extra request per update) but NOT in the
@@ -3013,10 +3373,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     !string.IsNullOrWhiteSpace(updateOptions) ||
                     !string.IsNullOrWhiteSpace(deleteOptions);
 
+                var allDryRunWarnings = new List<string>();
+                if (autoNumberWarnings is { Count: > 0 }) allDryRunWarnings.AddRange(autoNumberWarnings);
+                if (typeWarnings.Count > 0) allDryRunWarnings.AddRange(typeWarnings);
+
                 // Plan the complete mutation before any metadata, Web API, option,
                 // or publish request. This also covers option-only updates: they
                 // must not fall through to PublishIfNeeded below.
-                if (_options.DryRun && (changes.Count > 0 || hasOptionRequests || seedRequested || alternateKeyRequested))
+                if (_options.DryRun && (changes.Count > 0 || hasOptionRequests || seedRequested || alternateKeyRequested || allDryRunWarnings.Count > 0))
                 {
                     var plannedParts = new List<string>(changes);
                     if (!string.IsNullOrWhiteSpace(addOptions)) plannedParts.Add("add options");
@@ -3025,10 +3389,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     if (seedRequested) plannedParts.Add($"set autonumber seed {autoNumberSeed.Value}");
                     if (alternateKeyRequested) plannedParts.Add($"is_alternate_key={_requestedAlternateKey.Value.ToString().ToLowerInvariant()}");
 
-                    var dryRunSummary =
-                        $"Would UPDATE column '{entityName}.{attributeName}' with changes: {string.Join(", ", plannedParts)}";
-                    if (autoNumberWarnings is { Count: > 0 })
-                        dryRunSummary += $" {autoNumberWarnings.Count} warning(s).";
+                    var dryRunSummary = plannedParts.Count > 0
+                        ? $"Would UPDATE column '{entityName}.{attributeName}' with changes: {string.Join(", ", plannedParts)}"
+                        : $"No metadata changes needed for column '{entityName}.{attributeName}'.";
+                    if (allDryRunWarnings.Count > 0)
+                        dryRunSummary += $" {allDryRunWarnings.Count} warning(s).";
                     return DryRun(
                         dryRunSummary,
                         new ManageColumnResult
@@ -3041,7 +3406,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             SolutionName = string.IsNullOrWhiteSpace(_effectiveSolutionName) ? null : _effectiveSolutionName,
                             Status = "not_executed",
                             Published = false,
-                            Warnings = autoNumberWarnings is { Count: > 0 } ? autoNumberWarnings : null
+                            Warnings = allDryRunWarnings.Count > 0 ? allDryRunWarnings : null
                         });
                 }
 
@@ -3066,6 +3431,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Published = false
                         });
                     if (optBlocked != null) return optBlocked;
+                }
+
+                // If adding new picklist options AND setting default_value in the same update,
+                // insert the options first so Dataverse recognizes the new value in DefaultFormValue.
+                List<string> optionResults = null;
+                var runOptionsBeforeAttributeUpdate =
+                    metadata is PicklistAttributeMetadata &&
+                    !string.IsNullOrWhiteSpace(addOptions) &&
+                    structuredChanges.ContainsKey("defaultFormValue");
+                if (runOptionsBeforeAttributeUpdate)
+                {
+                    optionResults = ManagePicklistOptions(entityName, attributeName, metadata,
+                        addOptions, updateOptions, deleteOptions);
                 }
 
                 // --- Execute metadata update (if any generic/type-specific changes) ---
@@ -3151,7 +3529,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 // --- Picklist option management ---
-                var optionResults = ManagePicklistOptions(entityName, attributeName, metadata,
+                optionResults ??= ManagePicklistOptions(entityName, attributeName, metadata,
                     addOptions, updateOptions, deleteOptions);
 
                 // --- StatusCode (statuscode / StatusType) option management ---
@@ -3186,9 +3564,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 if (changes.Count == 0 && optionResults.Count == 0 && !seedRequested && !alternateKeyRequested)
+                {
+                    if (typeWarnings.Count > 0)
+                    {
+                        return Success(
+                            $"No metadata changes applied to '{entityName}.{attributeName}'. {typeWarnings.Count} warning(s).",
+                            new ManageColumnResult
+                            {
+                                EntityName = entityName,
+                                AttributeName = attributeName,
+                                AttributeType = GetAttributeTypeName(metadata),
+                                Published = false,
+                                Status = "unchanged",
+                                Warnings = typeWarnings
+                            });
+                    }
                     return Error(
                         $"No changes specified for '{entityName}.{attributeName}'.",
-                        "Provide at least one updatable parameter: display_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, true_label, false_label, add_options, update_options, delete_options, default_value (picklist/boolean), is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, can_store_full_image (image), auto_number_format, clear_auto_number, auto_number_seed (string), is_alternate_key, formula_definition, formula_expression (Power Fx), raw_formula_definition (Calculated/Rollup XAML), or statuscode add/update/delete_options (for statuscode attribute).");
+                        "Provide at least one updatable parameter: display_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, true_label, false_label, add_options, update_options, delete_options, default_value (picklist/boolean), is_valid_for_advanced_find, is_secured, is_sortable, can_store_full_image (image), is_primary_image (image), auto_number_format, clear_auto_number, auto_number_seed (string), formula_definition, formula_expression (Power Fx), raw_formula_definition (Calculated/Rollup XAML), or statuscode add/update/delete_options (for statuscode attribute).");
+                }
 
                 var optionsAdded = optionResults.Where(r => r.StartsWith("OptionsAdded: ")).Select(r => r.Substring("OptionsAdded: ".Length)).ToList();
                 var optionsRenamed = optionResults.Where(r => r.StartsWith("OptionsRenamed: ")).Select(r => r.Substring("OptionsRenamed: ".Length)).ToList();
@@ -3246,6 +3640,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 };
                 var updateWarnings = new List<string>();
                 if (autoNumberWarnings is { Count: > 0 }) updateWarnings.AddRange(autoNumberWarnings);
+                if (typeWarnings.Count > 0) updateWarnings.AddRange(typeWarnings);
                 if (seedWarning != null) updateWarnings.Add(seedWarning);
                 if (association?.AddToSolutionWarning != null)
                     updateWarnings.Add($"Could not add the column to solution '{association.SolutionUniqueName}'. {association.AddToSolutionWarning}");
@@ -3284,7 +3679,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             List<string> changes, Dictionary<string, UpdateAttributeChange> structuredChanges,
             bool? canStoreFullImage = null,
             string autoNumberFormat = "", bool clearAutoNumber = false,
-            int autoNumberMinLength = 0, List<string> autoNumberWarnings = null)
+            int autoNumberMinLength = 0, List<string> autoNumberWarnings = null,
+            bool? isPrimaryImage = null, List<string> typeWarnings = null)
         {
             if (metadata is StringAttributeMetadata stringMeta)
             {
@@ -3292,18 +3688,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var oldVal = stringMeta.MaxLength?.ToString() ?? "";
                     if (maxLength > 4000) maxLength = 4000;
-                    stringMeta.MaxLength = maxLength;
-                    changes.Add($"MaxLength: {oldVal} -> {maxLength}");
-                    structuredChanges["maxLength"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = maxLength.ToString() };
+                    if (stringMeta.MaxLength != maxLength)
+                    {
+                        stringMeta.MaxLength = maxLength;
+                        changes.Add($"MaxLength: {oldVal} -> {maxLength}");
+                        structuredChanges["maxLength"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = maxLength.ToString() };
+                    }
                 }
                 if (!string.IsNullOrWhiteSpace(format))
                 {
                     var oldVal = stringMeta.FormatName?.Value ?? "Text";
                     var resolved = ResolveStringFormat(format, out var formatError);
                     if (formatError != null) return formatError;
-                    stringMeta.FormatName = resolved;
-                    changes.Add($"Format: {oldVal} -> {stringMeta.FormatName.Value}");
-                    structuredChanges["format"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = stringMeta.FormatName.Value };
+                    if (!string.Equals(oldVal, resolved.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        stringMeta.FormatName = resolved;
+                        changes.Add($"Format: {oldVal} -> {stringMeta.FormatName.Value}");
+                        structuredChanges["format"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = stringMeta.FormatName.Value };
+                    }
                 }
                 // Autonumber pattern: set/change via auto_number_format, remove via
                 // clear_auto_number=true. Same pattern / already-plain → no change entry.
@@ -3339,54 +3741,187 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var oldVal = memoMeta.MaxLength?.ToString() ?? "";
                     if (maxLength > 1048576) maxLength = 1048576;
-                    memoMeta.MaxLength = maxLength;
-                    changes.Add($"MaxLength: {oldVal} -> {maxLength}");
-                    structuredChanges["maxLength"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = maxLength.ToString() };
+                    if (memoMeta.MaxLength != maxLength)
+                    {
+                        memoMeta.MaxLength = maxLength;
+                        changes.Add($"MaxLength: {oldVal} -> {maxLength}");
+                        structuredChanges["maxLength"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = maxLength.ToString() };
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(format))
+                {
+                    var oldVal = memoMeta.FormatName?.Value ?? "Text";
+                    var resolved = ResolveMemoFormat(format, out var formatError);
+                    if (formatError != null) return formatError;
+                    if (!string.Equals(oldVal, resolved.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        memoMeta.FormatName = resolved;
+                        changes.Add($"Format: {oldVal} -> {memoMeta.FormatName.Value}");
+                        structuredChanges["format"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = memoMeta.FormatName.Value };
+                    }
                 }
                 return null;
             }
 
             if (metadata is IntegerAttributeMetadata intMeta)
             {
+                var effMin = minValue ?? intMeta.MinValue;
+                var effMax = maxValue ?? intMeta.MaxValue;
+                var boundsErr = ValidateNumericBounds("integer", minValue.HasValue ? minValue : (maxValue.HasValue ? effMin : null),
+                    maxValue.HasValue ? maxValue : (minValue.HasValue ? effMax : null));
+                if (boundsErr != null) return boundsErr;
+
                 if (minValue.HasValue)
                 {
-                    var oldVal = intMeta.MinValue?.ToString() ?? "";
-                    intMeta.MinValue = (int)minValue.Value;
-                    changes.Add($"MinValue: {oldVal} -> {(int)minValue.Value}");
-                    structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = ((int)minValue.Value).ToString() };
+                    var newInt = (int)minValue.Value;
+                    if (intMeta.MinValue != newInt)
+                    {
+                        var oldVal = intMeta.MinValue?.ToString() ?? "";
+                        intMeta.MinValue = newInt;
+                        changes.Add($"MinValue: {oldVal} -> {newInt}");
+                        structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newInt.ToString() };
+                    }
                 }
                 if (maxValue.HasValue)
                 {
-                    var oldVal = intMeta.MaxValue?.ToString() ?? "";
-                    intMeta.MaxValue = (int)maxValue.Value;
-                    changes.Add($"MaxValue: {oldVal} -> {(int)maxValue.Value}");
-                    structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = ((int)maxValue.Value).ToString() };
+                    var newInt = (int)maxValue.Value;
+                    if (intMeta.MaxValue != newInt)
+                    {
+                        var oldVal = intMeta.MaxValue?.ToString() ?? "";
+                        intMeta.MaxValue = newInt;
+                        changes.Add($"MaxValue: {oldVal} -> {newInt}");
+                        structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newInt.ToString() };
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(format))
+                {
+                    var oldVal = intMeta.Format?.ToString() ?? "None";
+                    var resolved = ResolveIntegerFormat(format, out var formatError);
+                    if (formatError != null) return formatError;
+                    if (intMeta.Format != resolved)
+                    {
+                        intMeta.Format = resolved;
+                        changes.Add($"Format: {oldVal} -> {resolved}");
+                        structuredChanges["format"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = resolved.ToString() };
+                    }
                 }
                 return null;
             }
 
             if (metadata is DecimalAttributeMetadata decMeta)
             {
-                if (minValue.HasValue) { var o = decMeta.MinValue?.ToString() ?? ""; decMeta.MinValue = (decimal)minValue.Value; changes.Add($"MinValue: {o} -> {(decimal)minValue.Value}"); structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = o, NewValue = ((decimal)minValue.Value).ToString() }; }
-                if (maxValue.HasValue) { var o = decMeta.MaxValue?.ToString() ?? ""; decMeta.MaxValue = (decimal)maxValue.Value; changes.Add($"MaxValue: {o} -> {(decimal)maxValue.Value}"); structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = o, NewValue = ((decimal)maxValue.Value).ToString() }; }
-                if (precision >= 0) { var o = decMeta.Precision?.ToString() ?? ""; if (precision > 10) precision = 10; decMeta.Precision = precision; changes.Add($"Precision: {o} -> {precision}"); structuredChanges["precision"] = new UpdateAttributeChange { OldValue = o, NewValue = precision.ToString() }; }
+                var precErr = ValidatePrecision("decimal", precision);
+                if (precErr != null) return precErr;
+                var effMin = minValue ?? (decMeta.MinValue.HasValue ? (double?)decMeta.MinValue.Value : null);
+                var effMax = maxValue ?? (decMeta.MaxValue.HasValue ? (double?)decMeta.MaxValue.Value : null);
+                var boundsErr = ValidateNumericBounds("decimal", minValue.HasValue ? minValue : (maxValue.HasValue ? effMin : null),
+                    maxValue.HasValue ? maxValue : (minValue.HasValue ? effMax : null));
+                if (boundsErr != null) return boundsErr;
+
+                if (minValue.HasValue)
+                {
+                    var newDec = (decimal)minValue.Value;
+                    if (decMeta.MinValue != newDec)
+                    {
+                        var o = decMeta.MinValue?.ToString() ?? "";
+                        decMeta.MinValue = newDec;
+                        changes.Add($"MinValue: {o} -> {newDec}");
+                        structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = o, NewValue = newDec.ToString() };
+                    }
+                }
+                if (maxValue.HasValue)
+                {
+                    var newDec = (decimal)maxValue.Value;
+                    if (decMeta.MaxValue != newDec)
+                    {
+                        var o = decMeta.MaxValue?.ToString() ?? "";
+                        decMeta.MaxValue = newDec;
+                        changes.Add($"MaxValue: {o} -> {newDec}");
+                        structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = o, NewValue = newDec.ToString() };
+                    }
+                }
+                if (precision >= 0 && decMeta.Precision != precision)
+                {
+                    var o = decMeta.Precision?.ToString() ?? "";
+                    decMeta.Precision = precision;
+                    changes.Add($"Precision: {o} -> {precision}");
+                    structuredChanges["precision"] = new UpdateAttributeChange { OldValue = o, NewValue = precision.ToString() };
+                }
                 return null;
             }
 
             if (metadata is MoneyAttributeMetadata moneyMeta)
             {
-                if (minValue.HasValue) { var o = moneyMeta.MinValue?.ToString() ?? ""; moneyMeta.MinValue = minValue.Value; changes.Add($"MinValue: {o} -> {minValue.Value}"); structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = o, NewValue = minValue.Value.ToString() }; }
-                if (maxValue.HasValue) { var o = moneyMeta.MaxValue?.ToString() ?? ""; moneyMeta.MaxValue = maxValue.Value; changes.Add($"MaxValue: {o} -> {maxValue.Value}"); structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = o, NewValue = maxValue.Value.ToString() }; }
-                if (precision >= 0) { var o = moneyMeta.Precision?.ToString() ?? ""; if (precision > 4) precision = 4; moneyMeta.Precision = precision; changes.Add($"Precision: {o} -> {precision}"); structuredChanges["precision"] = new UpdateAttributeChange { OldValue = o, NewValue = precision.ToString() }; }
-                if (precisionSource >= 0 && precisionSource <= 2) { var o = moneyMeta.PrecisionSource?.ToString() ?? ""; moneyMeta.PrecisionSource = precisionSource; changes.Add($"PrecisionSource: {o} -> {precisionSource}"); structuredChanges["precisionSource"] = new UpdateAttributeChange { OldValue = o, NewValue = precisionSource.ToString() }; }
+                var precErr = ValidatePrecision("money", precision);
+                if (precErr != null) return precErr;
+                var effMin = minValue ?? moneyMeta.MinValue;
+                var effMax = maxValue ?? moneyMeta.MaxValue;
+                var boundsErr = ValidateNumericBounds("money", minValue.HasValue ? minValue : (maxValue.HasValue ? effMin : null),
+                    maxValue.HasValue ? maxValue : (minValue.HasValue ? effMax : null));
+                if (boundsErr != null) return boundsErr;
+
+                if (minValue.HasValue && moneyMeta.MinValue != minValue.Value)
+                {
+                    var o = moneyMeta.MinValue?.ToString() ?? "";
+                    moneyMeta.MinValue = minValue.Value;
+                    changes.Add($"MinValue: {o} -> {minValue.Value}");
+                    structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = o, NewValue = minValue.Value.ToString() };
+                }
+                if (maxValue.HasValue && moneyMeta.MaxValue != maxValue.Value)
+                {
+                    var o = moneyMeta.MaxValue?.ToString() ?? "";
+                    moneyMeta.MaxValue = maxValue.Value;
+                    changes.Add($"MaxValue: {o} -> {maxValue.Value}");
+                    structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = o, NewValue = maxValue.Value.ToString() };
+                }
+                if (precision >= 0 && moneyMeta.Precision != precision)
+                {
+                    var o = moneyMeta.Precision?.ToString() ?? "";
+                    moneyMeta.Precision = precision;
+                    changes.Add($"Precision: {o} -> {precision}");
+                    structuredChanges["precision"] = new UpdateAttributeChange { OldValue = o, NewValue = precision.ToString() };
+                }
+                if (precisionSource >= 0 && precisionSource <= 2 && moneyMeta.PrecisionSource != precisionSource)
+                {
+                    var o = moneyMeta.PrecisionSource?.ToString() ?? "";
+                    moneyMeta.PrecisionSource = precisionSource;
+                    changes.Add($"PrecisionSource: {o} -> {precisionSource}");
+                    structuredChanges["precisionSource"] = new UpdateAttributeChange { OldValue = o, NewValue = precisionSource.ToString() };
+                }
                 return null;
             }
 
             if (metadata is DoubleAttributeMetadata dblMeta)
             {
-                if (minValue.HasValue) { var o = dblMeta.MinValue?.ToString() ?? ""; dblMeta.MinValue = minValue.Value; changes.Add($"MinValue: {o} -> {minValue.Value}"); structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = o, NewValue = minValue.Value.ToString() }; }
-                if (maxValue.HasValue) { var o = dblMeta.MaxValue?.ToString() ?? ""; dblMeta.MaxValue = maxValue.Value; changes.Add($"MaxValue: {o} -> {maxValue.Value}"); structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = o, NewValue = maxValue.Value.ToString() }; }
-                if (precision >= 0) { var o = dblMeta.Precision?.ToString() ?? ""; if (precision > 10) precision = 10; dblMeta.Precision = precision; changes.Add($"Precision: {o} -> {precision}"); structuredChanges["precision"] = new UpdateAttributeChange { OldValue = o, NewValue = precision.ToString() }; }
+                var precErr = ValidatePrecision("float", precision);
+                if (precErr != null) return precErr;
+                var effMin = minValue ?? dblMeta.MinValue;
+                var effMax = maxValue ?? dblMeta.MaxValue;
+                var boundsErr = ValidateNumericBounds("float", minValue.HasValue ? minValue : (maxValue.HasValue ? effMin : null),
+                    maxValue.HasValue ? maxValue : (minValue.HasValue ? effMax : null));
+                if (boundsErr != null) return boundsErr;
+
+                if (minValue.HasValue && dblMeta.MinValue != minValue.Value)
+                {
+                    var o = dblMeta.MinValue?.ToString() ?? "";
+                    dblMeta.MinValue = minValue.Value;
+                    changes.Add($"MinValue: {o} -> {minValue.Value}");
+                    structuredChanges["minValue"] = new UpdateAttributeChange { OldValue = o, NewValue = minValue.Value.ToString() };
+                }
+                if (maxValue.HasValue && dblMeta.MaxValue != maxValue.Value)
+                {
+                    var o = dblMeta.MaxValue?.ToString() ?? "";
+                    dblMeta.MaxValue = maxValue.Value;
+                    changes.Add($"MaxValue: {o} -> {maxValue.Value}");
+                    structuredChanges["maxValue"] = new UpdateAttributeChange { OldValue = o, NewValue = maxValue.Value.ToString() };
+                }
+                if (precision >= 0 && dblMeta.Precision != precision)
+                {
+                    var o = dblMeta.Precision?.ToString() ?? "";
+                    dblMeta.Precision = precision;
+                    changes.Add($"Precision: {o} -> {precision}");
+                    structuredChanges["precision"] = new UpdateAttributeChange { OldValue = o, NewValue = precision.ToString() };
+                }
                 return null;
             }
 
@@ -3395,32 +3930,59 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!string.IsNullOrWhiteSpace(trueLabel))
                 {
                     var oldVal = boolMeta.OptionSet?.TrueOption?.Label?.UserLocalizedLabel?.Label ?? "Yes";
-                    boolMeta.OptionSet.TrueOption.Label = new Label(trueLabel.Trim(), McpHelper.GetBaseLanguageCode(_orgService));
-                    changes.Add($"TrueLabel: \"{oldVal}\" -> \"{trueLabel.Trim()}\"");
-                    structuredChanges["trueLabel"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = trueLabel.Trim() };
+                    var trimmed = trueLabel.Trim();
+                    if (oldVal != trimmed)
+                    {
+                        boolMeta.OptionSet.TrueOption.Label = new Label(trimmed, McpHelper.GetBaseLanguageCode(_orgService));
+                        changes.Add($"TrueLabel: \"{oldVal}\" -> \"{trimmed}\"");
+                        structuredChanges["trueLabel"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = trimmed };
+                    }
                 }
                 if (!string.IsNullOrWhiteSpace(falseLabel))
                 {
                     var oldVal = boolMeta.OptionSet?.FalseOption?.Label?.UserLocalizedLabel?.Label ?? "No";
-                    boolMeta.OptionSet.FalseOption.Label = new Label(falseLabel.Trim(), McpHelper.GetBaseLanguageCode(_orgService));
-                    changes.Add($"FalseLabel: \"{oldVal}\" -> \"{falseLabel.Trim()}\"");
-                    structuredChanges["falseLabel"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = falseLabel.Trim() };
+                    var trimmed = falseLabel.Trim();
+                    if (oldVal != trimmed)
+                    {
+                        boolMeta.OptionSet.FalseOption.Label = new Label(trimmed, McpHelper.GetBaseLanguageCode(_orgService));
+                        changes.Add($"FalseLabel: \"{oldVal}\" -> \"{trimmed}\"");
+                        structuredChanges["falseLabel"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = trimmed };
+                    }
                 }
                 return null;
             }
 
             if (metadata is DateTimeAttributeMetadata dtMeta)
             {
+                DateTimeBehavior newBehavior = null;
                 if (!string.IsNullOrWhiteSpace(behavior))
                 {
-                    var newBehavior = ResolveDateTimeBehavior(behavior, out var behaviorErr);
+                    newBehavior = ResolveDateTimeBehavior(behavior, out var behaviorErr);
                     if (behaviorErr != null) return behaviorErr;
-                    var oldVal = dtMeta.DateTimeBehavior?.Value ?? "UserLocal";
-                    dtMeta.DateTimeBehavior = newBehavior;
-                    changes.Add($"Behavior: {oldVal} -> {newBehavior.Value}");
-                    structuredChanges["behavior"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newBehavior.Value };
-                    // DateOnly behavior forces DateOnly format
-                    if (newBehavior.Value == DateTimeBehavior.DateOnly.Value && dtMeta.Format != DateTimeFormat.DateOnly)
+                    var oldBehavior = dtMeta.DateTimeBehavior?.Value ?? "UserLocal";
+                    if (!string.Equals(oldBehavior, newBehavior.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        dtMeta.DateTimeBehavior = newBehavior;
+                        changes.Add($"Behavior: {oldBehavior} -> {newBehavior.Value}");
+                        structuredChanges["behavior"] = new UpdateAttributeChange { OldValue = oldBehavior, NewValue = newBehavior.Value };
+                    }
+                }
+
+                DateTimeFormat? requestedFormat = null;
+                if (!string.IsNullOrWhiteSpace(format))
+                {
+                    requestedFormat = ResolveDateTimeFormat(format, out var formatErr);
+                    if (formatErr != null) return formatErr;
+                }
+
+                var effectiveBehavior = newBehavior ?? dtMeta.DateTimeBehavior ?? DateTimeBehavior.UserLocal;
+                if (effectiveBehavior.Value == DateTimeBehavior.DateOnly.Value)
+                {
+                    if (requestedFormat == DateTimeFormat.DateAndTime)
+                    {
+                        typeWarnings?.Add("DateOnly behavior requires DateOnly format; format remains DateOnly.");
+                    }
+                    if (dtMeta.Format != DateTimeFormat.DateOnly)
                     {
                         var oldFormat = dtMeta.Format?.ToString() ?? "DateAndTime";
                         dtMeta.Format = DateTimeFormat.DateOnly;
@@ -3428,22 +3990,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         structuredChanges["format"] = new UpdateAttributeChange { OldValue = oldFormat, NewValue = "DateOnly" };
                     }
                 }
-                if (!string.IsNullOrWhiteSpace(format))
+                else if (requestedFormat.HasValue && dtMeta.Format != requestedFormat.Value)
                 {
-                    // Skip if already set by behavior enforcement above
-                    if (!structuredChanges.ContainsKey("format"))
-                    {
-                        var oldVal = dtMeta.Format?.ToString() ?? "DateAndTime";
-                        var newFormat = format.Trim().Equals("DateOnly", StringComparison.OrdinalIgnoreCase)
-                            ? DateTimeFormat.DateOnly : DateTimeFormat.DateAndTime;
-                        dtMeta.Format = newFormat;
-                        changes.Add($"Format: {oldVal} -> {newFormat}");
-                        structuredChanges["format"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newFormat.ToString() };
-                    }
+                    var oldVal = dtMeta.Format?.ToString() ?? "DateAndTime";
+                    dtMeta.Format = requestedFormat.Value;
+                    changes.Add($"Format: {oldVal} -> {requestedFormat.Value}");
+                    structuredChanges["format"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = requestedFormat.Value.ToString() };
                 }
+                return null;
             }
+
             if (metadata is ImageAttributeMetadata imageMeta)
             {
+                if (maxLength < 0 || maxLength > 30720)
+                    return $"Invalid max_length {maxLength} for image column (must be 1-30720 KB).";
+                if (maxLength > 0 && imageMeta.MaxSizeInKB != maxLength)
+                {
+                    var oldVal = imageMeta.MaxSizeInKB?.ToString() ?? "";
+                    imageMeta.MaxSizeInKB = maxLength;
+                    changes.Add($"MaxSizeInKB: {oldVal} -> {maxLength}");
+                    structuredChanges["maxLength"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = maxLength.ToString() };
+                }
                 if (canStoreFullImage.HasValue && (imageMeta.CanStoreFullImage ?? false) != canStoreFullImage.Value)
                 {
                     var oldVal = (imageMeta.CanStoreFullImage ?? false).ToString();
@@ -3451,7 +4018,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     changes.Add($"CanStoreFullImage: {oldVal} -> {canStoreFullImage.Value}");
                     structuredChanges["canStoreFullImage"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = canStoreFullImage.Value.ToString() };
                 }
+                if (isPrimaryImage.HasValue)
+                {
+                    if (!isPrimaryImage.Value)
+                        return "Setting is_primary_image=false on an existing image column is not supported by Dataverse. Update another image column with is_primary_image=true to change the primary image.";
+                    if (imageMeta.IsPrimaryImage != true)
+                    {
+                        var oldVal = (imageMeta.IsPrimaryImage ?? false).ToString();
+                        imageMeta.IsPrimaryImage = true;
+                        changes.Add($"IsPrimaryImage: {oldVal} -> True");
+                        structuredChanges["isPrimaryImage"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = "true" };
+                    }
+                }
+                return null;
             }
+
+            if (metadata is FileAttributeMetadata fileMeta)
+            {
+                if (maxLength < 0 || maxLength > 10485760)
+                    return $"Invalid max_length {maxLength} for file column (must be 1-10485760 KB).";
+                if (maxLength > 0 && fileMeta.MaxSizeInKB != maxLength)
+                {
+                    var oldVal = fileMeta.MaxSizeInKB?.ToString() ?? "";
+                    fileMeta.MaxSizeInKB = maxLength;
+                    changes.Add($"MaxSizeInKB: {oldVal} -> {maxLength}");
+                    structuredChanges["maxLength"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = maxLength.ToString() };
+                }
+                return null;
+            }
+
             return null;
         }
 
@@ -3487,9 +4082,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (parseError != null)
                     results.Add($"[Error] add_options: {parseError}");
                 else if (opts != null)
+                {
+                    var baseLcid = McpHelper.GetBaseLanguageCode(_orgService);
                     foreach (var opt in opts)
                     {
-                        var req = new InsertOptionValueRequest { Label = new Label(opt.Label, McpHelper.GetBaseLanguageCode(_orgService)) };
+                        var req = new InsertOptionValueRequest { Label = new Label(opt.Label.Trim(), baseLcid) };
+                        if (!string.IsNullOrWhiteSpace(opt.Description))
+                            req.Description = new Label(opt.Description.Trim(), baseLcid);
                         if (isGlobal && !string.IsNullOrWhiteSpace(optionSetName))
                             req.OptionSetName = optionSetName;
                         else
@@ -3498,14 +4097,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             req.AttributeLogicalName = attributeName;
                         }
                         if (opt.Value.HasValue) req.Value = opt.Value.Value;
-                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out var hexAdd))
+                        string hexAdd = null;
+                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexAdd))
                             req.Parameters["Color"] = hexAdd;
                         SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
                         var resp = (InsertOptionValueResponse)DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        results.Add(string.IsNullOrWhiteSpace(opt.Color)
-                            ? $"OptionsAdded: {opt.Label} ({resp.NewOptionValue})"
-                            : $"OptionsAdded: {opt.Label} ({resp.NewOptionValue}) [{opt.Color}]");
+                        results.Add(hexAdd == null
+                            ? $"OptionsAdded: {opt.Label.Trim()} ({resp.NewOptionValue})"
+                            : $"OptionsAdded: {opt.Label.Trim()} ({resp.NewOptionValue}) [{hexAdd}]");
                     }
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(updateOptionsJson))
@@ -3514,10 +4115,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (parseError != null)
                     results.Add($"[Error] update_options: {parseError}");
                 else if (opts != null)
+                {
+                    var baseLcid = McpHelper.GetBaseLanguageCode(_orgService);
                     foreach (var opt in opts)
                     {
                         if (!opt.Value.HasValue) continue;
-                        var req = new UpdateOptionValueRequest { Value = opt.Value.Value, Label = new Label(opt.Label, McpHelper.GetBaseLanguageCode(_orgService)), MergeLabels = true };
+                        var req = new UpdateOptionValueRequest { Value = opt.Value.Value, MergeLabels = true };
+                        if (!string.IsNullOrWhiteSpace(opt.Label))
+                            req.Label = new Label(opt.Label.Trim(), baseLcid);
+                        if (!string.IsNullOrWhiteSpace(opt.Description))
+                            req.Description = new Label(opt.Description.Trim(), baseLcid);
                         if (isGlobal && !string.IsNullOrWhiteSpace(optionSetName))
                             req.OptionSetName = optionSetName;
                         else
@@ -3525,14 +4132,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             req.EntityLogicalName = entityName;
                             req.AttributeLogicalName = attributeName;
                         }
-                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out var hexUpd))
+                        string hexUpd = null;
+                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexUpd))
                             req.Parameters["Color"] = hexUpd;
                         SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
                         DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        results.Add(string.IsNullOrWhiteSpace(opt.Color)
+                        results.Add(hexUpd == null
                             ? $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\""
-                            : $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\" [{opt.Color}]");
+                            : $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\" [{hexUpd}]");
                     }
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(deleteOptionsJson))
@@ -3575,6 +4184,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (parseError != null)
                     results.Add($"[Error] add_options: {parseError}");
                 else if (opts != null)
+                {
+                    var baseLcid = McpHelper.GetBaseLanguageCode(_orgService);
                     foreach (var opt in opts)
                     {
                         var stateValue = opt.State ?? 0;
@@ -3582,18 +4193,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         {
                             EntityLogicalName = entityName,
                             AttributeLogicalName = attributeName,
-                            Label = new Label(opt.Label, McpHelper.GetBaseLanguageCode(_orgService)),
+                            Label = new Label(opt.Label.Trim(), baseLcid),
                             StateCode = stateValue
                         };
+                        if (!string.IsNullOrWhiteSpace(opt.Description))
+                            req.Description = new Label(opt.Description.Trim(), baseLcid);
                         if (opt.Value.HasValue) req.Value = opt.Value.Value;
-                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out var hexAdd))
+                        string hexAdd = null;
+                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexAdd))
                             req.Parameters["Color"] = hexAdd;
                         SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
                         var resp = (InsertStatusValueResponse)DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        results.Add(string.IsNullOrWhiteSpace(opt.Color)
-                            ? $"OptionsAdded: {opt.Label} ({resp.NewOptionValue}) [state={stateValue}]"
-                            : $"OptionsAdded: {opt.Label} ({resp.NewOptionValue}) [state={stateValue}] [{opt.Color}]");
+                        results.Add(hexAdd == null
+                            ? $"OptionsAdded: {opt.Label.Trim()} ({resp.NewOptionValue}) [state={stateValue}]"
+                            : $"OptionsAdded: {opt.Label.Trim()} ({resp.NewOptionValue}) [state={stateValue}] [{hexAdd}]");
                     }
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(updateOptionsJson))
@@ -3602,6 +4217,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (parseError != null)
                     results.Add($"[Error] update_options: {parseError}");
                 else if (opts != null)
+                {
+                    var baseLcid = McpHelper.GetBaseLanguageCode(_orgService);
                     foreach (var opt in opts)
                     {
                         if (!opt.Value.HasValue) continue;
@@ -3610,17 +4227,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             EntityLogicalName = entityName,
                             AttributeLogicalName = attributeName,
                             Value = opt.Value.Value,
-                            Label = new Label(opt.Label, McpHelper.GetBaseLanguageCode(_orgService)),
                             MergeLabels = true
                         };
-                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out var hexUpd))
+                        if (!string.IsNullOrWhiteSpace(opt.Label))
+                            req.Label = new Label(opt.Label.Trim(), baseLcid);
+                        if (!string.IsNullOrWhiteSpace(opt.Description))
+                            req.Description = new Label(opt.Description.Trim(), baseLcid);
+                        string hexUpd = null;
+                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexUpd))
                             req.Parameters["Color"] = hexUpd;
                         SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
                         DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        results.Add(string.IsNullOrWhiteSpace(opt.Color)
+                        results.Add(hexUpd == null
                             ? $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\""
-                            : $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\" [{opt.Color}]");
+                            : $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\" [{hexUpd}]");
                     }
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(deleteOptionsJson))
@@ -3685,27 +4307,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult DryRunCreatePreview(string entityName, string logicalName, string schemaName,
             AttributeMetadata attribute, string displayName, AttributeRequiredLevel reqLevel, string solutionName,
-            string autoNumberFormat = null, long? autoNumberSeed = null, List<string> autoNumberWarnings = null)
-            => DryRunCreatePreview(entityName, logicalName, schemaName, GetAttributeTypeName(attribute), displayName, reqLevel, solutionName, autoNumberFormat, autoNumberSeed, autoNumberWarnings);
+            string autoNumberFormat = null, long? autoNumberSeed = null, List<string> autoNumberWarnings = null,
+            Dictionary<string, string> extra = null, List<string> warnings = null)
+            => DryRunCreatePreview(entityName, logicalName, schemaName, GetAttributeTypeName(attribute), displayName, reqLevel, solutionName, autoNumberFormat, autoNumberSeed, autoNumberWarnings, extra, warnings);
 
         private CallToolResult DryRunCreatePreview(string entityName, string logicalName, string schemaName,
             string typeName, string displayName, AttributeRequiredLevel reqLevel, string solutionName,
-            string autoNumberFormat = null, long? autoNumberSeed = null, List<string> autoNumberWarnings = null)
+            string autoNumberFormat = null, long? autoNumberSeed = null, List<string> autoNumberWarnings = null,
+            Dictionary<string, string> extra = null, List<string> warnings = null)
         {
             var summary = $"Would CREATE {typeName} column '{logicalName}' on entity '{entityName}'.";
-            var extra = new Dictionary<string, string>();
+            var mergedExtra = extra != null ? new Dictionary<string, string>(extra) : new Dictionary<string, string>();
             if (!string.IsNullOrWhiteSpace(autoNumberFormat))
             {
                 summary += $" AutoNumberFormat: {autoNumberFormat}.";
-                extra["autoNumberFormat"] = autoNumberFormat;
+                mergedExtra["autoNumberFormat"] = autoNumberFormat;
             }
             if (autoNumberSeed.HasValue)
             {
                 summary += $" Would SetAutoNumberSeed={autoNumberSeed.Value}.";
-                extra["autoNumberSeed"] = autoNumberSeed.Value.ToString();
+                mergedExtra["autoNumberSeed"] = autoNumberSeed.Value.ToString();
             }
-            if (autoNumberWarnings is { Count: > 0 })
-                summary += $" {autoNumberWarnings.Count} warning(s).";
+            var mergedWarnings = new List<string>();
+            if (autoNumberWarnings is { Count: > 0 }) mergedWarnings.AddRange(autoNumberWarnings);
+            if (warnings is { Count: > 0 }) mergedWarnings.AddRange(warnings);
+            if (mergedWarnings.Count > 0)
+                summary += $" {mergedWarnings.Count} warning(s).";
             return DryRun(summary, new ManageColumnResult
             {
                 EntityName = entityName,
@@ -3721,8 +4348,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AddToSolutionMethod = string.IsNullOrWhiteSpace(solutionName) ? "none" : "SolutionUniqueName",
                 Status = "not_executed",
                 Published = false,
-                Extra = extra.Count > 0 ? extra : null,
-                Warnings = autoNumberWarnings is { Count: > 0 } ? autoNumberWarnings : null
+                Extra = mergedExtra.Count > 0 ? mergedExtra : null,
+                Warnings = mergedWarnings.Count > 0 ? mergedWarnings : null
             });
         }
 

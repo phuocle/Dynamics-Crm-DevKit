@@ -48,6 +48,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? MaxLength { get; set; }
 
+        [JsonPropertyName("canStoreFullImage")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? CanStoreFullImage { get; set; }
+
+        [JsonPropertyName("isPrimaryImage")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsPrimaryImage { get; set; }
+
         [JsonPropertyName("minValue")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public double? MinValue { get; set; }

@@ -421,16 +421,23 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     // ──────────────────────────────────────────────
 
     [TestMethod]
-    public void Create_PicklistWithColor_ColorNormalizedAndInvalidIgnored()
+    public void Create_PicklistWithColor_ColorNormalizedAndInvalidRejected()
     {
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "picklist",
+        var bad = NewTool().manage_column(entity_name: "account", attribute_type: "picklist",
             display_name: "Pick Color", schema_name: "dev_PickColor",
             options: """[{"label":"Low","value":1,"color":"#808080"},{"label":"Odd","value":2,"color":"nope"}]""",
             solution_name: "DevKit");
-        AssertSuccess(result, "Created Picklist column 'dev_pickcolor' on entity 'account'.");
+        AssertError(bad, "Invalid hex color 'nope'");
+        Assert.AreEqual(0, _service.CreatedAttributes.Count);
+
+        var ok = NewTool().manage_column(entity_name: "account", attribute_type: "picklist",
+            display_name: "Pick Color", schema_name: "dev_PickColor",
+            options: """[{"label":"Low","value":1,"color":"808080"},{"label":"High","value":2,"color":"#00AAFF"}]""",
+            solution_name: "DevKit");
+        AssertSuccess(ok, "Created Picklist column 'dev_pickcolor' on entity 'account'.");
         var attr = _service.CreatedAttributes.OfType<PicklistAttributeMetadata>().Single();
         Assert.AreEqual("#808080", attr.OptionSet.Options[0].Color);
-        Assert.IsNull(attr.OptionSet.Options[1].Color, "invalid hex color must be ignored");
+        Assert.AreEqual("#00AAFF", attr.OptionSet.Options[1].Color);
     }
 
     [TestMethod]
@@ -711,19 +718,14 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     }
 
     [TestMethod]
-    public void Create_FormulaCloneRejected_FallsBackToEmptyFormulaWithWarning()
+    public void Create_FormulaCloneRejected_ReturnsErrorWithoutEmptyFallback()
     {
         _service.RejectClonedFormula = true;
         var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
             display_name: "Fallback Col", schema_name: "dev_FbCol",
             formula_definition: "account:new_formula_src", solution_name: "DevKit");
-        Assert.IsFalse(result.IsError == true, "fallback must succeed: " + Text(result));
-        StringAssert.Contains(Text(result), "1 warning(s).");
-        StringAssert.Contains(Json(result), "Dataverse rejected the cloned calculated formula.");
-        StringAssert.Contains(Json(result), "Original error: Invalid formula definition.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.AreEqual(1, attr.SourceType, "fallback keeps the source SourceType");
-        Assert.IsTrue(string.IsNullOrEmpty(attr.FormulaDefinition), "fallback clears the FormulaDefinition");
+        AssertError(result, "Invalid formula definition.");
+        Assert.AreEqual(0, _service.CreatedAttributes.Count, "must not retry and create an empty formula column");
     }
 
     [TestMethod]
@@ -828,12 +830,15 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         Assert.AreEqual(-5, intAttr.MinValue);
         Assert.AreEqual(500, intAttr.MaxValue);
 
-        var dec = tool.manage_column(entity_name: "account", logical_name: "new_ratio", min_value: -1.5, max_value: 2.5, precision: 11);
+        var badDec = tool.manage_column(entity_name: "account", logical_name: "new_ratio", precision: 11);
+        AssertError(badDec, "Invalid precision 11 for decimal");
+
+        var dec = tool.manage_column(entity_name: "account", logical_name: "new_ratio", min_value: -1.5, max_value: 2.5, precision: 10);
         AssertSuccess(dec, "Updated column 'new_ratio'");
         var decAttr = _service.UpdatedAttributes.OfType<DecimalAttributeMetadata>().Single();
         Assert.AreEqual(-1.5m, decAttr.MinValue);
         Assert.AreEqual(2.5m, decAttr.MaxValue);
-        Assert.AreEqual(10, decAttr.Precision, "precision > 10 must clamp to 10");
+        Assert.AreEqual(10, decAttr.Precision);
 
         var money = tool.manage_column(entity_name: "account", logical_name: "new_amount",
             min_value: 10.5, max_value: 999.5, precision: 4, precision_source: 1);
@@ -1074,7 +1079,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     public void Update_PicklistInvalidAddOptionsJson_NoMutation()
     {
         var result = NewTool().manage_column(entity_name: "account", logical_name: "new_choice", add_options: "{bad");
-        Assert.IsFalse(result.IsError == true, "option parse errors are collected, not thrown: " + Text(result));
+        AssertError(result, "Invalid add_options JSON");
         Assert.AreEqual(0, _service.OptionRequests.Count);
     }
 
@@ -1285,12 +1290,12 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         var tool = new ManageColumnTool(_service, new McpDryRunOptions { DryRun = false },
             new McpExecutionContext(false), _webApi, resolver);
 
-        var result = tool.manage_column(entity_name: "dev_tent", attribute_type: "string",
+        var result = tool.manage_column(entity_name: "dev_tent", attribute_type: "decimal",
             display_name: "Cross Roll", schema_name: "dev_CrossRoll",
             formula_definition: "new_srcent:new_oroll", solution_name: "DevKit");
 
-        AssertSuccess(result, "Created String column 'dev_crossroll' on entity 'dev_tent'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
+        AssertSuccess(result, "Created Decimal column 'dev_crossroll' on entity 'dev_tent'.");
+        var attr = _service.CreatedAttributes.OfType<DecimalAttributeMetadata>().Single();
         Assert.AreEqual(2, attr.SourceType);
         Assert.IsFalse(attr.FormulaDefinition!.Contains("new_srcopp"), "source relationship must be mapped to the target environment");
     }
