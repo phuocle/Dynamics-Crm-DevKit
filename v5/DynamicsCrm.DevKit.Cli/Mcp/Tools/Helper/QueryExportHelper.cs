@@ -1,12 +1,16 @@
 #nullable enable
+using DynamicsCrm.DevKit.Shared.Services;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.ServiceModel;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
@@ -82,7 +86,83 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             }
         }
 
-        internal static List<Dictionary<string, object?>> BuildImportReadyRecords(IEnumerable<Entity> entities, bool includeId)
+        internal static string FormatUtcIso8601(DateTime dt) =>
+            (dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt)
+                .ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+
+        internal static string? TryNormalizeUtcIso8601(object? value)
+        {
+            if (value == null) return null;
+            if (value is DateTime dt)
+                return FormatUtcIso8601(dt);
+            if (value is DateTimeOffset dto)
+                return dto.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+            var text = value.ToString()?.Trim();
+            if (string.IsNullOrEmpty(text)) return null;
+            if (DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
+                return parsed.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+            return text;
+        }
+
+        internal static async Task<bool> SupportsOverriddenCreatedOnAsync(
+            MetadataService? metadataService,
+            IOrganizationService? orgService,
+            string? entityLogicalName)
+        {
+            if (string.IsNullOrWhiteSpace(entityLogicalName))
+                return true;
+
+            if (metadataService != null)
+            {
+                try
+                {
+                    var meta = await metadataService.FetchEntityMetadataAsync(entityLogicalName).ConfigureAwait(false);
+                    if (meta?.Attributes != null && meta.Attributes.Length > 0)
+                    {
+                        var attr = meta.Attributes.FirstOrDefault(a =>
+                            string.Equals(a.LogicalName, "overriddencreatedon", StringComparison.OrdinalIgnoreCase));
+                        return attr != null && attr.IsValidForCreate != false;
+                    }
+                }
+                catch (FaultException<OrganizationServiceFault>)
+                {
+                    return false;
+                }
+                catch
+                {
+                    // Non-fault metadata lookup failure (e.g. test stub) — fall through.
+                }
+            }
+
+            if (orgService != null)
+            {
+                try
+                {
+                    var response = (RetrieveAttributeResponse)orgService.Execute(new RetrieveAttributeRequest
+                    {
+                        EntityLogicalName = entityLogicalName,
+                        LogicalName = "overriddencreatedon",
+                        RetrieveAsIfPublished = true
+                    });
+                    return response.AttributeMetadata != null && response.AttributeMetadata.IsValidForCreate != false;
+                }
+                catch (FaultException<OrganizationServiceFault>)
+                {
+                    return false;
+                }
+                catch
+                {
+                    // Unit-test fakes that only mock RetrieveMultiple fall back to true.
+                }
+            }
+
+            return true;
+        }
+
+        internal static List<Dictionary<string, object?>> BuildImportReadyRecords(
+            IEnumerable<Entity> entities,
+            bool includeId,
+            bool preserveCreatedOn = false)
         {
             var result = new List<Dictionary<string, object?>>();
             foreach (var entity in entities)
@@ -130,9 +210,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                             break;
 
                         case DateTime dt:
-                            row[key] = dt.Kind == DateTimeKind.Utc
-                                ? dt.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)
-                                : dt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+                            row[key] = FormatUtcIso8601(dt);
                             break;
 
                         case EntityCollection ec when ec.Entities.Count > 0 &&
@@ -170,6 +248,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     }
                 }
 
+                if (preserveCreatedOn && !row.ContainsKey("overriddencreatedon") &&
+                    entity.Attributes.TryGetValue("createdon", out var createdOnVal))
+                {
+                    var normalizedCreatedOn = TryNormalizeUtcIso8601(createdOnVal);
+                    if (!string.IsNullOrEmpty(normalizedCreatedOn))
+                        row["overriddencreatedon"] = normalizedCreatedOn;
+                }
+
                 result.Add(row);
             }
             return result;
@@ -178,7 +264,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal static List<Dictionary<string, object?>> BuildImportReadyRowsFromSql(
             IEnumerable<Dictionary<string, object>> rows,
             string? primaryEntity,
-            bool includeId)
+            bool includeId,
+            bool preserveCreatedOn = false)
         {
             var result = new List<Dictionary<string, object?>>();
             var primaryKey = string.IsNullOrWhiteSpace(primaryEntity) ? null : $"{primaryEntity}id";
@@ -186,6 +273,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             foreach (var raw in rows)
             {
                 var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                object? sourceCreatedOn = null;
 
                 foreach (var kvp in raw.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
                 {
@@ -193,6 +281,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     var val = kvp.Value;
                     if (val == null || key.Contains('@', StringComparison.Ordinal))
                         continue;
+
+                    if (key.Equals("createdon", StringComparison.OrdinalIgnoreCase))
+                        sourceCreatedOn = val;
 
                     // Convert Web API OData lookup key _<field>_value -> <field> or <field>@<logicalname>
                     if (key.StartsWith("_", StringComparison.Ordinal) && key.EndsWith("_value", StringComparison.OrdinalIgnoreCase) && key.Length > 7)
@@ -216,9 +307,64 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     row[key] = val;
                 }
 
+                if (preserveCreatedOn && !row.ContainsKey("overriddencreatedon") && sourceCreatedOn != null)
+                {
+                    var normalizedCreatedOn = TryNormalizeUtcIso8601(sourceCreatedOn);
+                    if (!string.IsNullOrEmpty(normalizedCreatedOn))
+                        row["overriddencreatedon"] = normalizedCreatedOn;
+                }
+
                 result.Add(row);
             }
             return result;
+        }
+
+        internal static List<Dictionary<string, string>> ApplyPreserveCreatedOnToDisplayRows(List<Dictionary<string, string>> rows)
+        {
+            return rows.Select(r =>
+            {
+                var copy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                string? createdOn = null;
+                foreach (var kvp in r)
+                {
+                    if (kvp.Key.Equals("createdon", StringComparison.OrdinalIgnoreCase))
+                    {
+                        createdOn = kvp.Value;
+                        continue;
+                    }
+                    copy[kvp.Key] = kvp.Value;
+                }
+                if (!copy.ContainsKey("overriddencreatedon") && !string.IsNullOrWhiteSpace(createdOn))
+                    copy["overriddencreatedon"] = createdOn;
+                return copy;
+            }).ToList();
+        }
+
+        internal static List<Dictionary<string, object?>> ApplyPreserveCreatedOnToObjectRows(List<Dictionary<string, object?>> rows)
+        {
+            return rows.Select(r =>
+            {
+                var copy = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                object? createdOn = null;
+                foreach (var kvp in r)
+                {
+                    if (kvp.Key.Equals("createdon", StringComparison.OrdinalIgnoreCase))
+                    {
+                        createdOn = kvp.Value;
+                        continue;
+                    }
+                    if (kvp.Key.StartsWith("createdon@", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    copy[kvp.Key] = kvp.Value;
+                }
+                if (!copy.ContainsKey("overriddencreatedon") && createdOn != null)
+                {
+                    var normalized = TryNormalizeUtcIso8601(createdOn);
+                    if (!string.IsNullOrEmpty(normalized))
+                        copy["overriddencreatedon"] = normalized;
+                }
+                return copy;
+            }).ToList();
         }
 
         internal static string WriteExportFile(

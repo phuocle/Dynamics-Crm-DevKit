@@ -4,11 +4,14 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.ServiceModel;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -184,5 +187,139 @@ public sealed class QueryExportTests
 
         var withoutId = QueryExportHelper.BuildImportReadyRowsFromSql(rows, "account", includeId: false);
         Assert.IsFalse(withoutId[0].ContainsKey("accountid"));
+        Assert.IsFalse(withoutId[0].ContainsKey("overriddencreatedon"));
+
+        var preserved = QueryExportHelper.BuildImportReadyRowsFromSql(rows, "account", includeId: true, preserveCreatedOn: true);
+        Assert.IsFalse(preserved[0].ContainsKey("createdon"));
+        Assert.AreEqual("2026-01-01T00:00:00Z", preserved[0]["overriddencreatedon"]);
+    }
+
+    [TestMethod]
+    public async Task FetchXml_ReturnsUtcIso8601DateTime_EvenWhenFormattedValuePresent()
+    {
+        var id = Guid.Parse("44444444-5555-6666-7777-888888888888");
+        var entity = new Entity("position", id)
+        {
+            ["positionid"] = id,
+            ["name"] = "Director",
+            ["createdon"] = new DateTime(2025, 1, 23, 14, 53, 40, DateTimeKind.Utc)
+        };
+        entity.FormattedValues["createdon"] = "1/23/2025 2:53 PM";
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new List<Entity> { entity });
+
+        var tool = new ExecuteFetchXmlTool(fake.Client) { _envFolder = "test_export" };
+        var res = await tool.ExecuteWithExportAsync(null, "<fetch><entity name='position'><attribute name='name'/><attribute name='createdon'/></entity></fetch>", 100, false, "none", true);
+
+        Assert.IsFalse(res.IsError == true, res.GetText());
+        var record = Structured(res).GetProperty("records")[0];
+        Assert.AreEqual("2025-01-23T14:53:40Z", record.GetProperty("createdon").GetString());
+    }
+
+    [TestMethod]
+    public async Task FetchXml_ImportJson_PreserveCreatedOn_MapsToOverriddenCreatedOn_AndRespectsDefault()
+    {
+        var id = Guid.Parse("55555555-6666-7777-8888-999999999999");
+        var entity = new Entity("position", id)
+        {
+            ["positionid"] = id,
+            ["name"] = "Manager",
+            ["createdon"] = new DateTime(2025, 1, 23, 14, 53, 40, DateTimeKind.Utc)
+        };
+        entity.FormattedValues["createdon"] = "1/23/2025 2:53 PM";
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new List<Entity> { entity });
+        fake.OnExecute = req => req is RetrieveAttributeRequest
+            ? new RetrieveAttributeResponse
+            {
+                Results = { ["AttributeMetadata"] = new DateTimeAttributeMetadata { LogicalName = "overriddencreatedon" } }
+            }
+            : throw new NotImplementedException();
+
+        var tool = new ExecuteFetchXmlTool(fake.Client) { _envFolder = "test_export" };
+
+        // Default preserve_createdon=false: strips createdon, does NOT emit overriddencreatedon
+        var defaultRes = await tool.ExecuteWithExportAsync(
+            null, "<fetch><entity name='position'><attribute name='name'/><attribute name='createdon'/></entity></fetch>",
+            100, false, "import_json", true, preserve_createdon: false);
+        Assert.IsFalse(defaultRes.IsError == true, defaultRes.GetText());
+        var defaultPath = Structured(defaultRes).GetProperty("exportPath").GetString()!;
+        _filesToClean.Add(defaultPath);
+        var defaultRow = JsonDocument.Parse(File.ReadAllText(defaultPath)).RootElement[0];
+        Assert.IsFalse(defaultRow.TryGetProperty("createdon", out _));
+        Assert.IsFalse(defaultRow.TryGetProperty("overriddencreatedon", out _));
+
+        // preserve_createdon=true: strips createdon and emits exact UTC ISO 8601 overriddencreatedon
+        var preserveRes = await tool.ExecuteWithExportAsync(
+            null, "<fetch><entity name='position'><attribute name='name'/><attribute name='createdon'/></entity></fetch>",
+            100, false, "import_json", true, preserve_createdon: true);
+        Assert.IsFalse(preserveRes.IsError == true, preserveRes.GetText());
+        var preservePath = Structured(preserveRes).GetProperty("exportPath").GetString()!;
+        _filesToClean.Add(preservePath);
+        var preserveRow = JsonDocument.Parse(File.ReadAllText(preservePath)).RootElement[0];
+        Assert.IsFalse(preserveRow.TryGetProperty("createdon", out _));
+        Assert.AreEqual("2025-01-23T14:53:40Z", preserveRow.GetProperty("overriddencreatedon").GetString());
+    }
+
+    [TestMethod]
+    public async Task FetchXml_ImportJson_PreserveCreatedOn_SkipsWhenEntityDoesNotSupportOverriddenCreatedOn()
+    {
+        var id = Guid.Parse("66666666-7777-8888-9999-aaaaaaaaaaaa");
+        var entity = new Entity("customnooverride", id)
+        {
+            ["customnooverrideid"] = id,
+            ["name"] = "Row",
+            ["createdon"] = new DateTime(2025, 1, 23, 14, 53, 40, DateTimeKind.Utc)
+        };
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new List<Entity> { entity });
+        fake.OnExecute = req => req is RetrieveAttributeRequest
+            ? throw new FaultException<OrganizationServiceFault>(new OrganizationServiceFault { Message = "Attribute overriddencreatedon not found." })
+            : throw new NotImplementedException();
+
+        var tool = new ExecuteFetchXmlTool(fake.Client) { _envFolder = "test_export" };
+        var res = await tool.ExecuteWithExportAsync(
+            null, "<fetch><entity name='customnooverride'><attribute name='name'/><attribute name='createdon'/></entity></fetch>",
+            100, false, "import_json", true, preserve_createdon: true);
+
+        Assert.IsFalse(res.IsError == true, res.GetText());
+        var exportPath = Structured(res).GetProperty("exportPath").GetString()!;
+        _filesToClean.Add(exportPath);
+        var row = JsonDocument.Parse(File.ReadAllText(exportPath)).RootElement[0];
+        Assert.IsFalse(row.TryGetProperty("createdon", out _));
+        Assert.IsFalse(row.TryGetProperty("overriddencreatedon", out _));
+    }
+
+    [TestMethod]
+    public async Task FetchXml_CsvExport_PreserveCreatedOnTrue_MapsCreatedOnToOverriddenCreatedOn()
+    {
+        var id = Guid.Parse("77777777-8888-9999-aaaa-bbbbbbbbbbbb");
+        var entity = new Entity("position", id)
+        {
+            ["positionid"] = id,
+            ["name"] = "Lead",
+            ["createdon"] = new DateTime(2025, 1, 23, 14, 53, 40, DateTimeKind.Utc)
+        };
+        entity.FormattedValues["createdon"] = "1/23/2025 2:53 PM";
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new List<Entity> { entity });
+
+        var tool = new ExecuteFetchXmlTool(fake.Client) { _envFolder = "test_export" };
+        var res = await tool.ExecuteWithExportAsync(
+            null, "<fetch><entity name='position'><attribute name='name'/><attribute name='createdon'/></entity></fetch>",
+            100, false, "csv", true, preserve_createdon: true);
+
+        Assert.IsFalse(res.IsError == true, res.GetText());
+        var exportPath = Structured(res).GetProperty("exportPath").GetString()!;
+        _filesToClean.Add(exportPath);
+        var csv = File.ReadAllText(exportPath);
+        var headerLine = csv.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)[0];
+        Assert.IsTrue(headerLine.Contains("overriddencreatedon"), headerLine);
+        Assert.IsFalse(headerLine.Split(',').Contains("createdon"), headerLine);
+        StringAssert.Contains(csv, "2025-01-23T14:53:40Z");
     }
 }

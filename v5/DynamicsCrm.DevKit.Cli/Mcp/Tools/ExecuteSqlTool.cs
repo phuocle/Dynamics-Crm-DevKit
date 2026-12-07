@@ -80,7 +80,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool get_all,
             string export_format,
             bool include_id,
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            bool preserve_createdon = false)
         {
             try
             {
@@ -281,9 +282,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var fromEntity = fromMatch.Success ? fromMatch.Groups[1].Value.Trim().ToLowerInvariant() : "sql";
                     var workspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                    var canPreserveCreatedOn = preserve_createdon &&
+                        effectiveFormat is "import_json" or "csv" &&
+                        await Helper.QueryExportHelper.SupportsOverriddenCreatedOnAsync(_metadataService, null, fromEntity).ConfigureAwait(false);
                     var exportObjectRows = effectiveFormat == "import_json"
-                        ? Helper.QueryExportHelper.BuildImportReadyRowsFromSql(rows, fromEntity, include_id)
+                        ? Helper.QueryExportHelper.BuildImportReadyRowsFromSql(rows, fromEntity, include_id, canPreserveCreatedOn)
                         : rows.ConvertAll(r => new Dictionary<string, object>(r, StringComparer.OrdinalIgnoreCase));
+                    if (effectiveFormat == "csv" && canPreserveCreatedOn)
+                        exportObjectRows = Helper.QueryExportHelper.ApplyPreserveCreatedOnToObjectRows(exportObjectRows);
                     var exportPath = Helper.QueryExportHelper.WriteExportFile(
                         workspaceFolder,
                         _envFolder,

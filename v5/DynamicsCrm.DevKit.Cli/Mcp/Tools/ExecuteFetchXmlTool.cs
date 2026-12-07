@@ -18,6 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IOrganizationService _orgService;
         private const int DataversePageLimit = 5000;
         internal string _envFolder = "default";
+        internal DynamicsCrm.DevKit.Shared.Services.MetadataService _metadataService;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -70,7 +71,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool get_all,
             string export_format,
             bool include_id,
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            bool preserve_createdon = false)
         {
             try
             {
@@ -128,15 +130,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (QueryExportHelper.ShouldExport(normalizedExport, records.Count, out var effectiveFormat, out var autoExported))
                 {
                     var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                    var canPreserveCreatedOn = preserve_createdon &&
+                        effectiveFormat is "import_json" or "csv" &&
+                        await QueryExportHelper.SupportsOverriddenCreatedOnAsync(_metadataService, _orgService, singleEntity).ConfigureAwait(false);
                     var importRows = effectiveFormat == "import_json"
-                        ? QueryExportHelper.BuildImportReadyRecords(rawEntities, include_id)
+                        ? QueryExportHelper.BuildImportReadyRecords(rawEntities, include_id, canPreserveCreatedOn)
                         : null;
+                    var displayExportRows = effectiveFormat == "import_json"
+                        ? null
+                        : (effectiveFormat == "csv" && canPreserveCreatedOn
+                            ? QueryExportHelper.ApplyPreserveCreatedOnToDisplayRows(records)
+                            : records);
                     var exportPath = QueryExportHelper.WriteExportFile(
                         workspaceFolder,
                         _envFolder,
                         singleEntity ?? "fetchxml",
                         effectiveFormat,
-                        effectiveFormat == "import_json" ? null : records,
+                        displayExportRows,
                         importRows,
                         include_id);
 
@@ -221,7 +231,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     };
                     foreach (var attr in entity.Attributes.OrderBy(x => x.Key))
                     {
-                        dict[attr.Key] = DataverseValueFormatter.FormatValue(entity, attr.Key);
+                        if (attr.Value is DateTime dt)
+                            dict[attr.Key] = QueryExportHelper.FormatUtcIso8601(dt);
+                        else if (attr.Value is AliasedValue { Value: DateTime aliasedDt })
+                            dict[attr.Key] = QueryExportHelper.FormatUtcIso8601(aliasedDt);
+                        else
+                            dict[attr.Key] = DataverseValueFormatter.FormatValue(entity, attr.Key);
                     }
                     return dict;
                 })
