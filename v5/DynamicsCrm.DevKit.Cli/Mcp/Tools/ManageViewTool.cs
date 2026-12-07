@@ -511,6 +511,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (isPersonal && (description != null || solutionUniqueName != null))
                 return Error("description and solution_name are only supported for system views (savedquery).");
 
+            if (CheckViewCustomizable(currentView, entityName, "update") is { } nonCustomizableUpdateError)
+                return nonCustomizableUpdateError;
+
             if (!hasCellUpdates && !hasFetchXml)
                 return UpdateViewMetadata(entityName, currentView, description, solutionUniqueName);
 
@@ -730,6 +733,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (solutionUniqueName != null && currentView.LogicalName == "userquery")
                 return Error("solution_name is only supported for system views (savedquery).");
+
+            if (CheckViewCustomizable(currentView, entityName, "rename") is { } nonCustomizableRenameError)
+                return nonCustomizableRenameError;
 
             var oldName = currentView.GetAttributeValue<string>("name") ?? "";
             var returnedTypeCode = currentView.GetAttributeValue<string>("returnedtypecode") ?? entityName;
@@ -2386,11 +2392,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
         }
 
+        private CallToolResult CheckViewCustomizable(Entity view, string entityName, string action)
+        {
+            if (view == null || !string.Equals(view.LogicalName, "savedquery", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            var isCustomizable = view.GetAttributeValue<BooleanManagedProperty>("iscustomizable")?.Value
+                ?? view.GetAttributeValue<bool?>("iscustomizable");
+            if (isCustomizable == false)
+            {
+                var viewName = view.GetAttributeValue<string>("name") ?? view.Id.ToString();
+                var isManaged = view.GetAttributeValue<bool?>("ismanaged") == true;
+                var managedLabel = isManaged ? "managed system view" : "system view";
+                return Error(
+                    $"Cannot {action} {managedLabel} '{viewName}' ({view.Id}) on '{entityName}' because iscustomizable is false.",
+                    "This view is non-customizable (Dataverse ignores writes to it). Create a new custom view or copy it with manage_ui(resource='view', action='copy') instead.");
+            }
+            return null;
+        }
+
         private Entity RetrieveView(Guid viewId)
         {
             var sqQuery = new QueryExpression("savedquery")
             {
-                ColumnSet = new ColumnSet("fetchxml", "layoutxml", "name", "returnedtypecode", "querytype")
+                ColumnSet = new ColumnSet("fetchxml", "layoutxml", "name", "returnedtypecode", "querytype", "iscustomizable", "ismanaged")
             };
             sqQuery.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, viewId);
             var sqResult = _orgService.RetrieveMultiple(sqQuery);

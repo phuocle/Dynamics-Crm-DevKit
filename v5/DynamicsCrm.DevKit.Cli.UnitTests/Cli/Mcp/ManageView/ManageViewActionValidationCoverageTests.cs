@@ -56,4 +56,42 @@ public sealed class ManageViewActionValidationCoverageTests
 
     private static string Text(CallToolResult result) =>
         ((TextContentBlock)result.Content.First()).Text ?? "";
+
+    [TestMethod]
+    public void UpdateAndRename_NonCustomizableManagedSystemView_ReturnsErrorWithoutWriting()
+    {
+        var viewId = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var view = new Microsoft.Xrm.Sdk.Entity("savedquery", viewId)
+        {
+            ["savedqueryid"] = viewId,
+            ["name"] = "Inactive Positions",
+            ["returnedtypecode"] = "position",
+            ["querytype"] = 0,
+            ["fetchxml"] = "<fetch><entity name='position'><attribute name='name'/></entity></fetch>",
+            ["layoutxml"] = "<grid name='resultset' object='50' jump='name' select='1' icon='1' preview='1'><row name='result' id='positionid'><cell name='name' width='150' /></row></grid>",
+            ["iscustomizable"] = new Microsoft.Xrm.Sdk.BooleanManagedProperty(false),
+            ["ismanaged"] = true
+        };
+
+        var updateCalled = false;
+        using var fake = new DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure.FakeSdkClient
+        {
+            OnRetrieveMultiple = _ => new Microsoft.Xrm.Sdk.EntityCollection(new System.Collections.Generic.List<Microsoft.Xrm.Sdk.Entity> { view }),
+            OnUpdate = _ => updateCalled = true
+        };
+
+        var tool = new ManageViewTool(fake.Client, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false), null!);
+
+        var updateRes = Invoke(tool, "HandleUpdate", "position", viewId.ToString(), "", false, "", "", "New description", null);
+        Assert.IsTrue(updateRes.IsError == true, Text(updateRes));
+        StringAssert.Contains(Text(updateRes), "iscustomizable is false");
+        StringAssert.Contains(Text(updateRes), "Inactive Positions");
+        Assert.IsFalse(updateCalled, "Update must not be called on non-customizable view.");
+
+        var renameRes = Invoke(tool, "HandleRename", "position", viewId.ToString(), "Renamed Positions", null);
+        Assert.IsTrue(renameRes.IsError == true, Text(renameRes));
+        StringAssert.Contains(Text(renameRes), "iscustomizable is false");
+        StringAssert.Contains(Text(renameRes), "Inactive Positions");
+        Assert.IsFalse(updateCalled, "Rename must not be called on non-customizable view.");
+    }
 }
