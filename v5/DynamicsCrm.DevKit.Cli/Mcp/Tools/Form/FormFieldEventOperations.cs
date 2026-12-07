@@ -482,6 +482,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         public string ExecuteAddHeaderFields(XDocument formDoc, JsonElement op,
             Dictionary<string, AttributeMetadata> attrMap, Dictionary<string, string> classIdMap)
         {
+            RejectHeaderDensityOnManageFields(op, "add_header");
+
             if (!op.TryGetProperty("fields", out var fieldsArray) || fieldsArray.ValueKind != JsonValueKind.Array)
                 throw new InvalidOperationException("add_header_fields requires 'fields' array.");
 
@@ -563,52 +565,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 addedFields.Add(fieldName);
             }
 
-            var headerChanges = new List<string>();
-            FormSpecializedControlOperations.ApplyHeaderDensity(formDoc.Root, op, headerChanges);
-            var headerDensitySuffix = headerChanges.Count > 0 ? $" [{string.Join(", ", headerChanges)}]" : "";
-            return $"add_header_fields: {addedFields.Count} field(s) added to header ({string.Join(", ", addedFields)}){headerDensitySuffix}";
+            return $"add_header_fields: {addedFields.Count} field(s) added to header ({string.Join(", ", addedFields)})";
         }
 
         public string ExecuteUpdateHeaderFields(XDocument formDoc, JsonElement op,
             Dictionary<string, AttributeMetadata> attrMap, Dictionary<string, string> classIdMap)
         {
-            var hasFields = op.TryGetProperty("fields", out var fieldsArray) && fieldsArray.ValueKind == JsonValueKind.Array;
-            var headerChanges = new List<string>();
-            var updatedHeaderDensity = FormSpecializedControlOperations.ApplyHeaderDensity(formDoc.Root, op, headerChanges);
+            RejectHeaderDensityOnManageFields(op, "update_header");
 
-            if (!hasFields)
-            {
-                if (updatedHeaderDensity)
-                    return $"update_header: {string.Join(", ", headerChanges)}";
-                throw new InvalidOperationException("update_header requires 'fields' array (or 'header_density' / 'show_header_flyout').");
-            }
+            if (!op.TryGetProperty("fields", out var fieldsArray) || fieldsArray.ValueKind != JsonValueKind.Array)
+                throw new InvalidOperationException("update_header requires 'fields' array.");
 
             var fields = fieldsArray.EnumerateArray().ToList();
             if (fields.Count == 0)
-            {
-                if (updatedHeaderDensity)
-                    return $"update_header: {string.Join(", ", headerChanges)}";
                 throw new InvalidOperationException("update_header requires at least one field.");
-            }
 
             ValidateFieldUpdates(fields, "update_header");
 
             var header = formDoc.Root.Element("header");
-            if (header == null)
-            {
-                return updatedHeaderDensity
-                    ? $"update_header: {string.Join(", ", headerChanges)} (form has no header elements to update)."
-                    : "update_header: form has no header elements to update.";
-            }
+            if (header == null) return "update_header: form has no header elements to update.";
 
             var allCells = header.Descendants("cell")
                 .Where(c => c.Element("control") != null)
                 .ToList();
 
             var updatedFields = UpdateFieldCells(fields, allCells, attrMap);
-            var headerDensitySuffix = headerChanges.Count > 0 ? $" [{string.Join(", ", headerChanges)}]" : "";
 
-            return $"update_header: {updatedFields.Count} field(s) updated ({string.Join(", ", updatedFields)}){headerDensitySuffix}";
+            return $"update_header: {updatedFields.Count} field(s) updated ({string.Join(", ", updatedFields)})";
+        }
+
+        private static void RejectHeaderDensityOnManageFields(JsonElement op, string manageAction)
+        {
+            if (op.TryGetProperty("header_density", out _) || op.TryGetProperty("show_header_flyout", out _))
+                throw new InvalidOperationException(
+                    $"'header_density' and 'show_header_flyout' are not supported on manage_fields ({manageAction}). " +
+                    "Use {\"action\":\"manage_form_properties\",\"manage_action\":\"update\",\"header_density\":\"HighReadOnlyValues\"} " +
+                    "(or \"show_header_flyout\":false) instead.");
         }
 
         public static string ExecuteRemoveHeaderFields(XDocument formDoc, JsonElement op)

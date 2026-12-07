@@ -161,7 +161,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
         }
 
         [TestMethod]
-        public void ManageFields_HeaderOperations_SupportHeaderDensityAndFlyout()
+        public void ManageFields_HeaderOperations_RejectHeaderDensityAndFlyout_PointingToManageFormProperties()
         {
             var doc = SampleFormDoc();
             var builder = new FormXmlBuilder(null!);
@@ -172,23 +172,21 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             };
             var classIdMap = new Dictionary<string, string>();
 
-            // add_header with inline header_density
-            var addSummary = fieldOps.ExecuteAddHeaderFields(
-                doc,
-                ParseOp("""{"action":"manage_fields","manage_action":"add_header","fields":["name"],"header_density":"HighReadOnlyValues"}"""),
-                attrMap,
-                classIdMap);
-            Assert.AreEqual("HighReadOnlyValues", doc.Root!.Attribute("headerdensity")?.Value);
-            StringAssert.Contains(addSummary, "headerdensity=HighReadOnlyValues");
+            var addEx = Assert.ThrowsExactly<InvalidOperationException>(() =>
+                fieldOps.ExecuteAddHeaderFields(
+                    doc,
+                    ParseOp("""{"action":"manage_fields","manage_action":"add_header","fields":["name"],"header_density":"HighReadOnlyValues"}"""),
+                    attrMap,
+                    classIdMap));
+            StringAssert.Contains(addEx.Message, "manage_form_properties");
 
-            // update_header with show_header_flyout only (no fields array)
-            var updSummary = fieldOps.ExecuteUpdateHeaderFields(
-                doc,
-                ParseOp("""{"action":"manage_fields","manage_action":"update_header","show_header_flyout":true}"""),
-                attrMap,
-                classIdMap);
-            Assert.AreEqual("HighWithControls", doc.Root.Attribute("headerdensity")?.Value);
-            StringAssert.Contains(updSummary, "headerdensity=HighWithControls");
+            var updEx = Assert.ThrowsExactly<InvalidOperationException>(() =>
+                fieldOps.ExecuteUpdateHeaderFields(
+                    doc,
+                    ParseOp("""{"action":"manage_fields","manage_action":"update_header","show_header_flyout":false}"""),
+                    attrMap,
+                    classIdMap));
+            StringAssert.Contains(updEx.Message, "manage_form_properties");
         }
 
         [TestMethod]

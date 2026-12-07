@@ -302,7 +302,7 @@ No `tab` or `section` required for header operations.
 
 ### Header Density & Flyout (`<form headerdensity="...">`)
 
-To configure the root `<form headerdensity="...">` attribute (for example, turning off the header flyout via `HighReadOnlyValues`), use **`manage_form_properties`** (`manage_action: "update"`) or pass `header_density` / `show_header_flyout` directly on `manage_fields` (`add_header` or `update_header`):
+To configure the root `<form headerdensity="...">` attribute (for example, turning off the header flyout via `HighReadOnlyValues`), use **`manage_form_properties`** (`manage_action: "update"`). Do not pass `header_density` or `show_header_flyout` on `manage_fields`.
 
 - `header_density`: `"HighReadOnlyValues"` (high density read-only, header flyout off), `"HighWithControls"` (high density with flyout on), or `"Low"`. (`"HighReadOnly"` is accepted as an alias for `"HighReadOnlyValues"`.)
 - `show_header_flyout`: boolean convenience option (`false` sets `headerdensity="HighReadOnlyValues"`, `true` sets `headerdensity="HighWithControls"`). Do not combine with `header_density` in the same operation.
@@ -312,15 +312,6 @@ To configure the root `<form headerdensity="...">` attribute (for example, turni
   "action": "manage_form_properties",
   "manage_action": "update",
   "header_density": "HighReadOnlyValues"
-}
-```
-
-Or inline with header fields:
-```json
-{
-  "action": "manage_fields",
-  "manage_action": "update_header",
-  "show_header_flyout": false
 }
 ```
 
