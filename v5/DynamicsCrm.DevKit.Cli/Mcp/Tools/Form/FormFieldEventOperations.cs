@@ -563,31 +563,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 addedFields.Add(fieldName);
             }
 
-            return $"add_header_fields: {addedFields.Count} field(s) added to header ({string.Join(", ", addedFields)})";
+            var headerChanges = new List<string>();
+            FormSpecializedControlOperations.ApplyHeaderDensity(formDoc.Root, op, headerChanges);
+            var headerDensitySuffix = headerChanges.Count > 0 ? $" [{string.Join(", ", headerChanges)}]" : "";
+            return $"add_header_fields: {addedFields.Count} field(s) added to header ({string.Join(", ", addedFields)}){headerDensitySuffix}";
         }
 
         public string ExecuteUpdateHeaderFields(XDocument formDoc, JsonElement op,
             Dictionary<string, AttributeMetadata> attrMap, Dictionary<string, string> classIdMap)
         {
-            if (!op.TryGetProperty("fields", out var fieldsArray) || fieldsArray.ValueKind != JsonValueKind.Array)
-                throw new InvalidOperationException("update_header requires 'fields' array.");
+            var hasFields = op.TryGetProperty("fields", out var fieldsArray) && fieldsArray.ValueKind == JsonValueKind.Array;
+            var headerChanges = new List<string>();
+            var updatedHeaderDensity = FormSpecializedControlOperations.ApplyHeaderDensity(formDoc.Root, op, headerChanges);
+
+            if (!hasFields)
+            {
+                if (updatedHeaderDensity)
+                    return $"update_header: {string.Join(", ", headerChanges)}";
+                throw new InvalidOperationException("update_header requires 'fields' array (or 'header_density' / 'show_header_flyout').");
+            }
 
             var fields = fieldsArray.EnumerateArray().ToList();
             if (fields.Count == 0)
+            {
+                if (updatedHeaderDensity)
+                    return $"update_header: {string.Join(", ", headerChanges)}";
                 throw new InvalidOperationException("update_header requires at least one field.");
+            }
 
             ValidateFieldUpdates(fields, "update_header");
 
             var header = formDoc.Root.Element("header");
-            if (header == null) return "update_header: form has no header elements to update.";
+            if (header == null)
+            {
+                return updatedHeaderDensity
+                    ? $"update_header: {string.Join(", ", headerChanges)} (form has no header elements to update)."
+                    : "update_header: form has no header elements to update.";
+            }
 
             var allCells = header.Descendants("cell")
                 .Where(c => c.Element("control") != null)
                 .ToList();
 
             var updatedFields = UpdateFieldCells(fields, allCells, attrMap);
+            var headerDensitySuffix = headerChanges.Count > 0 ? $" [{string.Join(", ", headerChanges)}]" : "";
 
-            return $"update_header: {updatedFields.Count} field(s) updated ({string.Join(", ", updatedFields)})";
+            return $"update_header: {updatedFields.Count} field(s) updated ({string.Join(", ", updatedFields)}){headerDensitySuffix}";
         }
 
         public static string ExecuteRemoveHeaderFields(XDocument formDoc, JsonElement op)

@@ -374,7 +374,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         {
             ValidateVerbAndKeys(verb, op, "manage_form_properties",
                 addKeys: [],
-                updateKeys: ["header_density", "show_image", "show_navigation_items", "max_width"],
+                updateKeys: ["header_density", "show_header_flyout", "show_image", "show_navigation_items", "max_width"],
                 removeKeys: [],
                 moveKeys: null);
 
@@ -384,18 +384,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             var root = formDoc.Root ?? throw new InvalidOperationException("FormXML has no root <form> element.");
             var changed = new List<string>();
 
-            if (GetOptionalString(op, "header_density") is { } density)
-            {
-                var normalized = density.Trim() switch
-                {
-                    var d when d.Equals("HighWithControls", StringComparison.OrdinalIgnoreCase) => "HighWithControls",
-                    var d when d.Equals("HighReadOnly", StringComparison.OrdinalIgnoreCase) => "HighReadOnly",
-                    var d when d.Equals("Low", StringComparison.OrdinalIgnoreCase) => "Low",
-                    _ => throw new InvalidOperationException("header_density must be 'HighWithControls', 'HighReadOnly', or 'Low'.")
-                };
-                root.SetAttributeValue("headerdensity", normalized);
-                changed.Add($"headerdensity={normalized}");
-            }
+            ApplyHeaderDensity(root, op, changed);
 
             if (GetOptionalBool(op, "show_image") is { } showImage)
             {
@@ -434,9 +423,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
 
             if (changed.Count == 0)
-                throw new InvalidOperationException("manage_form_properties requires at least one of: header_density, show_image, show_navigation_items, max_width.");
+                throw new InvalidOperationException("manage_form_properties requires at least one of: header_density, show_header_flyout, show_image, show_navigation_items, max_width.");
 
             return $"manage_form_properties: update ({string.Join(", ", changed)})";
+        }
+
+        internal static bool ApplyHeaderDensity(XElement root, JsonElement op, List<string> changed)
+        {
+            var density = GetOptionalString(op, "header_density");
+            var showFlyout = GetOptionalBool(op, "show_header_flyout");
+
+            if (density != null && showFlyout.HasValue)
+                throw new InvalidOperationException("Specify either 'header_density' or 'show_header_flyout', not both.");
+
+            string? normalized = null;
+            if (density != null)
+            {
+                normalized = density.Trim() switch
+                {
+                    var d when d.Equals("HighWithControls", StringComparison.OrdinalIgnoreCase) => "HighWithControls",
+                    var d when d.Equals("HighReadOnlyValues", StringComparison.OrdinalIgnoreCase) => "HighReadOnlyValues",
+                    var d when d.Equals("HighReadOnly", StringComparison.OrdinalIgnoreCase) => "HighReadOnlyValues",
+                    var d when d.Equals("Low", StringComparison.OrdinalIgnoreCase) => "Low",
+                    _ => throw new InvalidOperationException("header_density must be 'HighReadOnlyValues', 'HighWithControls', or 'Low'.")
+                };
+            }
+            else if (showFlyout.HasValue)
+            {
+                normalized = showFlyout.Value ? "HighWithControls" : "HighReadOnlyValues";
+            }
+
+            if (normalized == null)
+                return false;
+
+            root.SetAttributeValue("headerdensity", normalized);
+            changed?.Add($"headerdensity={normalized}");
+            return true;
         }
 
         public string ApplySpacer(XDocument formDoc, JsonElement op, string verb)

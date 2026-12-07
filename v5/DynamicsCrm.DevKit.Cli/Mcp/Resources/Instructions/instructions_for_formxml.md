@@ -95,7 +95,7 @@ Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the
 
 | Field | Meaning | Example |
 |-------|---------|---------|
-| `action` | Operation family | `"manage_subgrid"`, `"manage_webresource"`, `"manage_fields"`, `"manage_tab"`, `"manage_section"`, `"manage_navigation"`, `"manage_custom_control"`, `"manage_quick_view"`, `"manage_form_component"`, `"manage_timeline"`, `"manage_iframe"` |
+| `action` | Operation family | `"manage_subgrid"`, `"manage_webresource"`, `"manage_fields"`, `"manage_tab"`, `"manage_section"`, `"manage_form_properties"`, `"manage_navigation"`, `"manage_custom_control"`, `"manage_quick_view"`, `"manage_form_component"`, `"manage_timeline"`, `"manage_iframe"` |
 | `manage_action` | Verb within that family | `"add"`, `"update"`, `"rename"`, `"move"`, `"remove"`, `"delete"` |
 
 Do not put verbs like `"add"` or `"remove"` in operation `action`.
@@ -297,6 +297,30 @@ No `tab` or `section` required for header operations.
   "action": "manage_fields",
   "manage_action": "remove_header",
   "fields": ["statecode", "statuscode"]
+}
+```
+
+### Header Density & Flyout (`<form headerdensity="...">`)
+
+To configure the root `<form headerdensity="...">` attribute (for example, turning off the header flyout via `HighReadOnlyValues`), use **`manage_form_properties`** (`manage_action: "update"`) or pass `header_density` / `show_header_flyout` directly on `manage_fields` (`add_header` or `update_header`):
+
+- `header_density`: `"HighReadOnlyValues"` (high density read-only, header flyout off), `"HighWithControls"` (high density with flyout on), or `"Low"`. (`"HighReadOnly"` is accepted as an alias for `"HighReadOnlyValues"`.)
+- `show_header_flyout`: boolean convenience option (`false` sets `headerdensity="HighReadOnlyValues"`, `true` sets `headerdensity="HighWithControls"`). Do not combine with `header_density` in the same operation.
+
+```json
+{
+  "action": "manage_form_properties",
+  "manage_action": "update",
+  "header_density": "HighReadOnlyValues"
+}
+```
+
+Or inline with header fields:
+```json
+{
+  "action": "manage_fields",
+  "manage_action": "update_header",
+  "show_header_flyout": false
 }
 ```
 
@@ -588,7 +612,7 @@ Use these operation families in `payload.operations` to manage specialized MDA c
 - **`manage_timeline`** (`add` | `update` | `move` | `remove`): adds/configures the single `notescontrol` Timeline. Optional: `control_id` (default `notescontrol`), `label`, `rowspan` (default `15`), `default_tab` (`Activities`|`Notes`|`Posts`), `show_activities`, `show_notes`, `position`.
 - **`manage_iframe`** (`add` | `update` | `move` | `remove`): requires `tab`, `section`, `url` (`http://` or `https://`). Auto-prefixes `IFRAME_` on `control_id`. Optional: `label`, `pass_parameters`, `security` (default `true`), `scrolling` (`auto`|`yes`|`no`), `border` (default `true`), `rowspan` (default `12`), `position`.
 - **`manage_lookup`** (`update`): configures Lookup control parameters on an existing lookup field (`field` or `control_id`). Optional: `default_view_id`, `available_view_ids` (array or CSV), `disable_view_picker` (bool), `disable_mru` (bool), `disable_quick_find` (bool), `filter_relationship_name`, `dependent_attribute_name`, `dependent_attribute_type`, `allow_filter_off` (bool), `clear_filter` (bool).
-- **`manage_form_properties`** (`update`): configures root `<form>` properties: `header_density` (`HighWithControls`|`HighReadOnly`|`Low`), `show_image` (bool), `show_navigation_items` (bool), `max_width` (positive int in pixels, or `0`/`null` to clear).
+- **`manage_form_properties`** (`update`): configures root `<form>` properties: `header_density` (`HighReadOnlyValues`|`HighWithControls`|`Low`; `HighReadOnly` alias maps to `HighReadOnlyValues`), `show_header_flyout` (bool — `false` → `HighReadOnlyValues`, `true` → `HighWithControls`), `show_image` (bool), `show_navigation_items` (bool), `max_width` (positive int in pixels, or `0`/`null` to clear).
 - **`manage_spacer`** (`add` | `remove`): adds or removes an empty layout spacer cell in a section (`tab`, `section`, optional `rowspan`, `colspan`, `position` for `add`; `cell_id` or `tab`+`section` for `remove`).
 - **`manage_timer`** (`add` | `update` | `move` | `remove`): adds/configures an SLA Timer control (`{9C5CA0A1-AB4D-4781-BE7E-89DF86AF5F51}`). Parameters: `failure_time_field`, `success_condition_name`, `success_condition_value`, `failure_condition_name`, `failure_condition_value`, `warning_condition_name`, `warning_condition_value`, `cancel_condition_name`, `cancel_condition_value`, `pause_condition_name`, `pause_condition_value`.
 - **`manage_kb_search`** (`add` | `update` | `move` | `remove`): adds/configures a Knowledge Base Search control (`{F093D5E1-76C1-43D9-82A1-493860514454}`). Optional: `search_for_auto_suggestions_using` (`title` etc.), `filter_results`, `allow_changing_filters_on_search`, `show_rating_using`, `number_of_results`, `show_contextual_actions`, `action_list`, `select_default_language`, `select_default_language_cbo`.

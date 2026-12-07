@@ -137,6 +137,58 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             // Invalid header_density throws
             Assert.ThrowsExactly<InvalidOperationException>(() =>
                 ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","header_density":"Invalid"}"""), "update"));
+
+            // Canonical HighReadOnlyValues + alias HighReadOnly
+            ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","header_density":"HighReadOnlyValues"}"""), "update");
+            Assert.AreEqual("HighReadOnlyValues", doc.Root.Attribute("headerdensity")?.Value);
+
+            ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","header_density":"Low"}"""), "update");
+            Assert.AreEqual("Low", doc.Root.Attribute("headerdensity")?.Value);
+
+            ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","header_density":"HighReadOnly"}"""), "update");
+            Assert.AreEqual("HighReadOnlyValues", doc.Root.Attribute("headerdensity")?.Value);
+
+            // show_header_flyout convenience flag
+            ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","show_header_flyout":true}"""), "update");
+            Assert.AreEqual("HighWithControls", doc.Root.Attribute("headerdensity")?.Value);
+
+            ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","show_header_flyout":false}"""), "update");
+            Assert.AreEqual("HighReadOnlyValues", doc.Root.Attribute("headerdensity")?.Value);
+
+            // Combining both header_density and show_header_flyout throws
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                ops.ApplyFormProperties(doc, ParseOp("""{"action":"manage_form_properties","manage_action":"update","header_density":"Low","show_header_flyout":false}"""), "update"));
+        }
+
+        [TestMethod]
+        public void ManageFields_HeaderOperations_SupportHeaderDensityAndFlyout()
+        {
+            var doc = SampleFormDoc();
+            var builder = new FormXmlBuilder(null!);
+            var fieldOps = new FormFieldEventOperations(null!, builder);
+            var attrMap = new Dictionary<string, Microsoft.Xrm.Sdk.Metadata.AttributeMetadata>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["name"] = new Microsoft.Xrm.Sdk.Metadata.StringAttributeMetadata { LogicalName = "name" }
+            };
+            var classIdMap = new Dictionary<string, string>();
+
+            // add_header with inline header_density
+            var addSummary = fieldOps.ExecuteAddHeaderFields(
+                doc,
+                ParseOp("""{"action":"manage_fields","manage_action":"add_header","fields":["name"],"header_density":"HighReadOnlyValues"}"""),
+                attrMap,
+                classIdMap);
+            Assert.AreEqual("HighReadOnlyValues", doc.Root!.Attribute("headerdensity")?.Value);
+            StringAssert.Contains(addSummary, "headerdensity=HighReadOnlyValues");
+
+            // update_header with show_header_flyout only (no fields array)
+            var updSummary = fieldOps.ExecuteUpdateHeaderFields(
+                doc,
+                ParseOp("""{"action":"manage_fields","manage_action":"update_header","show_header_flyout":true}"""),
+                attrMap,
+                classIdMap);
+            Assert.AreEqual("HighWithControls", doc.Root.Attribute("headerdensity")?.Value);
+            StringAssert.Contains(updSummary, "headerdensity=HighWithControls");
         }
 
         [TestMethod]
