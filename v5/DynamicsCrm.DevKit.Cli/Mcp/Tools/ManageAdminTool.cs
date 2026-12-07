@@ -17,6 +17,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public sealed class ManageAdminTool(IMcpConnectionResolver connections) : McpToolBase
     {
+        internal Func<CancellationToken, Task<string>>? WorkspaceResolver { get; init; }
         private static readonly string[] RoleKeys =
         [
             "user_id", "team_id", "role_id", "role_name", "business_unit_id",
@@ -169,9 +170,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Task.FromResult(Error("Organization settings apply to the selected environment. Omit entity_name and solution_name."));
                 if (settingAction == "list" && !string.IsNullOrWhiteSpace(target))
                     return Task.FromResult(Error("Omit target for org_setting list. Use detail to read one setting."));
-                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
-                    OrganizationSettings.Run(conn, settingAction, target, p.GetJsonElement("value"),
-                        false, cancellationToken)), cancellationToken);
+                return McpToolInvocation.InvokeAsync(connections, env, conn => OrganizationSettings.RunAsync(
+                    conn, settingAction, target, p.GetJsonElement("value"), false,
+                    () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                    cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "publisher")

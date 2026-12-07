@@ -5,14 +5,26 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     internal static class OrganizationSettings
     {
+        private const string PersonalOptionsHint =
+            "Individual users' Personal Options (usersettings) override org-level defaults if customized.";
+        private const string FullNameConventionHint =
+            "The new full name format applies to newly created or updated records; existing records keep their stored fullname until saved.";
+        private const string PricingDecimalPrecisionHint =
+            "Lowering pricing decimal precision affects display immediately and rounds values when records are subsequently saved.";
+
+        private static readonly JsonSerializerOptions BackupJsonOptions = new() { WriteIndented = true };
+
         private static readonly Setting DuplicateDetection = new("is_duplicate_detection_enabled", "isduplicatedetectionenabled", "Duplicate detection");
 
         private static readonly Setting[] Settings =
@@ -29,11 +41,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             new("plugin_trace_log", "plugintracelogsetting", "Plug-in Trace Log", SettingType.Choice,
                 Choices: [new("off", 0), new("exception", 1), new("all", 2)]),
             new("max_upload_file_size_bytes", "maxuploadfilesize", "Maximum attachment upload size", SettingType.Integer,
-                Min: 1, Max: 131_072_000, Unit: "bytes")
+                Min: 1, Max: 131_072_000, Unit: "bytes"),
+            new("date_format_string", "dateformatstring", "Date format", SettingType.StringChoice,
+                AllowedStrings: ["dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd", "d/M/yyyy", "M/d/yyyy", "dd-MM-yyyy", "MM-dd-yyyy", "dd.MM.yyyy", "yyyy/MM/dd"],
+                BehaviorHint: PersonalOptionsHint),
+            new("date_separator", "dateseparator", "Date separator", SettingType.StringChoice,
+                AllowedStrings: ["/", "-", "."],
+                BehaviorHint: PersonalOptionsHint),
+            new("time_format_string", "timeformatstring", "Time format", SettingType.StringChoice,
+                AllowedStrings: ["HH:mm", "H:mm", "h:mm tt", "hh:mm tt", "HH:mm:ss", "h:mm:ss tt"],
+                BehaviorHint: PersonalOptionsHint),
+            new("locale_id", "localeid", "Locale ID (Windows LCID)", SettingType.LocaleId,
+                BehaviorHint: PersonalOptionsHint),
+            new("pricing_decimal_precision", "pricingdecimalprecision", "Pricing decimal precision", SettingType.Integer,
+                Min: 0, Max: 4, BehaviorHint: PricingDecimalPrecisionHint),
+            new("full_name_convention", "fullnameconventioncode", "Full name format", SettingType.IntegerChoice,
+                Min: 0, Max: 7,
+                IntegerChoices:
+                [
+                    new(0, "Last Name, First Name"),
+                    new(1, "First Name Last Name"),
+                    new(2, "Last Name, First Name Middle Initial"),
+                    new(3, "First Name Middle Initial Last Name"),
+                    new(4, "Last Name, First Name Middle Name"),
+                    new(5, "First Name Middle Name Last Name"),
+                    new(6, "Last Name First Name"),
+                    new(7, "Last NameFirst Name")
+                ],
+                BehaviorHint: FullNameConventionHint),
+            new("currency_display_option", "currencydisplayoption", "Currency display option", SettingType.Choice,
+                Choices: [new("currency_symbol", 0), new("currency_code", 1)]),
+            new("currency_format_code", "currencyformatcode", "Currency format", SettingType.IntegerChoice,
+                Min: 0, Max: 3,
+                IntegerChoices:
+                [
+                    new(0, "$123"),
+                    new(1, "123$"),
+                    new(2, "$ 123"),
+                    new(3, "123 $")
+                ])
         ];
 
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
-            JsonElement? value, bool dryRun, CancellationToken cancellationToken)
+            JsonElement? value, bool dryRun, CancellationToken cancellationToken) =>
+            RunAsync(connection, action, target, value, dryRun, null, cancellationToken).GetAwaiter().GetResult();
+
+        internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, string action, string? target,
+            JsonElement? value, bool dryRun, Func<Task<string>>? getWorkspace, CancellationToken cancellationToken)
         {
             var trimmedTarget = target?.Trim();
             if (string.Equals(trimmedTarget, "is_audit_enabled", StringComparison.OrdinalIgnoreCase) ||
@@ -43,7 +97,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "Use manage_admin(resource='audit', action='status'|'set_org') instead.");
             if (string.Equals(trimmedTarget, "form_fill_assistance", StringComparison.OrdinalIgnoreCase))
                 return FormFillAssistance.Run(connection, action, value, dryRun, cancellationToken);
-            var setting = Settings.FirstOrDefault(item => string.Equals(item.Name, target?.Trim(), StringComparison.OrdinalIgnoreCase));
+            var setting = Settings.FirstOrDefault(item => string.Equals(item.Name, trimmedTarget, StringComparison.OrdinalIgnoreCase));
             if (action != "list" && setting == null)
                 return McpToolResults.Error(string.IsNullOrWhiteSpace(target) ? "target is required for org_setting detail or set."
                         : $"Unsupported organization setting '{target.Trim()}'.",
@@ -74,21 +128,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return McpToolResults.Success($"Read {selected.Length + (action == "list" ? 1 : 0)} organization setting(s).", new
                     {
                         action, status = "success", organizationId, env = connection.EnvFolderName,
-                        settings = selected.Select(item => (object)new
-                        {
-                            name = item.Name, label = item.Label, type = item.Type.ToString().ToLowerInvariant(),
-                            value = ReadValue(item, organization), allowedValues = item.Choices?.Select(choice => choice.Name).ToArray(),
-                            min = item.Min, max = item.Max, unit = item.Unit, requiresEnabled = item.RequiresEnabled?.Name
-                        }).Concat(action == "list" ? new[] { FormFillAssistance.CatalogEntry } : Array.Empty<object>()).ToArray()
-                    });
+                        settings = selected.Select(item => FormatSettingEntry(item, organization))
+                            .Concat(action == "list" ? new[] { FormFillAssistance.CatalogEntry } : Array.Empty<object>()).ToArray()
+                    }, action == "detail" ? setting!.BehaviorHint : null);
                 }
 
                 var change = setting!;
                 var before = ReadValue(change, organization);
-                object Details(string status, object? current = null) => new
+                object Details(string status, object? current = null, string? backupPath = null) => new
                 {
                     action, status, organizationId, env = connection.EnvFolderName, name = change.Name,
-                    previousValue = before, requestedValue = desired, currentValue = current
+                    previousValue = before, requestedValue = desired, currentValue = current, backupPath
                 };
                 if (before == null)
                     return McpToolResults.Error($"Dataverse did not return a recognized value for '{change.Name}'.",
@@ -97,7 +147,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return McpToolResults.Error($"Enable '{change.RequiresEnabled!.Name}' before enabling '{change.Name}'.",
                         details: Details("prerequisite_disabled", before));
                 if (Equals(before, desired))
-                    return McpToolResults.Success($"Organization setting '{change.Name}' already has the requested value.", Details("no_changes", before));
+                    return McpToolResults.Success($"Organization setting '{change.Name}' already has the requested value.",
+                        Details("no_changes", before), change.BehaviorHint);
                 if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
                     return McpToolResults.DryRun($"Would change '{change.Name}' from {JsonSerializer.Serialize(before)} to {JsonSerializer.Serialize(desired)} on '{connection.EnvFolderName}'.",
                         Details("not_executed", before));
@@ -105,9 +156,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return gate;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                var storedValue = change.Type == SettingType.Choice
-                    ? new OptionSetValue(change.Choices!.Single(option => option.Name == (string)desired!).Value)
-                    : desired!;
+                var workspace = getWorkspace != null
+                    ? await getWorkspace().ConfigureAwait(false)
+                    : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
+                var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, organizationId, change, before, desired!, cancellationToken).ConfigureAwait(false);
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var storedValue = ToStoredValue(change, desired!, organization);
                 DataverseMutationExecutor.Update(connection.Context, orgService,
                     new Entity("organization", organizationId) { [change.Column] = storedValue });
 
@@ -117,13 +172,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     var current = ReadValue(change, readback);
                     if (!Equals(current, desired) || (desired is true && !PrerequisiteEnabled(change, readback)))
                         return McpToolResults.Partial($"Dataverse accepted the update for '{change.Name}', but the requested setting could not be verified.",
-                            Details("updated_readback_mismatch", current));
-                    return McpToolResults.Success($"Updated and verified organization setting '{change.Name}'.", Details("updated", current));
+                            Details("updated_readback_mismatch", current, backupPath));
+                    return McpToolResults.Success($"Updated and verified organization setting '{change.Name}'.",
+                        Details("updated", current, backupPath), change.BehaviorHint);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     return McpToolResults.Partial($"Dataverse accepted the update for '{change.Name}', but reading it back failed: {ex.Message}",
-                        Details("updated_readback_failed"));
+                        Details("updated_readback_failed", backupPath: backupPath));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -131,6 +187,69 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.ThrowExceptionFriendly(ex);
             }
         }
+
+        private static object FormatSettingEntry(Setting item, Entity organization)
+        {
+            var currentValue = ReadValue(item, organization);
+            return new
+            {
+                name = item.Name,
+                label = item.Label,
+                type = item.PublicType,
+                value = currentValue,
+                valueLabel = ReadValueLabel(item, currentValue),
+                allowedValues = item.Choices?.Select(choice => choice.Name).ToArray() ?? item.AllowedStrings,
+                options = item.IntegerChoices?.Select(choice => new { value = choice.Value, label = choice.Label }).ToArray(),
+                min = item.Min,
+                max = item.Max,
+                unit = item.Unit,
+                requiresEnabled = item.RequiresEnabled?.Name
+            };
+        }
+
+        private static string? ReadValueLabel(Setting setting, object? currentValue) =>
+            (setting.Type, currentValue) switch
+            {
+                (SettingType.IntegerChoice, int code) => setting.IntegerChoices!.FirstOrDefault(c => c.Value == code)?.Label,
+                (SettingType.LocaleId, int lcid) when TryValidateLocaleId(lcid, out var culture) => $"{culture!.Name} ({culture.EnglishName})",
+                _ => null
+            };
+
+        private static async Task<string> WriteBackupAsync(string workspace, string envFolder, Guid organizationId,
+            Setting change, object previousValue, object requestedValue, CancellationToken cancellationToken)
+        {
+            var dir = Path.Combine(workspace, ".devkit", envFolder, "org_setting");
+            Directory.CreateDirectory(dir);
+            var timestampUtc = DateTime.UtcNow;
+            var baseName = $"{timestampUtc:yyyyMMddHHmmss}-{change.Name}";
+            var path = Path.Combine(dir, $"{baseName}.json");
+            for (var suffix = 1; File.Exists(path); suffix++)
+                path = Path.Combine(dir, $"{baseName}-{suffix}.json");
+
+            var backup = new
+            {
+                organizationId,
+                env = envFolder,
+                settingName = change.Name,
+                columnName = change.Column,
+                previousValue,
+                requestedValue,
+                timestampUtc = timestampUtc.ToString("O")
+            };
+            var json = JsonSerializer.Serialize(backup, BackupJsonOptions);
+            await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
+            return path;
+        }
+
+        private static object ToStoredValue(Setting change, object desired, Entity organization) =>
+            change.Type switch
+            {
+                SettingType.Choice => new OptionSetValue(change.Choices!.Single(option => option.Name == (string)desired).Value),
+                SettingType.IntegerChoice => organization.Attributes.TryGetValue(change.Column, out var rawBefore) && rawBefore is int
+                    ? desired
+                    : new OptionSetValue((int)desired),
+                _ => desired
+            };
 
         private static bool PrerequisiteEnabled(Setting setting, Entity organization) =>
             setting.RequiresEnabled == null || organization.GetAttributeValue<bool?>(setting.RequiresEnabled.Column) == true;
@@ -140,7 +259,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 (SettingType.Boolean, bool flag) => flag,
                 (SettingType.Integer, int number) => number,
+                (SettingType.LocaleId, int lcid) => lcid,
+                (SettingType.StringChoice, string text) when !string.IsNullOrEmpty(text) => text,
                 (SettingType.Choice, OptionSetValue option) => setting.Choices!.FirstOrDefault(choice => choice.Value == option.Value)?.Name,
+                (SettingType.IntegerChoice, OptionSetValue option) => setting.IntegerChoices!.Any(choice => choice.Value == option.Value) ? option.Value : null,
+                (SettingType.IntegerChoice, int number) => setting.IntegerChoices!.Any(choice => choice.Value == number) ? number : null,
                 _ => null
             };
 
@@ -151,24 +274,64 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 (SettingType.Boolean, { ValueKind: JsonValueKind.True or JsonValueKind.False } flag) => flag.GetBoolean(),
                 (SettingType.Integer, { ValueKind: JsonValueKind.Number } number) when number.TryGetInt32(out var integer) &&
                     integer >= setting.Min && integer <= setting.Max => integer,
+                (SettingType.LocaleId, { ValueKind: JsonValueKind.Number } number) when number.TryGetInt32(out var lcid) &&
+                    TryValidateLocaleId(lcid, out _) => lcid,
                 (SettingType.Choice, { ValueKind: JsonValueKind.String } choice) => setting.Choices!
                     .FirstOrDefault(option => string.Equals(option.Name, choice.GetString()?.Trim(), StringComparison.OrdinalIgnoreCase))?.Name,
+                (SettingType.StringChoice, { ValueKind: JsonValueKind.String } text) => setting.AllowedStrings!
+                    .FirstOrDefault(allowed => string.Equals(allowed, text.GetString(), StringComparison.Ordinal)),
+                (SettingType.IntegerChoice, { ValueKind: JsonValueKind.Number } number) when number.TryGetInt32(out var integer) &&
+                    setting.IntegerChoices!.Any(choice => choice.Value == integer) => integer,
                 _ => null
             };
             return value != null;
         }
 
-        private enum SettingType { Boolean, Choice, Integer }
+        private static bool TryValidateLocaleId(int lcid, out CultureInfo? culture)
+        {
+            culture = null;
+            if (lcid <= 0 || lcid == 127 || lcid == 0x1000)
+                return false;
+            try
+            {
+                var candidate = CultureInfo.GetCultureInfo(lcid);
+                if (candidate.LCID != lcid || string.IsNullOrEmpty(candidate.Name) || candidate.IsNeutralCulture)
+                    return false;
+                culture = candidate;
+                return true;
+            }
+            catch (CultureNotFoundException)
+            {
+                return false;
+            }
+        }
+
+        private enum SettingType { Boolean, Choice, Integer, StringChoice, LocaleId, IntegerChoice }
 
         private sealed record Choice(string Name, int Value);
 
+        private sealed record IntegerChoice(int Value, string Label);
+
         private sealed record Setting(string Name, string Column, string Label, SettingType Type = SettingType.Boolean,
-            Choice[]? Choices = null, int? Min = null, int? Max = null, string? Unit = null, Setting? RequiresEnabled = null)
+            Choice[]? Choices = null, string[]? AllowedStrings = null, IntegerChoice[]? IntegerChoices = null,
+            int? Min = null, int? Max = null, string? Unit = null, Setting? RequiresEnabled = null,
+            string? BehaviorHint = null)
         {
+            internal string PublicType => Type switch
+            {
+                SettingType.Boolean => "boolean",
+                SettingType.Choice => "choice",
+                SettingType.StringChoice => "string",
+                _ => "integer"
+            };
+
             internal string InputDescription => Type switch
             {
                 SettingType.Boolean => "a JSON Boolean (true or false)",
                 SettingType.Choice => $"one of {string.Join(", ", Choices!.Select(option => $"'{option.Name}'"))}",
+                SettingType.StringChoice => $"one of {string.Join(", ", AllowedStrings!.Select(option => $"'{option}'"))} (case-sensitive)",
+                SettingType.LocaleId => "a valid positive Windows LCID integer (e.g., 1033, 1066, 2057)",
+                SettingType.IntegerChoice => $"an integer from {Min} to {Max} ({string.Join(", ", IntegerChoices!.Select(option => $"{option.Value} = {option.Label}"))})",
                 _ => $"an integer from {Min} to {Max} {Unit}".TrimEnd()
             };
         }

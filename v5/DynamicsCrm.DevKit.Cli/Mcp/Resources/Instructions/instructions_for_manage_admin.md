@@ -119,9 +119,17 @@ Use `resource='org_setting'`. Call `list` without a target to read the supported
 | `max_records_for_export_to_excel` | Integer from 0 to 2147483647, matching Organization metadata. Other export service limits also apply. |
 | `plugin_trace_log` | String. `"off"`, `"exception"`, or `"all"`. |
 | `max_upload_file_size_bytes` | Integer from 1 to 131072000, in bytes. Applies to attachment and note uploads. |
+| `date_format_string` | String (case-sensitive). Allowed: `"dd/MM/yyyy"`, `"MM/dd/yyyy"`, `"yyyy-MM-dd"`, `"d/M/yyyy"`, `"M/d/yyyy"`, `"dd-MM-yyyy"`, `"MM-dd-yyyy"`, `"dd.MM.yyyy"`, `"yyyy/MM/dd"`. |
+| `date_separator` | String. Allowed: `"/"`, `"-"`, `"."`. |
+| `time_format_string` | String (case-sensitive). Allowed: `"HH:mm"`, `"H:mm"`, `"h:mm tt"`, `"hh:mm tt"`, `"HH:mm:ss"`, `"h:mm:ss tt"`. |
+| `locale_id` | Integer. Positive Windows LCID validated via `CultureInfo.GetCultureInfo(lcid)` (e.g., `1033`, `1066`, `2057`). |
+| `pricing_decimal_precision` | Integer from `0` to `4`. Lowering precision affects display immediately and rounds values when records are subsequently saved. |
+| `full_name_convention` | Integer from `0` to `7` (`0` = Last Name, First Name; `1` = First Name Last Name; `2` = Last Name, First Name Middle Initial; `3` = First Name Middle Initial Last Name; `4` = Last Name, First Name Middle Name; `5` = First Name Middle Name Last Name; `6` = Last Name First Name; `7` = Last NameFirst Name). Applies to newly created or updated records; existing records keep their stored `fullname` until saved. |
+| `currency_display_option` | String. `"currency_symbol"` (`0`) or `"currency_code"` (`1`). |
+| `currency_format_code` | Integer from `0` to `3` (`0` = `$123`, `1` = `123$`, `2` = `$ 123`, `3` = `123 $`). |
 | `form_fill_assistance` | String. `"on"`, `"off"`, or `"default"`. Environment overrides for automatic suggestions, smart paste, file upload and toolbar. |
 
-Server-level dry-run previews previous and requested values without writing. Live updates require System Administrator. Organization-column targets update one column and read the organization row again. Setting the same value returns `no_changes`.
+Server-level dry-run previews previous and requested values without writing or creating a backup. Live updates require System Administrator. Setting the same value returns `no_changes` without writing or creating a backup. Before mutating any organization-column setting, a JSON backup is saved to `.devkit/{envId}/org_setting/{yyyyMMddHHmmss}-{settingName}.json` (`backupPath` in `[Detail]`), followed by updating that single column and reading the organization row back to verify. For `date_format_string`, `date_separator`, `time_format_string`, and `locale_id`, individual users' Personal Options (`usersettings`) override org-level defaults if customized.
 
 Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), Off (1) and On (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
 

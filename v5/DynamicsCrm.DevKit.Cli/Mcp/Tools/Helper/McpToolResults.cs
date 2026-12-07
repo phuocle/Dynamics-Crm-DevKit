@@ -67,17 +67,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         private static string SerializeTextDetail<T>(T value) =>
             JsonSerializer.Serialize(value, IsAntigravity ? AntigravityDetailJsonOptions : null);
 
-        internal static CallToolResult Success(string summary, object? structured)
+        internal static CallToolResult Success(string summary, object? structured, string? hint = null)
         {
             var summaryLine = $"{SuccessPrefix} {StripPrefix(summary, SuccessPrefix)}";
+            var normalizedHint = NormalizeHint(hint);
             var payload = JsonSerializer.SerializeToNode(structured) as JsonObject ?? new JsonObject();
-            var text = IsAntigravity && structured != null
-                ? summaryLine + FormatAntigravitySuccessDetail(structured, payload)
-                : summaryLine;
+            var sb = new StringBuilder(summaryLine);
+            if (normalizedHint != null)
+            {
+                sb.Append($"\n[{HintLabel}] {normalizedHint}");
+                if (!payload.ContainsKey("hint"))
+                    payload["hint"] = normalizedHint;
+            }
+            if (IsAntigravity && structured != null)
+                sb.Append(FormatAntigravitySuccessDetail(structured, payload));
             payload["summary"] = summaryLine;
             return new()
             {
-                Content = [new TextContentBlock { Text = text }],
+                Content = [new TextContentBlock { Text = sb.ToString() }],
                 StructuredContent = JsonSerializer.SerializeToElement(payload)
             };
         }

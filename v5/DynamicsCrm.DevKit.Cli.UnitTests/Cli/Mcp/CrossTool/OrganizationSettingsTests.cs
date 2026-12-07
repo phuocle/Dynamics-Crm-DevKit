@@ -9,6 +9,7 @@ using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -37,10 +38,29 @@ public sealed class OrganizationSettingsTests
         Assert.AreEqual("off", settings["plugin_trace_log"].GetProperty("value").GetString());
         CollectionAssert.AreEqual(new[] { "off", "exception", "all" }, settings["plugin_trace_log"]
             .GetProperty("allowedValues").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.AreEqual("M/d/yyyy", settings["date_format_string"].GetProperty("value").GetString());
+        Assert.AreEqual("/", settings["date_separator"].GetProperty("value").GetString());
+        Assert.AreEqual("h:mm tt", settings["time_format_string"].GetProperty("value").GetString());
+        Assert.AreEqual(1033, settings["locale_id"].GetProperty("value").GetInt32());
+        StringAssert.Contains(settings["locale_id"].GetProperty("valueLabel").GetString(), "en-US");
+        Assert.AreEqual(2, settings["pricing_decimal_precision"].GetProperty("value").GetInt32());
+        Assert.AreEqual(0, settings["pricing_decimal_precision"].GetProperty("min").GetInt32());
+        Assert.AreEqual(4, settings["pricing_decimal_precision"].GetProperty("max").GetInt32());
+        Assert.AreEqual(1, settings["full_name_convention"].GetProperty("value").GetInt32());
+        Assert.AreEqual("First Name Last Name", settings["full_name_convention"].GetProperty("valueLabel").GetString());
+        Assert.AreEqual(8, settings["full_name_convention"].GetProperty("options").GetArrayLength());
+        Assert.AreEqual("currency_symbol", settings["currency_display_option"].GetProperty("value").GetString());
+        CollectionAssert.AreEqual(new[] { "currency_symbol", "currency_code" }, settings["currency_display_option"]
+            .GetProperty("allowedValues").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.AreEqual(0, settings["currency_format_code"].GetProperty("value").GetInt32());
+        Assert.AreEqual("$123", settings["currency_format_code"].GetProperty("valueLabel").GetString());
+        Assert.AreEqual(4, settings["currency_format_code"].GetProperty("options").GetArrayLength());
         CollectionAssert.AreEquivalent(new[] { "quickfindrecordlimitenabled",
             "isautosaveenabled", "modernadvancedfindfiltering", "allowusershidingsystemviews", "isduplicatedetectionenabled",
             "isduplicatedetectionenabledforonlinecreateupdate", "maxrecordsforexporttoexcel",
-            "plugintracelogsetting", "maxuploadfilesize" }, probe.ReadColumns.Single());
+            "plugintracelogsetting", "maxuploadfilesize",
+            "dateformatstring", "dateseparator", "timeformatstring", "localeid",
+            "pricingdecimalprecision", "fullnameconventioncode", "currencydisplayoption", "currencyformatcode" }, probe.ReadColumns.Single());
         Assert.IsTrue(settings["form_fill_assistance"].GetProperty("detailRequired").GetBoolean());
         Assert.HasCount(0, probe.Updates);
         Assert.AreEqual(0, probe.RoleReads);
@@ -70,6 +90,7 @@ public sealed class OrganizationSettingsTests
         StringAssert.Contains(output.GetProperty("summary").GetString(), "from false to true");
         Assert.HasCount(0, probe.Updates);
         Assert.AreEqual(0, probe.RoleReads);
+        Assert.AreEqual(0, probe.BackupFiles().Length);
     }
 
     [TestMethod]
@@ -102,8 +123,114 @@ public sealed class OrganizationSettingsTests
         Assert.AreEqual(2, probe.ReadColumns.Count);
         Assert.AreEqual(1, probe.RoleReads);
         Assert.AreEqual(result.GetProperty("requestedValue").ToString(), result.GetProperty("currentValue").ToString());
+        var backupPath = result.GetProperty("backupPath").GetString();
+        Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
+        Assert.IsTrue(File.Exists(backupPath), $"Expected backup file at '{backupPath}'.");
+        Assert.AreEqual(1, probe.BackupFiles().Length);
         Result(await probe.Set(key, value, false), "no_changes");
         Assert.HasCount(1, probe.Updates);
+        Assert.AreEqual(1, probe.BackupFiles().Length);
+    }
+
+    [TestMethod]
+    [DataRow("date_format_string", "\"dd/MM/yyyy\"", "dateformatstring", "dd/MM/yyyy", "usersettings")]
+    [DataRow("date_separator", "\"-\"", "dateseparator", "-", "usersettings")]
+    [DataRow("time_format_string", "\"HH:mm\"", "timeformatstring", "HH:mm", "usersettings")]
+    [DataRow("locale_id", "1066", "localeid", 1066, "usersettings")]
+    [DataRow("pricing_decimal_precision", "0", "pricingdecimalprecision", 0, "rounds values")]
+    [DataRow("full_name_convention", "6", "fullnameconventioncode", 6, "newly created or updated")]
+    [DataRow("currency_display_option", "\"currency_code\"", "currencydisplayoption", 1, null)]
+    [DataRow("currency_format_code", "3", "currencyformatcode", 3, null)]
+    public async Task FormattingSettings_SetValidValues_CreatesBackupVerifiesReadbackAndEmitsHint(
+        string key, string jsonValue, string column, object expectedWire, string? expectedHintSubstring)
+    {
+        using var probe = new Probe();
+        var raw = await probe.Set(key, jsonValue, false);
+        var result = Result(raw, "updated");
+
+        var change = probe.Updates.Single();
+        var written = change[column] is OptionSetValue option ? option.Value : change[column];
+        Assert.AreEqual(expectedWire, written);
+
+        if (column is "fullnameconventioncode" or "currencydisplayoption" or "currencyformatcode")
+            Assert.IsInstanceOfType<OptionSetValue>(change[column]);
+
+        var backupPath = result.GetProperty("backupPath").GetString()!;
+        Assert.IsTrue(File.Exists(backupPath));
+        StringAssert.Contains(backupPath, Path.Combine(".devkit", "sandbox", "org_setting"));
+        StringAssert.EndsWith(backupPath, $"-{key}.json");
+
+        using var backupDoc = JsonDocument.Parse(await File.ReadAllTextAsync(backupPath));
+        var backup = backupDoc.RootElement;
+        Assert.AreEqual(probe.OrganizationId, backup.GetProperty("organizationId").GetGuid());
+        Assert.AreEqual("sandbox", backup.GetProperty("env").GetString());
+        Assert.AreEqual(key, backup.GetProperty("settingName").GetString());
+        Assert.AreEqual(column, backup.GetProperty("columnName").GetString());
+        Assert.IsTrue(backup.TryGetProperty("previousValue", out _));
+        Assert.IsTrue(backup.TryGetProperty("requestedValue", out _));
+        Assert.IsFalse(string.IsNullOrWhiteSpace(backup.GetProperty("timestampUtc").GetString()));
+
+        if (expectedHintSubstring != null)
+        {
+            var text = raw.Content!.OfType<TextContentBlock>().First().Text;
+            StringAssert.Contains(text, "[Hint]");
+            StringAssert.Contains(text, expectedHintSubstring);
+        }
+
+        // Second call with same value -> no_changes, no additional write or backup
+        var noop = Result(await probe.Set(key, jsonValue, false), "no_changes");
+        Assert.AreEqual(JsonValueKind.Null, noop.GetProperty("backupPath").ValueKind);
+        Assert.HasCount(1, probe.Updates);
+        Assert.AreEqual(1, probe.BackupFiles().Length);
+    }
+
+    [TestMethod]
+    [DataRow("date_format_string", "\"DD/mm/YYYY\"")]
+    [DataRow("date_format_string", "\"dd/mm/yyyy\"")]
+    [DataRow("date_format_string", "123")]
+    [DataRow("date_separator", "\"|\"")]
+    [DataRow("date_separator", "\"\"")]
+    [DataRow("time_format_string", "\"HH:MM\"")]
+    [DataRow("time_format_string", "\"24h\"")]
+    [DataRow("locale_id", "0")]
+    [DataRow("locale_id", "-1")]
+    [DataRow("locale_id", "999999")]
+    [DataRow("locale_id", "127")]
+    [DataRow("locale_id", "4096")]
+    [DataRow("locale_id", "\"1033\"")]
+    [DataRow("pricing_decimal_precision", "-1")]
+    [DataRow("pricing_decimal_precision", "5")]
+    [DataRow("pricing_decimal_precision", "9")]
+    [DataRow("full_name_convention", "-1")]
+    [DataRow("full_name_convention", "8")]
+    [DataRow("full_name_convention", "\"First Name Last Name\"")]
+    [DataRow("currency_display_option", "\"symbol\"")]
+    [DataRow("currency_display_option", "0")]
+    [DataRow("currency_format_code", "-1")]
+    [DataRow("currency_format_code", "4")]
+    public async Task FormattingSettings_InvalidValuesRejectedBeforeDataverseCall(string key, string value)
+    {
+        using var probe = new Probe();
+        var response = await probe.Set(key, value, false);
+        Assert.IsTrue(response.IsError);
+        Assert.AreEqual(0, probe.IdentityReads);
+        Assert.HasCount(0, probe.ReadColumns);
+        Assert.HasCount(0, probe.Updates);
+        Assert.AreEqual(0, probe.BackupFiles().Length);
+    }
+
+    [TestMethod]
+    public async Task DetailForFormattingSettingReturnsLabelOptionsAndHint()
+    {
+        using var probe = new Probe();
+        var raw = await probe.Tool.InvokeAsync(resource: "org_setting", action: "detail", target: "full_name_convention");
+        var data = Result(raw, "success");
+        var item = data.GetProperty("settings")[0];
+        Assert.AreEqual("full_name_convention", item.GetProperty("name").GetString());
+        Assert.AreEqual(1, item.GetProperty("value").GetInt32());
+        Assert.AreEqual("First Name Last Name", item.GetProperty("valueLabel").GetString());
+        Assert.AreEqual(8, item.GetProperty("options").GetArrayLength());
+        StringAssert.Contains(raw.Content!.OfType<TextContentBlock>().First().Text, "newly created or updated");
     }
 
     [TestMethod]
@@ -208,6 +335,7 @@ public sealed class OrganizationSettingsTests
     private sealed class Probe : IDisposable
     {
         private readonly FakeSdkClient _fake = new();
+        private readonly string _workspaceDir = Path.Combine(Path.GetTempPath(), $"devkit-org-setting-test-{Guid.NewGuid():N}");
         public Guid OrganizationId { get; } = Guid.NewGuid();
         public ManageAdminTool Tool { get; }
         public bool IsAdministrator { get; init; } = true;
@@ -230,14 +358,26 @@ public sealed class OrganizationSettingsTests
             ["maxrecordsforexporttoexcel"] = 100000,
             ["plugintracelogsetting"] = new OptionSetValue(0),
             ["maxuploadfilesize"] = 5_242_880,
+            ["dateformatstring"] = "M/d/yyyy",
+            ["dateseparator"] = "/",
+            ["timeformatstring"] = "h:mm tt",
+            ["localeid"] = 1033,
+            ["pricingdecimalprecision"] = 2,
+            ["fullnameconventioncode"] = new OptionSetValue(1),
+            ["currencydisplayoption"] = new OptionSetValue(0),
+            ["currencyformatcode"] = new OptionSetValue(0),
             ["name"] = "Test only"
         };
 
         public Probe(bool dryRun = false)
         {
+            Directory.CreateDirectory(_workspaceDir);
             var connection = new ConnectionBundle("sandbox", _fake.Client, dryRun, null, _fake.Client, _fake.Client,
                 null!, null!, null!);
-            Tool = new ManageAdminTool(new Resolver(connection));
+            Tool = new ManageAdminTool(new Resolver(connection))
+            {
+                WorkspaceResolver = _ => Task.FromResult(_workspaceDir)
+            };
             _fake.OnExecute = request =>
             {
                 Assert.IsInstanceOfType<WhoAmIRequest>(request);
@@ -278,7 +418,25 @@ public sealed class OrganizationSettingsTests
             return Tool.InvokeAsync(resource: "org_setting", action: "set", target: name, payload: payload);
         }
 
-        public void Dispose() => _fake.Dispose();
+        public string[] BackupFiles()
+        {
+            var dir = Path.Combine(_workspaceDir, ".devkit", "sandbox", "org_setting");
+            return Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : [];
+        }
+
+        public void Dispose()
+        {
+            _fake.Dispose();
+            try
+            {
+                if (Directory.Exists(_workspaceDir))
+                    Directory.Delete(_workspaceDir, recursive: true);
+            }
+            catch
+            {
+                // Best-effort temp cleanup.
+            }
+        }
     }
 
     private sealed class Resolver(ConnectionBundle connection) : IMcpConnectionResolver
