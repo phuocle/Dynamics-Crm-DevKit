@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Tasks;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using DynamicsCrm.DevKit.Shared.Templates;
@@ -155,13 +156,14 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
             var classContent = File.ReadAllText(Path.Combine(_entitiesDirectory, "Account.cs"));
             StringAssert.Contains(classContent, "internal partial class Account");
-            // $rootnamespace$ = project default namespace + the target folder
-            // (the TestAllInOne reference carries Dev.AllInOne.Shared.Entities).
-            StringAssert.Contains(classContent, "namespace Contoso.Shared.Entities");
+            // LateBound aligns with project root namespace (matching EntityBase and devkit generator --profile LATEBOUND).
+            StringAssert.Contains(classContent, "namespace Contoso.Shared");
+            Assert.IsFalse(classContent.Contains("namespace Contoso.Shared.Entities"), classContent);
 
             var generatedContent = File.ReadAllText(Path.Combine(_entitiesDirectory, "Account.generated.cs"));
             StringAssert.Contains(generatedContent, "public const string EntityLogicalName = \"account\"");
-            StringAssert.Contains(generatedContent, "namespace Contoso.Shared.Entities.AccountOptionSets");
+            StringAssert.Contains(generatedContent, "namespace Contoso.Shared.AccountOptionSets");
+            StringAssert.Contains(generatedContent, "internal partial class Account : EntityBase");
 
             // The target is the shared project — the .projitems gains the
             // matching Compile entries (VS adds them when the wizard runs).
@@ -282,6 +284,59 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             StringAssert.Contains(result.Errors[0], "--entity 'Nope': entity not found in the current instance.");
             Assert.IsFalse(File.Exists(Path.Combine(_entitiesDirectory, "Nope.cs")));
             Assert.IsFalse(File.Exists(Path.Combine(_entitiesDirectory, "Nope.generated.cs")));
+        }
+
+        [TestMethod]
+        public async Task ScaffoldAsync_OutputInProjectRoot_DoesNotLeakAbsolutePathIntoNamespace()
+        {
+            var sharedRoot = Path.GetDirectoryName(_entitiesDirectory)!;
+            var input = new ItemTemplateInput
+            {
+                TemplateId = "LateBound",
+                Entity = "Account",
+                OutputDirectory = sharedRoot,
+            };
+
+            var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
+            Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+
+            var generatedContent = File.ReadAllText(Path.Combine(sharedRoot, "Account.generated.cs"));
+            StringAssert.Contains(generatedContent, "namespace Contoso.Shared.AccountOptionSets");
+            StringAssert.Contains(generatedContent, "namespace Contoso.Shared\r\n");
+            var namespaceLines = generatedContent.Split('\n').Where(l => l.TrimStart().StartsWith("namespace ", StringComparison.Ordinal)).ToList();
+            Assert.IsTrue(namespaceLines.Count >= 2);
+            foreach (var nsLine in namespaceLines)
+                Assert.IsFalse(nsLine.Contains(":"), $"Namespace must not contain drive letters: {nsLine}");
+        }
+
+        [TestMethod]
+        public async Task ScaffoldAsync_ExplicitNamespace_DoesNotAppendEntitiesSuffix()
+        {
+            var input = new ItemTemplateInput
+            {
+                TemplateId = "LateBound",
+                Entity = "Account",
+                OutputDirectory = _entitiesDirectory,
+                RootNamespace = "Contoso.Shared.Entities",
+            };
+
+            var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
+            Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+
+            var generatedContent = File.ReadAllText(Path.Combine(_entitiesDirectory, "Account.generated.cs"));
+            StringAssert.Contains(generatedContent, "namespace Contoso.Shared.Entities.AccountOptionSets");
+            Assert.IsFalse(generatedContent.Contains("Contoso.Shared.Entities.Entities"), generatedContent);
+            StringAssert.Contains(generatedContent, "internal partial class Account : EntityBase");
+        }
+
+        [TestMethod]
+        public void TaskNewItem_ResolveDefaultOutputDirectory_DefaultsEntitiesSubfolders()
+        {
+            var projDir = Path.Combine("E:", "src", "Contoso.Shared");
+            Assert.AreEqual(Path.Combine(projDir, "Entities"), TaskNewItem.ResolveDefaultOutputDirectory(TemplateCatalog.LateBoundId, projDir));
+            Assert.AreEqual(Path.Combine(projDir, "entities"), TaskNewItem.ResolveDefaultOutputDirectory(TemplateCatalog.JsFormId, projDir));
+            Assert.AreEqual(Path.Combine(projDir, "entities"), TaskNewItem.ResolveDefaultOutputDirectory(TemplateCatalog.JsWebApiId, projDir));
+            Assert.AreEqual(projDir, TaskNewItem.ResolveDefaultOutputDirectory(TemplateCatalog.PluginId, projDir));
         }
     }
 }

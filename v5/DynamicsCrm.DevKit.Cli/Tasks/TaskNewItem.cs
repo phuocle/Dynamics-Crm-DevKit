@@ -238,7 +238,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
                 if (string.IsNullOrWhiteSpace(args.Out))
                 {
-                    args.Out = projectDirectory;
+                    args.Out = ResolveDefaultOutputDirectory(descriptor.Id, projectDirectory);
                 }
             }
 
@@ -1324,6 +1324,16 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         .AddChoices(BatFileItemTemplateHandler.UtilityFiles));
             }
             return Task.CompletedTask;
+        }
+
+        internal static string ResolveDefaultOutputDirectory(string templateId, string projectDirectory)
+        {
+            if (string.Equals(templateId, TemplateCatalog.LateBoundId, StringComparison.OrdinalIgnoreCase))
+                return Path.Combine(projectDirectory, "Entities");
+            if (string.Equals(templateId, TemplateCatalog.JsFormId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(templateId, TemplateCatalog.JsWebApiId, StringComparison.OrdinalIgnoreCase))
+                return Path.Combine(projectDirectory, "entities");
+            return projectDirectory;
         }
 
         /// <summary>

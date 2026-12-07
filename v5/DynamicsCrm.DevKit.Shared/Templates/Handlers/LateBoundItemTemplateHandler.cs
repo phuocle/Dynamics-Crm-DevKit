@@ -74,11 +74,14 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
             var rootNamespace = ResolveRootNamespace(workspace, input.RootNamespace, outputDirectory);
             request.Tokens["$rootnamespace$"] = rootNamespace;
 
-            // VSIX: items added to the Shared project itself pass null
-            // (EntityBase compiles into the same assembly); every other
-            // target qualifies EntityBase with the Shared project namespace.
+            // Qualify EntityBase with the Shared project namespace unless the generated
+            // namespace is already equal to (or nested inside) the Shared project namespace.
             var insideSharedProject = IsInsideSharedProject(workspace, outputDirectory);
-            var sharedNamespace = insideSharedProject ? null : workspace.SharedProjectNameSpace;
+            var sharedProjectNamespace = workspace.SharedProjectNameSpace;
+            var alignedWithSharedNamespace = !string.IsNullOrWhiteSpace(sharedProjectNamespace) &&
+                (string.Equals(rootNamespace, sharedProjectNamespace, StringComparison.Ordinal) ||
+                 (rootNamespace != null && rootNamespace.StartsWith(sharedProjectNamespace + ".", StringComparison.Ordinal)));
+            var sharedNamespace = alignedWithSharedNamespace ? null : (insideSharedProject && string.IsNullOrWhiteSpace(sharedProjectNamespace) ? null : sharedProjectNamespace);
             if (!insideSharedProject && string.IsNullOrWhiteSpace(sharedNamespace))
             {
                 result.AddWarning("No Shared project found in the workspace — the generated class derives EntityBase unqualified.");
@@ -244,43 +247,15 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
         }
 
         /// <summary>
-        /// Visual Studio composes $rootnamespace$ = the project default
-        /// namespace + the target folder path inside the project (the
-        /// TestAllInOne reference carries Dev.AllInOne.Shared.Entities).
-        /// The scanner yields the project default namespace — append the
-        /// same suffix for targets nested under the containing project.
+        /// Resolves $rootnamespace$ for LateBound classes: an explicit
+        /// --namespace wins verbatim; otherwise align with the project root
+        /// namespace (matching EntityBase and 'devkit generator --profile LATEBOUND').
         /// </summary>
         private static string ResolveRootNamespace(WorkspaceContext workspace, string rootNamespace, string outputDirectory)
         {
-            var ns = !string.IsNullOrWhiteSpace(rootNamespace) ? rootNamespace : workspace?.RootNamespace;
-            if (string.IsNullOrWhiteSpace(ns)) return ns;
-            var projectRoot = FindProjectRoot(outputDirectory);
-            if (projectRoot == null) return ns;
-            var relative = GetRelativePath(projectRoot, outputDirectory);
-            if (string.IsNullOrWhiteSpace(relative)) return ns;
-            var suffix = relative.Replace(Path.DirectorySeparatorChar, '.').Replace(Path.AltDirectorySeparatorChar, '.').TrimEnd('.');
-            if (suffix.Length == 0) return ns;
-            return $"{ns}.{suffix}";
-        }
-
-        /// <summary>
-        /// The nearest directory at or above the target holding a project
-        /// file (SDK-style .csproj or a shared .shproj) — the same walk the
-        /// scanner's FindRootNamespace makes.
-        /// </summary>
-        private static string FindProjectRoot(string startDirectory)
-        {
-            var directory = new DirectoryInfo(startDirectory);
-            while (directory != null)
-            {
-                if (Directory.GetFiles(directory.FullName, "*.csproj").Length > 0 ||
-                    Directory.GetFiles(directory.FullName, "*.shproj").Length > 0)
-                {
-                    return directory.FullName;
-                }
-                directory = directory.Parent;
-            }
-            return null;
+            if (!string.IsNullOrWhiteSpace(rootNamespace))
+                return rootNamespace.Trim();
+            return workspace?.RootNamespace;
         }
 
         private static bool IsInsideSharedProject(WorkspaceContext workspace, string outputDirectory)
@@ -289,8 +264,12 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
             if (string.IsNullOrEmpty(sharedProjectFile)) return false;
             var sharedDirectory = Path.GetDirectoryName(Path.GetFullPath(sharedProjectFile));
             if (string.IsNullOrEmpty(sharedDirectory)) return false;
-            var root = sharedDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            return outputDirectory.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+            var normalizedRoot = sharedDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedOut = Path.GetFullPath(outputDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(normalizedRoot, normalizedOut, StringComparison.OrdinalIgnoreCase))
+                return true;
+            var root = normalizedRoot + Path.DirectorySeparatorChar;
+            return normalizedOut.StartsWith(root, StringComparison.OrdinalIgnoreCase);
         }
 
         private static string ResolveOutputDirectory(string outputDirectory)
@@ -302,16 +281,19 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
 
         /// <summary>
         /// Path.GetRelativePath does not exist on net48 (SolutionMutator
-        /// carries its own) — both inputs are full paths, path sits under
-        /// relativeTo.
+        /// carries its own) — both inputs are full paths; returns empty string
+        /// when equal or outside relativeTo so absolute drive paths never leak.
         /// </summary>
         private static string GetRelativePath(string relativeTo, string path)
         {
-            var root = relativeTo.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                       + Path.DirectorySeparatorChar;
-            return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-                ? path.Substring(root.Length)
-                : path;
+            var normalizedRoot = Path.GetFullPath(relativeTo).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedPath = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(normalizedRoot, normalizedPath, StringComparison.OrdinalIgnoreCase))
+                return string.Empty;
+            var root = normalizedRoot + Path.DirectorySeparatorChar;
+            return normalizedPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                ? normalizedPath.Substring(root.Length)
+                : string.Empty;
         }
     }
 }

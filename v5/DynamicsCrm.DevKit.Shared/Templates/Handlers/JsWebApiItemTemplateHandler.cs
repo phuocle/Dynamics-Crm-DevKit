@@ -234,7 +234,8 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
         /// </summary>
         private static string ResolveRootNamespace(WorkspaceContext workspace, string rootNamespace, string outputDirectory)
         {
-            var ns = !string.IsNullOrWhiteSpace(rootNamespace) ? rootNamespace : workspace?.RootNamespace;
+            if (!string.IsNullOrWhiteSpace(rootNamespace)) return rootNamespace.Trim();
+            var ns = workspace?.RootNamespace;
             if (string.IsNullOrWhiteSpace(ns)) return ns;
             var projectRoot = FindProjectRoot(outputDirectory);
             if (projectRoot == null) return ns;
@@ -279,11 +280,14 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
         /// </summary>
         private static string GetRelativePath(string relativeTo, string path)
         {
-            var root = relativeTo.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                       + Path.DirectorySeparatorChar;
-            return path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-                ? path.Substring(root.Length)
-                : path;
+            var normalizedRoot = Path.GetFullPath(relativeTo).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedPath = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(normalizedRoot, normalizedPath, StringComparison.OrdinalIgnoreCase))
+                return string.Empty;
+            var root = normalizedRoot + Path.DirectorySeparatorChar;
+            return normalizedPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                ? normalizedPath.Substring(root.Length)
+                : string.Empty;
         }
     }
 }
