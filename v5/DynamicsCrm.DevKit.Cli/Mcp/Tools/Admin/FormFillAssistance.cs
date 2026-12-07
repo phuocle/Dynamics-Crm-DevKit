@@ -39,7 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 resource = "org_setting", name = "form_fill_assistance", action, status, scope = "environment",
                 env = connection.EnvFolderName, requestedValue = mode,
-                requestedStoredValue = mode switch { "on" => "1", "off" => "2", "default" => "0", _ => null },
+                requestedStoredValue = ToStoredValue(mode),
                 previousSettings = before, currentSettings = current,
                 appOverridesMayApply = true
             };
@@ -49,7 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 before = Read(connection.OrgService);
                 if (action == "detail")
                     return McpToolResults.Success("Read environment AI Form fill assistance settings.", Details("success", before));
-                var desired = mode switch { "on" => "1", "off" => "2", _ => "0" };
+                var desired = ToStoredValue(mode)!;
                 var transaction = new ExecuteTransactionRequest { Requests = new OrganizationRequestCollection(), ReturnResponses = false };
                 foreach (var setting in before)
                 {
@@ -80,6 +80,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     : McpToolResults.Error($"Could not access Form fill assistance settings: {ex.Message}");
             }
         }
+
+        private static string? ToStoredValue(string? mode) => mode switch
+        {
+            "default" => "0",
+            "off" => "1",
+            "on" => "2",
+            _ => null
+        };
 
         private static List<SettingState> Read(IOrganizationService orgService)
         {

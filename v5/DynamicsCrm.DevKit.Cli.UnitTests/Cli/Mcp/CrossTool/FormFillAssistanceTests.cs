@@ -35,9 +35,9 @@ public sealed class FormFillAssistanceTests
     }
 
     [TestMethod]
-    [DataRow("on", "1")]
-    [DataRow("off", "2")]
     [DataRow("default", "0")]
+    [DataRow("off", "1")]
+    [DataRow("on", "2")]
     public async Task PreviewAndAtomicWriteVerifyAllFourOverrides(string mode, string wire)
     {
         using var dryProbe = new Probe(serverDryRun: true);

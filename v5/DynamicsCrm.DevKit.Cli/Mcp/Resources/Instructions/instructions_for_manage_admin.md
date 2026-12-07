@@ -123,7 +123,7 @@ Use `resource='org_setting'`. Call `list` without a target to read the supported
 
 Server-level dry-run previews previous and requested values without writing. Live updates require System Administrator. Organization-column targets update one column and read the organization row again. Setting the same value returns `no_changes`.
 
-Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), On (1) and Off (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
+Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), Off (1) and On (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
 
 ```json
 {"resource":"org_setting","action":"set","target":"form_fill_assistance","payload":{"value":"off"}}
