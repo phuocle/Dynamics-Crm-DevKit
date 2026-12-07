@@ -270,24 +270,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var summary = BuildTableSummary(metadata);
             var full = detailLevel == "full";
+            var isVirtualTable = string.Equals(summary.TableType, "Virtual", StringComparison.OrdinalIgnoreCase);
             var attributes = FilterAttributesForOutput(metadata.Attributes, filterInfo)
                 .OrderBy(a => a.LogicalName)
-                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes))
+                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes, isVirtualTable))
                 .ToList();
             var oneToMany = (metadata.OneToManyRelationships ?? [])
-                .Where(r => !filterInfo.HasFilter || filterInfo.IsMultiValue || r.ReferencingEntity.StartsWith(filterInfo.PrefixFilter, StringComparison.OrdinalIgnoreCase))
+                .Where(r => MatchesRelationshipFilter(r, filterInfo))
                 .OrderBy(r => r.ReferencingEntity)
                 .Select(r => BuildRelationship(r, full))
                 .ToList();
             var manyToOne = (metadata.ManyToOneRelationships ?? [])
-                .Where(r => !filterInfo.HasFilter || filterInfo.IsMultiValue || r.ReferencedEntity.StartsWith(filterInfo.PrefixFilter, StringComparison.OrdinalIgnoreCase))
+                .Where(r => MatchesRelationshipFilter(r, filterInfo))
                 .OrderBy(r => r.ReferencedEntity)
                 .Select(r => BuildRelationship(r, full))
                 .ToList();
             var manyToMany = (metadata.ManyToManyRelationships ?? [])
-                .Where(r => !filterInfo.HasFilter || filterInfo.IsMultiValue ||
-                    r.Entity1LogicalName.StartsWith(filterInfo.PrefixFilter, StringComparison.OrdinalIgnoreCase) ||
-                    r.Entity2LogicalName.StartsWith(filterInfo.PrefixFilter, StringComparison.OrdinalIgnoreCase))
+                .Where(r => MatchesManyToManyFilter(r, filterInfo))
                 .OrderBy(r => r.IntersectEntityName)
                 .Select(r => new TableManyToManyRelationshipEntry
                 {
@@ -328,8 +327,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 TableType = summary.TableType,
                 DataSourceId = summary.DataSourceId,
                 DataProviderId = NormalizeGuid(metadata.DataProviderId),
-                ExternalName = Norm(metadata.ExternalName),
-                ExternalCollectionName = Norm(metadata.ExternalCollectionName),
+                ExternalName = isVirtualTable ? Norm(metadata.ExternalName) : null,
+                ExternalCollectionName = isVirtualTable ? Norm(metadata.ExternalCollectionName) : null,
                 IsCustom = summary.IsCustom,
                 IsActivity = summary.IsActivity,
                 IsAuditEnabled = summary.IsAuditEnabled,
@@ -540,13 +539,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return false;
         }
 
+        private static bool MatchesRelationshipFilter(OneToManyRelationshipMetadata r, DetailFilterInfo filterInfo)
+        {
+            if (!filterInfo.HasFilter || filterInfo.IsMultiValue) return true;
+            var prefix = filterInfo.PrefixFilter;
+            return (!string.IsNullOrEmpty(r.SchemaName) && r.SchemaName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(r.ReferencingAttribute) && r.ReferencingAttribute.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(r.ReferencedEntity) && r.ReferencedEntity.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(r.ReferencingEntity) && r.ReferencingEntity.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool MatchesManyToManyFilter(ManyToManyRelationshipMetadata r, DetailFilterInfo filterInfo)
+        {
+            if (!filterInfo.HasFilter || filterInfo.IsMultiValue) return true;
+            var prefix = filterInfo.PrefixFilter;
+            return (!string.IsNullOrEmpty(r.SchemaName) && r.SchemaName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(r.IntersectEntityName) && r.IntersectEntityName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(r.Entity1LogicalName) && r.Entity1LogicalName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(r.Entity2LogicalName) && r.Entity2LogicalName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+
         // ── Attribute building with detail-level tiers ───────────────────
 
         private static TableAttributeEntry BuildAttribute(string entityLogicalName, AttributeMetadata attribute, string detailLevel) =>
-            BuildAttributeCore(entityLogicalName, attribute, detailLevel, null);
+            BuildAttributeCore(entityLogicalName, attribute, detailLevel, null, false);
 
         private static TableAttributeEntry BuildAttributeCore(string entityLogicalName, AttributeMetadata attribute, string detailLevel,
-            IReadOnlyList<AttributeMetadata> allEntityAttributes)
+            IReadOnlyList<AttributeMetadata> allEntityAttributes, bool isVirtualTable)
         {
             // Compact: identity + type + required/create/update flags (the bare minimum
             // to know which fields a caller can/should set on a new record).
@@ -562,7 +581,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     IsValidForUpdate = attribute.IsValidForUpdate == true,
                     DisplayName = Norm(attribute.DisplayName?.UserLocalizedLabel?.Label),
                     IsPromptColumn = attribute.SourceType == 4 ? true : null,
-                    ExternalName = Norm(attribute.ExternalName),
+                    ExternalName = isVirtualTable ? Norm(attribute.ExternalName) : null,
                 };
             }
 
@@ -584,7 +603,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsSortable = attribute.IsSortableEnabled?.Value,
                 SourceType = ResolveSourceTypeInfo(attribute),
                 IsPromptColumn = attribute.SourceType == 4 ? true : null,
-                ExternalName = Norm(attribute.ExternalName)
+                ExternalName = isVirtualTable ? Norm(attribute.ExternalName) : null
             };
 
             PopulateAttributeDetails(entry, attribute);

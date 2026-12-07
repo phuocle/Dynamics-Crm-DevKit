@@ -215,12 +215,12 @@ top-level `name='statuscode'` and `payload.add_options`, `payload.update_options
 Each option in `add_options` can include a `"state"` field (integer) that links the
 status to a `statecode` value (0=Active, 1=Inactive by default). Defaults to 0 if omitted.
 
-add_options:    [{"label":"Under Review","value":100000001,"state":0}]
-update_options: [{"label":"Renamed Status","value":100000001}]
+add_options:    [{"label":"Under Review","value":100000001,"state":0,"color":"#008000"}]
+update_options: [{"label":"Renamed Status","value":100000001,"color":"#008000"}]
 delete_options: [100000001]
 
-`state` is required to control which statecode the new status appears under.
-`statecode` column itself is read-only and cannot be managed via `manage_schema(resource='column')`.
+`state` is required to control which statecode the new status appears under. Set `"color"` (`#RRGGBB`) directly on `add_options` or `update_options` items (do not pass `option_colors`, which is for `resource='choice'` only).
+`statecode` option values cannot be added, updated, or deleted via `manage_schema(resource='column')`, though column-level labels (`display_name`, `description`) on `statecode` can be updated.
 
 Autonumber columns (`auto_number_format`, `auto_number_seed`) have their own rules and examples: read section `column_autonumber` of this guide.
 

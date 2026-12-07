@@ -92,7 +92,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             {
                 ["label"] = Str("Option label."),
                 ["value"] = Int("Numeric option value."),
-                ["state"] = Int("Linked state code for a Status Reason option.")
+                ["state"] = Int("Linked state code for a Status Reason option."),
+                ["color"] = Str("Optional hex color (#RRGGBB) for column choice or statuscode options.")
             }), acceptString: true);
 
         private static JsonObject CustomApiItems(string desc) =>
@@ -299,7 +300,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["true_label"] = Str("column. Label for true."),
                     ["false_label"] = Str("column. Label for false."),
                     ["add_options"] = ChoiceOptions("Options to add. Use the same format as options."),
-                    ["update_options"] = ChoiceOptions("Options to update. For a column use an array; for a global choice use semicolon-separated Old:New pairs."),
+                    ["update_options"] = ChoiceOptions("Options to update. For a column use an array (supports label, value, and optional color '#RRGGBB'); for a global choice use semicolon-separated Old:New pairs."),
                     ["delete_options"] = ArrayOf("column. Option values to delete.", new JsonObject { ["type"] = "integer" }, acceptString: true),
                     ["is_valid_for_advanced_find"] = Bool("column. Expose the column in Advanced Find."),
                     ["is_secured"] = Bool("column. Enable field-level security."),
@@ -335,7 +336,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["optionset_name"] = Str("choice. Legacy global choice selector. Use top-level name."),
                     ["filter"] = Str("choice list. Filter by name or label."),
                     ["remove_options"] = Str("choice. Comma-separated option labels or integer values."),
-                    ["option_colors"] = Str("choice. Semicolon-separated label:#RRGGBB or value:#RRGGBB entries."),
+                    ["option_colors"] = Str("choice only (not column; for column options set 'color' inside options/add_options/update_options items). Semicolon-separated label:#RRGGBB or value:#RRGGBB entries."),
                     ["has_notes"] = Bool("table enable_capabilities. Enable notes."),
                     ["has_activities"] = Bool("table enable_capabilities. Enable activities."),
                     ["has_feedback"] = Bool("table enable_capabilities. Enable feedback."),

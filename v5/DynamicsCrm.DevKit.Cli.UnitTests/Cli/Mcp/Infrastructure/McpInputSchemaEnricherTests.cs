@@ -379,4 +379,22 @@ public sealed class McpInputSchemaEnricherTests
         McpInputSchemaEnricher.Enrich(unknown);
         Assert.AreEqual(before, unknown.InputSchema.GetRawText());
     }
+
+    [TestMethod]
+    public void ManageSchema_ChoiceOptionsExposeColor_AndOptionColorsClarifiesChoiceOnly()
+    {
+        var tools = BuildEnrichedTools();
+        var schema = ParseSchema(tools["manage_schema"]);
+        var payloadProps = schema["properties"]!["payload"]!["properties"]!.AsObject();
+
+        foreach (var key in new[] { "options", "add_options", "update_options" })
+        {
+            var itemProps = payloadProps[key]!["items"]!["properties"]!.AsObject();
+            Assert.IsTrue(itemProps.ContainsKey("color"), $"manage_schema.payload.{key}.items should document 'color'.");
+        }
+
+        var optionColorsDesc = payloadProps["option_colors"]!["description"]!.GetValue<string>();
+        StringAssert.Contains(optionColorsDesc, "choice only");
+        StringAssert.Contains(optionColorsDesc, "color");
+    }
 }

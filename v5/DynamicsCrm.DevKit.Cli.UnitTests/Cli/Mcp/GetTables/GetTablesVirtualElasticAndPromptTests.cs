@@ -180,4 +180,72 @@ public sealed class GetTablesVirtualElasticAndPromptTests
         Assert.AreEqual("Summarize the customer sentiment from {description}", fullPrompt.GetProperty("rawFormulaDefinition").GetString());
         Assert.AreEqual("dks_ticket:dks_aisummary", fullPrompt.GetProperty("formulaDefinition").GetString());
     }
+
+    [TestMethod]
+    public async Task Detail_RelationshipPrefixFilter_MatchesSchemaNameReferencingAttributeReferencedAndReferencingEntity()
+    {
+        var bankLookup = TestMetadata.Lookup("abiz_bank_account_id", "Bank Account", "abiz_bank");
+        var posLookup = TestMetadata.Lookup("abiz_position_id", "Position", "position");
+        var contact = TestMetadata.Entity("contact", "Contact", bankLookup, posLookup);
+
+        var relBank = new OneToManyRelationshipMetadata();
+        typeof(OneToManyRelationshipMetadata).GetProperty("SchemaName")!.SetValue(relBank, "abiz_contact_bank_account_id_abiz_bank");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencingEntity")!.SetValue(relBank, "contact");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencingAttribute")!.SetValue(relBank, "abiz_bank_account_id");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencedEntity")!.SetValue(relBank, "abiz_bank");
+
+        var relPosition = new OneToManyRelationshipMetadata();
+        typeof(OneToManyRelationshipMetadata).GetProperty("SchemaName")!.SetValue(relPosition, "abiz_contact_position_id_position");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencingEntity")!.SetValue(relPosition, "contact");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencingAttribute")!.SetValue(relPosition, "abiz_position_id");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencedEntity")!.SetValue(relPosition, "position");
+
+        var relSystem = new OneToManyRelationshipMetadata();
+        typeof(OneToManyRelationshipMetadata).GetProperty("SchemaName")!.SetValue(relSystem, "contact_owning_user");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencingEntity")!.SetValue(relSystem, "contact");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencingAttribute")!.SetValue(relSystem, "owninguser");
+        typeof(OneToManyRelationshipMetadata).GetProperty("ReferencedEntity")!.SetValue(relSystem, "systemuser");
+
+        typeof(EntityMetadata).GetProperty("ManyToOneRelationships")!.SetValue(contact, new[] { relBank, relPosition, relSystem });
+        _entities.Add(contact);
+
+        var res = await NewTool().get_tables(entity_name: "contact", filter: "abiz_", detail_level: "full");
+        Assert.IsFalse(res.IsError == true, res.GetText());
+
+        var m2o = Structured(res).GetProperty("table").GetProperty("manyToOneRelationships").EnumerateArray()
+            .Select(r => r.GetProperty("schemaName").GetString())
+            .ToList();
+
+        CollectionAssert.Contains(m2o, "abiz_contact_bank_account_id_abiz_bank");
+        CollectionAssert.Contains(m2o, "abiz_contact_position_id_position");
+        CollectionAssert.DoesNotContain(m2o, "contact_owning_user");
+    }
+
+    [TestMethod]
+    public async Task Detail_StandardTableLookup_OmitsAutoMirroredExternalName()
+    {
+        var stdLookup = TestMetadata.Lookup("abiz_bank_account_id", "Bank Account", "abiz_bank");
+        stdLookup.ExternalName = "abiz_bank_account_id"; // Dataverse auto-mirrors ExternalName on standard lookups
+        var std = TestMetadata.Entity("contact", "Contact", stdLookup);
+
+        var virtLookup = TestMetadata.Lookup("dks_ext_customer_id", "External Customer", "account");
+        virtLookup.ExternalName = "customer_fk";
+        var virt = TestMetadata.Entity("dks_extinvoice", "External Invoice", virtLookup);
+        virt.TableType = "Virtual";
+
+        _entities.AddRange([std, virt]);
+
+        foreach (var level in new[] { "compact", "standard", "full" })
+        {
+            var stdRes = await NewTool().get_tables(entity_name: "contact", detail_level: level);
+            Assert.IsFalse(stdRes.IsError == true, stdRes.GetText());
+            Assert.IsFalse(
+                AttributeEntry(Structured(stdRes), "abiz_bank_account_id").TryGetProperty("externalName", out _),
+                $"Standard lookup should omit externalName at detail_level={level}");
+        }
+
+        var virtRes = await NewTool().get_tables(entity_name: "dks_extinvoice", detail_level: "full");
+        Assert.IsFalse(virtRes.IsError == true, virtRes.GetText());
+        Assert.AreEqual("customer_fk", AttributeEntry(Structured(virtRes), "dks_ext_customer_id").GetProperty("externalName").GetString());
+    }
 }

@@ -361,7 +361,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var workspace = await getWorkspaceFolder().ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(workspace))
-                workspace = Directory.GetCurrentDirectory();
+                workspace = WorkspaceFolderHelper.ResolveFallbackDirectory(Directory.GetCurrentDirectory());
 
             var requestedOutput = payload.GetString("output_path");
             string filePath;

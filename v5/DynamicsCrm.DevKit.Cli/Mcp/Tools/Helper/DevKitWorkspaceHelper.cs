@@ -22,7 +22,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         internal static string ResolveWorkspace(string workspaceFolder) =>
-            string.IsNullOrWhiteSpace(workspaceFolder) ? Environment.CurrentDirectory : workspaceFolder;
+            string.IsNullOrWhiteSpace(workspaceFolder)
+                ? WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory)
+                : workspaceFolder;
 
         internal static string GetDevKitRootDirectory(string workspaceFolder) =>
             Path.Combine(ResolveWorkspace(workspaceFolder), ".devkit");

@@ -384,10 +384,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
-            // Step 4: Resolve relationship names (type 3) not already in cache
-            if (byType.TryGetValue(3, out var relIds))
+            // Step 4: Resolve relationship names (type 3 = Relationship, type 10 = Entity Relationship) not already in cache
+            var relIds = new List<Guid>();
+            if (byType.TryGetValue(3, out var type3RelIds))
+                relIds.AddRange(type3RelIds);
+            if (byType.TryGetValue(10, out var type10RelIds))
+                relIds.AddRange(type10RelIds);
+            if (relIds.Count > 0)
             {
-                var missing = relIds.Where(id => !nameMap.ContainsKey(id)).ToList();
+                var missing = relIds.Distinct().Where(id => !nameMap.ContainsKey(id)).ToList();
                 if (missing.Count > 0)
                 {
                     const int relChunkSize = 250;

@@ -80,6 +80,62 @@ public class DevKitWorkspaceHelperTests
     }
 
     [TestMethod]
+    public void WorkspaceFolderHelper_ResolveFallbackDirectory_ResolvesGitRootFromPluginSubfolder()
+    {
+        var repoRoot = CreateTempDir();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repoRoot, ".git"));
+            var pluginSubfolder = Path.Combine(repoRoot, ".agents", "plugins", "devkit");
+            Directory.CreateDirectory(pluginSubfolder);
+
+            var resolved = WorkspaceFolderHelper.ResolveFallbackDirectory(pluginSubfolder);
+            Assert.AreEqual(Path.GetFullPath(repoRoot), Path.GetFullPath(resolved));
+        }
+        finally
+        {
+            DeleteTempDir(repoRoot);
+        }
+    }
+
+    [TestMethod]
+    public void WorkspaceFolderHelper_ResolveFallbackDirectory_SupportsGitFileWorktree()
+    {
+        var repoRoot = CreateTempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(repoRoot, ".git"), "gitdir: ../main/.git/worktrees/wt1");
+            var pluginSubfolder = Path.Combine(repoRoot, ".agents", "plugins", "devkit");
+            Directory.CreateDirectory(pluginSubfolder);
+
+            var resolved = WorkspaceFolderHelper.ResolveFallbackDirectory(pluginSubfolder);
+            Assert.AreEqual(Path.GetFullPath(repoRoot), Path.GetFullPath(resolved));
+        }
+        finally
+        {
+            DeleteTempDir(repoRoot);
+        }
+    }
+
+    [TestMethod]
+    public void WorkspaceFolderHelper_ResolveFallbackDirectory_FallsBackToStartDirWithoutGit()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var nested = Path.Combine(tempDir, "sub", "dir");
+            Directory.CreateDirectory(nested);
+
+            var resolved = WorkspaceFolderHelper.ResolveFallbackDirectory(nested);
+            Assert.AreEqual(Path.GetFullPath(nested), Path.GetFullPath(resolved));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [TestMethod]
     public void EnsureEnvironmentReadme_CreatesAndAppendsDistinctEnvSectionsWithoutDuplication()
     {
         var tempDir = CreateTempDir();

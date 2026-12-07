@@ -49,10 +49,10 @@ public sealed class McpToolBaseAndWorkspaceCoverageTests
     }
 
     [TestMethod]
-    public async Task WorkspaceFolderHelper_NullServer_ReturnsCurrentDirectory()
+    public async Task WorkspaceFolderHelper_NullServer_ReturnsGitRootOrCurrentDirectory()
     {
         var dir = await WorkspaceFolderHelper.GetAsync(null);
-        Assert.AreEqual(Environment.CurrentDirectory, dir);
+        Assert.AreEqual(WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory), dir);
     }
 
     [TestMethod]

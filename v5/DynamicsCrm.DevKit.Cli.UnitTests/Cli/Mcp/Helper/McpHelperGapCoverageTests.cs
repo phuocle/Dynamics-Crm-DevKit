@@ -304,10 +304,10 @@ public class McpHelperGapCoverageTests
     // ── WorkspaceFolderHelper ────────────────────────────────────────────────
 
     [TestMethod]
-    public async Task GetAsync_WithoutServer_FallsBackToCurrentDirectory()
+    public async Task GetAsync_WithoutServer_FallsBackToGitRootOrCurrentDirectory()
     {
         var folder = await WorkspaceFolderHelper.GetAsync(null);
-        Assert.AreEqual(Environment.CurrentDirectory, folder);
+        Assert.AreEqual(WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory), folder);
     }
 
     // ── ViewXmlHelper.ValidateXml ────────────────────────────────────────────
