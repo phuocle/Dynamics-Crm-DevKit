@@ -341,7 +341,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return summary.ToString();
         }
 
-        public static string ExecuteMoveFields(XDocument formDoc, JsonElement op)
+        public static string ExecuteMoveFields(XDocument formDoc, JsonElement op,
+            Dictionary<string, AttributeMetadata> attrMap = null, Dictionary<string, string> classIdMap = null)
         {
             var tabName = FormXmlHelpers.GetStringProp(op, "tab")
                 ?? throw new InvalidOperationException("move_fields requires 'tab'.");
@@ -406,6 +407,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         movedCells.Add(cell);
                         if (!movedFields.Any(f => string.Equals(f, dataFieldName, StringComparison.OrdinalIgnoreCase)))
                             movedFields.Add(dataFieldName);
+                        if (classIdMap != null)
+                        {
+                            var classId = control.Attribute("classid")?.Value;
+                            if (string.IsNullOrWhiteSpace(classId) && attrMap != null && attrMap.TryGetValue(dataFieldName, out var attr))
+                                classId = FormXmlHelpers.ResolveClassId(attr);
+                            classIdMap[dataFieldName] = classId ?? "";
+                        }
                     }
                 }
 

@@ -188,6 +188,59 @@ public sealed class FormXmlHelpersCoverageTests
         StringAssert.Contains(hint, "Valid: tab, section");
     }
 
+    [TestMethod]
+    public void InsertFieldRows_BeforeAndFirst_PreservesFieldArrayOrder()
+    {
+        var beforeRows = XElement.Parse("<rows><row id='abiz_name'><cell><control datafieldname='abiz_name' /></cell></row></rows>");
+        FormXmlHelpers.InsertFieldRows(beforeRows, new List<XElement>
+        {
+            new("row", new XAttribute("id", "f1")),
+            new("row", new XAttribute("id", "f2")),
+            new("row", new XAttribute("id", "f3"))
+        }, "before:abiz_name");
+        CollectionAssert.AreEqual(
+            new[] { "f1", "f2", "f3", "abiz_name" },
+            beforeRows.Elements("row").Select(r => (string)r.Attribute("id")).ToArray());
+
+        var firstRows = XElement.Parse("<rows><row id='abiz_name'><cell><control datafieldname='abiz_name' /></cell></row></rows>");
+        FormXmlHelpers.InsertFieldRows(firstRows, new List<XElement>
+        {
+            new("row", new XAttribute("id", "f1")),
+            new("row", new XAttribute("id", "f2")),
+            new("row", new XAttribute("id", "f3"))
+        }, "first");
+        CollectionAssert.AreEqual(
+            new[] { "f1", "f2", "f3", "abiz_name" },
+            firstRows.Elements("row").Select(r => (string)r.Attribute("id")).ToArray());
+    }
+
+    [TestMethod]
+    public void ExecuteMoveFields_PopulatesClassIdMapForFieldsResolved()
+    {
+        var formDoc = XDocument.Parse("""
+            <form><tabs><tab name='tab_main'><columns><column><sections>
+              <section name='sec_a'><rows>
+                <row><cell><control id='f1' datafieldname='f1' classid='{4273EDBD-AC1D-40d3-9FB2-095C621B552D}' /></cell></row>
+                <row><cell><control id='f2' datafieldname='f2' classid='{4273EDBD-AC1D-40d3-9FB2-095C621B552D}' /></cell></row>
+                <row><cell><control id='abiz_name' datafieldname='abiz_name' classid='{4273EDBD-AC1D-40d3-9FB2-095C621B552D}' /></cell></row>
+              </rows></section>
+            </sections></column></columns></tab></tabs></form>
+            """);
+        using var opDoc = JsonDocument.Parse("""
+            {"action":"manage_fields","manage_action":"move","tab":"tab_main","section":"sec_a","fields":["f1","f2"],"position":"before:abiz_name"}
+            """);
+        var classIdMap = new Dictionary<string, string>();
+        var summary = FormFieldEventOperations.ExecuteMoveFields(formDoc, opDoc.RootElement, null, classIdMap);
+
+        StringAssert.Contains(summary, "2 field(s) moved");
+        Assert.AreEqual(2, classIdMap.Count);
+        Assert.IsTrue(classIdMap.ContainsKey("f1"));
+        Assert.IsTrue(classIdMap.ContainsKey("f2"));
+
+        var order = formDoc.Descendants("control").Select(c => c.Attribute("datafieldname")!.Value).ToArray();
+        CollectionAssert.AreEqual(new[] { "f1", "f2", "abiz_name" }, order);
+    }
+
     private static string ResolvePosition(string json, string positionKey = "position", string referenceKey = null)
     {
         using var doc = JsonDocument.Parse(json);

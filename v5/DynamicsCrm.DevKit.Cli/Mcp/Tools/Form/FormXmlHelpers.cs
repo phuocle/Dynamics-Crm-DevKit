@@ -297,7 +297,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var targetRow = FindRowByFieldName(rowsElement, beforeField);
                 if (targetRow != null)
                 {
-                    foreach (var row in newRows.AsEnumerable().Reverse())
+                    foreach (var row in newRows)
                         targetRow.AddBeforeSelf(row);
                 }
                 else
@@ -311,7 +311,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var firstRow = rowsElement.Elements("row").FirstOrDefault();
                 if (firstRow != null)
                 {
-                    foreach (var row in newRows.AsEnumerable().Reverse())
+                    foreach (var row in newRows)
                         firstRow.AddBeforeSelf(row);
                 }
                 else

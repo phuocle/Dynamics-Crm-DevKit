@@ -127,7 +127,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         {
                             "add"           => fieldEvt.ExecuteAddFields(formDoc, op, attrMap, classIdMap),
                             "update"        => fieldEvt.ExecuteUpdateFields(formDoc, op, attrMap, classIdMap),
-                            "move"          => FormFieldEventOperations.ExecuteMoveFields(formDoc, op),
+                            "move"          => FormFieldEventOperations.ExecuteMoveFields(formDoc, op, attrMap, classIdMap),
                             "remove"        => FormFieldEventOperations.ExecuteRemoveFields(formDoc, op),
                             "add_header"    => fieldEvt.ExecuteAddHeaderFields(formDoc, op, attrMap, classIdMap),
                             "update_header" => fieldEvt.ExecuteUpdateHeaderFields(formDoc, op, attrMap, classIdMap),

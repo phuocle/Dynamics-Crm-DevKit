@@ -397,4 +397,21 @@ public sealed class McpInputSchemaEnricherTests
         StringAssert.Contains(optionColorsDesc, "choice only");
         StringAssert.Contains(optionColorsDesc, "color");
     }
+
+    [TestMethod]
+    public async Task ManageUi_ViewUpdate_AcceptsPublishPayloadKey()
+    {
+        var tool = new ManageUiTool(null!);
+        var result = await tool.InvokeAsync(
+            resource: "view",
+            action: "update",
+            entity_name: "account",
+            id: Guid.NewGuid().ToString(),
+            payload: new JsonObject { ["publish"] = false });
+
+        // Fails on missing connection resolver (null!), NOT on unknown payload key validation.
+        var text = string.Join("\n", result.Content.OfType<TextContentBlock>().Select(b => b.Text));
+        Assert.IsFalse(text.Contains("Unknown option/payload key", StringComparison.OrdinalIgnoreCase),
+            $"manage_ui(view, update) must accept payload.publish, got: {text}");
+    }
 }

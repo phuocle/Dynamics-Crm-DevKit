@@ -35,6 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
+        private bool _publishOnUpdate = true;
         internal string _envFolder = "default";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
@@ -217,6 +218,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (normalizedAction is "update" or "rename" or "undo")
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
 
+                _publishOnUpdate = publish;
                 return normalizedAction switch
                 {
                     "list" => HandleList(entityName, view_name, is_personal_view, include_layoutjson),
@@ -640,12 +642,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, updateId, currentViewName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "update");
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
-            var published = PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
+            var published = _publishOnUpdate && PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
 
             var quickFindColumns = currentQueryType == 4 ? ExtractQuickFindColumns(effectiveFetchXml) : null;
 
+            var publishSuffix = published ? "published" : "not published";
             var text = $"Updated view '{currentViewName}' ({updateId}) on '{entityName}' — {updatedParts}" +
-                ", validated, published. Backup saved." +
+                $", validated, {publishSuffix}. Backup saved." +
                 (quickFindColumns?.Count > 0 ? $" {quickFindColumns.Count} find columns (see quickFindColumns)." : "") +
                 (cellPatchWarnings?.Count > 0 ? $" {cellPatchWarnings.Count} cell patch warning(s) (see validationWarnings)." : "");
 
@@ -680,7 +683,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var update = new Entity("savedquery", currentView.Id) { ["description"] = description };
                 DataverseMutationExecutor.Update(_context, _orgService, update);
                 var tableName = currentView.GetAttributeValue<string>("returnedtypecode") ?? entityName;
-                result.Published = PublishHelper.PublishEntity(_context, _orgService, tableName);
+                result.Published = _publishOnUpdate && PublishHelper.PublishEntity(_context, _orgService, tableName);
                 text = $"Updated description for view {viewLabel}.";
             }
 
