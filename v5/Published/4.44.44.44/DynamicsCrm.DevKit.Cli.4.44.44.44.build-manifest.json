@@ -1,15 +1,15 @@
-{
-  "version": "4.44.44.44",
-  "buildDate": "07.12.2026 14:28:36",
-  "configuration": "Release",
-  "builtAt": "2026-12-07T14:28:45.2673852+07:00",
-  "sourceRoot": "E:\\src\\github\\Dynamics-Crm-DevKit\\v5",
-  "gitCommit": "11af2249958258cf2de9bb344c8ecef3481af53b",
-  "gitDirty": true,
-  "packagePath": "E:\\src\\github\\Dynamics-Crm-DevKit\\v5\\Published\\4.44.44.44\\DynamicsCrm.DevKit.Cli.4.44.44.44.nupkg",
-  "packageSha256": "DA17574FBF394351ADD9B2C7FC9AFB57B37ED6C709A94043E658018563CB8D55",
-  "installedAssemblyPath": "C:\\Users\\dev\\.dotnet\\tools\\.store\\dynamicscrm.devkit.cli\\4.44.44.44\\dynamicscrm.devkit.cli\\4.44.44.44\\tools\\net10.0\\any\\DynamicsCrm.DevKit.Cli.dll",
-  "installedAssemblySha256": "5E6D866004717DB8FA9DEA31E92B312684FA3EC45DCC9D75FD66573AEF81F19C",
-  "devkitVersionOutput": "╔════════════════════════════════════════════════════════════════════════════════════════════════════════════════╗\r\n║   ____                              _           ____                  ____             _  ___ _     ____ _ _   ║\r\n║  |  _ \\ _   _ _ __   __ _ _ __ ___ (_) ___ ___ / ___|_ __ _ __ ___   |  _ \\  _____   _| |/ (_) |_  / ___| (_)  ║\r\n║  | | | | | | | '_ \\ / _` | '_ ` _ \\| |/ __/ __| |   | '__| '_ ` _ \\  | | | |/ _ \\ \\ / / ' /| | __|| |   | | |  ║\r\n║  | |_| | |_| | | | | (_| | | | | | | | (__\\__ \\ |___| |  | | | | | |_| |_| |  __/\\ V /| . \\| | |_ | |___| | |  ║\r\n║  |____/ \\__, |_| |_|\\__,_|_| |_| |_|_|\\___|___/\\____|_|  |_| |_| |_(_)____/ \\___| \\_/ |_|\\_\\_|\\__(_)____|_|_|  ║\r\n║         |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: 07.12.2026 14:28:36  ║\r\n╚════════════════════════════════════════════════════════════════════════════════════════════════════════════════╝\r\n4.44.44.44 Build: 07.12.2026 14:28:36",
-  "mcpRuntimeVerification": "Optional. Live MCP runtime verification is separate from this CLI release and requires an explicit request."
+﻿{
+    "version":  "4.44.44.44",
+    "buildDate":  "07.12.2026 14:59:30",
+    "configuration":  "Release",
+    "builtAt":  "2026-12-07T15:00:39.7263508+07:00",
+    "sourceRoot":  "D:\\github\\Dynamics-Crm-DevKit\\v5",
+    "gitCommit":  "d154d25dd63761d9196fb47966c9fefe2d2a5a62",
+    "gitDirty":  true,
+    "packagePath":  "D:\\github\\Dynamics-Crm-DevKit\\v5\\Published\\4.44.44.44\\DynamicsCrm.DevKit.Cli.4.44.44.44.nupkg",
+    "packageSha256":  "E90FDC04F74BDCA929A449787FCCECEF9E353EF0E2DF65E24005AB34B53D9673",
+    "installedAssemblyPath":  "C:\\Users\\p\\.dotnet\\tools\\.store\\dynamicscrm.devkit.cli\\4.44.44.44\\dynamicscrm.devkit.cli\\4.44.44.44\\tools\\net10.0\\any\\DynamicsCrm.DevKit.Cli.dll",
+    "installedAssemblySha256":  "BACE9501BBBA7F95095A905AA9B3CA3112E1F55899D1AC6386BB76E4D777A0C0",
+    "devkitVersionOutput":  "╔════════════════════════════════════════════════════════════════════════════════════════════════════════════════╗\r\n║   ____                              _           ____                  ____             _  ___ _     ____ _ _   ║\r\n║  |  _ \\ _   _ _ __   __ _ _ __ ___ (_) ___ ___ / ___|_ __ _ __ ___   |  _ \\  _____   _| |/ (_) |_  / ___| (_)  ║\r\n║  | | | | | | | \u0027_ \\ / _` | \u0027_ ` _ \\| |/ __/ __| |   | \u0027__| \u0027_ ` _ \\  | | | |/ _ \\ \\ / / \u0027 /| | __|| |   | | |  ║\r\n║  | |_| | |_| | | | | (_| | | | | | | | (__\\__ \\ |___| |  | | | | | |_| |_| |  __/\\ V /| . \\| | |_ | |___| | |  ║\r\n║  |____/ \\__, |_| |_|\\__,_|_| |_| |_|_|\\___|___/\\____|_|  |_| |_| |_(_)____/ \\___| \\_/ |_|\\_\\_|\\__(_)____|_|_|  ║\r\n║         |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: 07.12.2026 14:59:30  ║\r\n╚════════════════════════════════════════════════════════════════════════════════════════════════════════════════╝\r\n4.44.44.44 Build: 07.12.2026 14:59:30",
+    "mcpRuntimeVerification":  "Optional. Live MCP runtime verification is separate from this CLI release and requires an explicit request."
 }
