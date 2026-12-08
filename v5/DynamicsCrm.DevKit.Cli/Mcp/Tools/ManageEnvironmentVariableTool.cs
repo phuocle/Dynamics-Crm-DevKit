@@ -8,9 +8,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Text.RegularExpressions;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
+using System.Threading;
+using System.Threading.Tasks;
 
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
@@ -21,9 +24,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
 
+        private const int EnvVarDefinitionComponentType = 380;
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string WorkspaceFolder { get; set; }
 
         public ManageEnvironmentVariableTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -77,7 +82,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'string'/'number'/'boolean'/'json'/'datasource'/'secret'. Required: create. Immutable after.")] string type = "",
             [Description("Default value. Optional: create/update.")] string default_value = "",
             [Description("Current value (overrides default). Optional: create/update. On update, omit/empty = keep existing — use action='clear' to remove.")] string value = "",
-            [Description("Description. Optional: create/update.")] string description = "")
+            [Description("Description. Optional: create/update.")] string description = "") =>
+            manage_environment_variable_async(action, variable_name, solution_name, max_records, display_name, type, default_value, value, description, CancellationToken.None)
+                .GetAwaiter().GetResult();
+
+        internal async Task<CallToolResult> manage_environment_variable_async(
+            string action = "",
+            string variable_name = "",
+            string solution_name = "",
+            int max_records = 50,
+            string display_name = "",
+            string type = "",
+            string default_value = "",
+            string value = "",
+            string description = "",
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -92,12 +111,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(variable_name),
                     "create" => HandleCreateAction(variable_name, display_name, type, default_value, value, description, solution_name),
                     "update" => HandleUpdateAction(variable_name, display_name, default_value, value, description),
-                    "delete" => HandleDelete(variable_name),
-                    "clear" => HandleClear(variable_name),
+                    "delete" => await HandleDeleteAsync(variable_name, cancellationToken).ConfigureAwait(false),
+                    "clear" => await HandleClearAsync(variable_name, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'clear'.")
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
@@ -448,12 +467,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success($"Updated environment variable '{variableName}' ({changeSummary}).", structured);
         }
 
-        private CallToolResult HandleClear(string variableName)
+        private async Task<CallToolResult> HandleClearAsync(string variableName, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(variableName))
                 return Error("variable_name is required for 'clear'.",
                     "Use manage_admin(resource='env_var', action='list') to see all environment variables.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var resolved = ResolveDefinitionInput(variableName);
             if (!string.IsNullOrEmpty(resolved.Error))
                 return Error(resolved.Error.Split("\r\n")[0], "Use manage_admin(resource='env_var', action='list') to see all environment variables.");
@@ -464,6 +484,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var existingDisplayName = def.GetAttributeValue<string>("displayname") ?? "";
             var existingType = GetVariableTypeLabel(def.GetAttributeValue<OptionSetValue>("type"));
             var existingDefault = def.GetAttributeValue<string>("defaultvalue") ?? "";
+
+            var existingValueRow = GetSingleCurrentValueEntity(defId);
+            if (existingValueRow == null)
+            {
+                return Success($"Environment variable '{variableName}' has no current override value (already using default).", new ManageEnvironmentVariableResult
+                {
+                    Action = "clear",
+                    Status = "no_changes",
+                    VariableName = variableName,
+                    DisplayName = string.IsNullOrEmpty(existingDisplayName) ? null : existingDisplayName,
+                    Type = existingType,
+                    DefaultValue = string.IsNullOrEmpty(existingDefault) ? null : MaskIfSecret(existingType, existingDefault),
+                    ValueCleared = false
+                });
+            }
+
+            if (existingValueRow.GetAttributeValue<bool?>("ismanaged") == true)
+                return Error($"Current value of environment variable '{variableName}' is managed and cannot be cleared directly.",
+                    "Update or remove the owning managed solution instead.");
 
             if (_options.DryRun)
                 return DryRun($"Would CLEAR current value of environment variable '{variableName}' (reverts to default).", new ManageEnvironmentVariableResult
@@ -479,17 +518,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             var envNameClear = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-            var clearBlocked = InteractiveConfirmation.Confirm(
+            var clearBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
                 $"Clear current environment value for '{variableName}' ({existingDisplayName}) in '{envNameClear}'?\n" +
-                "The override value will be deleted and the variable will revert to its default value (may affect apps and flows).",
+                "A backup (secret values masked) will be saved first. The override value will be deleted and the variable will revert to its default value (may affect apps and flows).",
                 "confirmClearEnvVar",
                 $"Confirm clearing current value of '{variableName}'",
                 $"Clearing environment variable '{variableName}'",
-                cancelledResult: new ManageEnvironmentVariableResult { Action = "clear", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType });
+                cancelledResult: new ManageEnvironmentVariableResult { Action = "clear", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (clearBlocked != null) return clearBlocked;
 
-            DeleteCurrentValue(defId);
+            cancellationToken.ThrowIfCancellationRequested();
+            var existingCurrentVal = existingValueRow.GetAttributeValue<string>("value") ?? "";
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                envNameClear,
+                "env_var",
+                defId,
+                "clear.envvar.json",
+                new
+                {
+                    action = "clear",
+                    savedAtUtc = DateTimeOffset.UtcNow,
+                    environment = envNameClear,
+                    definitionId = defId,
+                    valueId = existingValueRow.Id,
+                    schemaName = variableName,
+                    displayName = existingDisplayName,
+                    type = existingType,
+                    defaultValue = MaskIfSecret(existingType, existingDefault),
+                    currentValue = MaskIfSecret(existingType, existingCurrentVal)
+                });
+
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 30, $"Clearing current value of environment variable '{variableName}'...", cancellationToken).ConfigureAwait(false);
+            DataverseMutationExecutor.Delete(_context, _orgService, "environmentvariablevalue", existingValueRow.Id);
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Cleared current value of environment variable '{variableName}'.", cancellationToken).ConfigureAwait(false);
 
             var structured = new ManageEnvironmentVariableResult
             {
@@ -498,18 +563,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 DisplayName = string.IsNullOrEmpty(existingDisplayName) ? null : existingDisplayName,
                 Type = existingType,
                 DefaultValue = string.IsNullOrEmpty(existingDefault) ? null : MaskIfSecret(existingType, existingDefault),
-                ValueCleared = true
+                ValueCleared = true,
+                BackupPath = backupPath
             };
 
-            return Success($"Cleared current value of environment variable '{variableName}' (reverts to default).", structured);
+            return Success($"Cleared current value of environment variable '{variableName}' (reverts to default). Backup saved to '{backupPath}'.", structured);
         }
 
-        private CallToolResult HandleDelete(string variableName)
+        private async Task<CallToolResult> HandleDeleteAsync(string variableName, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(variableName))
                 return Error("variable_name is required for 'delete'.",
                     "Use manage_admin(resource='env_var', action='list') to see all environment variables.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var resolved = ResolveDefinitionInput(variableName);
             if (!string.IsNullOrEmpty(resolved.Error))
                 return Error(resolved.Error.Split("\r\n")[0], "Use manage_admin(resource='env_var', action='list') to see all environment variables.");
@@ -519,10 +586,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var defId = def.Id;
             var existingDisplayName = def.GetAttributeValue<string>("displayname") ?? "";
             var existingType = GetVariableTypeLabel(def.GetAttributeValue<OptionSetValue>("type"));
+            var existingDefault = def.GetAttributeValue<string>("defaultvalue") ?? "";
+            var existingDescription = def.GetAttributeValue<string>("description") ?? "";
 
-            // Delete current value first (if exists), then delete definition
+            // Fast-fail managed check BEFORE touching any value row, DryRun, or Elicitation.
+            if (def.GetAttributeValue<bool?>("ismanaged") == true)
+                return Error($"Managed environment variable '{variableName}' cannot be deleted.",
+                    "Uninstall the managed solution that owns this environment variable instead.");
+
+            var existingValueRow = GetSingleCurrentValueEntity(defId);
+            if (existingValueRow?.GetAttributeValue<bool?>("ismanaged") == true)
+                return Error($"Environment variable '{variableName}' has a managed value record and cannot be deleted.",
+                    "Uninstall the managed solution that owns this environment variable instead.");
+
+            // Fast-fail dependency check (ComponentType = 380) BEFORE deleting current value to prevent partial corruption.
+            cancellationToken.ThrowIfCancellationRequested();
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgService, EnvVarDefinitionComponentType, defId);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError(
+                    $"Environment variable '{variableName}'",
+                    depCheck,
+                    extraGuidance: "Remove references from Cloud Flows, Canvas Apps, or other components first.");
+
             if (_options.DryRun)
-                return DryRun($"Would DELETE environment variable '{variableName}'.", new ManageEnvironmentVariableResult
+                return DryRun($"Would DELETE environment variable '{variableName}' (a JSON backup would be saved first; no deletion dependencies found).", new ManageEnvironmentVariableResult
                 {
                     Action = "delete",
                     Status = "not_executed",
@@ -531,29 +618,59 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Type = existingType,
                     Published = false
                 });
+
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-            var deleteBlocked = InteractiveConfirmation.Confirm(
+            var deleteBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
                 $"Permanently delete environment variable '{variableName}' ({existingDisplayName}) in '{envNameDel}'?\n" +
-                "This deletes both the current value and the definition with NO backup and may break Cloud Flows or Canvas Apps.",
+                "Dependencies checked (for_delete): 0 blockers found. A JSON backup (secret values masked) will be saved before deletion. This deletes both the current value and the definition.",
                 "confirmDeleteEnvVar",
                 $"Confirm permanent deletion of environment variable '{variableName}'",
                 $"Deleting environment variable '{variableName}'",
-                cancelledResult: new ManageEnvironmentVariableResult { Action = "delete", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType });
+                cancelledResult: new ManageEnvironmentVariableResult { Action = "delete", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (deleteBlocked != null) return deleteBlocked;
 
-            DeleteCurrentValue(defId);
+            cancellationToken.ThrowIfCancellationRequested();
+            var existingCurrentVal = existingValueRow?.GetAttributeValue<string>("value") ?? "";
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                envNameDel,
+                "env_var",
+                defId,
+                "delete.envvar.json",
+                new
+                {
+                    action = "delete",
+                    savedAtUtc = DateTimeOffset.UtcNow,
+                    environment = envNameDel,
+                    definitionId = defId,
+                    valueId = existingValueRow?.Id,
+                    schemaName = variableName,
+                    displayName = existingDisplayName,
+                    description = existingDescription,
+                    type = existingType,
+                    defaultValue = MaskIfSecret(existingType, existingDefault),
+                    currentValue = MaskIfSecret(existingType, existingCurrentVal)
+                });
+
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Deleting environment variable '{variableName}'...", cancellationToken).ConfigureAwait(false);
+            if (existingValueRow != null)
+                DataverseMutationExecutor.Delete(_context, _orgService, "environmentvariablevalue", existingValueRow.Id);
             DataverseMutationExecutor.Delete(_context, _orgService, "environmentvariabledefinition", defId);
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted environment variable '{variableName}'.", cancellationToken).ConfigureAwait(false);
 
             var structured = new ManageEnvironmentVariableResult
             {
                 Action = "deleted",
                 VariableName = variableName,
                 DisplayName = string.IsNullOrEmpty(existingDisplayName) ? null : existingDisplayName,
-                Type = existingType
+                Type = existingType,
+                BackupPath = backupPath
             };
 
-            return Success($"Deleted environment variable '{variableName}'.", structured);
+            return Success($"Deleted environment variable '{variableName}'. Backup saved to '{backupPath}'.", structured);
         }
 
         #region Dataverse Operations
@@ -607,11 +724,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return dict;
         }
 
-        private string GetSingleCurrentValue(Guid definitionId)
+        private Entity GetSingleCurrentValueEntity(Guid definitionId)
         {
             var query = new QueryExpression("environmentvariablevalue")
             {
-                ColumnSet = new ColumnSet("value"),
+                ColumnSet = new ColumnSet("environmentvariablevalueid", "value", "ismanaged"),
                 Criteria = new FilterExpression
                 {
                     Conditions =
@@ -623,10 +740,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
 
             var result = _orgService.RetrieveMultiple(query);
-            return result.Entities.Count > 0
-                ? result.Entities[0].GetAttributeValue<string>("value")
-                : null;
+            return result.Entities.FirstOrDefault();
         }
+
+        private string GetSingleCurrentValue(Guid definitionId) =>
+            GetSingleCurrentValueEntity(definitionId)?.GetAttributeValue<string>("value");
 
         private void UpsertCurrentValue(Guid definitionId, string value)
         {

@@ -635,6 +635,83 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
         StringAssert.Contains(result.GetText(), "managed");
     }
 
+    [TestMethod]
+    public void HandleDelete_InheritedChildBuRole_ReturnsError()
+    {
+        var service = _context.GetOrganizationService();
+        var rootRoleId = Guid.NewGuid();
+        var childRoleId = Guid.NewGuid();
+        service.Create(new Entity("role", childRoleId)
+        {
+            ["roleid"] = childRoleId,
+            ["name"] = "Child Role",
+            ["businessunitid"] = new EntityReference("businessunit", Guid.NewGuid()),
+            ["parentroleid"] = new EntityReference("role", rootRoleId),
+            ["ismanaged"] = false,
+            ["iscustomizable"] = new Microsoft.Xrm.Sdk.BooleanManagedProperty(true)
+        });
+
+        var result = Invoke(NewTool(), "HandleDelete", childRoleId.ToString());
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "inherited child business unit role");
+    }
+
+    [TestMethod]
+    public void HandleDelete_WithDependencies_FastFailsBeforeDelete()
+    {
+        var (roleId, _) = SeedRole("Dependent Role");
+        var svc = new InterceptingOrgService(_context.GetOrganizationService());
+        svc.DeleteDependencies.Add(new Entity("dependency")
+        {
+            ["dependentcomponenttype"] = new OptionSetValue(60),
+            ["dependentcomponentobjectid"] = Guid.NewGuid()
+        });
+        var tool = NewTool(svc);
+        SetWorkspace(tool, _workspace);
+
+        var result = Invoke(tool, "HandleDelete", roleId.ToString());
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "cannot be deleted");
+        var remaining = _context.GetOrganizationService().RetrieveMultiple(
+            new Microsoft.Xrm.Sdk.Query.QueryExpression("role") { ColumnSet = new Microsoft.Xrm.Sdk.Query.ColumnSet("name") });
+        Assert.AreEqual(1, remaining.Entities.Count);
+    }
+
+    [TestMethod]
+    public void HandleDelete_AssignedRole_Requires2FAAndBlocksOnTextMismatch()
+    {
+        var (roleId, _) = SeedRole("Assigned Role");
+        var userId = SeedUser("Alice", "alice@contoso.com");
+        var svc = new InterceptingOrgService(_context.GetOrganizationService());
+        svc.Associate("systemuser", userId, new Relationship("systemuserroles_association"),
+            new EntityReferenceCollection { new EntityReference("role", roleId) });
+
+        var tool = new ManageRoleTool(svc, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false, bypassElicitation: false))
+        {
+            AskUser = (req, _) =>
+            {
+                Assert.IsTrue(req.RequestedSchema!.Properties.ContainsKey("confirmRoleName"));
+                return System.Threading.Tasks.Task.FromResult(new ElicitResult
+                {
+                    Action = "accept",
+                    Content = new Dictionary<string, System.Text.Json.JsonElement>
+                    {
+                        ["confirmDeleteRole"] = System.Text.Json.JsonDocument.Parse("true").RootElement,
+                        ["confirmRoleName"] = System.Text.Json.JsonDocument.Parse("\"Wrong Name\"").RootElement
+                    }
+                });
+            }
+        };
+        SetWorkspace(tool, _workspace);
+
+        var result = Invoke(tool, "HandleDelete", roleId.ToString());
+        Assert.IsFalse(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "did not match");
+        var remaining = _context.GetOrganizationService().RetrieveMultiple(
+            new Microsoft.Xrm.Sdk.Query.QueryExpression("role") { ColumnSet = new Microsoft.Xrm.Sdk.Query.ColumnSet("name") });
+        Assert.AreEqual(1, remaining.Entities.Count);
+    }
+
     // ──────────────────────────────────────────────
     // copy
     // ──────────────────────────────────────────────
@@ -807,7 +884,20 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
         public Entity Retrieve(string entityName, Guid id, Microsoft.Xrm.Sdk.Query.ColumnSet columnSet) => _inner.Retrieve(entityName, id, columnSet);
         public void Update(Entity entity) => _inner.Update(entity);
         public void Delete(string entityName, Guid id) => _inner.Delete(entityName, id);
-        public OrganizationResponse Execute(OrganizationRequest request) => _inner.Execute(request);
+        public List<Entity> DeleteDependencies { get; } = new();
+        public OrganizationResponse Execute(OrganizationRequest request)
+        {
+            if (request is Microsoft.Crm.Sdk.Messages.RetrieveDependenciesForDeleteRequest)
+            {
+                var ec = new EntityCollection();
+                foreach (var dep in DeleteDependencies) ec.Entities.Add(dep);
+                return new Microsoft.Crm.Sdk.Messages.RetrieveDependenciesForDeleteResponse
+                {
+                    Results = { ["EntityCollection"] = ec }
+                };
+            }
+            return _inner.Execute(request);
+        }
         public EntityCollection RetrieveMultiple(Microsoft.Xrm.Sdk.Query.QueryBase query) => _inner.RetrieveMultiple(query);
         public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities)
         {

@@ -10,9 +10,12 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -27,6 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string WorkspaceFolder { get; set; }
 
         public ManageChoiceTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -70,8 +74,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_choice(action, optionset_name, display_name, filter, description, options, add_options, update_options, remove_options, solution_name, option_colors));
+                var worker = new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context) { EnvironmentLabel = conn.EnvFolderName };
+                return worker.manage_choice_async(action, optionset_name, display_name, filter, description, options, add_options, update_options, remove_options, solution_name, option_colors, cancellationToken);
             }, cancellationToken);
         }
 
@@ -86,7 +90,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'update' only. 'OldLabel:NewLabel;...' pairs.")] string update_options = "",
             [Description("'update' only. 'Label1,Label2'. IRREVERSIBLE.")] string remove_options = "",
             [Description("Required: create + label-only add_options. Solution unique/display name.")] string solution_name = "",
-            [Description("Optional: create/update. 'Label:#RRGGBB;...' or 'value:#RRGGBB;...'.")] string option_colors = "")
+            [Description("Optional: create/update. 'Label:#RRGGBB;...' or 'value:#RRGGBB;...'.")] string option_colors = "") =>
+            manage_choice_async(action, optionset_name, display_name, filter, description, options, add_options, update_options, remove_options, solution_name, option_colors).GetAwaiter().GetResult();
+
+        public async Task<CallToolResult> manage_choice_async(
+            string action = "",
+            string optionset_name = "",
+            string display_name = "",
+            string filter = "",
+            string description = "",
+            string options = "",
+            string add_options = "",
+            string update_options = "",
+            string remove_options = "",
+            string solution_name = "",
+            string option_colors = "",
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -100,11 +119,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "list" => HandleList(!string.IsNullOrWhiteSpace(filter) ? filter : display_name),
                     "detail" => HandleDetail(optionset_name),
                     "create" => HandleCreate(optionset_name, display_name, description, options, solution_name, option_colors),
-                    "update" => HandleUpdateSafe(optionset_name, display_name, description, add_options, update_options, remove_options, solution_name, option_colors),
+                    "update" => await HandleUpdateSafeAsync(optionset_name, display_name, description, add_options, update_options, remove_options, solution_name, option_colors, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update'.")
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
@@ -141,8 +160,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private CallToolResult HandleUpdateSafe(string optionsetName, string displayName, string description,
-            string addOptions, string updateOptions, string removeOptionValues, string solutionName, string optionColors)
+        private async Task<CallToolResult> HandleUpdateSafeAsync(string optionsetName, string displayName, string description,
+            string addOptions, string updateOptions, string removeOptionValues, string solutionName, string optionColors, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(optionsetName))
                 return Error("optionset_name is required for 'update'.",
@@ -252,6 +271,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     if (match?.Value == null)
                         return Error($"Option label '{label}' not found in '{name}'.",
                             "Use action='detail' to see existing option labels.");
+                    if (match.IsManaged == true)
+                        return Error($"Option label '{label}' ({match.Value.Value}) in global choice '{name}' is managed (IsManaged=true) and cannot be removed.");
                     parsedRemove.Add(match.Value.Value);
                 }
             }
@@ -303,15 +324,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (hasRemove)
             {
                 var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-                var removeBlocked = InteractiveConfirmation.Confirm(
+                var removeBlocked = await InteractiveConfirmation.ConfirmAsync(
                     AskUser, _context.BypassElicitation,
                     $"Permanently remove {parsedRemove.Count} option value(s) ({string.Join(", ", parsedRemove)}) from global choice '{name}' in '{envName}'?\n" +
-                    "Removing global option set values is irreversible and affects all tables referencing this choice.",
+                    "A JSON backup of the removed options will be saved first. Removing global option set values is irreversible and affects all tables referencing this choice.",
                     "confirmRemoveChoiceOptions",
                     $"Confirm permanent removal of option values from '{name}'",
                     $"Removing option values from global choice '{name}'",
-                    cancelledResult: new ManageChoiceResult { Action = "update", OptionSetName = name, Status = "not_confirmed", Published = false });
+                    cancelledResult: new ManageChoiceResult { Action = "update", OptionSetName = name, Status = "not_confirmed", Published = false },
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (removeBlocked != null) return removeBlocked;
+                cancellationToken.ThrowIfCancellationRequested();
+
+                McpDeletePipeline.SaveJsonBackup(
+                    WorkspaceFolder,
+                    EnvironmentLabel,
+                    "choice",
+                    existingMeta.MetadataId ?? Guid.NewGuid(),
+                    "remove-options.choice.json",
+                    new
+                    {
+                        backedUpAtUtc = DateTime.UtcNow,
+                        optionSetName = name,
+                        removedOptions = parsedRemove.Select(v =>
+                        {
+                            var opt = existingMeta.Options?.FirstOrDefault(o => o.Value == v);
+                            return new
+                            {
+                                value = v,
+                                label = opt?.Label?.UserLocalizedLabel?.Label,
+                                color = opt?.Color
+                            };
+                        }).ToArray()
+                    });
             }
 
             var metadataMutated = false;

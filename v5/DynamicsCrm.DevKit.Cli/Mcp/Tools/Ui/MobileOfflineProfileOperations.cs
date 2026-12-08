@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Crm.Sdk.Messages;
@@ -11,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 {
@@ -24,7 +26,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             string? name,
             McpPayload payload,
             CancellationToken cancellationToken,
-            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null)
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null) =>
+            RunAsync(conn, action, entityName, id, name, payload, cancellationToken, askUser, resolveWorkspace: null).GetAwaiter().GetResult();
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle conn,
+            string action,
+            string? entityName,
+            string? id,
+            string? name,
+            McpPayload payload,
+            CancellationToken cancellationToken,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null,
+            Func<Task<string>>? resolveWorkspace = null)
         {
             try
             {
@@ -40,7 +54,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     "list" => HandleList(conn.OrgService, name, payload),
                     "detail" => HandleDetail(conn.OrgService, id, name),
                     "add_entity" => HandleAddEntity(conn, id, name, entityName, payload),
-                    "remove_entity" => HandleRemoveEntity(conn, id, name, entityName, payload, askUser),
+                    "remove_entity" => await HandleRemoveEntityAsync(conn, id, name, entityName, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "publish" => HandlePublish(conn, id, name, payload),
                     _ => McpToolResults.Error($"Unsupported offline_profile action '{effectiveAction}'.")
                 };
@@ -163,9 +177,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 new { action = "add_entity", status = "added", profileId = profile.Id, itemId, entity = meta.LogicalName, entityTypeCode = meta.ObjectTypeCode.Value, criteria = MapCriteria(criteriaCode) });
         }
 
-        private static CallToolResult HandleRemoveEntity(
+        private static async Task<CallToolResult> HandleRemoveEntityAsync(
             ConnectionBundle conn, string? id, string? name, string? entityName, McpPayload payload,
-            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser)
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error("entity_name is required for offline_profile remove_entity.");
@@ -173,6 +189,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var (profile, error) = ResolveProfile(conn.OrgService, id, name);
             if (error != null || profile == null)
                 return error!;
+
+            var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
+            if (profile.GetAttributeValue<bool?>("ismanaged") == true)
+                return McpToolResults.Error($"Managed Mobile Offline Profile '{profileName}' ({profile.Id:D}) cannot be modified.");
 
             var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, entityName.Trim(), "manage_ui(offline_profile)");
             if (!resolved.IsSuccess)
@@ -191,36 +211,66 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             if (existing == null)
             {
                 return McpToolResults.Success(
-                    $"Table '{meta.LogicalName}' is not in profile '{profile.GetAttributeValue<string>("name")}' (no changes).",
+                    $"Table '{meta.LogicalName}' is not in profile '{profileName}' (no changes).",
                     new { action = "remove_entity", status = "no_changes", profileId = profile.Id, entity = meta.LogicalName });
             }
+
+            if (existing.GetAttributeValue<bool?>("ismanaged") == true)
+                return McpToolResults.Error($"Managed Mobile Offline Profile Item for table '{meta.LogicalName}' ({existing.Id:D}) cannot be removed.");
 
             var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
-                    $"Would remove table '{meta.LogicalName}' (itemId={existing.Id:D}) from offline profile '{profile.GetAttributeValue<string>("name")}'.",
+                    $"Would back up and remove table '{meta.LogicalName}' (itemId={existing.Id:D}) from offline profile '{profileName}'.",
                     new { action = "remove_entity", status = "not_executed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName });
             }
 
             if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
                 return gate;
 
-            var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
-            var blocked = InteractiveConfirmation.Confirm(
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, conn.Context.BypassElicitation,
-                $"Remove table '{meta.LogicalName}' from Mobile Offline Profile '{profileName}' in '{envName}'?",
+                $"Remove table '{meta.LogicalName}' from Mobile Offline Profile '{profileName}' in '{envName}'?\n" +
+                "A JSON backup of the profile item filter will be saved before removal.",
                 "confirmRemoveOfflineProfileEntity",
                 $"Confirm removing '{meta.LogicalName}' from offline profile '{profileName}'",
                 $"Removing '{meta.LogicalName}' from Mobile Offline Profile '{profileName}'",
-                cancelledResult: new { action = "remove_entity", status = "not_confirmed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName });
+                cancelledResult: new { action = "remove_entity", status = "not_confirmed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
+            cancellationToken.ThrowIfCancellationRequested();
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up offline profile item '{meta.LogicalName}'...", cancellationToken).ConfigureAwait(false);
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                workspace,
+                conn.EnvFolderName,
+                "offline_profile",
+                existing.Id,
+                "remove-entity.offline-item.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    profileId = profile.Id,
+                    profileName,
+                    itemId = existing.Id,
+                    itemName = existing.GetAttributeValue<string>("name"),
+                    entity = meta.LogicalName,
+                    entityTypeCode = existing.GetAttributeValue<int?>("selectedentitytypecode"),
+                    criteria = MapCriteria(existing.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
+                    isVisibleInGrid = existing.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
+                    filterXml = existing.GetAttributeValue<string>("profileitementityfilter")
+                });
+
+            await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Removing '{meta.LogicalName}' from offline profile '{profileName}'...", cancellationToken).ConfigureAwait(false);
             DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, "mobileofflineprofileitem", existing.Id);
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Removed '{meta.LogicalName}' from offline profile '{profileName}'.", cancellationToken).ConfigureAwait(false);
             return McpToolResults.Success(
-                $"Removed table '{meta.LogicalName}' from Mobile Offline Profile '{profile.GetAttributeValue<string>("name")}'.",
-                new { action = "remove_entity", status = "removed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName });
+                $"Removed table '{meta.LogicalName}' from Mobile Offline Profile '{profileName}'. Backup saved to '{backupPath}'.",
+                new { action = "remove_entity", status = "removed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName, backupPath });
         }
 
         private static CallToolResult HandlePublish(ConnectionBundle conn, string? id, string? name, McpPayload payload)
@@ -290,7 +340,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
         {
             var query = new QueryExpression("mobileofflineprofileitem")
             {
-                ColumnSet = new ColumnSet("mobileofflineprofileitemid", "name", "selectedentitytypecode", "recorddistributioncriteria", "isvisibleingrid", "profileitementityfilter")
+                ColumnSet = new ColumnSet("mobileofflineprofileitemid", "name", "selectedentitytypecode", "recorddistributioncriteria", "isvisibleingrid", "profileitementityfilter", "ismanaged")
             };
             query.Criteria.AddCondition("regardingobjectid", ConditionOperator.Equal, profileId);
             query.AddOrder("name", OrderType.Ascending);

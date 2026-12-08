@@ -379,7 +379,7 @@ public sealed class TableDeleteOperationTests
             var wrongName = await TableDeleteOperation.RunAsync(conn, null, "dev_legacyticket", McpPayload.From(null), Accept("dev_othertable"), CancellationToken.None);
             Assert.IsFalse(wrongName.IsError == true, Text(wrongName));
             StringAssert.StartsWith(Text(wrongName), "[Blocked] ");
-            Assert.AreEqual("confirmation_unavailable", wrongName.StructuredContent!.Value.GetProperty("status").GetString());
+            Assert.AreEqual("confirmation_text_mismatch", wrongName.StructuredContent!.Value.GetProperty("status").GetString());
             Assert.AreEqual("confirmation_text_mismatch", wrongName.StructuredContent!.Value.GetProperty("elicitation").GetProperty("rawOutcome").GetString());
             Assert.IsFalse(wrongName.StructuredContent!.Value.GetProperty("executed").GetBoolean());
         }

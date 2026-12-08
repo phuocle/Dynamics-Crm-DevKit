@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using Microsoft.Xrm.Sdk;
@@ -132,18 +133,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (confirmBlocked != null) return confirmBlocked;
 
+                var reporter = McpProgressContext.Current;
+                await McpDeletePipeline.ReportStageAsync(reporter, 15, $"Backing up {label}...", cancellationToken).ConfigureAwait(false);
                 var workspace = await resolveWorkspace().ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 var backupPath = ManageFormTool.WriteBackup(workspace, connection.EnvFolderName, entity,
                     formId, form.GetAttributeValue<string>("name") ?? formName, form.GetAttributeValue<string>("formxml"), "delete");
                 cancellationToken.ThrowIfCancellationRequested();
+                await McpDeletePipeline.ReportStageAsync(reporter, 40, $"Deleting {label}...", cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    DataverseMutationExecutor.Execute(connection.Context, orgService, new DeleteRequest
+                    using (reporter.StartHeartbeat($"Deleting {label}", 45, 100))
                     {
-                        Target = new EntityReference("systemform", formId) { RowVersion = version },
-                        ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
-                    });
+                        DataverseMutationExecutor.Execute(connection.Context, orgService, new DeleteRequest
+                        {
+                            Target = new EntityReference("systemform", formId) { RowVersion = version },
+                            ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
+                        });
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -152,9 +159,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         Details("delete_unconfirmed", backupPath, dependencyCheck: dependencyCheck));
                 }
 
-                if (!PublishHelper.PublishEntity(connection.Context, orgService, entity))
+                await McpDeletePipeline.ReportStageAsync(reporter, 70, $"Publishing table '{entity}'...", cancellationToken).ConfigureAwait(false);
+                bool published;
+                using (reporter.StartHeartbeat($"Publishing table '{entity}'", 75, 100))
+                {
+                    published = PublishHelper.PublishEntity(connection.Context, orgService, entity);
+                }
+                if (!published)
                     return McpToolResults.Partial($"Dataverse accepted deletion of {label}. Publishing the table failed.",
                         Details("deleted_publish_failed", backupPath, dependencyCheck: dependencyCheck));
+                await McpDeletePipeline.ReportStageAsync(reporter, 90, $"Verifying deletion of {label}...", cancellationToken).ConfigureAwait(false);
                 try
                 {
                     if (FindPublished(orgService, formId, "formid") != null)
@@ -167,6 +181,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         Details("delete_readback_failed", backupPath, published: true, dependencyCheck: dependencyCheck));
                 }
 
+                await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted {label} and published '{entity}'.", cancellationToken).ConfigureAwait(false);
                 return McpToolResults.Success($"Deleted {label} and verified its absence after publishing '{entity}'. Backup saved to '{backupPath}'.",
                     Details("deleted", backupPath, published: true, dependencyCheck: dependencyCheck));
             }

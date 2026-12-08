@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Xrm.Sdk;
@@ -10,6 +11,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 {
@@ -33,6 +35,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             AttributeTypeCode.Uniqueidentifier
         ];
 
+        private const int EntityKeyComponentType = 14;
+
         internal static CallToolResult Run(
             ConnectionBundle connection,
             string action,
@@ -41,7 +45,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             string? solutionName,
             McpPayload payload,
             CancellationToken cancellationToken,
-            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null)
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null,
+            Func<Task<string>>? resolveWorkspace = null) =>
+            RunAsync(connection, action, entityName, keyName, solutionName, payload, cancellationToken, askUser, resolveWorkspace)
+                .GetAwaiter().GetResult();
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle connection,
+            string action,
+            string? entityName,
+            string? keyName,
+            string? solutionName,
+            McpPayload payload,
+            CancellationToken cancellationToken,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null,
+            Func<Task<string>>? resolveWorkspace = null)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
             if (normalizedAction is not ("list" or "detail" or "create" or "delete" or "reactivate"))
@@ -60,7 +78,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     "list" => HandleList(connection.OrgService, entityLogical),
                     "detail" => HandleDetail(connection.OrgService, entityLogical, keyName, payload),
                     "create" => HandleCreate(connection, entityLogical, keyName, solutionName, payload),
-                    "delete" => HandleDelete(connection, entityLogical, keyName, payload, askUser),
+                    "delete" => await HandleDeleteAsync(connection, entityLogical, keyName, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => HandleReactivate(connection, entityLogical, keyName, payload)
                 };
             }
@@ -263,17 +281,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 });
         }
 
-        private static CallToolResult HandleDelete(
+        private static async Task<CallToolResult> HandleDeleteAsync(
             ConnectionBundle connection,
             string entityLogical,
             string? keyName,
             McpPayload payload,
-            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser)
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
         {
             var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim().ToLowerInvariant() : payload.GetString("logical_name").ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(selector))
                 return McpToolResults.Error("name (or payload.logical_name) is required for key delete.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var orgService = connection.OrgService;
             var entityResponse = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
             {
@@ -285,6 +306,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 .FirstOrDefault(k => string.Equals(k.LogicalName, selector, StringComparison.OrdinalIgnoreCase));
             if (match == null)
                 return McpToolResults.Error($"Alternate key '{selector}' was not found on '{entityLogical}'.");
+
+            if (match.IsManaged == true)
+                return McpToolResults.Error(
+                    $"Managed alternate key '{match.LogicalName}' on '{entityLogical}' cannot be deleted.",
+                    "Uninstall the managed solution that owns this alternate key instead.");
+
+            if (match.EntityKeyIndexStatus == EntityKeyIndexStatus.InProgress)
+                return McpToolResults.Error(
+                    $"Alternate key '{match.LogicalName}' on '{entityLogical}' currently has index creation InProgress and cannot be deleted yet.",
+                    "Wait for the async index job to finish (or check inspect_diagnostics(resource='system_jobs')), then retry.");
+
+            if (match.MetadataId is Guid keyMetadataId && keyMetadataId != Guid.Empty)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var depCheck = McpDeletePipeline.CheckDependenciesForDelete(orgService, EntityKeyComponentType, keyMetadataId);
+                if (depCheck.HasBlockers)
+                    return McpDeletePipeline.BuildDependencyBlockedError(
+                        $"Alternate key '{match.LogicalName}' on '{entityLogical}'",
+                        depCheck);
+            }
 
             var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
@@ -301,29 +342,61 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             }
 
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
-            var blocked = InteractiveConfirmation.Confirm(
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, connection.Context.BypassElicitation,
                 $"Permanently delete alternate key '{match.LogicalName}' ({string.Join(" + ", match.KeyAttributes ?? Array.Empty<string>())}) on table '{entityLogical}' in '{envName}'?\n" +
-                "Integrations relying on this alternate key for upsert/lookup will fail.",
+                "A schema snapshot backup will be saved first. Integrations relying on this alternate key for upsert/lookup will fail.",
                 "confirmDeleteAlternateKey",
                 $"Confirm permanent deletion of alternate key '{match.LogicalName}'",
                 $"Deleting alternate key '{match.LogicalName}' on '{entityLogical}'",
-                cancelledResult: new { action = "delete", status = "not_confirmed", entityName = entityLogical, logicalName = match.LogicalName });
+                cancelledResult: new { action = "delete", status = "not_confirmed", entityName = entityLogical, logicalName = match.LogicalName },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
-            DataverseMutationExecutor.Execute(connection.Context, orgService, new DeleteEntityKeyRequest
+            cancellationToken.ThrowIfCancellationRequested();
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                workspace,
+                envName,
+                "key",
+                match.MetadataId ?? Guid.Empty,
+                "delete.key.json",
+                new
+                {
+                    action = "delete",
+                    savedAtUtc = DateTimeOffset.UtcNow,
+                    environment = envName,
+                    entityName = entityLogical,
+                    logicalName = match.LogicalName,
+                    schemaName = match.SchemaName,
+                    displayName = match.DisplayName?.UserLocalizedLabel?.Label,
+                    keyAttributes = match.KeyAttributes,
+                    metadataId = match.MetadataId,
+                    indexStatus = match.EntityKeyIndexStatus.ToString()
+                },
+                entityLogical);
+
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Deleting alternate key '{match.LogicalName}' on '{entityLogical}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Deleting alternate key '{match.LogicalName}'", 50, 100))
             {
-                EntityLogicalName = entityLogical,
-                Name = match.LogicalName
-            });
+                DataverseMutationExecutor.Execute(connection.Context, orgService, new DeleteEntityKeyRequest
+                {
+                    EntityLogicalName = entityLogical,
+                    Name = match.LogicalName
+                });
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted alternate key '{match.LogicalName}' from '{entityLogical}'.", cancellationToken).ConfigureAwait(false);
+
             return McpToolResults.Success(
-                $"Deleted alternate key '{match.LogicalName}' from '{entityLogical}'.",
+                $"Deleted alternate key '{match.LogicalName}' from '{entityLogical}'. Schema snapshot saved to '{backupPath}'.",
                 new
                 {
                     action = "delete",
                     status = "deleted",
                     entityName = entityLogical,
-                    logicalName = match.LogicalName
+                    logicalName = match.LogicalName,
+                    backupPath
                 });
         }
 

@@ -47,7 +47,7 @@ A live change requires System Administrator. The tool blocks protected forms and
 
 Use the Main Form GUID as the sole selector. Server-level dry-run shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last Main Forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Main Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
 
-Live execution requires System Administrator access with server dry-run disabled and follows the MCP Elicitation confirmation policy. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
+Live execution requires System Administrator access with server dry-run disabled and follows the MCP Elicitation confirmation policy. The tool saves the exact FormXML to `backupPath`, deletes with a row-version check, emits MCP progress notifications, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. The backup preserves the form definition for manual recovery. The `undo` action requires an existing form.
 
 ## `backup` — CRITICAL: Backup Before Modifying an Existing Form
 - Read the current FormXML with `manage_ui(resource='form', action='detail', id=...)` before editing.
@@ -88,7 +88,7 @@ Supply `solution_name` to add the form to an unmanaged solution. Check `formId`,
 
 ## `dashboards` — System Dashboards
 
-System Dashboards moved to `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo')`. Do not use `resource='form'` with `form_type=0`.
+System Dashboards moved to `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo')`. Do not use `resource='form'` with `form_type=0`. System Dashboard `delete` checks `ismanaged`, `isdefault`, `canbedeleted`, and dependencies (`component_type=60`), saves a backup, publishes, and emits MCP progress; Power BI dashboard `delete` (`payload.kind='powerbi'`) verifies existence (404 fast-fail), saves a fail-closed JSON backup (`backupPath`), and emits MCP progress.
 
 ## `operation_contract` — Operation JSON Contract
 Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the JSON array in `payload.operations`. Each operation object uses:

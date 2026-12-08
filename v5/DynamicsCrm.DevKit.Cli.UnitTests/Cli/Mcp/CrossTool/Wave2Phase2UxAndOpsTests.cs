@@ -154,12 +154,15 @@ public sealed class Wave2Phase2UxAndOpsTests
         Assert.IsTrue(previewRoot.GetProperty("requiresConfirmation").GetBoolean());
         Assert.AreEqual(0, updatedCount);
 
-        // 2. Live + disabling + no Elicitation -> blocked
+        // 2. Live + disabling + no Elicitation -> blocked (non-error [Blocked] guard)
         var blocked = await AuditConfigurationOperations.RunAsync(
             conn, "set_org", null, null,
             McpPayload.From(JsonNode.Parse("""{"is_audit_enabled":false}""")!.AsObject()),
             askUser: null, CancellationToken.None);
-        Assert.IsTrue(blocked.IsError == true);
+        Assert.IsFalse(blocked.IsError == true);
+        var blockedRoot = Payload(blocked);
+        Assert.AreEqual("confirmation_unavailable", blockedRoot.GetProperty("status").GetString());
+        Assert.IsFalse(blockedRoot.GetProperty("executed").GetBoolean());
         Assert.AreEqual(0, updatedCount);
 
         // 3. Live + disabling + Accepted Elicitation -> succeeds

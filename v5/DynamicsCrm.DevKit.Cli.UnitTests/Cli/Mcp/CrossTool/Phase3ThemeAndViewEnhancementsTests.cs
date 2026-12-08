@@ -142,20 +142,50 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Assert.IsFalse(delNoElicit.StructuredContent!.Value.GetProperty("executed").GetBoolean());
             Assert.AreEqual(0, deleted.Count);
 
-            // Delete with accepted elicitation -> succeeds
-            var delAccepted = await ManageThemeTool.RunAsync(bundle, "delete", customThemeId.ToString("D"), null, null,
-                McpPayload.From(null),
-                (_, _) => Task.FromResult(new ElicitResult
+            // Delete system theme (type=false, even if isdefaulttheme=false) -> fast-fails!
+            var systemNonDefaultId = Guid.NewGuid();
+            var prevRetrieve = fake.OnRetrieveMultiple;
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "theme")
                 {
-                    Action = "accept",
-                    Content = new Dictionary<string, JsonElement>
+                    var idCond = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "themeid");
+                    if (idCond != null && (Guid)idCond.Values[0] == systemNonDefaultId)
+                        return new EntityCollection([new Entity("theme", systemNonDefaultId) { ["name"] = "Legacy System Theme", ["isdefaulttheme"] = false, ["type"] = false }]);
+                }
+                return prevRetrieve!(q);
+            };
+            var delSystem = await ManageThemeTool.RunAsync(bundle, "delete", systemNonDefaultId.ToString("D"), null, null,
+                McpPayload.From(null), askUser: null, CancellationToken.None);
+            Assert.IsTrue(delSystem.IsError == true);
+            StringAssert.Contains(string.Join("\n", delSystem.Content.OfType<TextContentBlock>().Select(b => b.Text)), "type=System");
+
+            // Delete with accepted elicitation -> writes JSON backup & succeeds
+            var themeBackupDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"devkit-theme-del-{Guid.NewGuid():N}");
+            System.IO.Directory.CreateDirectory(themeBackupDir);
+            try
+            {
+                var delAccepted = await ManageThemeTool.RunAsync(bundle, "delete", customThemeId.ToString("D"), null, null,
+                    McpPayload.From(null),
+                    (_, _) => Task.FromResult(new ElicitResult
                     {
-                        ["confirmDeleteTheme"] = JsonSerializer.Deserialize<JsonElement>("true")
-                    }
-                }),
-                CancellationToken.None);
-            Assert.IsFalse(delAccepted.IsError == true);
-            Assert.AreEqual(1, deleted.Count);
+                        Action = "accept",
+                        Content = new Dictionary<string, JsonElement>
+                        {
+                            ["confirmDeleteTheme"] = JsonSerializer.Deserialize<JsonElement>("true")
+                        }
+                    }),
+                    CancellationToken.None,
+                    () => Task.FromResult(themeBackupDir));
+                Assert.IsFalse(delAccepted.IsError == true);
+                var backupPath = delAccepted.StructuredContent!.Value.GetProperty("backupPath").GetString();
+                Assert.IsTrue(!string.IsNullOrWhiteSpace(backupPath) && System.IO.File.Exists(backupPath), $"Expected theme backup at {backupPath}");
+                Assert.AreEqual(1, deleted.Count);
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(themeBackupDir)) System.IO.Directory.Delete(themeBackupDir, true);
+            }
         }
 
         [TestMethod]
@@ -231,21 +261,33 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Assert.IsFalse(delBlocked.StructuredContent!.Value.GetProperty("executed").GetBoolean());
             Assert.AreEqual(0, deleted.Count);
 
-            // 4. Delete Personal View with accepted elicitation -> succeeds!
-            var delOk = await ViewPersonalAndCopyOperations.DeletePersonalViewAsync(
-                bundle, userQueryId, McpPayload.From(null),
-                (_, _) => Task.FromResult(new ElicitResult
-                {
-                    Action = "accept",
-                    Content = new Dictionary<string, JsonElement>
+            // 4. Delete Personal View with accepted elicitation -> writes JSON backup & succeeds!
+            var viewBackupDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"devkit-pview-del-{Guid.NewGuid():N}");
+            System.IO.Directory.CreateDirectory(viewBackupDir);
+            try
+            {
+                var delOk = await ViewPersonalAndCopyOperations.DeletePersonalViewAsync(
+                    bundle, userQueryId, McpPayload.From(null),
+                    (_, _) => Task.FromResult(new ElicitResult
                     {
-                        ["confirmDeletePersonalView"] = JsonSerializer.Deserialize<JsonElement>("true")
-                    }
-                }),
-                CancellationToken.None);
-            Assert.IsFalse(delOk.IsError == true);
-            Assert.AreEqual(1, deleted.Count);
-            Assert.AreEqual("userquery", deleted[0].LogicalName);
+                        Action = "accept",
+                        Content = new Dictionary<string, JsonElement>
+                        {
+                            ["confirmDeletePersonalView"] = JsonSerializer.Deserialize<JsonElement>("true")
+                        }
+                    }),
+                    CancellationToken.None,
+                    () => Task.FromResult(viewBackupDir));
+                Assert.IsFalse(delOk.IsError == true);
+                var backupPath = delOk.StructuredContent!.Value.GetProperty("backupPath").GetString();
+                Assert.IsTrue(!string.IsNullOrWhiteSpace(backupPath) && System.IO.File.Exists(backupPath), $"Expected personal view backup at {backupPath}");
+                Assert.AreEqual(1, deleted.Count);
+                Assert.AreEqual("userquery", deleted[0].LogicalName);
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(viewBackupDir)) System.IO.Directory.Delete(viewBackupDir, true);
+            }
         }
 
         private static ConnectionBundle CreateBundle(FakeSdkClient fake, bool dryRun = false) =>

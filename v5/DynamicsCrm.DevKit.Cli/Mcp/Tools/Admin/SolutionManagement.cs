@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Crm.Sdk.Messages;
@@ -52,7 +53,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_patch" => await HandleCloneAsync(connection, target, payload, isPatch: true, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_solution" => await HandleCloneAsync(connection, target, payload, isPatch: false, askUser, cancellationToken).ConfigureAwait(false),
-                    _ => await HandleDeleteAsync(connection, target, payload, askUser, cancellationToken).ConfigureAwait(false)
+                    _ => await HandleDeleteAsync(connection, target, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false)
                 };
             }
             catch (ArgumentException ex)
@@ -581,6 +582,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             ConnectionBundle connection,
             string? target,
             McpPayload payload,
+            Func<Task<string?>> getWorkspaceFolder,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             CancellationToken cancellationToken)
         {
@@ -601,16 +603,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var environment = connection.EnvFolderName;
             var environmentHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
 
-            var compCount = (connection.OrgService.RetrieveMultiple(new QueryExpression("solutioncomponent")
+            // Fast-fail if child patches reference this solution as parentsolutionid.
+            var patches = connection.OrgService.RetrieveMultiple(new QueryExpression("solution")
             {
-                ColumnSet = new ColumnSet("solutioncomponentid"),
+                ColumnSet = new ColumnSet("solutionid", "uniquename", "friendlyname", "version"),
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("parentsolutionid", ConditionOperator.Equal, solution.Id) }
+                }
+            })?.Entities?.Where(e => e.Id != solution.Id).ToList() ?? [];
+            if (patches.Count > 0)
+            {
+                var patchNames = patches.Select(p => p.GetAttributeValue<string>("uniquename") ?? p.Id.ToString("D")).ToArray();
+                return McpToolResults.Error(
+                    $"Solution '{uniqueName}' cannot be deleted because {patches.Count} child patch(es) depend on it: {string.Join(", ", patchNames)}.",
+                    "Delete or clone-merge all child patches first, then retry.");
+            }
+
+            var compEntities = connection.OrgService.RetrieveMultiple(new QueryExpression("solutioncomponent")
+            {
+                ColumnSet = new ColumnSet("solutioncomponentid", "componenttype", "objectid", "rootcomponentbehavior"),
                 Criteria = new FilterExpression
                 {
                     Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, solution.Id) }
                 }
-            })?.Entities?.ToList() ?? []).Count;
+            })?.Entities?.ToList() ?? [];
+            var compCount = compEntities.Count;
 
-            object Details(string status) => new
+            object Details(string status, string? backupPath = null) => new
             {
                 action = "delete",
                 status,
@@ -619,14 +639,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 solutionId = solution.Id,
                 uniqueName,
                 displayName,
-                componentCount = compCount
+                componentCount = compCount,
+                backupPath
             };
 
             var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
                 return McpToolResults.DryRun(
-                    $"Would delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost}). Underlying components remain in the Default solution.",
+                    $"Would delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost}). A component manifest backup would be saved first; underlying components remain in the Default solution.",
                     Details("not_executed"));
             }
 
@@ -639,16 +660,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return roleError;
 
             var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
-                $"Delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost})?\nThis removes the unmanaged solution wrapper; underlying components stay in the Default solution.",
+                $"Delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost})?\n" +
+                "A JSON component manifest backup will be saved first. This removes the unmanaged solution wrapper; underlying components stay in the Default solution.\n" +
+                $"Type '{uniqueName}' in the confirmation form to confirm.",
                 "confirmDeleteSolution", "Confirm deletion of the unmanaged solution container", cancellationToken,
-                connection.Context.BypassElicitation).ConfigureAwait(false);
+                connection.Context.BypassElicitation,
+                requiredTextField: "confirmSolutionName",
+                requiredTextTitle: $"Type '{uniqueName}' to confirm deleting solution container",
+                expectedTextValue: uniqueName).ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Deleting solution '{uniqueName}'", Details("confirmation_unavailable"));
 
             cancellationToken.ThrowIfCancellationRequested();
-            DataverseMutationExecutor.Delete(connection.Context, connection.OrgService, "solution", solution.Id);
-            return McpToolResults.Success($"Deleted unmanaged solution container '{displayName}' ({uniqueName}).", Details("deleted"));
+            var workspace = await getWorkspaceFolder().ConfigureAwait(false);
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                workspace,
+                environment,
+                "solution",
+                solution.Id,
+                "delete.solution-manifest.json",
+                new
+                {
+                    action = "delete",
+                    savedAtUtc = DateTimeOffset.UtcNow,
+                    environment,
+                    environmentHost,
+                    solutionId = solution.Id,
+                    uniqueName,
+                    displayName,
+                    version = solution.GetAttributeValue<string>("version"),
+                    description = solution.GetAttributeValue<string>("description"),
+                    publisherId = solution.GetAttributeValue<EntityReference>("publisherid")?.Id,
+                    componentCount = compCount,
+                    components = compEntities.Select(c => new
+                    {
+                        componentType = c.GetAttributeValue<OptionSetValue>("componenttype")?.Value,
+                        objectId = c.GetAttributeValue<Guid?>("objectid"),
+                        rootComponentBehavior = c.GetAttributeValue<OptionSetValue>("rootcomponentbehavior")?.Value
+                    }).ToArray()
+                });
+
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Deleting unmanaged solution container '{uniqueName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Deleting solution '{uniqueName}'", 50, 100))
+            {
+                DataverseMutationExecutor.Delete(connection.Context, connection.OrgService, "solution", solution.Id);
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted unmanaged solution container '{uniqueName}'.", cancellationToken).ConfigureAwait(false);
+            return McpToolResults.Success($"Deleted unmanaged solution container '{displayName}' ({uniqueName}). Manifest saved to '{backupPath}'.", Details("deleted", backupPath));
         }
 
         private static CallToolResult? EnsureMutableUnmanagedCustomSolution(Entity solution, string action)

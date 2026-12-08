@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
@@ -25,7 +26,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             string? columnName,
             McpPayload payload,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<Task<string>>? resolveWorkspace = null)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error(
@@ -97,7 +99,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
 
-                object Details(string status, bool published = false, object? dependencyCheck = null, string[]? publishedEntities = null) => new
+                object Details(string status, bool published = false, object? dependencyCheck = null, string[]? publishedEntities = null, string? backupPath = null) => new
                 {
                     action = "delete",
                     status,
@@ -113,7 +115,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     associatedRelationships = backingRelNames.Length > 0 ? backingRelNames : null,
                     published,
                     publishedEntities,
-                    dependencyCheck
+                    dependencyCheck,
+                    backupPath
                 };
 
                 if (!string.IsNullOrWhiteSpace(attribute.AttributeOf))
@@ -274,8 +277,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     $"Permanently delete custom column '{columnLabel}' in '{envName}'{hostSuffix}?" +
                     $"{displayLine}{schemaLine}\n" +
                     $"Type: {attributeType}{relLine}\n" +
-                    $"Dependencies checked (for_delete): 0 blockers found.\n\n" +
-                    $"IRREVERSIBLE: Deleting this column permanently removes the column definition{(backingRelNames.Length > 0 ? ", its associated 1:N relationship(s)," : "")} and ALL data stored in this column across all records in the table. Affected {publishTargetLabel} will be published afterward.";
+                    $"Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n\n" +
+                    $"IRREVERSIBLE: Deleting this column permanently removes the column definition{(backingRelNames.Length > 0 ? ", its associated 1:N relationship(s)," : "")} and ALL data stored in this column across all records in the table. Affected {publishTargetLabel} will be published afterward.\n" +
+                    $"Type '{attributeLogical}' in the confirmation form to confirm.";
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
@@ -287,11 +291,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     unavailableDetails: Details("confirmation_unavailable", dependencyCheck: dependencyCheck),
                     cancelledResult: Details("not_confirmed", dependencyCheck: dependencyCheck),
                     cancellationToken: cancellationToken,
-                    treatFalseAsDeclined: true).ConfigureAwait(false);
+                    treatFalseAsDeclined: true,
+                    requiredTextField: "confirmColumnName",
+                    requiredTextTitle: $"Type '{attributeLogical}' to confirm permanent column deletion",
+                    expectedTextValue: attributeLogical).ConfigureAwait(false);
                 if (blocked != null)
                     return blocked;
 
                 cancellationToken.ThrowIfCancellationRequested();
+                var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                    workspace,
+                    envName,
+                    "column",
+                    metadataId.Value,
+                    "delete.column.json",
+                    new
+                    {
+                        action = "delete",
+                        savedAtUtc = DateTimeOffset.UtcNow,
+                        environment = envName,
+                        environmentHost = envHost,
+                        entityName = entityLogical,
+                        logicalName = attributeLogical,
+                        schemaName,
+                        displayName,
+                        description = attribute.Description?.UserLocalizedLabel?.Label,
+                        attributeType,
+                        metadataId = metadataId.Value,
+                        requiredLevel = attribute.RequiredLevel?.Value.ToString(),
+                        isAuditEnabled = attribute.IsAuditEnabled?.Value,
+                        isSecured = attribute.IsSecured,
+                        associatedRelationships = backingRelNames
+                    },
+                    entityLogical);
+
                 var reporter = McpProgressContext.Current;
                 await reporter.ReportAsync(10, 100, $"Deleting column '{columnLabel}'...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                 using (reporter.StartHeartbeat($"Deleting column '{columnLabel}'", 20, 100))
@@ -311,13 +345,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 {
                     await reporter.ReportAsync(100, 100, $"Deleted column '{columnLabel}' (publish failed).", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                     return McpToolResults.Partial(
-                        $"Deleted custom column '{columnLabel}', but publishing {publishTargetLabel} failed. Retry with manage_admin(resource='publish', target='{string.Join(",", entitiesToPublish)}').",
-                        Details("deleted_publish_failed", published: false, dependencyCheck: dependencyCheck, publishedEntities: entitiesToPublish.ToArray()));
+                        $"Deleted custom column '{columnLabel}', but publishing {publishTargetLabel} failed. Schema snapshot saved to '{backupPath}'. Retry with manage_admin(resource='publish', target='{string.Join(",", entitiesToPublish)}').",
+                        Details("deleted_publish_failed", published: false, dependencyCheck: dependencyCheck, publishedEntities: entitiesToPublish.ToArray(), backupPath: backupPath));
                 }
 
+                await reporter.ReportAsync(100, 100, $"Deleted column '{columnLabel}'.", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                 return McpToolResults.Success(
-                    $"Deleted custom column '{columnLabel}' (type '{attributeType}') and published {publishTargetLabel}.",
-                    Details("deleted", published: true, dependencyCheck: dependencyCheck, publishedEntities: entitiesToPublish.ToArray()));
+                    $"Deleted custom column '{columnLabel}' (type '{attributeType}') and published {publishTargetLabel}. Schema snapshot saved to '{backupPath}'.",
+                    Details("deleted", published: true, dependencyCheck: dependencyCheck, publishedEntities: entitiesToPublish.ToArray(), backupPath: backupPath));
             }
             catch (ArgumentException ex)
             {

@@ -27,6 +27,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string WorkspaceFolder { get; set; }
 
         public ManageCommandTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -175,8 +176,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageCommandTool(conn.OrgService, conn.Options, conn.Context);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_command(action, command_id, entity_name, location, app_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, items, flyout_command_id, scope, solution_name, uniquename));
+                var worker = new ManageCommandTool(conn.OrgService, conn.Options, conn.Context) { EnvironmentLabel = conn.EnvFolderName };
+                return worker.manage_command_async(action, command_id, entity_name, location, app_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, items, flyout_command_id, scope, solution_name, uniquename, cancellationToken);
             }, cancellationToken);
         }
 
@@ -207,7 +208,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("GUID of Dropdown or Split Button. Required: add_flyout_item.")] string flyout_command_id = "",
             [Description("Command scope for standard buttons: app (default for create), table (across apps), or global (across tables and apps). Delete by name infers app if app_id/app_name is present, table if entity_name is present, or global otherwise.")] string scope = "",
             [Description("Solution unique name or display name to add created appaction component to.")] string solution_name = "",
-            [Description("Exact appaction unique name. For delete by name, supply either uniquename or label.")] string uniquename = "")
+            [Description("Exact appaction unique name. For delete by name, supply either uniquename or label.")] string uniquename = "") =>
+            manage_command_async(action, command_id, entity_name, location, app_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, items, flyout_command_id, scope, solution_name, uniquename).GetAwaiter().GetResult();
+
+        public async System.Threading.Tasks.Task<CallToolResult> manage_command_async(
+            string action = "",
+            string command_id = "",
+            string entity_name = "",
+            string location = "",
+            string app_id = "",
+            string label = "",
+            string onclick_type = "",
+            string javascript_webresource = "",
+            string javascript_function = "",
+            string font_icon = "",
+            string icon_webresource = "",
+            string tooltip_title = "",
+            string tooltip_description = "",
+            int sequence = 0,
+            bool hidden = false,
+            string app_name = "",
+            string origin = "",
+            string action_type = "",
+            string name_filter = "",
+            bool include_rules = false,
+            bool include_children = false,
+            int max_records = 50,
+            string items = "",
+            string flyout_command_id = "",
+            string scope = "",
+            string solution_name = "",
+            string uniquename = "",
+            System.Threading.CancellationToken cancellationToken = default)
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(actionName))
@@ -252,7 +284,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             : HandleUpdateWithSolution(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, solution_name);
 
                     case "delete":
-                        return HandleDelete(command_id, entity_name, location, app_id, app_name, label, uniquename, scope);
+                        return await HandleDeleteAsync(command_id, entity_name, location, app_id, app_name, label, uniquename, scope, cancellationToken).ConfigureAwait(false);
 
                     case "hide":
                         return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name)
@@ -280,7 +312,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             : HandleAddFlyoutItem(flyout_command_id, label, onclick_type, javascript_webresource, javascript_function, sequence, hidden, solution_name);
 
                     case "remove_flyout_item":
-                        return HandleRemoveFlyoutItem(command_id);
+                        return await HandleRemoveFlyoutItemAsync(command_id, cancellationToken).ConfigureAwait(false);
 
                     case "add_split_button":
                         return string.IsNullOrWhiteSpace(solution_name)

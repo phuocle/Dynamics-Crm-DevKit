@@ -142,6 +142,22 @@ public sealed class BulkDeleteJobTests
             Assert.AreEqual(probe.ErrorMessage, data.GetProperty("errorMessage").GetString());
     }
 
+    [TestMethod]
+    public async Task Submit_ZeroMatches_FastFailsWithNoMatchesBeforeElicitation()
+    {
+        using var probe = new Probe { TotalCount = 0, CountExceeded5000 = false };
+        var askCalled = false;
+        var result = await BulkDeleteJob.SubmitAsync(probe.Connection, "account", Filter, null, false, false, (_, _) =>
+        {
+            askCalled = true;
+            return Respond("accept", "true");
+        }, CancellationToken.None);
+        var data = Success(result, "no_matches");
+        Assert.IsFalse(askCalled);
+        Assert.IsFalse(data.GetProperty("executed").GetBoolean());
+        Assert.IsNull(probe.BulkRequest);
+    }
+
     private static Task<ElicitResult> Respond(string action, string? value, string? confirmTableName = null)
     {
         var result = new ElicitResult { Action = action };

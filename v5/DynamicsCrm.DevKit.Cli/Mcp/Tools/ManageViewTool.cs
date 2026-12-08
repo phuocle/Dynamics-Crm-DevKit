@@ -999,12 +999,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 cancelledResult: result).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
+            var reporter = McpProgressContext.Current;
+            await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up {label}...").ConfigureAwait(false);
             var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
             result.BackupPath = ViewBackupHelper.SaveDeleteBackup(workspaceFolder, entityName, view, _envFolder);
 
+            await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 50, $"Deleting {label}...").ConfigureAwait(false);
             try
             {
-                DataverseMutationExecutor.Delete(_context, _orgService, "savedquery", viewId);
+                using (reporter.StartHeartbeat($"Deleting {label}", 55, 100))
+                {
+                    DataverseMutationExecutor.Delete(_context, _orgService, "savedquery", viewId);
+                }
             }
             catch (Exception)
             {
@@ -1013,8 +1019,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "The backup was saved. Check whether the view still exists before retrying.", result);
             }
 
+            if (publish)
+                await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 80, $"Publishing table '{entityName}'...").ConfigureAwait(false);
             result.Published = publish && PublishHelper.PublishEntity(_context, _orgService, entityName);
             result.Status = publish && !result.Published ? "deleted_publish_failed" : "deleted";
+            await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted {label}.").ConfigureAwait(false);
             var message = $"Deleted {label}. Backup saved to '{result.BackupPath}'.";
             if (result.Status == "deleted_publish_failed")
                 return Partial($"{message} Publishing failed. Retry with manage_admin(resource='publish', target='{entityName}').", result);

@@ -10,6 +10,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
@@ -77,8 +78,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageRecordTool(conn.OrgService, conn.Options, conn.Context);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_record(action, entity_name, record_id, fields_json, columns, related_entity_name, related_record_id, relationship_name, solution_name, component_type, bypass_custom_logic));
+                var worker = new ManageRecordTool(conn.OrgService, conn.Options, conn.Context) { EnvironmentLabel = conn.EnvFolderName };
+                return worker.manage_record_async(action, entity_name, record_id, fields_json, columns, related_entity_name, related_record_id, relationship_name, solution_name, component_type, bypass_custom_logic, cancellationToken);
             }, cancellationToken);
         }
 
@@ -93,7 +94,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("N:N Relationship Name for associate/disassociate.")] string relationship_name = "",
             string solution_name = null,
             JsonElement? component_type = null,
-            bool bypass_custom_logic = false)
+            bool bypass_custom_logic = false) =>
+            manage_record_async(action, entity_name, record_id, fields_json, columns, related_entity_name, related_record_id, relationship_name, solution_name, component_type, bypass_custom_logic).GetAwaiter().GetResult();
+
+        public async System.Threading.Tasks.Task<CallToolResult> manage_record_async(
+            string action = "",
+            string entity_name = "",
+            string record_id = "",
+            string fields_json = "",
+            string columns = "",
+            string related_entity_name = "",
+            string related_record_id = "",
+            string relationship_name = "",
+            string solution_name = null,
+            JsonElement? component_type = null,
+            bool bypass_custom_logic = false,
+            System.Threading.CancellationToken cancellationToken = default)
         {
             try
             {
@@ -167,7 +183,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "create" => HandleCreate(entityName, fields_json, solution_name, bypass_custom_logic),
                     "read" => HandleRead(entityName, record_id, columns),
                     "update" => HandleUpdate(entityName, record_id, fields_json, bypass_custom_logic),
-                    "delete" => HandleDelete(entityName, record_id, bypass_custom_logic),
+                    "delete" => await HandleDeleteAsync(entityName, record_id, bypass_custom_logic, cancellationToken).ConfigureAwait(false),
                     "associate" => HandleAssociate(entityName, record_id, related_entity_name, related_record_id, relationship_name, bypass_custom_logic),
                     "disassociate" => HandleDisassociate(entityName, record_id, related_entity_name, related_record_id, relationship_name, bypass_custom_logic),
                     "add_to_solution" or "remove_from_solution" or "list_solutions" => HandleSolutionMembership(normalizedAction, entityName, Guid.Parse(record_id.Trim()), solution_name),
@@ -518,7 +534,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success($"Updated {entityName} {id} ({fieldCount} field(s)){bypassText}", structured);
         }
 
-        private CallToolResult HandleDelete(string entityName, string recordId, bool bypassCustomLogic = false)
+        private CallToolResult HandleDelete(string entityName, string recordId, bool bypassCustomLogic = false) =>
+            HandleDeleteAsync(entityName, recordId, bypassCustomLogic, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+
+        private async System.Threading.Tasks.Task<CallToolResult> HandleDeleteAsync(string entityName, string recordId, bool bypassCustomLogic = false, System.Threading.CancellationToken cancellationToken = default)
         {
             var id = Guid.Parse(recordId.Trim());
             var bypassText = FormatBypassText(bypassCustomLogic);
@@ -533,19 +552,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     BypassCustomLogic = bypassCustomLogic ? true : null
                 });
 
+            cancellationToken.ThrowIfCancellationRequested();
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             string primaryName = null;
             string rowVersion = null;
             bool optimisticConcurrency = false;
+            string[] cascadeRelationships = [];
             try
             {
                 var entityMeta = ((RetrieveEntityResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, new RetrieveEntityRequest
                 {
                     LogicalName = entityName,
-                    EntityFilters = Microsoft.Xrm.Sdk.Metadata.EntityFilters.Entity,
+                    EntityFilters = Microsoft.Xrm.Sdk.Metadata.EntityFilters.Entity | Microsoft.Xrm.Sdk.Metadata.EntityFilters.Relationships,
                     RetrieveAsIfPublished = false
                 }))?.EntityMetadata;
                 optimisticConcurrency = entityMeta?.IsOptimisticConcurrencyEnabled == true;
+                cascadeRelationships = (entityMeta?.OneToManyRelationships ?? [])
+                    .Where(rel => rel.CascadeConfiguration?.Delete is
+                        Microsoft.Xrm.Sdk.Metadata.CascadeType.Cascade or
+                        Microsoft.Xrm.Sdk.Metadata.CascadeType.RemoveLink or
+                        Microsoft.Xrm.Sdk.Metadata.CascadeType.Restrict)
+                    .Select(rel => $"{rel.SchemaName} ({rel.CascadeConfiguration?.Delete})")
+                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+                    .Take(10)
+                    .ToArray();
                 var primaryAttr = entityMeta?.PrimaryNameAttribute;
                 var cols = !string.IsNullOrWhiteSpace(primaryAttr) ? new ColumnSet(primaryAttr) : new ColumnSet(false);
                 var existing = _orgService.Retrieve(entityName, id, cols);
@@ -556,7 +586,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     rowVersion = existing.RowVersion;
                 }
             }
-            catch
+            catch (Exception ex) when (McpDeletePipeline.IsNotFoundException(ex))
+            {
+                return Error($"No '{entityName}' record found with ID '{id:D}'.",
+                    "Verify entity_name and record_id (e.g. via query_data) before retrying.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Best-effort preview metadata/name lookup; proceed with GUID-only confirmation if unavailable.
             }
@@ -564,15 +599,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var displayLabel = !string.IsNullOrWhiteSpace(primaryName)
                 ? $"'{primaryName}' ({id:D})"
                 : $"{id:D}";
-            var confirmMessage = $"Permanently delete '{entityName}' record {displayLabel} in '{envName}'?{bypassText}\n" +
+            var cascadeNote = cascadeRelationships.Length > 0
+                ? $"\nCascade/Restrict delete relationships ({cascadeRelationships.Length}): {string.Join(", ", cascadeRelationships)}."
+                : "";
+            var confirmMessage = $"Permanently delete '{entityName}' record {displayLabel} in '{envName}'?{bypassText}{cascadeNote}\n" +
                 "Dataverse cascade rules and delete plug-ins may affect related records. Recoverability depends on Recycle Bin configuration.";
-            var confirm = InteractiveConfirmation.RequestAsync(
+            var confirm = await InteractiveConfirmation.RequestAsync(
                 AskUser,
                 confirmMessage,
                 "confirmDeleteRecord",
                 $"Confirm permanent deletion of {entityName} record",
-                System.Threading.CancellationToken.None,
-                _context.BypassElicitation).GetAwaiter().GetResult();
+                cancellationToken,
+                _context.BypassElicitation).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
                     confirm,
@@ -586,6 +624,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         BypassCustomLogic = bypassCustomLogic ? true : null
                     });
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion))
             {
                 var request = new DeleteRequest

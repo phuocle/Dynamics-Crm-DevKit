@@ -36,17 +36,22 @@ public sealed class ColumnDeleteOperationTests
         return new ConnectionBundle(env, fake.Client, dryRun, null, fake.Client, fake.Client, connInfo, null, null, bypassElicitation: bypassElicitation);
     }
 
-    private static Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> Accept(Action<ElicitRequestParams>? inspect = null) =>
+    private static Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> Accept(
+        Action<ElicitRequestParams>? inspect = null,
+        string? typedColumnName = "dev_legacycode") =>
         (req, _) =>
         {
             inspect?.Invoke(req);
+            var content = new Dictionary<string, JsonElement>
+            {
+                ["confirmDeleteColumn"] = JsonDocument.Parse("true").RootElement
+            };
+            if (typedColumnName != null)
+                content["confirmColumnName"] = JsonSerializer.SerializeToElement(typedColumnName);
             return Task.FromResult(new ElicitResult
             {
                 Action = "accept",
-                Content = new Dictionary<string, JsonElement>
-                {
-                    ["confirmDeleteColumn"] = JsonDocument.Parse("true").RootElement
-                }
+                Content = content
             });
         };
 
@@ -324,7 +329,7 @@ public sealed class ColumnDeleteOperationTests
             "dev_ticket",
             "dev_customerid",
             McpPayload.From(null),
-            Accept(p => capturedPrompt = p),
+            Accept(p => capturedPrompt = p, typedColumnName: "dev_customerid"),
             CancellationToken.None);
 
         Assert.IsFalse(result.IsError == true, Text(result));

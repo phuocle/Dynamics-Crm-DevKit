@@ -86,11 +86,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("ribbonxml")).ConfigureAwait(false);
                     }
 
-                    return new ManageCommandTool(conn.OrgService, conn.Options, conn.Context)
+                    return await new ManageCommandTool(conn.OrgService, conn.Options, conn.Context)
                     {
                         AskUser = Helper.InteractiveConfirmation.FormHandler(server),
-                        EnvironmentLabel = conn.EnvFolderName
-                    }.manage_command(
+                        EnvironmentLabel = conn.EnvFolderName,
+                        WorkspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)
+                    }.manage_command_async(
                         action ?? "",
                         id ?? "",
                         entity_name ?? "",
@@ -117,7 +118,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         p.GetString("flyout_command_id"),
                         p.GetString("scope"),
                         solution_name ?? "",
-                        p.GetString("uniquename"));
+                        p.GetString("uniquename"),
+                        cancellationToken).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {

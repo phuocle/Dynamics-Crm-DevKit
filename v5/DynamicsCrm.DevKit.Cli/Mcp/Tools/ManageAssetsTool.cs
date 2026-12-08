@@ -80,10 +80,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             _envId = conn.EnvFolderName,
                             AskUser = InteractiveConfirmation.FormHandler(server)
                         };
-                        if (includeContent && string.Equals(action?.Trim(), "detail", StringComparison.OrdinalIgnoreCase))
+                        var normalizedWrAction = action?.Trim().ToLowerInvariant() ?? "";
+                        if ((includeContent && normalizedWrAction == "detail") || normalizedWrAction == "delete")
                             worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
 
-                        return worker.manage_webresource(
+                        return await worker.manage_webresource_async(
                             action ?? "",
                             id ?? "",
                             name ?? "",
@@ -94,7 +95,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             solution_name ?? "",
                             p.GetString("type_filter"),
                             p.GetInt("max_records", 50),
-                            includeContent);
+                            includeContent,
+                            cancellationToken).ConfigureAwait(false);
                     }
 
                     var nameFilter = p.HasKey("name_filter") ? p.GetString("name_filter") : (name ?? "");

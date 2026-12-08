@@ -27,11 +27,11 @@ Delete
 {"resource":"role","action":"delete","target":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Role mutations require System Administrator. Live role deletion follows the MCP Elicitation confirmation policy. For `assign` or `unassign`, pass the role GUID in `target` and select the user or team in `payload.user_id` or `payload.team_id`. For `copy`, use the source role GUID as `target` and the new name in `payload.role_name`. For `restore`, pass the update or delete result's `backupPath` in `payload.backup_path`.
+Role mutations require System Administrator. Live role deletion fast-fails on managed roles, inherited child business unit roles (`parentroleid != null`), and `RetrieveDependenciesForDelete` blockers (component type `20`), follows the MCP Elicitation confirmation policy (requiring two-factor typing of `confirmRoleName` when the role is currently assigned to users or teams), saves a backup before deletion, and emits MCP progress notifications. For `assign` or `unassign`, pass the role GUID in `target` and select the user or team in `payload.user_id` or `payload.team_id`. For `copy`, use the source role GUID as `target` and the new name in `payload.role_name`. For `restore`, pass the update or delete result's `backupPath` in `payload.backup_path`.
 
 ## `env_var` — Environment variable
 
-For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target` or `payload.variable_name`. `clear` removes the current value so the default can take effect. Live `delete` and `clear` follow the MCP Elicitation confirmation policy. Optional `payload.description` is a string on create or update.
+For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target` or `payload.variable_name`. `clear` removes the current value so the default can take effect (returning `no_changes` if no override value exists). Live `delete` fast-fails on managed definitions and `RetrieveDependenciesForDelete` blockers (component type `380`) before touching any value record; both `delete` and `clear` follow the MCP Elicitation confirmation policy, save a fail-closed JSON backup (`backupPath`, masking Secret values), and emit MCP progress notifications. Optional `payload.description` is a string on create or update.
 
 Create
 
@@ -206,7 +206,7 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 
 - `list` returns unmanaged visible solutions by default (`payload.include_managed=true` includes managed).
 - `export` saves the `.zip` archive to `{workspace}/.devkit/{envId}/solution/` (or a workspace-scoped `payload.output_path`) and returns `savedPath`, `sizeBytes`, and `sha256`.
-- Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only. Server-level dry-run previews without writing.
+- Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only, fast-fails if child patches exist (`parentsolutionid`), requires two-factor confirmation (`confirmDeleteSolution` + typing `unique_name` into `confirmSolutionName`), saves a fail-closed `.solution-manifest.json` backup (`backupPath`), and emits MCP progress notifications. Server-level dry-run previews without writing.
 
 ## `remove_active_layer` — Remove an unmanaged Active layer
 
@@ -216,7 +216,7 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 
 Pass the component's `objectId` in `target` and its integer type in `payload.component_type`. Use `inspect_metadata(resource='component_layers')` to inspect the stack. Server-level dry-run previews the Active layer and the next layer without writing. The only-layer/base case is blocked.
 
-Live removal requires System Administrator and follows the MCP Elicitation confirmation policy. When the client supports forms, the server shows the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
+Live removal requires System Administrator and follows the MCP Elicitation confirmation policy. When the client supports forms, the server shows the environment, component, Active layer and next layer. Let the user answer the form. A tool argument or AI-generated response cannot satisfy confirmation. The call stops if the layer stack changes during confirmation. Before removing the Active layer, the tool saves a fail-closed `.activelayer.json` metadata snapshot (`backupPath`) and emits MCP progress notifications. The tool checks for the Active layer after removal. Unmanaged customizations discarded by Dataverse cannot be undone. Use the dedicated action for removal.
 
 ## `publish` — Publish
 

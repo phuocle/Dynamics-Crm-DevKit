@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Crm.Sdk.Messages;
@@ -62,7 +63,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             string? solutionName,
             McpPayload payload,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<Task<string>>? resolveWorkspace = null)
         {
             var orgService = connection.OrgService;
             try
@@ -77,7 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                     "clone" => HandleClone(connection, id, name, payload),
                     "update" => HandleUpdate(connection, id, name, payload),
                     "publish" => HandlePublish(connection, id, name, payload),
-                    "delete" => await HandleDeleteAsync(connection, id, name, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    "delete" => await HandleDeleteAsync(connection, id, name, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Invalid theme action '{action}'.",
                         "Valid actions: list, detail, apply_modern, clone, update, publish, delete.")
                 };
@@ -394,22 +396,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             string? name,
             McpPayload payload,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
             var orgService = connection.OrgService;
-            var theme = ResolveTheme(orgService, id, name, fullColumns: false);
+            var theme = ResolveTheme(orgService, id, name, fullColumns: true);
             if (theme == null)
                 return McpToolResults.Error($"Theme '{id ?? name}' not found.");
             if (theme.GetAttributeValue<bool?>("isdefaulttheme") == true)
                 return McpToolResults.Error("The active default theme cannot be deleted.");
+            if (theme.GetAttributeValue<bool?>("type") == false)
+                return McpToolResults.Error($"System theme '{theme.GetAttributeValue<string>("name") ?? theme.Id.ToString("D")}' (type=System) cannot be deleted.");
 
             var themeName = theme.GetAttributeValue<string>("name") ?? theme.Id.ToString("D");
             var envHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
-            object Details(string status) => new { action = "delete", status, themeId = theme.Id, name = themeName, environment = connection.EnvFolderName, environmentHost = envHost };
+            object Details(string status, string? backupPath = null) => new { action = "delete", status, themeId = theme.Id, name = themeName, environment = connection.EnvFolderName, environmentHost = envHost, backupPath };
 
             var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
-                return McpToolResults.DryRun($"Would permanently delete custom theme '{themeName}' ({theme.Id:D}).", Details("not_executed"));
+                return McpToolResults.DryRun($"Would back up and permanently delete custom theme '{themeName}' ({theme.Id:D}).", Details("not_executed"));
 
             if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(envHost))
                 return InteractiveConfirmation.BuildUnavailableResult($"Deleting theme '{themeName}'", Details("confirmation_unavailable"));
@@ -418,15 +423,45 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 return gate;
 
             var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
-                $"Permanently delete custom theme '{themeName}' ({theme.Id:D}) in '{connection.EnvFolderName}' ({envHost})?",
+                $"Permanently delete custom theme '{themeName}' ({theme.Id:D}) in '{connection.EnvFolderName}' ({envHost})?\n" +
+                "A JSON backup of theme colors and logo settings will be saved before deletion.",
                 "confirmDeleteTheme", "Confirm deletion of the custom theme", cancellationToken,
                 connection.Context.BypassElicitation).ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Deleting theme '{themeName}'", Details("confirmation_unavailable"));
 
+            cancellationToken.ThrowIfCancellationRequested();
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up custom theme '{themeName}'...", cancellationToken).ConfigureAwait(false);
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var colors = new Dictionary<string, string?>();
+            foreach (var (key, attr) in ClassicColorFields)
+            {
+                if (theme.Contains(attr))
+                    colors[key] = theme.GetAttributeValue<string>(attr);
+            }
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                workspace,
+                connection.EnvFolderName,
+                "theme",
+                theme.Id,
+                "delete.theme.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    themeId = theme.Id,
+                    name = themeName,
+                    isCustom = theme.GetAttributeValue<bool?>("type") ?? true,
+                    logoId = theme.GetAttributeValue<EntityReference>("logoid")?.Id,
+                    logoToolTip = theme.GetAttributeValue<string>("logotooltip"),
+                    colors
+                });
+
+            await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Deleting custom theme '{themeName}'...", cancellationToken).ConfigureAwait(false);
             DataverseMutationExecutor.Delete(connection.Context, orgService, "theme", theme.Id);
-            return McpToolResults.Success($"Deleted custom theme '{themeName}' ({theme.Id:D}).", Details("deleted"));
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted custom theme '{themeName}'.", cancellationToken).ConfigureAwait(false);
+            return McpToolResults.Success($"Deleted custom theme '{themeName}' ({theme.Id:D}). Backup saved to '{backupPath}'.", Details("deleted", backupPath));
         }
 
         private static Entity? ResolveTheme(IOrganizationService orgService, string? id, string? name, bool fullColumns)

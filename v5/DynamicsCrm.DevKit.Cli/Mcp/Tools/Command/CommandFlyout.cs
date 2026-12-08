@@ -11,8 +11,11 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -878,9 +881,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Remove Flyout Item ──────────────────────────────────
 
-        private CallToolResult HandleRemoveFlyoutItem(string commandId)
+        private CallToolResult HandleRemoveFlyoutItem(string commandId) =>
+            HandleRemoveFlyoutItemAsync(commandId, CancellationToken.None).GetAwaiter().GetResult();
+
+        private async Task<CallToolResult> HandleRemoveFlyoutItemAsync(string commandId, CancellationToken cancellationToken)
         {
-            if (_options.DryRun)
+            if (string.IsNullOrWhiteSpace(commandId))
+                return Error("command_id is required for action='remove_flyout_item'.",
+                    "Pass the flyout item appaction GUID. Use manage_commanding(resource='command', action='list', include_children=true) to find item IDs.");
+            if (!Guid.TryParse(commandId.Trim(), out var cmdGuid) || cmdGuid == Guid.Empty)
+                return Error($"'{commandId.Trim()}' is not a valid GUID.",
+                    "Pass an appaction GUID. Use manage_commanding(resource='command', action='list', include_children=true) to find item IDs.");
+
+            if (_options.DryRun && _orgService == null)
                 return DryRun($"Would remove flyout item command '{commandId}'.", new ManageCommandResult
                 {
                     Action = "remove_flyout_item",
@@ -889,17 +902,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Message = "The flyout item was not removed."
                 });
 
-            if (string.IsNullOrWhiteSpace(commandId))
-                return Error("command_id is required for action='remove_flyout_item'.",
-                    "Pass the flyout item appaction GUID. Use manage_commanding(resource='command', action='list', include_children=true) to find item IDs.");
-            if (!Guid.TryParse(commandId.Trim(), out var cmdGuid))
-                return Error($"'{commandId.Trim()}' is not a valid GUID.",
-                    "Pass an appaction GUID. Use manage_commanding(resource='command', action='list', include_children=true) to find item IDs.");
-
-            var existing = RetrieveAppActionOrNull(cmdGuid, "name", "type", "parentappactionid", "buttonlabeltext");
+            cancellationToken.ThrowIfCancellationRequested();
+            var existing = RetrieveAppActionOrNull(cmdGuid, "appactionid", "name", "uniquename", "type", "parentappactionid", "buttonlabeltext", "ismanaged", "contextvalue", "contextentity", "location", "sequence", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula");
             if (existing == null)
                 return Error($"Command '{commandId.Trim()}' not found.",
                     "Use manage_commanding(resource='command', action='list', include_children=true) to find valid command IDs.");
+
+            if (existing.GetAttributeValue<bool>("ismanaged"))
+                return Error($"Cannot remove flyout item '{cmdGuid:D}' because it is managed (ismanaged=true).");
 
             var typeValue = existing.GetAttributeValue<OptionSetValue>("type")?.Value ?? 0;
             if (typeValue == 1)
@@ -917,29 +927,102 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error("This command has no parent — it is not a flyout item.",
                     "Use action='hide' to hide a top-level button.");
 
+            // Collect exclusive appactionrule rows attached to this flyout item
+            var exclusiveRules = new List<Entity>();
+            var ruleQuery = new QueryExpression("appactionrule") { ColumnSet = new ColumnSet("appactionruleid", "name", "uniquename", "type", "rule", "ismanaged") };
+            ruleQuery.AddLink(ClassicRulesRelationship, "appactionruleid", "appactionruleid")
+                .LinkCriteria.AddCondition("appactionid", ConditionOperator.Equal, cmdGuid);
+            foreach (var rule in ReadCommandDependencies(ruleQuery, "appactionruleid"))
+            {
+                var owners = new QueryExpression("appaction") { ColumnSet = new ColumnSet("appactionid") };
+                owners.AddLink(ClassicRulesRelationship, "appactionid", "appactionid")
+                    .LinkCriteria.AddCondition("appactionruleid", ConditionOperator.Equal, rule.Id);
+                if (ReadCommandDependencies(owners, "appactionid").Any(owner => owner.Id != cmdGuid))
+                    continue;
+                if (rule.GetAttributeValue<bool>("ismanaged"))
+                    return Error($"Cannot remove flyout item '{cmdGuid:D}' because dependent appactionrule '{rule.Id:D}' is managed (ismanaged=true).");
+                exclusiveRules.Add(rule);
+            }
+
             var itemName = existing.GetAttributeValue<string>("name") ?? commandId.Trim();
             var itemLabel = existing.GetAttributeValue<string>("buttonlabeltext") ?? itemName;
 
+            if (_options.DryRun)
+                return DryRun($"Would back up and remove flyout item '{itemLabel}' ({itemName}, {cmdGuid:D}) with {exclusiveRules.Count} exclusive rule(s), then publish its context table if present.", new ManageCommandResult
+                {
+                    Action = "remove_flyout_item",
+                    Status = "not_executed",
+                    CommandId = commandId.Trim(),
+                    Message = "The flyout item was not removed."
+                });
+
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-            var blocked = InteractiveConfirmation.Confirm(
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently remove flyout item '{itemLabel}' ({itemName}, {cmdGuid:D}) in '{envName}'?\n" +
-                "No backup is saved.",
+                $"Permanently remove flyout item '{itemLabel}' ({itemName}, {cmdGuid:D}) with {exclusiveRules.Count} exclusive rule(s) in '{envName}'?\n" +
+                "A JSON backup will be saved before removal.",
                 "confirmRemoveFlyoutItem",
                 $"Confirm removing flyout item '{itemLabel}'",
                 $"Removing flyout item '{itemLabel}' ({cmdGuid:D})",
-                cancelledResult: new ManageCommandResult { Action = "remove_flyout_item", Status = "not_confirmed", CommandId = commandId.Trim(), Message = "Removal was not confirmed." });
+                cancelledResult: new ManageCommandResult { Action = "remove_flyout_item", Status = "not_confirmed", CommandId = commandId.Trim(), Message = "Removal was not confirmed." },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
-            DataverseMutationExecutor.Delete(_context, _orgService, "appaction", cmdGuid);
+            cancellationToken.ThrowIfCancellationRequested();
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up flyout item '{itemLabel}'...", cancellationToken).ConfigureAwait(false);
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                EnvironmentLabel,
+                "command",
+                cmdGuid,
+                "remove-flyout-item.command.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    item = SerializeCommandForBackup(existing),
+                    exclusiveRules = exclusiveRules.Select(r => new
+                    {
+                        id = r.Id,
+                        name = r.GetAttributeValue<string>("name"),
+                        uniqueName = r.GetAttributeValue<string>("uniquename"),
+                        type = r.GetAttributeValue<OptionSetValue>("type")?.Value,
+                        rule = r.GetAttributeValue<string>("rule")
+                    }).ToArray()
+                });
 
-            var message = $"Flyout item '{itemLabel}' ({itemName}) deleted successfully.";
+            await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Removing flyout item '{itemLabel}'...", cancellationToken).ConfigureAwait(false);
+            if (exclusiveRules.Count == 0)
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, "appaction", cmdGuid);
+            }
+            else
+            {
+                var tx = new Microsoft.Xrm.Sdk.Messages.ExecuteTransactionRequest { Requests = new OrganizationRequestCollection() };
+                foreach (var rule in exclusiveRules)
+                    tx.Requests.Add(new Microsoft.Xrm.Sdk.Messages.DeleteRequest { Target = rule.ToEntityReference() });
+                tx.Requests.Add(new Microsoft.Xrm.Sdk.Messages.DeleteRequest { Target = new EntityReference("appaction", cmdGuid) });
+                DataverseMutationExecutor.Execute(_context, _orgService, tx);
+            }
+
+            var publishEntity = GetCommandDeletePublishEntity(existing);
+            var message = $"Flyout item '{itemLabel}' ({itemName}) deleted successfully. Backup saved to '{backupPath}'.";
+            if (publishEntity != null)
+            {
+                await McpDeletePipeline.ReportStageAsync(reporter, 80, $"Publishing table '{publishEntity}'...", cancellationToken).ConfigureAwait(false);
+                message += PublishHelper.PublishEntity(_context, _orgService, publishEntity)
+                    ? $" Table '{publishEntity}' published."
+                    : $" Publishing table '{publishEntity}' failed. Use manage_admin(resource='publish') to retry the publish.";
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Removed flyout item '{itemLabel}'.", cancellationToken).ConfigureAwait(false);
+
             var structured = new ManageCommandResult
             {
                 Action = "remove_flyout_item",
                 Status = "success",
                 CommandId = commandId.Trim(),
-                Message = message
+                Message = message,
+                BackupPath = backupPath
             };
 
             return Success(message, structured);

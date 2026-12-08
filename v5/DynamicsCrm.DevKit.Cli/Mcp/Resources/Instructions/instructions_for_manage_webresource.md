@@ -25,7 +25,7 @@ Update accepts `file_path`, `display_name`, and `description` as strings. Use an
 
 ## `delete` — Delete
 
-Live deletion follows the MCP Elicitation confirmation policy.
+Live deletion fast-fails on all managed web resources (`ismanaged=true`, regardless of `iscustomizable`) and `RetrieveDependenciesForDelete` blockers (component type `61`), follows the MCP Elicitation confirmation policy, saves a fail-closed paired binary content + `.meta.json` backup (`backupPath`), and emits MCP progress notifications.
 
 ```json
 {"resource":"webresource","action":"delete","id":"prefix_/review.js"}

@@ -175,12 +175,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 var bypassNote = bypass
                     ? " Custom sync+async plugins/workflows will be bypassed (BypassBusinessLogicExecution=CustomSync,CustomAsync)."
                     : "";
+                var requires2fa = rows.Length >= 20 || cascadeRelationships.Length > 0;
+                var twoFactorNote = requires2fa
+                    ? $"\nType '{logicalName}' in the confirmation form to confirm ({(rows.Length >= 20 ? $"{rows.Length} records" : "")}{(rows.Length >= 20 && cascadeRelationships.Length > 0 ? ", " : "")}{(cascadeRelationships.Length > 0 ? $"cascade relationships: {string.Join(", ", cascadeRelationships)}" : "")})."
+                    : "";
                 var message = $"Permanently delete {rows.Length} record(s) from '{logicalName}' in '{environment}' ({environmentHost})?{filter}\n" +
                     $"Execution uses {batches.Length} transaction batch(es), up to {parallelism} concurrently. A failed batch cannot roll back other batches.\n" +
-                    $"Dataverse cascade rules and delete plugins can delete or change related records outside this list.{bypassNote} Confirm only if you intend this deletion.\n" +
+                    $"Dataverse cascade rules and delete plugins can delete or change related records outside this list.{bypassNote} Confirm only if you intend this deletion.{twoFactorNote}\n" +
                     $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
-                    "Confirm deletion of the listed records", cancellationToken, connection.Context.BypassElicitation).ConfigureAwait(false);
+                    "Confirm deletion of the listed records", cancellationToken, connection.Context.BypassElicitation,
+                    requiredTextField: requires2fa ? "confirmTableName" : null,
+                    requiredTextTitle: requires2fa ? $"Type '{logicalName}' to confirm bulk deletion" : null,
+                    expectedTextValue: requires2fa ? logicalName : null).ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirmation,

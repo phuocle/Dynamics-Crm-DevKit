@@ -38,6 +38,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_personal_view", "fetchxml", "layoutxml", "cell_updates_json", "include_layoutjson", "description", "state", "publish"
         ];
 
+        private static readonly string[] ViewReadKeys = ["is_personal_view", "include_layoutjson"];
+
         private static readonly string[] ViewDeleteKeys = ["is_personal_view", "publish"];
 
         private static readonly string[] ViewCopyKeys = ["new_name", "description", "is_personal_view"];
@@ -154,6 +156,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
                 "dashboard" => (DashboardKeys, (string?)null),
                 "theme" => (ThemeKeys, (string?)null),
+                "view" when normalizedAction is "list" or "detail" => (ViewReadKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "copy" => (ViewCopyKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "share" or "unshare" => (ViewSharingKeys, "docs://instructions_for_views"),
@@ -174,8 +177,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "offline_profile")
             {
                 return McpToolInvocation.InvokeAsync(connections, env,
-                    conn => Task.FromResult(MobileOfflineProfileOperations.Run(conn, normalizedAction ?? "list", entity_name, id, name, p, cancellationToken,
-                        InteractiveConfirmation.FormHandler(server))),
+                    conn => MobileOfflineProfileOperations.RunAsync(conn, normalizedAction ?? "list", entity_name, id, name, p, cancellationToken,
+                        InteractiveConfirmation.FormHandler(server),
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)),
                     cancellationToken);
             }
 
@@ -191,7 +195,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => ManageThemeTool.RunAsync(conn, normalizedAction ?? "list", id, name, solution_name, p,
-                        InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+                        InteractiveConfirmation.FormHandler(server), cancellationToken,
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "form" &&
@@ -361,7 +366,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Task.FromResult(Error("id must be a non-empty Personal View (userquery) GUID for delete."));
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => ViewPersonalAndCopyOperations.DeletePersonalViewAsync(conn, viewId, p,
-                        InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+                        InteractiveConfirmation.FormHandler(server), cancellationToken,
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "view" && normalizedAction is "bind_control" or "update_control" or "unbind_control")

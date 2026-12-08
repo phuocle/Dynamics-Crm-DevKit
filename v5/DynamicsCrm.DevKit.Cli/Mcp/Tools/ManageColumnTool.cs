@@ -3413,11 +3413,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (HasNonEmptyDeleteOptions(deleteOptions) &&
                     metadata is PicklistAttributeMetadata or MultiSelectPicklistAttributeMetadata or StatusAttributeMetadata)
                 {
+                    var (deleteVals, delParseErr) = ParseDeleteValues(deleteOptions);
+                    if (delParseErr != null)
+                        return Error($"Invalid delete_options: {delParseErr}",
+                            "Pass a JSON array of integer option values to delete, e.g. [100000001].");
+                    var existingOptionSet = metadata is EnumAttributeMetadata enumMeta ? enumMeta.OptionSet?.Options : null;
+                    if (deleteVals != null && existingOptionSet != null && existingOptionSet.Count > 0)
+                    {
+                        foreach (var v in deleteVals)
+                        {
+                            var matchOpt = existingOptionSet.FirstOrDefault(o => o.Value == v);
+                            if (matchOpt == null)
+                                return Error($"Option value '{v}' does not exist on column '{entityName}.{attributeName}'.",
+                                    "Inspect the column options first and pass only existing integer option values.");
+                            if (matchOpt.IsManaged == true)
+                                return Error($"Option value '{v}' on column '{entityName}.{attributeName}' is managed (IsManaged=true) and cannot be deleted.");
+                        }
+                    }
+
                     var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
                     var optBlocked = InteractiveConfirmation.Confirm(
                         AskUser, _context.BypassElicitation,
                         $"Permanently delete option value(s) ({deleteOptions.Trim()}) from column '{entityName}.{attributeName}' in '{envName}'?\n" +
-                        "Deleting option/status values is irreversible and existing records referencing those values will lose their labels.",
+                        "A JSON backup of the removed options will be saved first. Deleting option/status values is irreversible and existing records referencing those values will lose their labels.",
                         "confirmDeleteColumnOptions",
                         $"Confirm permanent deletion of option values on '{entityName}.{attributeName}'",
                         $"Deleting option values on '{entityName}.{attributeName}'",
@@ -3431,6 +3449,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Published = false
                         });
                     if (optBlocked != null) return optBlocked;
+
+                    if (deleteVals != null && deleteVals.Count > 0)
+                    {
+                        DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.SaveJsonBackup(
+                            _workspaceFolder,
+                            _envFolder,
+                            "column",
+                            metadata.MetadataId ?? Guid.NewGuid(),
+                            "delete-options.column.json",
+                            new
+                            {
+                                backedUpAtUtc = DateTime.UtcNow,
+                                entityName,
+                                attributeName,
+                                deletedOptions = deleteVals.Select(v =>
+                                {
+                                    var opt = existingOptionSet?.FirstOrDefault(o => o.Value == v);
+                                    return new
+                                    {
+                                        value = v,
+                                        label = opt?.Label?.UserLocalizedLabel?.Label,
+                                        color = opt?.Color
+                                    };
+                                }).ToArray()
+                            },
+                            entityName);
+                    }
                 }
 
                 // If adding new picklist options AND setting default_value in the same update,

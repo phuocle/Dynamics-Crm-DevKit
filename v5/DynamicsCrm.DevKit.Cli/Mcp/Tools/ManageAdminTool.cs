@@ -205,7 +205,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         !type.TryGetInt32(out var componentType) || componentType <= 0)
                         return Task.FromResult(Error("payload.component_type must be a positive 32-bit integer."));
                     return McpToolInvocation.InvokeAsync(connections, env, conn => ActiveLayerRemoval.RunAsync(conn, componentType, objectId,
-                        false, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+                        false, InteractiveConfirmation.FormHandler(server), cancellationToken,
+                        async () => await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)), cancellationToken);
                 }
 
                 if (!string.IsNullOrWhiteSpace(entity_name))
@@ -275,17 +276,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetJsonString("privileges"),
                                 p.GetString("backup_path"),
                                 p.GetInt("max_records", 50),
-                                solution_name).ConfigureAwait(false);
+                                solution_name,
+                                cancellationToken).ConfigureAwait(false);
                         }
 
                         case "env_var":
                         {
                             var varName = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("variable_name");
-                            return new ManageEnvironmentVariableTool(conn.OrgService, conn.Options, conn.Context)
+                            var envVarWorker = new ManageEnvironmentVariableTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),
                                 EnvironmentLabel = conn.EnvFolderName
-                            }.manage_environment_variable(
+                            };
+                            if (normalizedAction is "delete" or "clear")
+                                envVarWorker.WorkspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                            return await envVarWorker.manage_environment_variable_async(
                                 action ?? "",
                                 varName,
                                 solution_name ?? "",
@@ -294,7 +299,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetString("type"),
                                 p.GetString("default_value"),
                                 p.GetString("value"),
-                                p.GetString("description"));
+                                p.GetString("description"),
+                                cancellationToken).ConfigureAwait(false);
                         }
 
                         default:

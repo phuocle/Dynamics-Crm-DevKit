@@ -761,8 +761,33 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         SeedWebResource("v4_/deletelocked.js", displayName: "Delete Locked", isManaged: true, isCustomizable: false);
         var result = NewTool().manage_webresource("delete", web_resource_id: "Delete Locked");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "Cannot delete web resource 'Delete Locked' — it is managed and not customizable.");
+        StringAssert.Contains(Text(result), "Cannot delete managed web resource 'v4_/deletelocked.js'");
         StringAssert.Contains(Text(result), "Only unmanaged web resources can be deleted");
+        Assert.AreEqual(0, _service.Deletes);
+    }
+
+    [TestMethod]
+    public void Delete_ManagedEvenWhenCustomizable_FastFails()
+    {
+        SeedWebResource("v4_/managedcustomizable.js", displayName: "Managed Customizable", isManaged: true, isCustomizable: true);
+        var result = NewTool().manage_webresource("delete", web_resource_id: "Managed Customizable");
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "Cannot delete managed web resource 'v4_/managedcustomizable.js'");
+        Assert.AreEqual(0, _service.Deletes);
+    }
+
+    [TestMethod]
+    public void Delete_WithDependencies_FastFailsBeforeConfirmation()
+    {
+        var id = SeedWebResource("v4_/referenced.js", displayName: "Referenced Script");
+        _service.DeleteDependencies.Add(new Entity("dependency", Guid.NewGuid())
+        {
+            ["dependentcomponenttype"] = new OptionSetValue(60),
+            ["dependentcomponentobjectid"] = Guid.NewGuid()
+        });
+        var result = NewTool().manage_webresource("delete", web_resource_id: id.ToString());
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "deletion dependencies exist");
         Assert.AreEqual(0, _service.Deletes);
     }
 
@@ -824,6 +849,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         public bool FailList;
         public Guid LastCreatedId;
         public ColumnSet? LastWebResourceColumns;
+        public readonly List<Entity> DeleteDependencies = new();
 
         public WebResourceOrgService(IOrganizationService inner) => _inner = inner;
 
@@ -863,6 +889,12 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
                 if (FailAddToSolution)
                     throw new InvalidOperationException("Simulated add-to-solution failure");
                 return new OrganizationResponse();
+            }
+            if (request is RetrieveDependenciesForDeleteRequest)
+            {
+                var resp = new RetrieveDependenciesForDeleteResponse();
+                resp.Results["EntityCollection"] = new EntityCollection(DeleteDependencies);
+                return resp;
             }
             return _inner.Execute(request);
         }

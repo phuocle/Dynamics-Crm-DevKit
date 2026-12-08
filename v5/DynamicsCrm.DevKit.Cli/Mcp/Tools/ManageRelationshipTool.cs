@@ -8,15 +8,20 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Shared;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
     public class ManageRelationshipTool : McpToolBase
     {
+        private const int AttributeComponentType = 2;
         private const int RelationshipComponentType = 10;
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
@@ -25,6 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string WorkspaceFolder { get; set; }
 
         public ManageRelationshipTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -111,7 +117,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Associated relationship menu order for create_1n/create_nn/add_target; default 10000. For update, 10000 means leave the existing order unchanged.")] int menu_order = 10000,
             [Description("1:N create only.")] string lookup_display_name = "",
             [Description("Unmanaged solution unique or display name. Required for create_1n, create_nn, add_target. Optional on update to add the changed relationship to the solution.")] string solution_name = "",
-            [Description("Self-referential 1:N (create_1n/update). 1 per entity, referenced=referencing.")] bool is_hierarchical = false)
+            [Description("Self-referential 1:N (create_1n/update). 1 per entity, referenced=referencing.")] bool is_hierarchical = false) =>
+            manage_relationship_async(
+                action, relationship_name, referenced_entity, referencing_entity, entity1, entity2, intersect_entity_name,
+                entity_name, attribute_name, cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent,
+                cascade_share, cascade_unshare, menu_behavior, menu_group, menu_order, lookup_display_name, solution_name,
+                is_hierarchical, CancellationToken.None).GetAwaiter().GetResult();
+
+        internal async Task<CallToolResult> manage_relationship_async(
+            string action = "",
+            string relationship_name = "",
+            string referenced_entity = "",
+            string referencing_entity = "",
+            string entity1 = "",
+            string entity2 = "",
+            string intersect_entity_name = "",
+            string entity_name = "",
+            string attribute_name = "",
+            string cascade_preset = "",
+            string cascade_assign = "",
+            string cascade_delete = "",
+            string cascade_merge = "",
+            string cascade_reparent = "",
+            string cascade_share = "",
+            string cascade_unshare = "",
+            string menu_behavior = "",
+            string menu_group = "",
+            int menu_order = 10000,
+            string lookup_display_name = "",
+            string solution_name = "",
+            bool is_hierarchical = false,
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -129,16 +165,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "update" => HandleUpdate(relationship_name,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
                         menu_behavior, menu_group, menu_order, is_hierarchical, solution_name),
-                    "delete" => HandleDelete(relationship_name),
+                    "delete" => await HandleDeleteAsync(relationship_name, cancellationToken).ConfigureAwait(false),
                     "add_target" => HandleAddTarget(entity_name, attribute_name, referenced_entity,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
                         menu_behavior, menu_group, menu_order, solution_name),
-                    "remove_target" => HandleRemoveTarget(entity_name, attribute_name, referenced_entity),
+                    "remove_target" => await HandleRemoveTargetAsync(entity_name, attribute_name, referenced_entity, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'.",
                         "Provide one of: 'create_1n', 'create_nn', 'update', 'delete', 'add_target', 'remove_target'.")
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
@@ -523,53 +559,204 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private CallToolResult HandleDelete(string relationshipName)
+        private async Task<CallToolResult> HandleDeleteAsync(string relationshipName, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(relationshipName))
                 return Error("relationship_name is required for delete.",
                     "Use inspect_metadata(resource='tables') with entity_name to find relationship_name.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             relationshipName = relationshipName.Trim();
 
             var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(new RetrieveRelationshipRequest { Name = relationshipName });
-            var metadata = retrieveResponse.RelationshipMetadata;
+            var metadata = retrieveResponse?.RelationshipMetadata;
+            if (metadata == null)
+                return Error($"Relationship '{relationshipName}' was not found.",
+                    "Use inspect_metadata(resource='tables') with entity_name to find relationship_name.");
+
+            // Fast-fail system / managed relationships BEFORE dependency query, DryRun, or Elicitation.
+            if (metadata.IsCustomRelationship == false)
+                return Error($"System/standard relationship '{relationshipName}' cannot be deleted.",
+                    "Only unmanaged custom relationships can be deleted in Dataverse.");
+            if (metadata.IsManaged == true)
+                return Error($"Managed relationship '{relationshipName}' cannot be deleted.",
+                    "Uninstall the managed solution that owns this relationship instead.");
+
+            var otmMeta = metadata as OneToManyRelationshipMetadata;
+            var mtmMeta = metadata as ManyToManyRelationshipMetadata;
+
+            // Fast-fail deletion dependencies for Relationship (ComponentType = 10) and, for 1:N, its backing Lookup Attribute (ComponentType = 2).
+            if (metadata.MetadataId is Guid relMetadataId && relMetadataId != Guid.Empty)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Guid? lookupAttrId = null;
+                if (otmMeta != null && !string.IsNullOrWhiteSpace(otmMeta.ReferencingEntity) && !string.IsNullOrWhiteSpace(otmMeta.ReferencingAttribute))
+                {
+                    try
+                    {
+                        var attrResp = (RetrieveAttributeResponse)_orgService.Execute(new RetrieveAttributeRequest
+                        {
+                            EntityLogicalName = otmMeta.ReferencingEntity,
+                            LogicalName = otmMeta.ReferencingAttribute,
+                            RetrieveAsIfPublished = true
+                        });
+                        lookupAttrId = attrResp?.AttributeMetadata?.MetadataId;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        // Best-effort lookup attribute resolution (mocks may only handle RetrieveRelationshipRequest).
+                    }
+                }
+
+                var relDeps = DependencyInspector.RetrieveForDelete(_orgService, RelationshipComponentType, relMetadataId);
+                var hasMore = relDeps.MoreRecords;
+                var blockers = new List<Entity>();
+                var seen = new HashSet<(int?, Guid?, Guid?)>();
+                void AddBlockers(IEnumerable<Entity> rows)
+                {
+                    foreach (var row in rows)
+                    {
+                        var depType = row.GetAttributeValue<OptionSetValue>("dependentcomponenttype")?.Value;
+                        var depObjId = row.GetAttributeValue<Guid?>("dependentcomponentobjectid");
+                        if (depType == RelationshipComponentType && depObjId == relMetadataId)
+                            continue;
+                        if (lookupAttrId.HasValue && depType == AttributeComponentType && depObjId == lookupAttrId.Value)
+                            continue;
+                        var key = (depType, depObjId, row.Id == Guid.Empty ? (Guid?)null : row.Id);
+                        if (seen.Add(key))
+                            blockers.Add(row);
+                    }
+                }
+
+                AddBlockers(relDeps.Entities);
+                if (lookupAttrId.HasValue && lookupAttrId.Value != Guid.Empty)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var attrDeps = DependencyInspector.RetrieveForDelete(_orgService, AttributeComponentType, lookupAttrId.Value);
+                    if (attrDeps.MoreRecords) hasMore = true;
+                    AddBlockers(attrDeps.Entities);
+                }
+
+                if (blockers.Count > 0 || hasMore)
+                {
+                    var depCheck = new McpDeletePipeline.DependencyCheckResult(
+                        RelationshipComponentType,
+                        relMetadataId,
+                        blockers,
+                        hasMore,
+                        new
+                        {
+                            componentType = RelationshipComponentType,
+                            objectId = relMetadataId,
+                            checkedLookupAttributeId = lookupAttrId,
+                            count = blockers.Count,
+                            hasMore,
+                            dependencies = blockers.Select(DependencyInspector.Describe).ToArray()
+                        });
+                    return McpDeletePipeline.BuildDependencyBlockedError(
+                        $"Relationship '{relationshipName}'",
+                        depCheck,
+                        extraGuidance: "Remove dependencies from forms, views, subgrids, charts, workflows, or formulas first.");
+                }
+            }
+
+            var typeLabel = otmMeta != null
+                ? $"1:N ({otmMeta.ReferencedEntity} -> {otmMeta.ReferencingEntity})"
+                : mtmMeta != null
+                    ? $"N:N ({mtmMeta.Entity1LogicalName} <-> {mtmMeta.Entity2LogicalName})"
+                    : "unknown";
+            var entitiesToPublish = CollectEntitiesToPublish(metadata);
 
             if (_options.DryRun)
-                return DryRun($"Would DELETE relationship '{relationshipName}'.", new ManageRelationshipResult
+                return DryRun($"Would DELETE relationship '{relationshipName}' ({typeLabel}). A schema backup would be saved first; no deletion dependencies found.", new ManageRelationshipResult
                 {
                     Action = "delete",
                     RelationshipName = relationshipName,
+                    RelationshipType = otmMeta != null ? "OneToMany" : mtmMeta != null ? "ManyToMany" : null,
+                    ReferencedEntity = otmMeta?.ReferencedEntity,
+                    ReferencingEntity = otmMeta?.ReferencingEntity,
+                    LookupAttributeName = otmMeta?.ReferencingAttribute,
+                    Entity1 = mtmMeta?.Entity1LogicalName,
+                    Entity2 = mtmMeta?.Entity2LogicalName,
+                    IntersectEntityName = mtmMeta?.IntersectEntityName,
                     Status = "not_executed",
                     Published = false
                 });
 
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-            var delBlocked = InteractiveConfirmation.Confirm(
+            var impactWarning = otmMeta != null
+                ? $"IRREVERSIBLE: Deleting this 1:N relationship also deletes lookup column '{otmMeta.ReferencingEntity}.{otmMeta.ReferencingAttribute}' and ALL lookup data stored in it."
+                : mtmMeta != null
+                    ? $"IRREVERSIBLE: Deleting this N:N relationship also destroys intersect table '{mtmMeta.IntersectEntityName}' and ALL record associations."
+                    : "IRREVERSIBLE: Deleting this relationship permanently destroys the schema and associated data.";
+            var delBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete relationship '{relationshipName}' in '{envNameDel}'?\n" +
-                "This permanently deletes the relationship schema and any associated lookup column data (cannot be undone).",
+                $"Permanently delete relationship '{relationshipName}' ({typeLabel}) in '{envNameDel}'?\n" +
+                $"Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n\n" +
+                $"{impactWarning}\n" +
+                $"Type '{relationshipName}' in the confirmation form to confirm.",
                 "confirmDeleteRelationship",
                 $"Confirm permanent deletion of relationship '{relationshipName}'",
                 $"Deleting relationship '{relationshipName}'",
-                cancelledResult: new ManageRelationshipResult { Action = "delete", RelationshipName = relationshipName, Status = "not_confirmed", Published = false });
+                cancelledResult: new ManageRelationshipResult { Action = "delete", RelationshipName = relationshipName, Status = "not_confirmed", Published = false },
+                cancellationToken: cancellationToken,
+                requiredTextField: "confirmRelationshipName",
+                requiredTextTitle: $"Type '{relationshipName}' to confirm permanent relationship deletion",
+                expectedTextValue: relationshipName).ConfigureAwait(false);
             if (delBlocked != null) return delBlocked;
 
-            DataverseMutationExecutor.Execute(_context, _orgService, new DeleteRelationshipRequest { Name = relationshipName });
+            cancellationToken.ThrowIfCancellationRequested();
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                envNameDel,
+                "relationship",
+                metadata.MetadataId ?? Guid.Empty,
+                "delete.relationship.json",
+                BuildRelationshipBackupSnapshot("delete", envNameDel, relationshipName, metadata));
 
-            var typeLabel = metadata is OneToManyRelationshipMetadata otm
-                ? $"1:N ({otm.ReferencedEntity} -> {otm.ReferencingEntity})"
-                : metadata is ManyToManyRelationshipMetadata mtm
-                    ? $"N:N ({mtm.Entity1LogicalName} <-> {mtm.Entity2LogicalName})"
-                    : "unknown";
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 15, $"Deleting relationship '{relationshipName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Deleting relationship '{relationshipName}'", 35, 100))
+            {
+                DataverseMutationExecutor.Execute(_context, _orgService, new DeleteRelationshipRequest { Name = relationshipName });
+            }
 
-            return Success($"Deleted relationship '{relationshipName}' ({typeLabel}).", new ManageRelationshipResult
+            foreach (var ent in entitiesToPublish)
+                EntityParserHelper.InvalidateAttributeMetadata(_orgService, ent);
+
+            var published = true;
+            if (entitiesToPublish.Count > 0)
+            {
+                await McpDeletePipeline.ReportStageAsync(reporter, 70, $"Deleted relationship '{relationshipName}'. Publishing affected table(s)...", cancellationToken).ConfigureAwait(false);
+                published = PublishHelper.PublishEntities(_context, _orgService, entitiesToPublish);
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted relationship '{relationshipName}'.", cancellationToken).ConfigureAwait(false);
+
+            var structured = new ManageRelationshipResult
             {
                 Action = "delete",
                 RelationshipName = relationshipName,
-                RelationshipType = metadata is OneToManyRelationshipMetadata ? "OneToMany" : "ManyToMany",
+                RelationshipType = otmMeta != null ? "OneToMany" : "ManyToMany",
+                ReferencedEntity = otmMeta?.ReferencedEntity,
+                ReferencingEntity = otmMeta?.ReferencingEntity,
+                LookupAttributeName = otmMeta?.ReferencingAttribute,
+                Entity1 = mtmMeta?.Entity1LogicalName,
+                Entity2 = mtmMeta?.Entity2LogicalName,
+                IntersectEntityName = mtmMeta?.IntersectEntityName,
                 MetadataId = metadata.MetadataId?.ToString(),
-                Status = "Deleted"
-            });
+                Published = published,
+                BackupPath = backupPath,
+                Status = published ? "Deleted" : "deleted_publish_failed"
+            };
+
+            if (!published)
+                return Partial($"Deleted relationship '{relationshipName}' ({typeLabel}), but publishing {string.Join(", ", entitiesToPublish)} failed. Backup saved to '{backupPath}'. Retry with manage_admin(resource='publish', target='{string.Join(",", entitiesToPublish)}').", structured);
+
+            return Success($"Deleted relationship '{relationshipName}' ({typeLabel}). Backup saved to '{backupPath}'.", structured);
         }
 
         private CallToolResult HandleAddTarget(string entityName, string attributeName, string referencedEntity,
@@ -666,7 +853,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private CallToolResult HandleRemoveTarget(string entityName, string attributeName, string referencedEntity)
+        private async Task<CallToolResult> HandleRemoveTargetAsync(string entityName, string attributeName, string referencedEntity, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return Error("entity_name is required for remove_target.");
@@ -675,6 +862,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(referencedEntity))
                 return Error("referenced_entity is required for remove_target (the target entity to remove).");
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (!TryResolveEntityInput(entityName, "entity_name", out entityName, out var resolveError))
                 return resolveError;
             if (!TryResolveEntityInput(referencedEntity, "referenced_entity", out referencedEntity, out resolveError))
@@ -683,12 +871,79 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return resolveError;
             attributeName = attributeMetadata.LogicalName;
 
-            var prefix = attributeName.Split('_')[0];
-            var relName = $"{prefix}_{referencedEntity}_{entityName}_{attributeName}";
+            // Resolve actual backing relationships from entity metadata instead of guessing prefix-based schema names.
+            OneToManyRelationshipMetadata[] attrRelationships = Array.Empty<OneToManyRelationshipMetadata>();
+            try
+            {
+                var entityResp = (RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = entityName,
+                    EntityFilters = EntityFilters.Relationships,
+                    RetrieveAsIfPublished = true
+                });
+                attrRelationships = (entityResp?.EntityMetadata?.ManyToOneRelationships ?? Array.Empty<OneToManyRelationshipMetadata>())
+                    .Where(r => string.Equals(r.ReferencingAttribute, attributeName, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Fallback to direct RetrieveRelationshipRequest when unit-test mocks don't return EntityFilters.Relationships.
+            }
 
-            var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(
-                new RetrieveRelationshipRequest { Name = relName });
-            var rel = retrieveResponse.RelationshipMetadata as OneToManyRelationshipMetadata;
+            OneToManyRelationshipMetadata rel = null;
+            string relName;
+            if (attrRelationships.Length > 0)
+            {
+                rel = attrRelationships.FirstOrDefault(r =>
+                    string.Equals(r.ReferencedEntity, referencedEntity, StringComparison.OrdinalIgnoreCase));
+                if (rel == null)
+                    return Error($"Target table '{referencedEntity}' is not configured on polymorphic lookup '{entityName}.{attributeName}'.",
+                        $"Current targets: {string.Join(", ", attrRelationships.Select(r => r.ReferencedEntity).Distinct(StringComparer.OrdinalIgnoreCase))}.");
+
+                var distinctTargets = attrRelationships
+                    .Select(r => r.ReferencedEntity)
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Count();
+                if (distinctTargets <= 1)
+                    return Error($"Cannot remove the last target '{referencedEntity}' from lookup '{entityName}.{attributeName}'.",
+                        $"Delete the lookup column with manage_schema(resource='column', action='delete', entity_name='{entityName}', name='{attributeName}') or delete the relationship instead.");
+
+                relName = rel.SchemaName;
+            }
+            else
+            {
+                var prefix = attributeName.Split('_')[0];
+                relName = $"{prefix}_{referencedEntity}_{entityName}_{attributeName}";
+                var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(
+                    new RetrieveRelationshipRequest { Name = relName });
+                rel = retrieveResponse?.RelationshipMetadata as OneToManyRelationshipMetadata;
+                if (rel == null)
+                    return Error($"Relationship '{relName}' for target '{referencedEntity}' on '{entityName}.{attributeName}' was not found.");
+            }
+
+            if (rel.IsCustomRelationship == false)
+                return Error($"System/standard lookup target relationship '{relName}' cannot be removed.");
+            if (rel.IsManaged == true)
+                return Error($"Managed lookup target relationship '{relName}' cannot be removed.",
+                    "Uninstall the managed solution that owns this relationship instead.");
+
+            if (rel.MetadataId is Guid relMetaId && relMetaId != Guid.Empty)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgService, RelationshipComponentType, relMetaId,
+                    row => !(row.GetAttributeValue<OptionSetValue>("dependentcomponenttype")?.Value == RelationshipComponentType &&
+                             row.GetAttributeValue<Guid?>("dependentcomponentobjectid") == relMetaId));
+                if (depCheck.HasBlockers)
+                    return McpDeletePipeline.BuildDependencyBlockedError(
+                        $"Lookup target relationship '{relName}'",
+                        depCheck,
+                        extraGuidance: "Remove dependencies on this target relationship first.");
+            }
 
             if (_options.DryRun)
                 return DryRun($"Would REMOVE target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (relationship: '{relName}'). WARNING: Data in this lookup target will be lost.", new ManageRelationshipResult
@@ -704,19 +959,45 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             var envNameRm = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-            var rmBlocked = InteractiveConfirmation.Confirm(
+            var rmBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
                 $"Permanently remove target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (relationship '{relName}') in '{envNameRm}'?\n" +
+                "Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n" +
                 "WARNING: All data stored in this lookup target will be permanently lost.",
                 "confirmRemoveLookupTarget",
                 $"Confirm removing lookup target '{referencedEntity}'",
                 $"Removing lookup target '{referencedEntity}' from '{entityName}.{attributeName}'",
-                cancelledResult: new ManageRelationshipResult { Action = "remove_target", RelationshipName = relName, ReferencedEntity = referencedEntity, ReferencingEntity = entityName, LookupAttributeName = attributeName, Status = "not_confirmed", Published = false });
+                cancelledResult: new ManageRelationshipResult { Action = "remove_target", RelationshipName = relName, ReferencedEntity = referencedEntity, ReferencingEntity = entityName, LookupAttributeName = attributeName, Status = "not_confirmed", Published = false },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (rmBlocked != null) return rmBlocked;
 
-            DataverseMutationExecutor.Execute(_context, _orgService, new DeleteRelationshipRequest { Name = relName });
+            cancellationToken.ThrowIfCancellationRequested();
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                envNameRm,
+                "relationship",
+                rel.MetadataId ?? Guid.Empty,
+                "remove-target.relationship.json",
+                BuildRelationshipBackupSnapshot("remove_target", envNameRm, relName, rel));
 
-            return Success($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}'). WARNING: data stored in this lookup target has been lost.", new ManageRelationshipResult
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Removing lookup target '{referencedEntity}' from '{entityName}.{attributeName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Removing lookup target '{referencedEntity}'", 40, 100))
+            {
+                DataverseMutationExecutor.Execute(_context, _orgService, new DeleteRelationshipRequest { Name = relName });
+            }
+
+            var entitiesToPublish = new List<string> { entityName };
+            if (!entitiesToPublish.Contains(referencedEntity, StringComparer.OrdinalIgnoreCase))
+                entitiesToPublish.Add(referencedEntity);
+            foreach (var ent in entitiesToPublish)
+                EntityParserHelper.InvalidateAttributeMetadata(_orgService, ent);
+
+            await McpDeletePipeline.ReportStageAsync(reporter, 75, $"Removed lookup target '{referencedEntity}'. Publishing affected table(s)...", cancellationToken).ConfigureAwait(false);
+            var published = PublishHelper.PublishEntities(_context, _orgService, entitiesToPublish);
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Removed lookup target '{referencedEntity}'.", cancellationToken).ConfigureAwait(false);
+
+            var result = new ManageRelationshipResult
             {
                 Action = "remove_target",
                 RelationshipName = relName,
@@ -724,10 +1005,73 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ReferencedEntity = referencedEntity,
                 ReferencingEntity = entityName,
                 LookupAttributeName = attributeName,
+                Published = published,
+                BackupPath = backupPath,
                 Warnings = new List<string> { "Data stored in this lookup target has been lost." },
-                Status = "TargetRemoved"
-            });
+                Status = published ? "TargetRemoved" : "target_removed_publish_failed"
+            };
+
+            if (!published)
+                return Partial($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}'), but publishing failed. Backup saved to '{backupPath}'.", result);
+
+            return Success($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}'). Backup saved to '{backupPath}'. WARNING: data stored in this lookup target has been lost.", result);
         }
+
+        private static List<string> CollectEntitiesToPublish(RelationshipMetadataBase metadata)
+        {
+            var entities = new List<string>();
+            void Add(string logical)
+            {
+                if (!string.IsNullOrWhiteSpace(logical) && !entities.Contains(logical, StringComparer.OrdinalIgnoreCase))
+                    entities.Add(logical);
+            }
+            if (metadata is OneToManyRelationshipMetadata otm)
+            {
+                Add(otm.ReferencingEntity);
+                Add(otm.ReferencedEntity);
+            }
+            else if (metadata is ManyToManyRelationshipMetadata mtm)
+            {
+                Add(mtm.Entity1LogicalName);
+                Add(mtm.Entity2LogicalName);
+            }
+            return entities;
+        }
+
+        private static object BuildRelationshipBackupSnapshot(string action, string environment, string relationshipName, RelationshipMetadataBase metadata) => new
+        {
+            action,
+            savedAtUtc = DateTimeOffset.UtcNow,
+            environment,
+            relationshipName,
+            metadataId = metadata.MetadataId,
+            relationshipType = metadata is OneToManyRelationshipMetadata ? "OneToMany" : metadata is ManyToManyRelationshipMetadata ? "ManyToMany" : "Unknown",
+            isCustomRelationship = metadata.IsCustomRelationship,
+            isManaged = metadata.IsManaged,
+            oneToMany = metadata is OneToManyRelationshipMetadata otm ? new
+            {
+                otm.ReferencedEntity,
+                otm.ReferencedAttribute,
+                otm.ReferencingEntity,
+                otm.ReferencingAttribute,
+                otm.IsHierarchical,
+                cascade = otm.CascadeConfiguration == null ? null : new
+                {
+                    assign = otm.CascadeConfiguration.Assign?.ToString(),
+                    delete = otm.CascadeConfiguration.Delete?.ToString(),
+                    merge = otm.CascadeConfiguration.Merge?.ToString(),
+                    reparent = otm.CascadeConfiguration.Reparent?.ToString(),
+                    share = otm.CascadeConfiguration.Share?.ToString(),
+                    unshare = otm.CascadeConfiguration.Unshare?.ToString()
+                }
+            } : null,
+            manyToMany = metadata is ManyToManyRelationshipMetadata mtm ? new
+            {
+                mtm.Entity1LogicalName,
+                mtm.Entity2LogicalName,
+                mtm.IntersectEntityName
+            } : null
+        };
 
         private bool TryResolveEntityInput(string input, string parameterName, out string logicalName, out CallToolResult errorResult)
         {

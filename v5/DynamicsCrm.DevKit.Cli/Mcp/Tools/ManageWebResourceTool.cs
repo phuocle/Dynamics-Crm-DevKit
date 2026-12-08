@@ -10,14 +10,18 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
     public class ManageWebResourceTool : McpToolBase
     {
+        private const int WebResourceComponentType = 61;
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
@@ -131,7 +135,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("list: filter. create: REQUIRED — used to resolve publisher prefix and add WR to solution.")] string solution_name = "",
             [Description("list only. See type values.")] string type_filter = "",
             [Description("1-500.")] int max_records = 50,
-            bool include_content = false)
+            bool include_content = false) =>
+            manage_webresource_async(action, web_resource_id, name, display_name, description, file_path, type, solution_name, type_filter, max_records, include_content, CancellationToken.None)
+                .GetAwaiter().GetResult();
+
+        internal async Task<CallToolResult> manage_webresource_async(
+            string action = "",
+            string web_resource_id = "",
+            string name = "",
+            string display_name = "",
+            string description = "",
+            string file_path = "",
+            string type = "",
+            string solution_name = "",
+            string type_filter = "",
+            int max_records = 50,
+            bool include_content = false,
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -144,11 +164,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(web_resource_id, include_content),
                     "create" => HandleCreate(name, display_name, description, file_path, type, solution_name),
                     "update" => HandleUpdate(web_resource_id, display_name, description, file_path),
-                    "delete" => HandleDelete(web_resource_id),
+                    "delete" => await HandleDeleteAsync(web_resource_id, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.")
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
@@ -567,33 +587,46 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private CallToolResult HandleDelete(string webResourceId)
+        private async Task<CallToolResult> HandleDeleteAsync(string webResourceId, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(webResourceId))
                 return Error("web_resource_id is required for 'delete'.",
                              "Use action='list' to find web resource IDs.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var resolved = ResolveWebResourceIdInput(webResourceId);
             if (!string.IsNullOrEmpty(resolved.Error))
                 return Error(resolved.Error.Split("\r\n")[0], DiscoverWebResourcesHint);
             var id = resolved.Id.Value;
 
-            var existing = RetrieveById(id);
+            var existing = RetrieveById(id, includeContent: true);
             if (existing == null)
                 return Error($"Web resource '{webResourceId}' not found.",
                              "Use action='list' to find valid web resource IDs.");
 
-            var isManaged = existing.GetAttributeValue<bool?>("ismanaged");
-            var isCustomizable = existing.GetAttributeValue<BooleanManagedProperty>("iscustomizable");
-            if (isManaged == true && isCustomizable?.Value == false)
-                return Error($"Cannot delete web resource '{webResourceId}' — it is managed and not customizable.",
-                             "Only unmanaged web resources can be deleted — use action='list' to find one (isManaged=false).");
-
             var existingName = existing.GetAttributeValue<string>("name") ?? "";
+            var existingDisplayName = existing.GetAttributeValue<string>("displayname");
+            var existingDescription = existing.GetAttributeValue<string>("description");
             var typeValue = existing.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value ?? 0;
+            var typeLabel = TypeCodeMap.TryGetValue(typeValue, out var tLabel) ? tLabel : "Unknown";
+
+            // Dataverse forbids deleting ANY managed web resource (even when IsCustomizable=true).
+            var isManaged = existing.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged == true)
+                return Error($"Cannot delete managed web resource '{(string.IsNullOrWhiteSpace(existingName) ? webResourceId : existingName)}' ({id:D}).",
+                             "Only unmanaged web resources can be deleted — uninstall the managed solution that owns it instead.");
+
+            // Fast-fail dependency check (ComponentType = 61: WebResource).
+            cancellationToken.ThrowIfCancellationRequested();
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgService, WebResourceComponentType, id);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError(
+                    $"Web resource '{(string.IsNullOrWhiteSpace(existingName) ? id.ToString("D") : existingName)}' ({id:D})",
+                    depCheck,
+                    extraGuidance: "Remove references from forms, ribbons, sitemaps, or model-driven apps first.");
 
             if (_options.DryRun)
-                return DryRun($"Would DELETE web resource '{existingName}' ({id}).", new ManageWebResourceResult
+                return DryRun($"Would DELETE web resource '{existingName}' ({id}). A backup would be saved first; no deletion dependencies found.", new ManageWebResourceResult
                 {
                     Action = "delete",
                     Status = "not_executed",
@@ -604,7 +637,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         {
                             WebResourceId = id.ToString(),
                             Name = existingName,
-                            Type = TypeCodeMap.TryGetValue(typeValue, out var previewType) ? previewType : "Unknown",
+                            Type = typeLabel,
                             TypeCode = typeValue,
                             IsManaged = isManaged ?? false
                         }
@@ -613,41 +646,102 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             var envName = string.IsNullOrWhiteSpace(_envId) ? "default" : _envId;
-            var blocked = InteractiveConfirmation.Confirm(
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
                 $"Permanently delete web resource '{existingName}' ({id:D}) in '{envName}'?\n" +
-                "No backup is saved. Forms, ribbons, or apps referencing this web resource may break.",
+                "Dependencies checked (for_delete): 0 blockers found. A backup of the web resource content and metadata will be saved before deletion.",
                 "confirmDeleteWebResource",
                 $"Confirm permanent deletion of web resource '{existingName}'",
                 $"Deleting web resource '{existingName}' ({id:D})",
-                cancelledResult: new ManageWebResourceResult { Action = "delete", Status = "not_confirmed", TotalCount = 1, Published = false });
+                cancelledResult: new ManageWebResourceResult { Action = "delete", Status = "not_confirmed", TotalCount = 1, Published = false },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
-            DataverseMutationExecutor.Delete(_context, _orgService, "webresource", id);
+            cancellationToken.ThrowIfCancellationRequested();
+            var rawBase64 = existing.GetAttributeValue<string>("content") ?? "";
+            byte[] contentBytes = string.IsNullOrWhiteSpace(rawBase64)
+                ? Array.Empty<byte>()
+                : Convert.FromBase64String(rawBase64);
+            var ext = ResolveBackupExtension(typeValue, existingName);
+            var (contentBackupPath, _) = McpDeletePipeline.SaveBinaryBackup(
+                _workspaceFolder,
+                envName,
+                "webresource",
+                id,
+                "delete",
+                ext,
+                contentBytes,
+                new
+                {
+                    action = "delete",
+                    savedAtUtc = DateTimeOffset.UtcNow,
+                    environment = envName,
+                    webResourceId = id,
+                    name = existingName,
+                    displayName = existingDisplayName,
+                    description = existingDescription,
+                    type = typeLabel,
+                    typeCode = typeValue,
+                    byteLength = contentBytes.Length
+                });
 
-            return Success($"Deleted web resource '{existingName}' ({id}).", new ManageWebResourceResult
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Deleting web resource '{existingName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Deleting web resource '{existingName}'", 45, 100))
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, "webresource", id);
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted web resource '{existingName}'.", cancellationToken).ConfigureAwait(false);
+
+            return Success($"Deleted web resource '{existingName}' ({id}). Backup saved to '{contentBackupPath}'.", new ManageWebResourceResult
             {
                 Action = "deleted",
                 TotalCount = 1,
+                BackupPath = contentBackupPath,
                 WebResources =
                 [
                     new WebResourceEntry
                     {
                         WebResourceId = id.ToString(),
                         Name = existingName,
-                        Type = TypeCodeMap.TryGetValue(typeValue, out var t3) ? t3 : "Unknown",
+                        Type = typeLabel,
                         TypeCode = typeValue
                     }
                 ]
             });
         }
 
-        private Entity RetrieveById(Guid id)
+        private static string ResolveBackupExtension(int typeCode, string name)
         {
+            var extFromType = typeCode switch
+            {
+                1 => ".html",
+                2 => ".css",
+                3 => ".js",
+                4 => ".xml",
+                5 => ".png",
+                6 => ".jpg",
+                7 => ".gif",
+                8 => ".xap",
+                9 => ".xsl",
+                10 => ".ico",
+                11 => ".svg",
+                12 => ".resx",
+                _ => null
+            };
+            if (extFromType != null) return extFromType;
+            var nameExt = string.IsNullOrWhiteSpace(name) ? null : Path.GetExtension(name);
+            return !string.IsNullOrWhiteSpace(nameExt) && nameExt.Length <= 10 ? nameExt.ToLowerInvariant() : ".bin";
+        }
+
+        private Entity RetrieveById(Guid id, bool includeContent = false)
+        {
+            var cols = includeContent
+                ? new ColumnSet("webresourceid", "name", "displayname", "description", "webresourcetype", "ismanaged", "iscustomizable", "content")
+                : new ColumnSet("webresourceid", "name", "displayname", "webresourcetype", "ismanaged", "iscustomizable");
             var query = new QueryExpression("webresource")
             {
-                ColumnSet = new ColumnSet("webresourceid", "name", "displayname", "webresourcetype",
-                    "ismanaged", "iscustomizable"),
+                ColumnSet = cols,
                 Criteria = new FilterExpression
                 {
                     Conditions = { new ConditionExpression("webresourceid", ConditionOperator.Equal, id) }

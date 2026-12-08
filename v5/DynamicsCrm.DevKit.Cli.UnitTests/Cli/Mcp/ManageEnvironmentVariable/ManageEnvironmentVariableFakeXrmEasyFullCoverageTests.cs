@@ -487,9 +487,57 @@ public sealed class ManageEnvironmentVariableFakeXrmEasyFullCoverageTests
         var id = SeedDefinition("devkit_api", "Api");
         SeedValue(id, "cur");
         var result = NewTool().manage_environment_variable("delete", variable_name: "devkit_api");
-        Assert.IsFalse(result.IsError == true);
+        Assert.IsFalse(result.IsError == true, Text(result));
         StringAssert.Contains(Text(result), "Deleted environment variable 'devkit_api'");
         Assert.AreEqual(2, _service.Deletes); // value + definition
+        var backupPath = result.StructuredContent!.Value.GetProperty("backupPath").GetString();
+        Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
+        Assert.IsTrue(System.IO.File.Exists(backupPath!));
+    }
+
+    [TestMethod]
+    public void Delete_ManagedOrWithDependencies_FastFailsBeforeDeletingValue()
+    {
+        var managedDef = new Entity("environmentvariabledefinition", Guid.NewGuid())
+        {
+            ["schemaname"] = "devkit_managed",
+            ["displayname"] = "Managed Var",
+            ["type"] = new OptionSetValue(100000000),
+            ["ismanaged"] = true
+        };
+        _service.Create(managedDef);
+        SeedValue(managedDef.Id, "must_stay");
+        _service.Deletes = 0;
+
+        var managedRes = NewTool().manage_environment_variable("delete", variable_name: "devkit_managed");
+        Assert.IsTrue(managedRes.IsError == true);
+        StringAssert.Contains(Text(managedRes), "managed");
+        Assert.AreEqual(0, _service.Deletes);
+
+        var depDefId = SeedDefinition("devkit_used", "Used Var");
+        SeedValue(depDefId, "must_stay_dep");
+        _service.DeleteDependencies.Add(new Entity("dependency", Guid.NewGuid())
+        {
+            ["dependentcomponenttype"] = new OptionSetValue(29),
+            ["dependentcomponentobjectid"] = Guid.NewGuid()
+        });
+        var depRes = NewTool().manage_environment_variable("delete", variable_name: "devkit_used");
+        Assert.IsTrue(depRes.IsError == true);
+        StringAssert.Contains(Text(depRes), "deletion dependencies exist");
+        Assert.AreEqual(0, _service.Deletes);
+    }
+
+    [TestMethod]
+    public void Clear_NoCurrentValue_ReturnsNoChangesWithoutElicitation()
+    {
+        SeedDefinition("devkit_noval", "No Val", defaultValue: "def");
+        var elicited = false;
+        var tool = NewTool();
+        tool.AskUser = (_, _) => { elicited = true; return System.Threading.Tasks.Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult { Action = "decline" }); };
+        var result = tool.manage_environment_variable("clear", variable_name: "devkit_noval");
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.IsFalse(elicited);
+        Assert.AreEqual("no_changes", result.StructuredContent!.Value.GetProperty("status").GetString());
     }
 
     // ──────────────────────────────────────────────
@@ -503,6 +551,7 @@ public sealed class ManageEnvironmentVariableFakeXrmEasyFullCoverageTests
         public int Updates;
         public int Deletes;
         public string? LastListFetch;
+        public readonly List<Entity> DeleteDependencies = new();
 
         public EnvVarOrgService(IOrganizationService inner) => _inner = inner;
 
@@ -530,6 +579,12 @@ public sealed class ManageEnvironmentVariableFakeXrmEasyFullCoverageTests
         {
             if (request is AddSolutionComponentRequest)
                 return new OrganizationResponse();
+            if (request is RetrieveDependenciesForDeleteRequest)
+            {
+                var resp = new RetrieveDependenciesForDeleteResponse();
+                resp.Results["EntityCollection"] = new EntityCollection(DeleteDependencies);
+                return resp;
+            }
             return _inner.Execute(request);
         }
 

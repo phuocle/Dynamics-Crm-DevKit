@@ -48,7 +48,9 @@ Live deletion follows the MCP Elicitation confirmation policy.
 
 Use a Public View GUID (`savedquery`, `querytype=0`). Optional `entity_name` must match its table. The tool rejects managed views first, then checks the default flag, deletion protection, and dependencies (`inspect_metadata(resource='dependencies')`, `component_type=26`, `mode='for_delete'`). Dry-run returns `not_executed` after these checks without writing a file or changing Dataverse.
 
-Deletion requires a successful `.view.json` backup and returns its path as `backupPath`. The backup includes the view definition for manual recovery. `undo` restores XML on an existing view. The tool publishes by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
+Deletion requires a successful `.view.json` backup, emits MCP progress notifications, and returns its path as `backupPath`. The backup includes the view definition for manual recovery. `undo` restores XML on an existing view. The tool publishes by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
+
+For Personal Views (`payload.is_personal_view=true`), `delete` checks sharing (`principalobjectaccess`) to warn if shared with other users/teams, requires MCP Elicitation confirmation, saves a fail-closed JSON backup (FetchXML + LayoutXML, `backupPath`), and emits MCP progress notifications.
 
 ## `share_personal_view` — Share or unshare a Personal View
 

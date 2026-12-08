@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Xrm.Sdk;
@@ -82,7 +83,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
             Guid viewId,
             McpPayload payload,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<Task<string>>? resolveWorkspace = null)
         {
             var orgService = connection.OrgService;
             try
@@ -90,7 +92,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 cancellationToken.ThrowIfCancellationRequested();
                 var q = new QueryExpression("userquery")
                 {
-                    ColumnSet = new ColumnSet("userqueryid", "name", "returnedtypecode"),
+                    ColumnSet = new ColumnSet("userqueryid", "name", "returnedtypecode", "description", "querytype", "fetchxml", "layoutxml"),
                     TopCount = 1
                 };
                 q.Criteria.AddCondition("userqueryid", ConditionOperator.Equal, viewId);
@@ -102,7 +104,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 var entity = view.GetAttributeValue<string>("returnedtypecode") ?? "";
                 var envHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
 
-                object Details(string status) => new
+                int sharedCount = 0;
+                try
+                {
+                    var shareQuery = new QueryExpression("principalobjectaccess")
+                    {
+                        ColumnSet = new ColumnSet("principalobjectaccessid"),
+                        TopCount = 50
+                    };
+                    shareQuery.Criteria.AddCondition("objectid", ConditionOperator.Equal, viewId);
+                    sharedCount = orgService.RetrieveMultiple(shareQuery)?.Entities?.Count ?? 0;
+                }
+                catch
+                {
+                    // Best-effort share inspection (principalobjectaccess may not be queryable for non-admins)
+                }
+
+                var shareWarning = sharedCount > 0
+                    ? $" WARNING: This Personal View is currently shared with {sharedCount} user(s)/team(s)."
+                    : "";
+
+                object Details(string status, string? backupPath = null) => new
                 {
                     action = "delete",
                     isPersonalView = true,
@@ -110,6 +132,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     viewId,
                     name = viewName,
                     entity,
+                    sharedPrincipalCount = sharedCount,
+                    backupPath,
                     environment = connection.EnvFolderName,
                     environmentHost = envHost
                 };
@@ -117,22 +141,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
                 if (dryRun)
                     return McpToolResults.DryRun(
-                        $"Would permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}'.",
+                        $"Would back up and permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}'.{shareWarning}",
                         Details("not_executed"));
 
                 if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(envHost))
                     return InteractiveConfirmation.BuildUnavailableResult($"Deleting Personal View '{viewName}'", Details("confirmation_unavailable"));
 
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
-                    $"Permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}' in '{connection.EnvFolderName}' ({envHost})?",
+                    $"Permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}' in '{connection.EnvFolderName}' ({envHost})?{shareWarning}\n" +
+                    "A JSON backup (FetchXML + LayoutXML) will be saved before deletion.",
                     "confirmDeletePersonalView", "Confirm permanent deletion of the Personal View", cancellationToken,
                     connection.Context.BypassElicitation).ConfigureAwait(false);
 
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Deleting Personal View '{viewName}'", Details("confirmation_unavailable"));
 
+                cancellationToken.ThrowIfCancellationRequested();
+                var reporter = McpProgressContext.Current;
+                await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up Personal View '{viewName}'...", cancellationToken).ConfigureAwait(false);
+                var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                    workspace,
+                    connection.EnvFolderName,
+                    "view",
+                    viewId,
+                    "delete.personal-view.json",
+                    new
+                    {
+                        backedUpAtUtc = DateTime.UtcNow,
+                        isPersonalView = true,
+                        viewId,
+                        name = viewName,
+                        entity,
+                        description = view.GetAttributeValue<string>("description"),
+                        queryType = view.GetAttributeValue<int?>("querytype") ?? 0,
+                        fetchXml = view.GetAttributeValue<string>("fetchxml"),
+                        layoutXml = view.GetAttributeValue<string>("layoutxml"),
+                        sharedPrincipalCount = sharedCount
+                    });
+
+                await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Deleting Personal View '{viewName}'...", cancellationToken).ConfigureAwait(false);
                 DataverseMutationExecutor.Delete(connection.Context, orgService, "userquery", viewId);
-                return McpToolResults.Success($"Deleted Personal View '{viewName}' ({viewId:D}) on '{entity}'.", Details("deleted"));
+                await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted Personal View '{viewName}'.", cancellationToken).ConfigureAwait(false);
+                return McpToolResults.Success($"Deleted Personal View '{viewName}' ({viewId:D}) on '{entity}'. Backup saved to '{backupPath}'.", Details("deleted", backupPath));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
@@ -25,7 +26,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             string? tableName,
             McpPayload payload,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<Task<string>>? resolveWorkspace = null)
         {
             try
             {
@@ -82,7 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
                 var envHost = connection.ConnectionInfo?.ConnectedOrgUri is { IsAbsoluteUri: true } orgUri ? orgUri.Host : null;
 
-                object Details(string status, long? estimatedRecordCount = null, object? dependencyCheck = null, string[]? intersectRelationships = null) => new
+                object Details(string status, long? estimatedRecordCount = null, object? dependencyCheck = null, string[]? intersectRelationships = null, string? backupPath = null) => new
                 {
                     action = "delete",
                     status,
@@ -98,7 +100,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     isIntersect = entityMeta.IsIntersect,
                     estimatedRecordCount,
                     dependencyCheck,
-                    intersectRelationships
+                    intersectRelationships,
+                    backupPath
                 };
 
                 // Fast-fail non-deletable tables BEFORE any dependency query, record count, DryRun preview, or Elicitation.
@@ -210,7 +213,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {
-                    var blockedDetails = confirmation.Decision is ConfirmationDecision.Declined or ConfirmationDecision.Cancelled
+                    var blockedDetails = confirmation.Decision is ConfirmationDecision.Declined or ConfirmationDecision.Cancelled or ConfirmationDecision.TextMismatch
                         ? Details("not_confirmed", estimatedRecordCount, dependencyCheck)
                         : Details("confirmation_unavailable", estimatedRecordCount, dependencyCheck);
                     return InteractiveConfirmation.BuildBlockedResult(
@@ -220,6 +223,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
+                var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                    workspace,
+                    envName,
+                    "table",
+                    metadataId.Value,
+                    "delete.table.json",
+                    new
+                    {
+                        action = "delete",
+                        savedAtUtc = DateTimeOffset.UtcNow,
+                        environment = envName,
+                        environmentHost = envHost,
+                        logicalName = entityLogical,
+                        schemaName,
+                        displayName,
+                        metadataId = metadataId.Value,
+                        ownershipType = entityMeta.OwnershipType?.ToString(),
+                        primaryIdAttribute = entityMeta.PrimaryIdAttribute,
+                        primaryNameAttribute = entityMeta.PrimaryNameAttribute,
+                        estimatedRecordCount
+                    });
+
                 var reporter = McpProgressContext.Current;
                 await reporter.ReportAsync(10, 100, $"Deleting table '{entityLogical}'...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                 using (reporter.StartHeartbeat($"Deleting table '{entityLogical}'", 25, 100))
@@ -239,8 +265,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 await reporter.ReportAsync(100, 100, $"Deleted table '{entityLogical}'.", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
 
                 return McpToolResults.Success(
-                    $"Deleted unmanaged custom table '{entityLogical}'{(string.IsNullOrWhiteSpace(displayName) ? "" : $" ('{displayName}')")}.",
-                    Details("deleted", estimatedRecordCount, dependencyCheck));
+                    $"Deleted unmanaged custom table '{entityLogical}'{(string.IsNullOrWhiteSpace(displayName) ? "" : $" ('{displayName}')")}. Schema snapshot saved to '{backupPath}'.",
+                    Details("deleted", estimatedRecordCount, dependencyCheck, backupPath: backupPath));
             }
             catch (ArgumentException ex)
             {

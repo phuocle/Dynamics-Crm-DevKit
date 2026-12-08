@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using Microsoft.Xrm.Sdk;
@@ -8,6 +9,8 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -15,7 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private const string ClassicRulesRelationship = "appaction_appactionrule_classicrules";
 
-        private CallToolResult HandleDelete(string commandId, string entityName, string location, string appId, string appName, string label, string uniqueName, string scope)
+        private async Task<CallToolResult> HandleDeleteAsync(string commandId, string entityName, string location, string appId, string appName, string label, string uniqueName, string scope, CancellationToken cancellationToken)
         {
             Entity command;
             if (!string.IsNullOrWhiteSpace(commandId))
@@ -23,10 +26,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!Guid.TryParse(commandId.Trim(), out var id) || id == Guid.Empty)
                     return Error($"'{commandId.Trim()}' is not a valid command_id GUID.");
 
-                if (_options.DryRun)
+                if (_options.DryRun && _orgService == null)
                     return PreviewCommandDeletion(id.ToString(), id.ToString());
 
-                command = RetrieveAppActionOrNull(id, "appactionid", "ismanaged", "contextvalue", "contextentity");
+                command = RetrieveAppActionOrNull(id, "appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence", "ismanaged", "contextvalue", "contextentity", "parentappactionid", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula");
             }
             else
             {
@@ -40,6 +43,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error("No matching appaction found for action='delete'.",
                     "Check the scope or use manage_commanding(resource='command', action='list', include_children=true) to find command IDs.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var commands = new List<Entity>();
             var commandIds = new HashSet<Guid>();
             var treeError = CollectCommandDeletionTree(command, commands, commandIds);
@@ -49,13 +53,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var rules = new Dictionary<Guid, Entity>();
             foreach (var item in commands)
             {
-                var ruleQuery = new QueryExpression("appactionrule") { ColumnSet = new ColumnSet("appactionruleid", "ismanaged") };
+                var ruleQuery = new QueryExpression("appactionrule") { ColumnSet = new ColumnSet("appactionruleid", "name", "uniquename", "type", "rule", "ismanaged") };
                 ruleQuery.AddLink(ClassicRulesRelationship, "appactionruleid", "appactionruleid")
                     .LinkCriteria.AddCondition("appactionid", ConditionOperator.Equal, item.Id);
                 foreach (var rule in ReadCommandDependencies(ruleQuery, "appactionruleid"))
                     rules.TryAdd(rule.Id, rule);
             }
 
+            var exclusiveRules = new List<Entity>();
             var transaction = new ExecuteTransactionRequest { Requests = new OrganizationRequestCollection() };
             foreach (var rule in rules.Values)
             {
@@ -69,6 +74,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (rule.GetAttributeValue<bool>("ismanaged"))
                     return Error($"Cannot delete appaction '{command.Id}' because dependent appactionrule '{rule.Id}' is managed (ismanaged=true).");
 
+                exclusiveRules.Add(rule);
                 transaction.Requests.Add(new DeleteRequest { Target = rule.ToEntityReference() });
             }
 
@@ -76,37 +82,101 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             foreach (var item in commands)
                 transaction.Requests.Add(new DeleteRequest { Target = item.ToEntityReference() });
 
+            var commandDisplay = command.GetAttributeValue<string>("buttonlabeltext") ?? command.GetAttributeValue<string>("name") ?? command.Id.ToString("D");
+            if (_options.DryRun)
+                return DryRun(
+                    $"Would back up and delete appaction '{commandDisplay}' ({command.Id:D}) with {commands.Count - 1} child appaction(s) and {ruleCount} exclusive rule(s), then publish its context table if present.",
+                    new ManageCommandResult
+                    {
+                        Action = "delete",
+                        Status = "not_executed",
+                        CommandId = command.Id.ToString(),
+                        Message = "The appaction command was not deleted."
+                    });
+
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-            var blocked = InteractiveConfirmation.Confirm(
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete command '{command.Id:D}' along with {commands.Count - 1} child command(s) and {ruleCount} rule(s) in '{envName}'?\n" +
-                "No backup is saved.",
+                $"Permanently delete command '{commandDisplay}' ({command.Id:D}) along with {commands.Count - 1} child command(s) and {ruleCount} exclusive rule(s) in '{envName}'?\n" +
+                "A JSON backup of the command tree and exclusive rules will be saved before deletion.",
                 "confirmDeleteCommand",
-                $"Confirm permanent deletion of command '{command.Id:D}'",
-                $"Deleting command '{command.Id:D}'",
-                cancelledResult: new ManageCommandResult { Action = "delete", Status = "not_confirmed", CommandId = command.Id.ToString(), Message = "Deletion was not confirmed." });
+                $"Confirm permanent deletion of command '{commandDisplay}'",
+                $"Deleting command '{commandDisplay}' ({command.Id:D})",
+                cancelledResult: new ManageCommandResult { Action = "delete", Status = "not_confirmed", CommandId = command.Id.ToString(), Message = "Deletion was not confirmed." },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
-            var publishEntity = GetCommandDeletePublishEntity(command);
-            if (transaction.Requests.Count == 1)
-                DataverseMutationExecutor.Delete(_context, _orgService, command.LogicalName, command.Id);
-            else
-                DataverseMutationExecutor.Execute(_context, _orgService, transaction);
+            cancellationToken.ThrowIfCancellationRequested();
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up command '{commandDisplay}' ({commands.Count} action(s), {ruleCount} rule(s))...", cancellationToken).ConfigureAwait(false);
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                EnvironmentLabel,
+                "command",
+                command.Id,
+                "delete.command.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    rootCommandId = command.Id,
+                    commands = commands.Select(SerializeCommandForBackup).ToArray(),
+                    exclusiveRules = exclusiveRules.Select(r => new
+                    {
+                        id = r.Id,
+                        name = r.GetAttributeValue<string>("name"),
+                        uniqueName = r.GetAttributeValue<string>("uniquename"),
+                        type = r.GetAttributeValue<OptionSetValue>("type")?.Value,
+                        rule = r.GetAttributeValue<string>("rule")
+                    }).ToArray()
+                });
 
-            var message = $"Deleted appaction '{command.Id}' with {commands.Count - 1} child appaction(s) and {ruleCount} appactionrule(s).";
+            await McpDeletePipeline.ReportStageAsync(reporter, 50, $"Deleting command '{commandDisplay}'...", cancellationToken).ConfigureAwait(false);
+            var publishEntity = GetCommandDeletePublishEntity(command);
+            using (reporter.StartHeartbeat($"Deleting command '{commandDisplay}'", 55, 100))
+            {
+                if (transaction.Requests.Count == 1)
+                    DataverseMutationExecutor.Delete(_context, _orgService, command.LogicalName, command.Id);
+                else
+                    DataverseMutationExecutor.Execute(_context, _orgService, transaction);
+            }
+
+            var message = $"Deleted appaction '{command.Id}' with {commands.Count - 1} child appaction(s) and {ruleCount} appactionrule(s). Backup saved to '{backupPath}'.";
             if (publishEntity != null)
+            {
+                await McpDeletePipeline.ReportStageAsync(reporter, 80, $"Publishing table '{publishEntity}'...", cancellationToken).ConfigureAwait(false);
                 message += PublishHelper.PublishEntity(_context, _orgService, publishEntity)
                     ? $" Table '{publishEntity}' published."
                     : $" Publishing table '{publishEntity}' failed. Use manage_admin(resource='publish') to retry the publish.";
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted command '{commandDisplay}'.", cancellationToken).ConfigureAwait(false);
 
             return Success(message, new ManageCommandResult
             {
                 Action = "delete",
                 Status = "success",
                 CommandId = command.Id.ToString(),
-                Message = message
+                Message = message,
+                BackupPath = backupPath
             });
         }
+
+        private static object SerializeCommandForBackup(Entity item) => new
+        {
+            id = item.Id,
+            name = item.GetAttributeValue<string>("name"),
+            uniqueName = item.GetAttributeValue<string>("uniquename"),
+            buttonLabelText = item.GetAttributeValue<string>("buttonlabeltext"),
+            location = item.GetAttributeValue<OptionSetValue>("location")?.Value,
+            type = item.GetAttributeValue<OptionSetValue>("type")?.Value,
+            sequence = item.Contains("sequence") ? item["sequence"] : null,
+            contextValue = item.GetAttributeValue<string>("contextvalue"),
+            contextEntityId = item.GetAttributeValue<EntityReference>("contextentity")?.Id,
+            parentAppActionId = item.GetAttributeValue<EntityReference>("parentappactionid")?.Id,
+            appModuleId = item.GetAttributeValue<EntityReference>("appmoduleid")?.Id,
+            onclickEventType = item.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
+            onclickJavaScriptFunction = item.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
+            onclickFormula = item.GetAttributeValue<string>("onclickeventformula")
+        };
 
         private (Entity Match, CallToolResult Result) FindCommandToDelete(string entityName, string location, string appId, string appName, string label, string uniqueName, string scope)
         {
@@ -137,12 +207,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var key = hasLabel ? "buttonlabeltext" : "uniquename";
             var value = (hasLabel ? label : uniqueName).Trim();
-            if (_options.DryRun)
+            if (_options.DryRun && _orgService == null)
                 return (null, PreviewCommandDeletion($"{targetScope} command matching {key}='{value}' at {location.Trim()}", null));
 
             var query = new QueryExpression("appaction")
             {
-                ColumnSet = new ColumnSet("appactionid", "ismanaged", "contextvalue", "contextentity"),
+                ColumnSet = new ColumnSet("appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence", "ismanaged", "contextvalue", "contextentity", "parentappactionid", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula"),
                 TopCount = 2
             };
             query.Criteria.AddCondition(key, ConditionOperator.Equal, value);
@@ -189,7 +259,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (command.GetAttributeValue<bool>("ismanaged"))
                 return Error($"Cannot delete appaction '{command.Id}' because it is managed (ismanaged=true).");
 
-            var query = new QueryExpression("appaction") { ColumnSet = new ColumnSet("appactionid", "ismanaged") };
+            var query = new QueryExpression("appaction") { ColumnSet = new ColumnSet("appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence", "ismanaged", "contextvalue", "contextentity", "parentappactionid", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula") };
             query.Criteria.AddCondition("parentappactionid", ConditionOperator.Equal, command.Id);
             foreach (var child in ReadCommandDependencies(query, "appactionid"))
             {

@@ -1534,11 +1534,43 @@ public sealed class CommandFlyoutFakeXrmEasyFullCoverageTests
     [TestMethod]
     public void RemoveFlyoutItem_DryRun_ReturnsPreview()
     {
+        var groupId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        _ctx.GetOrganizationService().Create(new Entity("appaction", itemId)
+        {
+            ["appactionid"] = itemId,
+            ["name"] = "dev.item",
+            ["buttonlabeltext"] = "Item 1",
+            ["type"] = new OptionSetValue(0),
+            ["ismanaged"] = false,
+            ["parentappactionid"] = new EntityReference("appaction", groupId)
+        });
         var tool = NewTool(dryRun: true);
         var result = tool.manage_command(action: "remove_flyout_item",
-            command_id: Guid.NewGuid().ToString());
-        Assert.IsFalse(result.IsError == true);
+            command_id: itemId.ToString());
+        Assert.IsFalse(result.IsError == true, result.GetText());
         StringAssert.Contains(result.GetText(), "[DryRun]");
+    }
+
+    [TestMethod]
+    public void RemoveFlyoutItem_ManagedItem_FastFailsBeforeDelete()
+    {
+        var groupId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        _ctx.GetOrganizationService().Create(new Entity("appaction", itemId)
+        {
+            ["appactionid"] = itemId,
+            ["name"] = "msdyn.item",
+            ["buttonlabeltext"] = "Managed Item",
+            ["type"] = new OptionSetValue(0),
+            ["ismanaged"] = true,
+            ["parentappactionid"] = new EntityReference("appaction", groupId)
+        });
+        var tool = NewTool();
+        var result = tool.manage_command(action: "remove_flyout_item",
+            command_id: itemId.ToString());
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "managed (ismanaged=true)");
     }
 
     [TestMethod]

@@ -88,8 +88,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     AskUser = InteractiveConfirmation.FormHandler(server),
                     EnvironmentLabel = conn.EnvFolderName
                 };
-                return System.Threading.Tasks.Task.FromResult(worker.execute_webapi(
-                    method ?? "GET", url ?? "", CoerceJsonNodeToString(body), CoerceJsonNodeToString(headers), include_headers ?? false, max_response_lines ?? 200));
+                return worker.execute_webapi_async(
+                    method ?? "GET", url ?? "", CoerceJsonNodeToString(body), CoerceJsonNodeToString(headers), include_headers ?? false, max_response_lines ?? 200, cancellationToken);
             }, cancellationToken);
         }
 
@@ -108,7 +108,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("JSON body for POST/PUT/PATCH. Default empty (no body).")] string body = "",
             [Description("Extra headers as JSON object, e.g. '{\"Prefer\":\"return=representation\"}'. Default empty.")] string headers = "",
             [Description("Include response headers in text output. Default false.")] bool include_headers = false,
-            [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200.")] int max_response_lines = 200)
+            [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200.")] int max_response_lines = 200) =>
+            execute_webapi_async(method, url, body, headers, include_headers, max_response_lines, System.Threading.CancellationToken.None)
+                .GetAwaiter().GetResult();
+
+        internal async System.Threading.Tasks.Task<CallToolResult> execute_webapi_async(
+            string method, string url, string body, string headers, bool include_headers, int max_response_lines,
+            System.Threading.CancellationToken cancellationToken)
         {
             try
             {
@@ -176,13 +182,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var envHost = _connectionInfo?.ConnectedOrgUri is { IsAbsoluteUri: true } orgUri ? orgUri.Host : null;
                     var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-                    var confirm = InteractiveConfirmation.RequestAsync(
+                    var confirm = await InteractiveConfirmation.RequestAsync(
                         AskUser,
                         $"Permanently execute HTTP DELETE '{trimmedUrl}' in '{envName}'{(string.IsNullOrWhiteSpace(envHost) ? "" : $" ({envHost})")}?",
                         "confirmWebApiDelete",
                         "Confirm permanent Web API DELETE request",
-                        System.Threading.CancellationToken.None,
-                        _context.BypassElicitation).GetAwaiter().GetResult();
+                        cancellationToken,
+                        _context.BypassElicitation).ConfigureAwait(false);
                     if (confirm.Decision != ConfirmationDecision.Accepted)
                         return InteractiveConfirmation.BuildBlockedResult(
                             confirm,
@@ -346,6 +352,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             ("solutions(", "manage_admin(resource='solution')",
                 "Use manage_admin(resource='solution') for solution list, detail, create, update, export, import, clone, or unmanaged delete."),
+            ("publishers(", "manage_admin(resource='publisher')",
+                "Publishers control customization prefixes and solution ownership. Manage via manage_admin(resource='publisher') or Power Apps UI."),
+            ("reports(", "manage_assets(resource='report')",
+                "SSRS reports require RDL validation, backups, and solution management via manage_assets(resource='report')."),
             ("solutioncomponents(", null,
                 "Adding/removing solution components incorrectly can break solution exports. Manage via Power Apps UI or PAC CLI."),
 

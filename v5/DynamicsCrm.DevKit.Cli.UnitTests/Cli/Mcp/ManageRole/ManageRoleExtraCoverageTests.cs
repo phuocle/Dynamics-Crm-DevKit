@@ -48,6 +48,10 @@ public sealed class ManageRoleExtraCoverageTests
                 DeleteRequest => new DeleteResponse(),
                 AssociateRequest => new AssociateResponse(),
                 DisassociateRequest => new DisassociateResponse(),
+                RetrieveDependenciesForDeleteRequest => new RetrieveDependenciesForDeleteResponse
+                {
+                    Results = { ["EntityCollection"] = new EntityCollection() }
+                },
                 _ => new OrganizationResponse()
             };
         };

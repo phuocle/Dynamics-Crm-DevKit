@@ -116,7 +116,7 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
 - **Fast-fail protection:** Managed tables (`IsManaged=true`), system/OOB tables (`IsCustomEntity=false`), intersect N:N tables (`IsIntersect=true` — delete via `manage_schema(resource='relationship', action='delete')`), and tables with unverified managed/custom status fail immediately before dependency queries or confirmation.
 - **Mandatory dependency gate:** Before dry-run preview or confirmation, the tool calls `RetrieveDependenciesForDelete` (component type `1`). If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (relationships, apps/sitemaps, forms/subgrids, views, charts, workflows/flows, plugin steps, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
 - Server-level dry-run runs all protection and dependency checks and returns `not_executed` (with best-effort estimated record count) without writing.
-- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteTable` checkbox + typing the exact table `logical_name` into `confirmTableName`), permanently destroys the table schema and all stored records (not recoverable from Recycle Bin), invalidates cached table metadata, and emits MCP progress notifications.
+- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteTable` checkbox + typing the exact table `logical_name` into `confirmTableName`; a mismatch returns `status="confirmation_text_mismatch"` without deleting), saves a fail-closed `.schema-snapshot.json` backup (`backupPath`), permanently destroys the table schema and all stored records (not recoverable from Recycle Bin), invalidates cached table metadata, and emits MCP progress notifications.
 
 ## `key` — manage_schema(resource='key') — Composite Alternate Keys
 
@@ -127,7 +127,7 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
  "payload":{"display_name":"External Code + Year","key_attributes":["prefix_code","prefix_year"]}}
 ```
 
-- Live key deletion follows the MCP Elicitation confirmation policy. Use `reactivate` when an alternate key index enters `Failed` state. Server-level dry-run previews without writing.
+- Live key deletion fast-fails on managed keys (`IsManaged=true`), `InProgress` index builds, or `RetrieveDependenciesForDelete` blockers (component type `14`), follows the MCP Elicitation confirmation policy, saves a fail-closed JSON backup (`backupPath`), and emits MCP progress notifications. Use `reactivate` when an alternate key index enters `Failed` state. Server-level dry-run previews without writing.
 
 ### Post-Create Workflow
 1. `manage_schema(resource='table')` -- create entity
@@ -167,7 +167,8 @@ For `table` and `column`, `create` and `update` use the same automatic detection
 - Only unmanaged custom columns can be deleted (including Lookup, Customer, and Polymorphic Lookup columns, whose associated 1:N relationships are deleted automatically by Dataverse). System/OOB columns, managed columns (or columns backed by managed relationships), primary ID/name columns, and companion/virtual attributes (`AttributeOf`, e.g. `*_base`) are rejected.
 - **Mandatory dependency gate:** Before dry-run confirmation or execution, the tool calls `RetrieveDependenciesForDelete` for the column (component type `2`) and any associated 1:N relationships (component type `10`), and checks table alternate keys. If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (forms, views, charts, workflows, business rules, formulas, keys, subgrids, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
 - Server-level dry-run runs all protection and dependency checks and returns `not_executed` without writing.
-- Live deletion follows the **MCP Elicitation** confirmation policy (`confirmDeleteColumn`), permanently deletes the column (and associated 1:N relationships for lookups) along with all data stored in it, invalidates cached table metadata, and publishes affected table(s).
+- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteColumn` checkbox + typing the exact column `logical_name` into `confirmColumnName`; a mismatch returns `status="confirmation_text_mismatch"`), saves a fail-closed `.schema-snapshot.json` backup (`backupPath`), permanently deletes the column (and associated 1:N relationships for lookups) along with all data stored in it, invalidates cached table metadata, emits MCP progress notifications, and publishes affected table(s).
+- On `update`, `delete_options` fast-fails on non-existent or managed (`IsManaged=true`) option values, requires MCP Elicitation confirmation, and saves a fail-closed JSON backup before deleting option values.
 
 ### Three-Field Name Model (same convention as manage_schema(resource='table'))
 - **display_name** -- human label (required for CREATE; mutable on UPDATE)
@@ -358,7 +359,7 @@ Workflow:
 
 ## `relationship` — manage_schema(resource='relationship')
 
-Live `delete` and `remove_target` follow the MCP Elicitation confirmation policy.
+Live `delete` and `remove_target` fast-fail on system/managed relationships and `RetrieveDependenciesForDelete` blockers (component type `10`, plus the backing lookup attribute type `2` for 1:N), save a fail-closed JSON backup (`backupPath`), emit MCP progress notifications, and auto-publish affected tables. `delete` requires two-factor **MCP Elicitation** confirmation (`confirmDeleteRelationship` + typing the exact relationship schema name into `confirmRelationshipName`). `remove_target` blocks removing the last remaining target on a polymorphic lookup.
 
 ### Actions
 
@@ -452,6 +453,6 @@ For `list`, pass an optional contains filter in `payload.filter`. For `detail`, 
  "option_colors":"Approved:#008000"}}
 ```
 
-Use `Label;Label` or `value:label` entries for `options` and `add_options`. Label-only additions require `solution_name`. Use `Old:New;Old:New` for `update_options`, comma-separated labels or numeric values for `remove_options`, and semicolon-separated `label:#RRGGBB` or `value:#RRGGBB` entries for `option_colors`.
+Use `Label;Label` or `value:label` entries for `options` and `add_options`. Label-only additions require `solution_name`. Use `Old:New;Old:New` for `update_options`, comma-separated labels or numeric values for `remove_options`, and semicolon-separated `label:#RRGGBB` or `value:#RRGGBB` entries for `option_colors`. `remove_options` fast-fails on managed (`IsManaged=true`) options, requires MCP Elicitation confirmation, and saves a fail-closed JSON backup before removing values.
 
 `payload.description` is an optional string on create or update.

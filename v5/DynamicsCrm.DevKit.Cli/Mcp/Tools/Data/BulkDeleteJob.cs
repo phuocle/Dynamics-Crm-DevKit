@@ -84,6 +84,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 }
 
                 var (estimate, exceeded5000) = EstimateCount(orgService, logicalName, fetchXml);
+                if (estimate == 0 && !exceeded5000)
+                {
+                    return McpToolResults.Success(
+                        $"No records matched bulk delete job for '{logicalName}'. No job was submitted.",
+                        new
+                        {
+                            status = "no_matches",
+                            entityName = logicalName,
+                            estimatedCount = 0L,
+                            countExceeded5000 = false,
+                            confirmationRequired = false,
+                            executed = false,
+                            jobId = (Guid?)null
+                        });
+                }
                 if (askUser == null && !connection.Context.BypassElicitation)
                     return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
                         "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",

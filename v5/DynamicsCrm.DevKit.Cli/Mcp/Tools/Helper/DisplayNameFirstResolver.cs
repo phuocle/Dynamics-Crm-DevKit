@@ -401,7 +401,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 input,
                 entityName: "environmentvariabledefinition",
                 idColumn: "environmentvariabledefinitionid",
-                columns: new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "type", "defaultvalue", "description"),
+                columns: new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "type", "defaultvalue", "description", "ismanaged"),
                 displayColumn: "displayname",
                 logicalColumn: null,
                 uniqueColumn: null,

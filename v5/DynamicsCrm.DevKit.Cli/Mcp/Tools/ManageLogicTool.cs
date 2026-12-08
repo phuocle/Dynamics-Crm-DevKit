@@ -91,17 +91,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            return McpToolInvocation.InvokeAsync(connections, env, conn =>
+            return McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {
                 try
                 {
                     if (normalizedResource == "custom_api")
                     {
-                        return Task.FromResult(new ManageCustomApiTool(conn.OrgService, conn.Options, conn.Context)
+                        return await new ManageCustomApiTool(conn.OrgService, conn.Options, conn.Context)
                         {
                             AskUser = Helper.InteractiveConfirmation.FormHandler(server),
-                            EnvironmentLabel = conn.EnvFolderName
-                        }.manage_custom_api(
+                            EnvironmentLabel = conn.EnvFolderName,
+                            WorkspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)
+                        }.manage_custom_api_async(
                             action ?? "",
                             name ?? "",
                             entity_name ?? "",
@@ -118,10 +119,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetJsonString("response_properties"),
                             p.GetBool("include_microsoft", false),
                             p.GetString("status", "active"),
-                            p.GetInt("max_records", 100)));
+                            p.GetInt("max_records", 100),
+                            cancellationToken).ConfigureAwait(false);
                     }
 
-                    return Task.FromResult(new ManageFunctionTool(conn.OrgService, conn.Options, conn.Context).manage_function(
+                    return new ManageFunctionTool(conn.OrgService, conn.Options, conn.Context).manage_function(
                         action ?? "",
                         name ?? "",
                         solution_name ?? "",
@@ -129,11 +131,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         p.GetJsonString("arguments_json"),
                         p.GetString("record_id"),
                         p.GetInt("max_records", 50),
-                        p.GetBool("include_managed", false)));
+                        p.GetBool("include_managed", false));
                 }
                 catch (ArgumentException ex)
                 {
-                    return Task.FromResult(Error(ex.Message, "Check payload types and retry. See the tool description for optional docs://server_logic_guide sections."));
+                    return Error(ex.Message, "Check payload types and retry. See the tool description for optional docs://server_logic_guide sections.");
                 }
             }, cancellationToken);
         }

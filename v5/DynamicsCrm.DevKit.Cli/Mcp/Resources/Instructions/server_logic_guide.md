@@ -149,7 +149,7 @@ Mutable API fields are `display_name`, `description`, `is_private`, and `execute
 
 ### Delete
 
-Live deletion and updates that delete request parameters or response properties follow the MCP Elicitation confirmation policy.
+Live deletion fast-fails on managed APIs, APIs backing Power Fx functions, SDK deletion dependencies, and registered `sdkmessageprocessingstep` plugin steps. Both `delete` and `update` calls that remove request parameters or response properties follow the MCP Elicitation confirmation policy, save a fail-closed JSON backup (`backupPath`) before deleting, and emit MCP progress notifications on `delete`.
 
 ```json
 {"resource":"custom_api","action":"delete","name":"prefix_MyApi"}

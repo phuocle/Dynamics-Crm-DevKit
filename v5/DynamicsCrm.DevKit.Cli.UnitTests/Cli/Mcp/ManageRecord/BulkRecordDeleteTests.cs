@@ -343,11 +343,56 @@ public sealed class BulkRecordDeleteTests
         Assert.IsTrue(deletes.All(d => (string)d.Parameters["BypassBusinessLogicExecution"] == "CustomSync,CustomAsync"));
     }
 
-    private static Task<ElicitResult> Respond(string decision, string? approved)
+    [TestMethod]
+    public async Task BulkDelete_TwoFactorWhenCascadeOrManyRows_AndOneFactorWhenSmallWithoutCascade()
+    {
+        // With cascade relationship (default Probe), wrong table name returns confirmation_text_mismatch without deleting
+        using var cascadeProbe = new Probe();
+        var mismatch = BlockedWithStatus(await cascadeProbe.Invoke(sequence: "1", preview: "false",
+            ask: (req, _) =>
+            {
+                Assert.IsTrue(req.RequestedSchema!.Properties.ContainsKey("confirmTableName"));
+                return Respond("accept", "true", confirmTableName: "wrong_table");
+            }), "confirmation_text_mismatch");
+        Assert.AreEqual(0, mismatch.GetProperty("deleted").GetInt32());
+        Assert.IsNull(cascadeProbe.Transaction);
+
+        // Without cascade and < 20 rows -> 1FA only (no confirmTableName field)
+        using var smallProbe = new Probe();
+        smallProbe.SetMetadata(nameof(EntityMetadata.OneToManyRelationships), Array.Empty<OneToManyRelationshipMetadata>());
+        var ok1fa = Success(await smallProbe.Invoke(sequence: "1", preview: "false",
+            ask: (req, _) =>
+            {
+                Assert.IsFalse(req.RequestedSchema!.Properties.ContainsKey("confirmTableName"));
+                return Respond("accept", "true", confirmTableName: null);
+            }), "deleted");
+        Assert.AreEqual(2, ok1fa.GetProperty("deleted").GetInt32());
+
+        // Without cascade but >= 20 rows -> 2FA required
+        using var largeProbe = new Probe();
+        largeProbe.SetMetadata(nameof(EntityMetadata.OneToManyRelationships), Array.Empty<OneToManyRelationshipMetadata>());
+        largeProbe.Rows = Enumerable.Range(0, 20).Select(_ => Probe.MakeRow()).ToArray();
+        var ok2fa = Success(await largeProbe.Invoke(sequence: "1", preview: "false",
+            ask: (req, _) =>
+            {
+                Assert.IsTrue(req.RequestedSchema!.Properties.ContainsKey("confirmTableName"));
+                return Respond("accept", "true", confirmTableName: "account");
+            }), "deleted");
+        Assert.AreEqual(20, ok2fa.GetProperty("deleted").GetInt32());
+    }
+
+    private static Task<ElicitResult> Respond(string decision, string? approved, string? confirmTableName = "account")
     {
         var result = new ElicitResult { Action = decision };
         if (approved != null)
-            result.Content = new Dictionary<string, JsonElement> { ["confirmDelete"] = JsonSerializer.Deserialize<JsonElement>(approved) };
+        {
+            result.Content = new Dictionary<string, JsonElement>
+            {
+                ["confirmDelete"] = JsonSerializer.Deserialize<JsonElement>(approved)
+            };
+            if (confirmTableName != null)
+                result.Content["confirmTableName"] = JsonSerializer.SerializeToElement(confirmTableName);
+        }
         return Task.FromResult(result);
     }
 

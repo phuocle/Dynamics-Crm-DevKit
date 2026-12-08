@@ -139,6 +139,8 @@ public sealed class Phase1PublisherSolutionTests
                 return new EntityCollection([pub]);
             if (qe.EntityName == "solution")
             {
+                if (qe.Criteria.Conditions.Any(c => c.AttributeName == "parentsolutionid"))
+                    return new EntityCollection();
                 if (qe.Criteria.Conditions.Any(c => c.AttributeName == "uniquename" && c.Values.Contains("NewApp")))
                     return new EntityCollection();
                 return new EntityCollection([sol, defaultSol]);
@@ -213,22 +215,51 @@ public sealed class Phase1PublisherSolutionTests
         Assert.AreEqual("not_executed", delPreview.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.AreEqual(0, deleted.Count);
 
-        // Delete confirmed via Elicitation
-        var delAccepted = await SolutionManagement.RunAsync(conn, "delete", "ContractMgmt",
-            McpPayload.From(null),
-            () => Task.FromResult<string?>(null),
-            (_, _) => Task.FromResult(new ElicitResult
-            {
-                Action = "accept",
-                Content = new Dictionary<string, JsonElement>
+        // Delete confirmed via 2FA Elicitation (writes fail-closed manifest backup)
+        var backupTempDir = Path.Combine(Path.GetTempPath(), $"devkit-sol-del-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(backupTempDir);
+        try
+        {
+            var delMismatch = await SolutionManagement.RunAsync(conn, "delete", "ContractMgmt",
+                McpPayload.From(null),
+                () => Task.FromResult<string?>(backupTempDir),
+                (_, _) => Task.FromResult(new ElicitResult
                 {
-                    ["confirmDeleteSolution"] = JsonSerializer.Deserialize<JsonElement>("true")
-                }
-            }),
-            CancellationToken.None);
-        Assert.IsFalse(delAccepted.IsError == true);
-        Assert.AreEqual("deleted", delAccepted.StructuredContent!.Value.GetProperty("status").GetString());
-        Assert.AreEqual(1, deleted.Count);
+                    Action = "accept",
+                    Content = new Dictionary<string, JsonElement>
+                    {
+                        ["confirmDeleteSolution"] = JsonSerializer.Deserialize<JsonElement>("true"),
+                        ["confirmSolutionName"] = JsonSerializer.Deserialize<JsonElement>("\"WrongName\"")
+                    }
+                }),
+                CancellationToken.None);
+            Assert.IsFalse(delMismatch.IsError == true);
+            Assert.AreEqual("confirmation_text_mismatch", delMismatch.StructuredContent!.Value.GetProperty("status").GetString());
+            Assert.AreEqual(0, deleted.Count);
+
+            var delAccepted = await SolutionManagement.RunAsync(conn, "delete", "ContractMgmt",
+                McpPayload.From(null),
+                () => Task.FromResult<string?>(backupTempDir),
+                (_, _) => Task.FromResult(new ElicitResult
+                {
+                    Action = "accept",
+                    Content = new Dictionary<string, JsonElement>
+                    {
+                        ["confirmDeleteSolution"] = JsonSerializer.Deserialize<JsonElement>("true"),
+                        ["confirmSolutionName"] = JsonSerializer.Deserialize<JsonElement>("\"ContractMgmt\"")
+                    }
+                }),
+                CancellationToken.None);
+            Assert.IsFalse(delAccepted.IsError == true);
+            Assert.AreEqual("deleted", delAccepted.StructuredContent!.Value.GetProperty("status").GetString());
+            var backupPath = delAccepted.StructuredContent!.Value.GetProperty("backupPath").GetString();
+            Assert.IsTrue(!string.IsNullOrWhiteSpace(backupPath) && File.Exists(backupPath), $"Expected manifest backup at {backupPath}");
+            Assert.AreEqual(1, deleted.Count);
+        }
+        finally
+        {
+            if (Directory.Exists(backupTempDir)) Directory.Delete(backupTempDir, true);
+        }
     }
 
     private static ConnectionBundle CreateBundle(FakeSdkClient fake, bool dryRun = false) =>

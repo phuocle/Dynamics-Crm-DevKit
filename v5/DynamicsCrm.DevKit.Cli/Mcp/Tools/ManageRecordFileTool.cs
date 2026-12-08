@@ -13,6 +13,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.ServiceModel;
+using System.Threading;
 using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
@@ -78,7 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
-                return worker.manage_record_file(server, action, entity_name, column_name, record_id, file_path, content_base64, file_name, full_size);
+                return worker.manage_record_file(server, action, entity_name, column_name, record_id, file_path, content_base64, file_name, full_size, cancellationToken);
             }, cancellationToken);
         }
 
@@ -91,7 +92,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("upload: local file path or http(s) URL (auto-downloaded). Relative paths resolve against the workspace folder (auto-resolved from MCP roots or server cwd).")] string file_path = "",
             [Description("upload alternative: base64 content, files < 1 MB only. Requires file_name.")] string content_base64 = "",
             [Description("upload: override file name. Required with content_base64; default = name from path/URL.")] string file_name = "",
-            [Description("download: image columns only. true = full-sized image (requires CanStoreFullImage); false = thumbnail. Default false.")] bool full_size = false)
+            [Description("download: image columns only. true = full-sized image (requires CanStoreFullImage); false = thumbnail. Default false.")] bool full_size = false,
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -138,7 +140,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "info" => HandleInfo(entityLogical, recordId, fileAttr, imageAttr),
                     "upload" => HandleUpload(entityLogical, recordId, fileAttr, imageAttr, file_path, content_base64, file_name, workspaceFolder),
                     "download" => HandleDownload(entityLogical, recordId, fileAttr, imageAttr, full_size, workspaceFolder),
-                    "delete" => HandleDelete(entityLogical, recordId, fileAttr, imageAttr, server),
+                    "delete" => await HandleDeleteAsync(entityLogical, recordId, fileAttr, imageAttr, server, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'. Valid values: 'info', 'upload', 'download', 'delete'.",
                         "Provide one of: 'info', 'upload', 'download', 'delete'.")
                 };
@@ -364,8 +366,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 result);
         }
 
-        private CallToolResult HandleDelete(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr, McpServer server = null)
+        private async Task<CallToolResult> HandleDeleteAsync(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr, McpServer server = null, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var record = RetrieveRecord(entityLogical, recordId, out var columnLogical, out var primaryName, fileAttr, imageAttr);
 
             var result = BaseResult("delete", entityLogical, recordId, primaryName, columnLogical, fileAttr, imageAttr);
@@ -385,14 +388,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return DryRun($"Would delete file '{result.FileName}' (FileId {fileId.Value}) from {entityLogical}.{columnLogical} on record {recordId}. The record itself is kept.", result);
                 }
                 result.Status = "not_confirmed";
-                var blocked = InteractiveConfirmation.Confirm(
+                var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser, _context.BypassElicitation,
                     $"Permanently delete file '{result.FileName ?? fileId.Value.ToString()}' from {entityLogical}.{columnLogical} on record {recordId:D} in '{envName}'? The record itself is kept.",
                     "confirmDeleteFile",
                     $"Confirm permanent deletion of file in {entityLogical}.{columnLogical}",
                     $"Deleting file from {entityLogical}.{columnLogical} on {recordId:D}",
-                    cancelledResult: result);
+                    cancelledResult: result,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (blocked != null) return blocked;
+                cancellationToken.ThrowIfCancellationRequested();
                 DataverseMutationExecutor.Execute(_context, _orgService, new DeleteFileRequest { FileId = fileId.Value });
             }
             else
@@ -408,14 +413,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return DryRun($"Would clear image column {entityLogical}.{columnLogical} on record {recordId}. The record itself is kept.", result);
                 }
                 result.Status = "not_confirmed";
-                var blocked = InteractiveConfirmation.Confirm(
+                var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser, _context.BypassElicitation,
                     $"Permanently clear image column {entityLogical}.{columnLogical} on record {recordId:D} in '{envName}'? The record itself is kept.",
                     "confirmDeleteImage",
                     $"Confirm permanent clearing of image in {entityLogical}.{columnLogical}",
                     $"Clearing image from {entityLogical}.{columnLogical} on {recordId:D}",
-                    cancelledResult: result);
+                    cancelledResult: result,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (blocked != null) return blocked;
+                cancellationToken.ThrowIfCancellationRequested();
                 DataverseMutationExecutor.Update(_context, _orgService, new Entity(entityLogical, recordId) { [columnLogical] = null });
             }
             result.Status = "deleted";

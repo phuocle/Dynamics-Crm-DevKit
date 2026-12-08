@@ -182,11 +182,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "record" when normalizedAction == "set_state" => RecordStateTransition.Apply(
                             conn, entity_name, record_id, p),
 
-                        "record" => new ManageRecordTool(conn.OrgService, conn.Options, conn.Context)
+                        "record" => await new ManageRecordTool(conn.OrgService, conn.Options, conn.Context)
                         {
                             AskUser = InteractiveConfirmation.FormHandler(server),
                             EnvironmentLabel = conn.EnvFolderName
-                        }.manage_record(
+                        }.manage_record_async(
                             action ?? "",
                             entity_name ?? "",
                             record_id ?? "",
@@ -197,7 +197,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("relationship_name"),
                             solution_name,
                             p.GetJsonElement("component_type"),
-                            p.GetBool("bypass_custom_logic", false)),
+                            p.GetBool("bypass_custom_logic", false),
+                            cancellationToken).ConfigureAwait(false),
 
                         "bulk" when normalizedAction == "delete" => await BulkRecordDelete.RunAsync(
                             conn, server, entity_name, p.GetJsonElement("record_ids"), p.GetJsonElement("importsequencenumber"),
@@ -233,7 +234,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("file_path"),
                             p.GetString("content_base64"),
                             p.GetString("file_name"),
-                            p.GetBool("full_size", false)).ConfigureAwait(false),
+                            p.GetBool("full_size", false),
+                            cancellationToken).ConfigureAwait(false),
 
                         "deleted" => new ManageDeletedRecordsTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi)
                         {

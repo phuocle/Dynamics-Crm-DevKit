@@ -45,5 +45,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("addToSolutionWarning")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string AddToSolutionWarning { get; set; }
+
+        [JsonPropertyName("backupPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string BackupPath { get; set; }
     }
 }

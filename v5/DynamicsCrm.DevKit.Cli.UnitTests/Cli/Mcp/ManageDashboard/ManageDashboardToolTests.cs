@@ -161,6 +161,99 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             Assert.IsFalse(pbiCreate.IsError == true);
         }
 
+        [TestMethod]
+        public async Task ManageDashboard_Delete_SystemCanBeDeletedAndPowerBiBackupAnd404FastFail()
+        {
+            using var fake = new FakeSdkClient();
+            var sysDashId = Guid.NewGuid();
+            var pbiId = Guid.NewGuid();
+            var missingPbiId = Guid.NewGuid();
+            var deleted = new List<(string Entity, Guid Id)>();
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe && qe.EntityName == "systemform")
+                {
+                    return new EntityCollection([new Entity("systemform", sysDashId)
+                    {
+                        ["name"] = "Protected Dashboard",
+                        ["type"] = new OptionSetValue(0),
+                        ["isdefault"] = false,
+                        ["ismanaged"] = false,
+                        ["canbedeleted"] = new BooleanManagedProperty(false),
+                        ["formxml"] = "<form><tabs /></form>"
+                    }]);
+                }
+                if (q is QueryExpression pqe && pqe.EntityName == "powerbidashboard")
+                {
+                    var idCond = pqe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "powerbidashboardid");
+                    if (idCond != null && (Guid)idCond.Values[0] == pbiId)
+                    {
+                        return new EntityCollection([new Entity("powerbidashboard", pbiId)
+                        {
+                            ["name"] = "Exec Power BI",
+                            ["groupid"] = "grp-1",
+                            ["dashboardid"] = "dash-1",
+                            ["embedurl"] = "https://app.powerbi.com/embed"
+                        }]);
+                    }
+                    return new EntityCollection();
+                }
+                return new EntityCollection();
+            };
+            fake.OnDelete = (entity, id) => deleted.Add((entity, id));
+            fake.OnExecute = req => req switch
+            {
+                WhoAmIRequest => new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } },
+                _ => new OrganizationResponse()
+            };
+
+            var bundle = CreateBundle(fake);
+            var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"devkit-pbi-del-{Guid.NewGuid():N}");
+            System.IO.Directory.CreateDirectory(tempDir);
+            try
+            {
+                // System dashboard with canbedeleted=false fast-fails
+                var blockedSys = await ManageDashboardTool.RunAsync(bundle, "delete", null, sysDashId.ToString("D"), null, null,
+                    McpPayload.From(null), () => Task.FromResult(tempDir), CancellationToken.None, askUser: null);
+                Assert.IsTrue(blockedSys.IsError == true);
+                StringAssert.Contains(GetText(blockedSys), "canbedeleted=false");
+
+                // Power BI 404 fast-fails BEFORE elicitation
+                var notFoundPbi = await ManageDashboardTool.RunAsync(bundle, "delete", null, missingPbiId.ToString("D"), null, null,
+                    McpPayload.From(new JsonObject { ["kind"] = "powerbi" }), () => Task.FromResult(tempDir), CancellationToken.None, askUser: null);
+                Assert.IsTrue(notFoundPbi.IsError == true);
+                StringAssert.Contains(GetText(notFoundPbi), "not found");
+
+                // Power BI delete saves fail-closed JSON backup and deletes
+                var pbiDel = await ManageDashboardTool.RunAsync(bundle, "delete", null, pbiId.ToString("D"), null, null,
+                    McpPayload.From(new JsonObject { ["kind"] = "powerbi" }), () => Task.FromResult(tempDir), CancellationToken.None,
+                    askUser: (req, _) =>
+                    {
+                        StringAssert.Contains(req.Message, "Exec Power BI");
+                        return Task.FromResult(new ElicitResult
+                        {
+                            Action = "accept",
+                            Content = new Dictionary<string, JsonElement>
+                            {
+                                ["confirmDeletePowerBiDashboard"] = JsonDocument.Parse("true").RootElement
+                            }
+                        });
+                    });
+                Assert.IsFalse(pbiDel.IsError == true, GetText(pbiDel));
+                var backupPath = pbiDel.StructuredContent!.Value.GetProperty("backupPath").GetString();
+                Assert.IsTrue(!string.IsNullOrWhiteSpace(backupPath) && System.IO.File.Exists(backupPath), $"Expected backup file at {backupPath}");
+                Assert.AreEqual(1, deleted.Count);
+                Assert.AreEqual(("powerbidashboard", pbiId), deleted[0]);
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(tempDir)) System.IO.Directory.Delete(tempDir, true);
+            }
+        }
+
         private static string GetText(CallToolResult result) =>
             string.Join("\n", result.Content.OfType<TextContentBlock>().Select(b => b.Text));
 

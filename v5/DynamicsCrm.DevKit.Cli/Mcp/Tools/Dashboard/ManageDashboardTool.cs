@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
@@ -44,7 +45,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                         "Valid values: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10 + entity_name), 'powerbi', or 'all' (list only).");
 
                 if (kind == "powerbi")
-                    return HandlePowerBi(connection, normalizedAction, id, name, payload, askUser);
+                    return await HandlePowerBiAsync(connection, normalizedAction, id, name, payload, resolveWorkspace, askUser, cancellationToken).ConfigureAwait(false);
 
                 return normalizedAction switch
                 {
@@ -302,14 +303,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 return McpToolResults.Error($"Dashboard '{dashboardId:D}' not found.");
 
             var existingName = existing.GetAttributeValue<string>("name") ?? dashboardId.ToString("D");
-            if (existing.GetAttributeValue<bool?>("ismanaged") == true)
+            var isManaged = existing.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged == true)
                 return McpToolResults.Error($"Managed dashboard '{existingName}' ({dashboardId:D}) cannot be deleted.");
+            if (isManaged == null)
+                return McpToolResults.Error($"Could not verify that dashboard '{existingName}' ({dashboardId:D}) is unmanaged. Deletion blocked.");
             if (existing.GetAttributeValue<bool?>("isdefault") == true)
                 return McpToolResults.Error($"Default dashboard '{existingName}' ({dashboardId:D}) cannot be deleted.");
+            if (existing.Contains("canbedeleted") && existing.GetAttributeValue<BooleanManagedProperty>("canbedeleted")?.Value != true)
+                return McpToolResults.Error($"Dashboard '{existingName}' ({dashboardId:D}) is protected (canbedeleted=false) and cannot be deleted.");
 
-            var deps = DependencyInspector.RetrieveForDelete(orgService, SystemFormComponentType, dashboardId);
-            if (deps.Entities.Count > 0 || deps.MoreRecords)
-                return McpToolResults.Error($"Dashboard '{existingName}' ({dashboardId:D}) has deletion dependencies ({deps.Entities.Count}).");
+            cancellationToken.ThrowIfCancellationRequested();
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(orgService, SystemFormComponentType, dashboardId);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError(
+                    $"Dashboard '{existingName}' ({dashboardId:D})",
+                    depCheck,
+                    details: new { action = "delete", status = "blocked_dependencies", dashboardId, name = existingName, dependencyCheck = depCheck.Structured });
 
             if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun(
@@ -323,7 +333,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, connection.Context.BypassElicitation,
                 $"Permanently delete system dashboard '{existingName}' ({dashboardId:D}) in '{envName}'?\n" +
-                "A backup will be saved first, and the deletion will be published.",
+                "Dependencies checked (for_delete): 0 blockers found. A backup will be saved first, and the deletion will be published.",
                 "confirmDeleteDashboard",
                 $"Confirm permanent deletion of dashboard '{existingName}'",
                 $"Deleting dashboard '{existingName}' ({dashboardId:D})",
@@ -331,12 +341,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 15, $"Backing up dashboard '{existingName}'...", cancellationToken).ConfigureAwait(false);
             var workspace = await resolveWorkspace().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, dashboardId, existingName, existing.GetAttributeValue<string>("formxml") ?? "", cancellationToken).ConfigureAwait(false);
 
-            DataverseMutationExecutor.Delete(connection.Context, orgService, "systemform", dashboardId);
+            await McpDeletePipeline.ReportStageAsync(reporter, 45, $"Deleting dashboard '{existingName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Deleting dashboard '{existingName}'", 55, 100))
+            {
+                DataverseMutationExecutor.Delete(connection.Context, orgService, "systemform", dashboardId);
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 75, $"Publishing dashboard deletion...", cancellationToken).ConfigureAwait(false);
             var published = PublishDashboard(connection, dashboardId, existing.GetAttributeValue<string>("objecttypecode"));
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted dashboard '{existingName}'.", cancellationToken).ConfigureAwait(false);
             return McpToolResults.Success(
                 $"Deleted dashboard '{existingName}' ({dashboardId:D}).",
                 new { action = "delete", status = "deleted", dashboardId, name = existingName, published, backupPath });
@@ -365,9 +383,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 new { action = "undo", status = published ? "restored" : "restored_publish_failed", dashboardId, published });
         }
 
-        private static CallToolResult HandlePowerBi(
+        private static async Task<CallToolResult> HandlePowerBiAsync(
             ConnectionBundle connection, string action, string? id, string? name, McpPayload payload,
-            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser)
+            Func<Task<string>> resolveWorkspace,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
         {
             var orgService = connection.OrgService;
             switch (action)
@@ -418,21 +438,66 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 {
                     if (!Guid.TryParse(id, out var pbiId) || pbiId == Guid.Empty)
                         return McpToolResults.Error("id (non-empty Power BI dashboard GUID) is required for delete.");
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var pbiQuery = new QueryExpression("powerbidashboard")
+                    {
+                        ColumnSet = new ColumnSet("powerbidashboardid", "name", "description", "groupid", "dashboardid", "embedurl"),
+                        TopCount = 1
+                    };
+                    pbiQuery.Criteria.AddCondition("powerbidashboardid", ConditionOperator.Equal, pbiId);
+                    var existingPbi = orgService.RetrieveMultiple(pbiQuery)?.Entities?.FirstOrDefault();
+                    if (existingPbi == null)
+                        return McpToolResults.Error($"Power BI dashboard '{pbiId:D}' was not found.");
+
+                    var pbiName = existingPbi.GetAttributeValue<string>("name") ?? pbiId.ToString("D");
+                    var groupId = existingPbi.GetAttributeValue<string>("groupid");
+                    var pbiDashId = existingPbi.GetAttributeValue<string>("dashboardid");
+                    var embedUrl = existingPbi.GetAttributeValue<string>("embedurl");
+
                     if (connection.Options.DryRun || connection.Context.MutationsBlocked)
-                        return McpToolResults.DryRun($"Would delete Power BI dashboard '{pbiId:D}'.",
-                            new { action = "delete", kind = "powerbi", status = "not_executed", dashboardId = pbiId });
+                        return McpToolResults.DryRun($"Would back up and delete Power BI dashboard '{pbiName}' ({pbiId:D}).",
+                            new { action = "delete", kind = "powerbi", status = "not_executed", dashboardId = pbiId, name = pbiName });
+
                     var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
-                    var pbiBlocked = InteractiveConfirmation.Confirm(
+                    var pbiBlocked = await InteractiveConfirmation.ConfirmAsync(
                         askUser, connection.Context.BypassElicitation,
-                        $"Permanently delete Power BI dashboard '{pbiId:D}' in '{envName}'? (No backup is saved.)",
+                        $"Permanently delete Power BI dashboard '{pbiName}' ({pbiId:D}) in '{envName}'?\n" +
+                        "A JSON backup (name, groupId, dashboardId, embedUrl) will be saved before deletion.",
                         "confirmDeletePowerBiDashboard",
-                        $"Confirm permanent deletion of Power BI dashboard '{pbiId:D}'",
-                        $"Deleting Power BI dashboard '{pbiId:D}'",
-                        cancelledResult: new { action = "delete", kind = "powerbi", status = "not_confirmed", dashboardId = pbiId });
+                        $"Confirm permanent deletion of Power BI dashboard '{pbiName}'",
+                        $"Deleting Power BI dashboard '{pbiName}' ({pbiId:D})",
+                        cancelledResult: new { action = "delete", kind = "powerbi", status = "not_confirmed", dashboardId = pbiId, name = pbiName },
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
                     if (pbiBlocked != null) return pbiBlocked;
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var reporter = McpProgressContext.Current;
+                    await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up Power BI dashboard '{pbiName}'...", cancellationToken).ConfigureAwait(false);
+                    var workspace = await resolveWorkspace().ConfigureAwait(false);
+                    var backupPath = McpDeletePipeline.SaveJsonBackup(
+                        workspace,
+                        connection.EnvFolderName,
+                        "dashboard",
+                        pbiId,
+                        "delete.powerbi.json",
+                        new
+                        {
+                            backedUpAtUtc = DateTime.UtcNow,
+                            kind = "powerbi",
+                            dashboardId = pbiId,
+                            name = pbiName,
+                            description = existingPbi.GetAttributeValue<string>("description"),
+                            groupId,
+                            powerBiDashboardId = pbiDashId,
+                            embedUrl
+                        });
+
+                    await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Deleting Power BI dashboard '{pbiName}'...", cancellationToken).ConfigureAwait(false);
                     DataverseMutationExecutor.Delete(connection.Context, orgService, "powerbidashboard", pbiId);
-                    return McpToolResults.Success($"Deleted Power BI dashboard '{pbiId:D}'.",
-                        new { action = "delete", kind = "powerbi", status = "deleted", dashboardId = pbiId });
+                    await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted Power BI dashboard '{pbiName}'.", cancellationToken).ConfigureAwait(false);
+                    return McpToolResults.Success($"Deleted Power BI dashboard '{pbiName}' ({pbiId:D}). Backup saved to '{backupPath}'.",
+                        new { action = "delete", kind = "powerbi", status = "deleted", dashboardId = pbiId, name = pbiName, backupPath });
                 }
                 default:
                     return McpToolResults.Error($"Power BI dashboards support actions: list, create, delete (received '{action}').");
@@ -443,7 +508,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
         {
             var q = new QueryExpression("systemform")
             {
-                ColumnSet = new ColumnSet("formid", "name", "description", "type", "objecttypecode", "isdefault", "ismanaged", "formxml"),
+                ColumnSet = new ColumnSet("formid", "name", "description", "type", "objecttypecode", "isdefault", "ismanaged", "canbedeleted", "formxml"),
                 TopCount = 1
             };
             q.Criteria.AddCondition("formid", ConditionOperator.Equal, id);

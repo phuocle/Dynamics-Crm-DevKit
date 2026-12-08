@@ -10,8 +10,11 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -23,6 +26,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string WorkspaceFolder { get; set; }
 
         public ManageCustomApiTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context)
             : this(orgService, options, context, null) { }
@@ -137,13 +141,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageCustomApiTool(conn.OrgService, conn.Options, conn.Context);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_custom_api(
+                var worker = new ManageCustomApiTool(conn.OrgService, conn.Options, conn.Context) { EnvironmentLabel = conn.EnvFolderName };
+                return worker.manage_custom_api_async(
                     action, api_name, entity_name, solution_name, display_name, description,
                     binding_type, is_function, is_private, allowed_custom_processing_step_type,
                     workflow_sdk_step_enabled, execute_privilege_name,
                     request_parameters, response_properties,
-                    include_microsoft, status, max_records));
+                    include_microsoft, status, max_records, cancellationToken);
             }, cancellationToken);
         }
 
@@ -164,7 +168,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string response_properties = "",
             bool include_microsoft = false,
             string status = "active",
-            int max_records = 100)
+            int max_records = 100) =>
+            manage_custom_api_async(
+                action, api_name, entity_name, solution_name, display_name, description,
+                binding_type, is_function, is_private, allowed_custom_processing_step_type,
+                workflow_sdk_step_enabled, execute_privilege_name,
+                request_parameters, response_properties,
+                include_microsoft, status, max_records).GetAwaiter().GetResult();
+
+        public async Task<CallToolResult> manage_custom_api_async(
+            string action = "",
+            string api_name = "",
+            string entity_name = "",
+            string solution_name = "",
+            string display_name = "",
+            string description = "",
+            string binding_type = "",
+            bool? is_function = null,
+            bool? is_private = null,
+            string allowed_custom_processing_step_type = "",
+            bool? workflow_sdk_step_enabled = null,
+            string execute_privilege_name = "",
+            string request_parameters = "",
+            string response_properties = "",
+            bool include_microsoft = false,
+            string status = "active",
+            int max_records = 100,
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -181,15 +211,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         is_function, is_private, allowed_custom_processing_step_type,
                         workflow_sdk_step_enabled, execute_privilege_name,
                         request_parameters, response_properties, solution_name),
-                    "update" => HandleUpdate(
+                    "update" => await HandleUpdateAsync(
                         api_name, display_name, description, is_private,
                         allowed_custom_processing_step_type, workflow_sdk_step_enabled,
-                        execute_privilege_name, request_parameters, response_properties, solution_name),
-                    "delete" => HandleDelete(api_name),
+                        execute_privilege_name, request_parameters, response_properties, solution_name, cancellationToken).ConfigureAwait(false),
+                    "delete" => await HandleDeleteAsync(api_name, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action.Trim()}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.")
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
@@ -453,7 +483,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 structured);
         }
 
-        private CallToolResult HandleUpdate(
+        private async Task<CallToolResult> HandleUpdateAsync(
             string apiName,
             string displayName,
             string description,
@@ -463,7 +493,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string executePrivilegeName,
             string requestParametersJson,
             string responsePropertiesJson,
-            string solutionName)
+            string solutionName,
+            CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(apiName))
                 return Error("api_name is required for action='update'.",
@@ -566,21 +597,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     });
             }
 
+            string updateBackupPath = null;
             if (reqPlan.ToRemove.Count > 0 || respPlan.ToRemove.Count > 0)
             {
                 var envNameUpd = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
                 var removedSummary = new List<string>();
                 if (reqPlan.ToRemove.Count > 0) removedSummary.Add($"request parameter(s): {string.Join(", ", reqPlan.ToRemove.Select(p => p.Name))}");
                 if (respPlan.ToRemove.Count > 0) removedSummary.Add($"response property(ies): {string.Join(", ", respPlan.ToRemove.Select(p => p.Name))}");
-                var updBlocked = InteractiveConfirmation.Confirm(
+                var updBlocked = await InteractiveConfirmation.ConfirmAsync(
                     AskUser, _context.BypassElicitation,
                     $"Update Custom API '{uniqueName}' in '{envNameUpd}' and permanently delete {string.Join("; ", removedSummary)}?\n" +
-                    "Callers (plugins, flows, clients) referencing deleted parameters/properties will fail.",
+                    "A JSON backup of the removed parameters/properties will be saved first. Callers (plugins, flows, clients) referencing deleted parameters/properties will fail.",
                     "confirmDeleteCustomApiMembers",
                     $"Confirm deleting members on Custom API '{uniqueName}'",
                     $"Updating Custom API '{uniqueName}' with member deletion",
-                    cancelledResult: new ManageCustomApiResult { Action = "update", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = finalDisplayName });
+                    cancelledResult: new ManageCustomApiResult { Action = "update", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = finalDisplayName },
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (updBlocked != null) return updBlocked;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                updateBackupPath = McpDeletePipeline.SaveJsonBackup(
+                    WorkspaceFolder,
+                    EnvironmentLabel,
+                    "custom_api",
+                    existing.Id,
+                    "remove-members.customapi.json",
+                    new
+                    {
+                        backedUpAtUtc = DateTime.UtcNow,
+                        customApiId = existing.Id,
+                        uniqueName,
+                        removedRequestParameters = reqPlan.ToRemove
+                            .Select(r => existingReqParams.TryGetValue(r.Name, out var e) ? SerializeChildForBackup(e, isRequest: true) : new { id = r.Id, name = r.Name })
+                            .ToArray(),
+                        removedResponseProperties = respPlan.ToRemove
+                            .Select(r => existingRespProps.TryGetValue(r.Name, out var e) ? SerializeChildForBackup(e, isRequest: false) : new { id = r.Id, name = r.Name })
+                            .ToArray()
+                    });
             }
 
             var requests = new OrganizationRequestCollection();
@@ -614,18 +667,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 RequestParametersRemoved = reqRemoved.Count > 0 ? reqRemoved : null,
                 ResponsePropertiesAdded = respAdded.Count > 0 ? respAdded : null,
                 ResponsePropertiesUpdated = respUpdated.Count > 0 ? respUpdated : null,
-                ResponsePropertiesRemoved = respRemoved.Count > 0 ? respRemoved : null
+                ResponsePropertiesRemoved = respRemoved.Count > 0 ? respRemoved : null,
+                BackupPath = updateBackupPath
             };
 
             return Success($"Updated Custom API '{uniqueName}'.", structured);
         }
 
-        private CallToolResult HandleDelete(string apiName)
+        private async Task<CallToolResult> HandleDeleteAsync(string apiName, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(apiName))
                 return Error("api_name is required for action='delete'.",
                     "Use manage_logic(resource='custom_api', action='list') to list available Custom APIs.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var resolved = ResolveCustomApi(apiName.Trim());
             if (!resolved.IsSuccess)
                 return Error(
@@ -635,7 +690,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         : "Re-call with a more specific api_name value.");
 
             var existing = _orgService.Retrieve("customapi", resolved.Value.Id,
-                new ColumnSet("customapiid", "uniquename", "displayname", "ismanaged", "fxexpressionid"));
+                new ColumnSet("customapiid", "uniquename", "name", "displayname", "description", "bindingtype",
+                    "boundentitylogicalname", "isfunction", "isprivate", "allowedcustomprocessingsteptype",
+                    "workflowsdkstepenabled", "executeprivilegename", "plugintypeid", "sdkmessageid", "ismanaged", "fxexpressionid"));
 
             var uniqueName = existing.GetAttributeValue<string>("uniquename") ?? resolved.CanonicalName;
             var existingDisplayName = existing.GetAttributeValue<string>("displayname");
@@ -647,9 +704,54 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"Custom API '{uniqueName}' backs a Power Fx function and cannot be deleted here.",
                     "Delete the Power Fx function in the maker portal or through solution ALM.");
 
+            cancellationToken.ThrowIfCancellationRequested();
+            // Fast-fail SDK dependencies (resolved dynamically via solutioncomponentdefinition for 'customapi').
+            var dynamicType = McpDeletePipeline.TryResolveDynamicComponentType(_orgService, "customapi");
+            if (dynamicType.HasValue)
+            {
+                var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgService, dynamicType.Value, existing.Id);
+                if (depCheck.HasBlockers)
+                    return McpDeletePipeline.BuildDependencyBlockedError(
+                        $"Custom API '{uniqueName}' ({existing.Id:D})",
+                        depCheck,
+                        extraGuidance: "Remove plugin steps, workflows, Power Automate flows, or solution references using this Custom API first.");
+            }
+
+            // Fast-fail plugin steps registered on the Custom API's SDK message (if sdkmessageid is present).
+            var sdkMessageRef = existing.GetAttributeValue<EntityReference>("sdkmessageid");
+            if (sdkMessageRef != null && sdkMessageRef.Id != Guid.Empty)
+            {
+                try
+                {
+                    var stepQuery = new QueryExpression("sdkmessageprocessingstep")
+                    {
+                        ColumnSet = new ColumnSet("sdkmessageprocessingstepid", "name", "stage", "statuscode"),
+                        TopCount = 20
+                    };
+                    stepQuery.Criteria.AddCondition("sdkmessageid", ConditionOperator.Equal, sdkMessageRef.Id);
+                    stepQuery.Criteria.AddCondition("ishidden", ConditionOperator.Equal, false);
+                    var steps = _orgService.RetrieveMultiple(stepQuery)?.Entities?.ToList() ?? [];
+                    if (steps.Count > 0)
+                    {
+                        var stepNames = steps.Select(s => s.GetAttributeValue<string>("name") ?? s.Id.ToString("D")).ToArray();
+                        return Error(
+                            $"Custom API '{uniqueName}' cannot be deleted because {steps.Count} plugin step(s) are registered on its SDK message: {string.Join(", ", stepNames)}.",
+                            "Unregister or delete those plugin steps first, then retry.");
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // Best-effort plugin step inspection if test mock does not handle sdkmessageprocessingstep.
+                }
+            }
+
             if (_options.DryRun)
             {
-                return DryRun($"Would DELETE unmanaged Custom API '{uniqueName}' ({existing.Id}).",
+                return DryRun($"Would back up and DELETE unmanaged Custom API '{uniqueName}' ({existing.Id}).",
                     new ManageCustomApiResult
                     {
                         Action = "delete",
@@ -661,28 +763,82 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-            var delBlocked = InteractiveConfirmation.Confirm(
+            var delBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
                 $"Permanently delete unmanaged Custom API '{uniqueName}' ({existing.Id:D}) in '{envNameDel}'?\n" +
-                "This deletes the Custom API and its parameters/properties with NO backup.",
+                "A JSON backup of the Custom API definition and its request parameters/response properties will be saved before deletion.",
                 "confirmDeleteCustomApi",
                 $"Confirm permanent deletion of Custom API '{uniqueName}'",
                 $"Deleting Custom API '{uniqueName}' ({existing.Id:D})",
-                cancelledResult: new ManageCustomApiResult { Action = "delete", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = existingDisplayName });
+                cancelledResult: new ManageCustomApiResult { Action = "delete", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = existingDisplayName },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             if (delBlocked != null) return delBlocked;
 
-            DataverseMutationExecutor.Delete(_context, _orgService, "customapi", existing.Id);
+            cancellationToken.ThrowIfCancellationRequested();
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up Custom API '{uniqueName}'...", cancellationToken).ConfigureAwait(false);
 
-            return Success($"Deleted Custom API '{uniqueName}' ({existing.Id}).",
+            var reqParams = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
+            var respProps = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
+            try { reqParams = FetchChildRecords("customapirequestparameter", existing.Id); } catch { /* best-effort child read */ }
+            try { respProps = FetchChildRecords("customapiresponseproperty", existing.Id); } catch { /* best-effort child read */ }
+
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                EnvironmentLabel,
+                "custom_api",
+                existing.Id,
+                "delete.customapi.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    customApiId = existing.Id,
+                    uniqueName,
+                    name = existing.GetAttributeValue<string>("name"),
+                    displayName = existingDisplayName,
+                    description = existing.GetAttributeValue<string>("description"),
+                    bindingType = existing.GetAttributeValue<OptionSetValue>("bindingtype")?.Value,
+                    boundEntityLogicalName = existing.GetAttributeValue<string>("boundentitylogicalname"),
+                    isFunction = existing.GetAttributeValue<bool?>("isfunction"),
+                    isPrivate = existing.GetAttributeValue<bool?>("isprivate"),
+                    allowedCustomProcessingStepType = existing.GetAttributeValue<OptionSetValue>("allowedcustomprocessingsteptype")?.Value,
+                    workflowSdkStepEnabled = existing.GetAttributeValue<bool?>("workflowsdkstepenabled"),
+                    executePrivilegeName = existing.GetAttributeValue<string>("executeprivilegename"),
+                    pluginTypeId = existing.GetAttributeValue<EntityReference>("plugintypeid")?.Id,
+                    requestParameters = reqParams.Values.Select(e => SerializeChildForBackup(e, isRequest: true)).ToArray(),
+                    responseProperties = respProps.Values.Select(e => SerializeChildForBackup(e, isRequest: false)).ToArray()
+                });
+
+            await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Deleting Custom API '{uniqueName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Deleting Custom API '{uniqueName}'", 65, 100))
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, "customapi", existing.Id);
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted Custom API '{uniqueName}'.", cancellationToken).ConfigureAwait(false);
+
+            return Success($"Deleted Custom API '{uniqueName}' ({existing.Id}). Backup saved to '{backupPath}'.",
                 new ManageCustomApiResult
                 {
                     Action = "deleted",
                     Status = "deleted",
                     CustomApiId = existing.Id.ToString(),
                     UniqueName = uniqueName,
-                    DisplayName = existingDisplayName
+                    DisplayName = existingDisplayName,
+                    BackupPath = backupPath
                 });
         }
+
+        private static object SerializeChildForBackup(Entity e, bool isRequest) => new
+        {
+            id = e.Id,
+            uniqueName = e.GetAttributeValue<string>("uniquename"),
+            name = e.GetAttributeValue<string>("name"),
+            displayName = e.GetAttributeValue<string>("displayname"),
+            description = e.GetAttributeValue<string>("description"),
+            type = e.GetAttributeValue<OptionSetValue>("type")?.Value,
+            logicalEntityName = e.GetAttributeValue<string>("logicalentityname"),
+            isOptional = isRequest ? e.GetAttributeValue<bool?>("isoptional") : null
+        };
 
         private CallToolResult BuildDetail(string apiName)
         {

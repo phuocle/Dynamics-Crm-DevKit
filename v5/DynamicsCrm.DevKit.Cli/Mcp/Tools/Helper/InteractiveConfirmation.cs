@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
-    internal enum ConfirmationDecision { Accepted, Declined, Cancelled, Unsupported, Unavailable, TimedOut }
+    internal enum ConfirmationDecision { Accepted, Declined, Cancelled, TextMismatch, Unsupported, Unavailable, TimedOut }
 
     internal sealed record ConfirmationOutcome(ConfirmationDecision Decision, object Diagnostic);
 
@@ -106,10 +106,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                             ? textVal.GetString()?.Trim()
                             : null;
                         if (!string.Equals(typed, expectedTextValue, StringComparison.OrdinalIgnoreCase))
-                            return new ConfirmationOutcome(ConfirmationDecision.Unavailable, new
+                            return new ConfirmationOutcome(ConfirmationDecision.TextMismatch, new
                             {
                                 clientCapability = "form_advertised",
                                 rawOutcome = "confirmation_text_mismatch",
+                                expected = expectedTextValue,
+                                received = typed,
                                 errorCode = (int?)null
                             });
                     }
@@ -179,6 +181,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     "safety_guard_elicitation_timeout",
                     $"{actionDescription} was not executed because interactive confirmation timed out (safety guard). No changes were made.",
                     AntiWorkaroundHint),
+                ConfirmationDecision.TextMismatch => (
+                    "confirmation_text_mismatch",
+                    "safety_guard_confirmation_text_mismatch",
+                    $"{actionDescription} was not executed because the typed confirmation text did not match the expected value (safety guard). No changes were made.",
+                    UserCancelledNote),
                 ConfirmationDecision.Declined or ConfirmationDecision.Cancelled => (
                     "confirmation_declined",
                     "safety_guard_elicitation_declined",
@@ -221,13 +228,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             object? unavailableDetails = null,
             object? cancelledResult = null,
             CancellationToken cancellationToken = default,
-            bool treatFalseAsDeclined = false)
+            bool treatFalseAsDeclined = false,
+            string? requiredTextField = null,
+            string? requiredTextTitle = null,
+            string? expectedTextValue = null)
         {
-            var outcome = await RequestAsync(askUser, message, field, title, cancellationToken, bypassWhenUnsupported,
-                treatFalseAsDeclined: treatFalseAsDeclined).ConfigureAwait(false);
+            var outcome = await RequestAsync(
+                askUser, message, field, title, cancellationToken, bypassWhenUnsupported,
+                requiredTextField, requiredTextTitle, expectedTextValue, treatFalseAsDeclined).ConfigureAwait(false);
             if (outcome.Decision == ConfirmationDecision.Accepted)
                 return null;
-            var details = outcome.Decision is ConfirmationDecision.Declined or ConfirmationDecision.Cancelled
+            var details = outcome.Decision is ConfirmationDecision.Declined or ConfirmationDecision.Cancelled or ConfirmationDecision.TextMismatch
                 ? cancelledResult
                 : unavailableDetails;
             return BuildBlockedResult(outcome, actionDescription, details);

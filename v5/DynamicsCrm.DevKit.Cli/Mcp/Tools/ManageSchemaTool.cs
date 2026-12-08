@@ -141,20 +141,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "table" && normalizedAction == "delete")
             {
                 return McpToolInvocation.InvokeAsync(connections, env, conn => TableDeleteOperation.RunAsync(
-                    conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+                    conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken,
+                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "column" && normalizedAction == "delete")
             {
                 return McpToolInvocation.InvokeAsync(connections, env, conn => ColumnDeleteOperation.RunAsync(
-                    conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+                    conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken,
+                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource == "key")
             {
-                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
-                    ManageEntityKeyTool.Run(conn, normalizedAction, entity_name, name, solution_name, p, cancellationToken,
-                        InteractiveConfirmation.FormHandler(server))), cancellationToken);
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    ManageEntityKeyTool.RunAsync(conn, normalizedAction, entity_name, name, solution_name, p, cancellationToken,
+                        InteractiveConfirmation.FormHandler(server),
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
             }
 
             if (normalizedResource is "table" or "column" &&
@@ -265,11 +268,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         case "relationship":
                         {
                             var relationshipName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("relationship_name");
-                            return new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context)
+                            var relWorker = new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),
                                 EnvironmentLabel = conn.EnvFolderName
-                            }.manage_relationship(
+                            };
+                            if (normalizedAction is "delete" or "remove_target")
+                                relWorker.WorkspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                            return await relWorker.manage_relationship_async(
                                 action ?? "",
                                 relationshipName,
                                 p.GetString("referenced_entity"),
@@ -291,17 +297,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetInt("menu_order", 10000),
                                 p.GetString("lookup_display_name"),
                                 solution_name ?? "",
-                                p.GetBool("is_hierarchical", false));
+                                p.GetBool("is_hierarchical", false),
+                                cancellationToken).ConfigureAwait(false);
                         }
 
                         default:
                         {
                             var optionsetName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("optionset_name");
-                            return new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context)
+                            var choiceWorker = new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),
                                 EnvironmentLabel = conn.EnvFolderName
-                            }.manage_choice(
+                            };
+                            if (normalizedAction == "update" && p.HasKey("remove_options"))
+                                choiceWorker.WorkspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                            return await choiceWorker.manage_choice_async(
                                 action ?? "",
                                 optionsetName,
                                 p.GetString("display_name"),
@@ -312,7 +322,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetJsonString("update_options"),
                                 p.GetJsonString("remove_options"),
                                 solution_name ?? "",
-                                p.GetJsonString("option_colors"));
+                                p.GetJsonString("option_colors"),
+                                cancellationToken).ConfigureAwait(false);
                         }
                     }
                 }

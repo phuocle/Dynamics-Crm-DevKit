@@ -11,8 +11,10 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using System.Threading;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -92,7 +94,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("update only. JSON array: [{\"entity\":\"account\",\"right\":\"Read\",\"depth\":\"Organization\"},...]. entity = Display Name or logical name. activitypointer, activity, and email use shared activity privileges; right = Create|Read|Write|Delete|Append|AppendTo|Assign|Share, or '*' for available rights on the entity; depth = User|BusinessUnit|Parent:ChildBU|Organization (broadest coverage: User < BusinessUnit < Parent:ChildBU < Organization), or None to remove.")] string privileges = "",
             [Description("restore only: .role.json backup file path written by update/delete (result's backupPath). Backups are at .devkit/{envId}/role/{roleId}/.")] string backup_path = "",
             [Description("list only. Max 250.")] int max_records = 50,
-            string solution_name = null)
+            string solution_name = null,
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -124,7 +127,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 if (normalizedAction is "update" or "delete" or "restore")
-                    _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
+                    _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken);
 
                 return normalizedAction switch
                 {
@@ -135,7 +138,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "unassign" => HandleUnassign(user_id?.Trim(), team_id?.Trim(), role_id?.Trim()),
                     "create" => HandleCreate(role_name?.Trim(), business_unit_id?.Trim(), solutionUniqueName),
                     "update" => HandleUpdate(role_id?.Trim(), role_name?.Trim(), privileges, solutionUniqueName),
-                    "delete" => HandleDelete(role_id?.Trim()),
+                    "delete" => await HandleDeleteAsync(role_id?.Trim(), cancellationToken).ConfigureAwait(false),
                     "copy" => HandleCopy(role_id?.Trim(), role_name?.Trim(), solutionUniqueName),
                     "restore" => HandleRestore(backup_path?.Trim()),
                     _ => Error($"Invalid action '{action}'.",
@@ -156,7 +159,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var query = new QueryExpression("role")
             {
                 ColumnSet = new ColumnSet(
-                    "roleid", "name", "businessunitid", "ismanaged",
+                    "roleid", "name", "businessunitid", "parentroleid", "ismanaged",
                     "iscustomizable", "createdon"),
                 TopCount = maxRecords
             };
@@ -923,7 +926,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string Depth { get; set; }
         }
 
-        private CallToolResult HandleDelete(string roleId)
+        private CallToolResult HandleDelete(string roleId) =>
+            HandleDeleteAsync(roleId, CancellationToken.None).GetAwaiter().GetResult();
+
+        private async Task<CallToolResult> HandleDeleteAsync(string roleId, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(roleId))
                 return Error("role_id is required for 'delete' action.",
@@ -932,17 +938,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"'{roleId}' is not a valid GUID.",
                     "Use action='list' to find valid role IDs.");
 
+            cancellationToken.ThrowIfCancellationRequested();
             var existingRole = RetrieveRole(id);
             if (existingRole == null)
                 return Error($"No security role found with ID '{roleId}'.",
                     "Use action='list' to find valid role IDs.");
 
-            var isManaged = existingRole.GetAttributeValue<bool>("ismanaged");
-            if (isManaged)
-                return Error($"Role '{existingRole.GetAttributeValue<string>("name")}' is managed and cannot be deleted.",
+            var roleName = existingRole.GetAttributeValue<string>("name") ?? "";
+            var isManaged = existingRole.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged == true)
+                return Error($"Role '{roleName}' is managed and cannot be deleted.",
                     "Use action='copy' to clone its privileges into a new custom role, then adjust user assignments.");
 
-            var roleName = existingRole.GetAttributeValue<string>("name") ?? "";
+            var parentRoleRef = existingRole.GetAttributeValue<EntityReference>("parentroleid");
+            if (parentRoleRef != null && parentRoleRef.Id != Guid.Empty)
+                return Error($"Role '{roleName}' ({id:D}) is an inherited child business unit role and cannot be deleted directly.",
+                    $"Delete the root business unit role ({parentRoleRef.Id:D}) instead.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgService, RoleComponentType, id);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError(
+                    $"Security role '{roleName}' ({id:D})",
+                    depCheck,
+                    extraGuidance: "Remove references from model-driven apps, forms, or other components first.");
 
             if (_options.DryRun)
                 return DryRun($"Would DELETE role '{roleName}' ({id}). A backup would be saved first; restore attempts to reuse the original role ID (falling back to a new ID if needed).", new ManageRoleResult
@@ -957,21 +976,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var deleteBuRef = existingRole.GetAttributeValue<EntityReference>("businessunitid");
             var (assignedUsers, assignedTeams) = GetRoleAssignmentsForBackup(id);
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
-            var blocked = InteractiveConfirmation.Confirm(
-                AskUser, _context.BypassElicitation,
+            var hasAssignments = assignedUsers.Count + assignedTeams.Count > 0;
+            var confirmMessage =
                 $"Permanently delete security role '{roleName}' ({id:D}) in '{envName}'?\n" +
-                $"Currently assigned to {assignedUsers.Count} user(s) and {assignedTeams.Count} team(s). A backup will be saved before deletion, but user/team assignments must be restored manually.",
+                $"Dependencies checked (for_delete): 0 blockers found. Currently assigned to {assignedUsers.Count} user(s) and {assignedTeams.Count} team(s). A backup will be saved before deletion, but user/team assignments must be restored manually." +
+                (hasAssignments && !string.IsNullOrWhiteSpace(roleName)
+                    ? $"\nType '{roleName}' in the confirmation form to confirm deleting an assigned role."
+                    : "");
+
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                AskUser, _context.BypassElicitation,
+                confirmMessage,
                 "confirmDeleteRole",
                 $"Confirm permanent deletion of security role '{roleName}'",
                 $"Deleting security role '{roleName}' ({id:D})",
-                cancelledResult: new ManageRoleResult { Action = "delete", RoleId = id.ToString(), RoleName = roleName, Status = "not_confirmed" });
+                cancelledResult: new ManageRoleResult { Action = "delete", RoleId = id.ToString(), RoleName = roleName, Status = "not_confirmed" },
+                cancellationToken: cancellationToken,
+                requiredTextField: hasAssignments && !string.IsNullOrWhiteSpace(roleName) ? "confirmRoleName" : null,
+                requiredTextTitle: hasAssignments && !string.IsNullOrWhiteSpace(roleName) ? $"Type '{roleName}' to confirm deleting assigned security role" : null,
+                expectedTextValue: hasAssignments && !string.IsNullOrWhiteSpace(roleName) ? roleName : null).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
+            cancellationToken.ThrowIfCancellationRequested();
             var backupPath = RoleBackupHelper.SaveBackup(id, roleName, deleteBuRef?.Id ?? Guid.Empty,
                 GetRolePrivileges(id).Select(ToBackupPrivilege).ToList(), _workspaceFolder, _envFolder, "delete",
                 assignedUsers, assignedTeams);
 
-            DataverseMutationExecutor.Delete(_context, _orgService, "role", id);
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 30, $"Deleting security role '{roleName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat($"Deleting security role '{roleName}'", 55, 100))
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, "role", id);
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted security role '{roleName}'.", cancellationToken).ConfigureAwait(false);
 
             return Success($"Deleted role '{roleName}' ({id}). Backup saved.", new ManageRoleResult
             {
@@ -1331,7 +1368,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var query = new QueryExpression("role")
             {
                 ColumnSet = new ColumnSet(
-                    "roleid", "name", "businessunitid", "ismanaged",
+                    "roleid", "name", "businessunitid", "parentroleid", "ismanaged",
                     "iscustomizable", "createdon"),
                 TopCount = 50
             };
@@ -1347,7 +1384,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var query = new QueryExpression("role")
             {
                 ColumnSet = new ColumnSet(
-                    "roleid", "name", "businessunitid", "ismanaged",
+                    "roleid", "name", "businessunitid", "parentroleid", "ismanaged",
                     "iscustomizable", "createdon")
             };
             query.Criteria.AddCondition("roleid", ConditionOperator.Equal, roleId);

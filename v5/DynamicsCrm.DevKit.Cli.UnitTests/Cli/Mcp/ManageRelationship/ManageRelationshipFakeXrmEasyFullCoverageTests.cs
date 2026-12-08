@@ -660,6 +660,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         public int DeleteRelationships;
         public UpdateRelationshipRequest? LastUpdateRequest { get; private set; }
         public readonly List<AddSolutionComponentRequest> SolutionRequests = new();
+        public readonly List<Entity> DeleteDependencies = new();
 
         public RelationshipOrgService(IOrganizationService inner) => _inner = inner;
 
@@ -733,6 +734,12 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
                 case DeleteRelationshipRequest:
                     DeleteRelationships++;
                     return new OrganizationResponse();
+                case RetrieveDependenciesForDeleteRequest:
+                {
+                    var resp = new RetrieveDependenciesForDeleteResponse();
+                    resp.Results["EntityCollection"] = new EntityCollection(DeleteDependencies);
+                    return resp;
+                }
                 default:
                     return _inner.Execute(request);
             }
