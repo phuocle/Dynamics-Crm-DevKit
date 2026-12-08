@@ -307,17 +307,17 @@ tr:hover td { background: #f9fcfd; }
 <body>
 
 <header>
-  <div class="eyebrow">DynamicsCrm.DevKit v5 &bull; MCP Delete Operations Audit &amp; Action Plan &bull; CHẶNG 1 HOÀN THÀNH</div>
+  <div class="eyebrow">DynamicsCrm.DevKit v5 &bull; MCP Delete Operations Audit &amp; Action Plan &bull; CHẶNG 1 &amp; CHẶNG 2A HOÀN THÀNH</div>
   <h1>Kiểm toán Toàn diện Các Hành động Xóa (Delete) trong MCP Tools, Thiếu sót Dataverse &amp; Quy chuẩn Fast-Fail / Backup / 2FA / Progress</h1>
-  <p>Tài liệu kiểm toán &amp; theo dõi tiến độ thực thi cho 14 MCP facade tools (<code>DynamicsCrm.DevKit.Cli/Mcp/Tools/**</code>, 8 tool có quyền ghi/xóa). <strong>Chặng 1 (Mục 1 + 2 + 3) đã hoàn thành 100% và được kiểm chứng bằng 7,814 / 7,814 unit tests pass + CLI Release build.</strong></p>
+  <p>Tài liệu kiểm toán &amp; theo dõi tiến độ thực thi cho 14 MCP facade tools (<code>DynamicsCrm.DevKit.Cli/Mcp/Tools/**</code>, 8 tool có quyền ghi/xóa). <strong>Chặng 1 (Mục 1 + 2 + 3) và Chặng 2A (Mục 4 — bổ sung đủ 8 Dataverse delete actions còn thiếu trên các resource sẵn có) đã hoàn thành 100% và được kiểm chứng bằng 5,367 / 5,367 MCP unit tests pass + CLI Release build.</strong></p>
   <div class="meta">
-    <span>Trạng thái: Chặng 1 DONE &bull; Chặng 2 Chờ duyệt</span>
-    <span>Delete chính: 27 &bull; Sub-delete: 3</span>
-    <span>Elicitation: 30 / 30 (7 dùng 2FA &bull; Async)</span>
-    <span>Progress: 23 / 27 (100% metadata/UI/admin/bulk)</span>
-    <span>Backup fail-closed: 22 / 27 (+3 sub-delete)</span>
+    <span>Trạng thái: Chặng 1 &amp; 2A DONE &bull; Chặng 2B Chờ duyệt</span>
+    <span>Delete chính: 35 (+8 Chặng 2A) &bull; Sub-delete: 3</span>
+    <span>Elicitation: 38 / 38 (11 dùng 2FA &bull; Async)</span>
+    <span>Progress: 31 / 35 (100% metadata/UI/admin/bulk)</span>
+    <span>Backup fail-closed: 30 / 35 (+3 sub-delete)</span>
     <span>Lỗ hổng Fast-Fail: 10 / 10 ĐÃ FIX</span>
-    <span>Unit Tests: 7,814 / 7,814 Passed</span>
+    <span>MCP Unit Tests: 5,367 / 5,367 Passed</span>
     <span>Cập nhật: 2026-12-08</span>
   </div>
 </header>
@@ -338,24 +338,24 @@ tr:hover td { background: #f9fcfd; }
 
     <!-- SECTION 1 -->
     <section id="sec-summary">
-      <h2>1. Tổng quan &amp; KPI hiện trạng (Sau khi hoàn thành Chặng 1)</h2>
-      <p>Hệ thống MCP gồm 14 tool trong <code>McpServerHost.cs</code> (6 tool chỉ đọc, 8 tool ghi/xóa) với <strong>27 luồng xóa (delete/remove/clear) trực tiếp</strong> và <strong>3 luồng xóa thành phần con bên trong <code>action='update'</code></strong> (tổng cộng <strong>30 điểm xóa</strong>). Toàn bộ mục tiêu <strong>Chặng 1</strong> đã được triển khai, kiểm chứng bằng unit test và đóng gói CLI Release.</p>
+      <h2>1. Tổng quan &amp; KPI hiện trạng (Sau khi hoàn thành Chặng 1 &amp; Chặng 2A)</h2>
+      <p>Hệ thống MCP gồm 14 tool trong <code>McpServerHost.cs</code> (6 tool chỉ đọc, 8 tool ghi/xóa) với <strong>35 luồng xóa (delete/remove/clear) trực tiếp</strong> (27 luồng đã chuẩn hóa ở Chặng 1 + <strong>8 luồng bổ sung mới ở Chặng 2A</strong>) và <strong>3 luồng xóa thành phần con bên trong <code>action='update'</code></strong> (tổng cộng <strong>38 điểm xóa</strong>). Cả <strong>Chặng 1</strong> và <strong>Chặng 2A</strong> đã được triển khai, kiểm chứng bằng unit test và đóng gói CLI Release.</p>
 
       <div class="kpi-grid">
         <div class="kpi good">
           <div class="label">MCP Elicitation &amp; 2FA</div>
-          <div class="val">30 / 30</div>
-          <div class="sub">100% Elicitation (<strong>7 luồng 2FA</strong> gõ tên ngắn; tăng từ 2 &rarr; 7; có trạng thái riêng <code>confirmation_text_mismatch</code>)</div>
+          <div class="val">38 / 38</div>
+          <div class="sub">100% Elicitation (<strong>11 luồng 2FA</strong> gõ tên ngắn: 7 Chặng 1 + 4 Chặng 2A gồm <code>choice</code>, <code>app</code>, <code>bpf</code>, <code>field_security</code> khi đang gán)</div>
         </div>
         <div class="kpi good">
           <div class="label">MCP Progress trực tiếp</div>
-          <div class="val">23 / 27</div>
-          <div class="sub">Tăng từ 3 &rarr; <strong>23 / 27</strong> (100% metadata/UI/admin/bulk; 4 thao tác tức thì/async-job không cần)</div>
+          <div class="val">31 / 35</div>
+          <div class="sub">23 Chặng 1 + <strong>8 Chặng 2A</strong> (100% metadata/UI/admin/bulk; 4 thao tác tức thì/async-job không cần)</div>
         </div>
         <div class="kpi good">
           <div class="label">Pre-Delete Backup (Fail-Closed)</div>
-          <div class="val">22 / 27</div>
-          <div class="sub">Tăng từ 5 &rarr; <strong>22 / 27</strong> (+3 sub-delete); 5 luồng dữ liệu runtime dựa vào Recycle Bin</div>
+          <div class="val">30 / 35</div>
+          <div class="sub">22 Chặng 1 + <strong>8 Chặng 2A</strong> (+3 sub-delete); 5 luồng dữ liệu runtime dựa vào Recycle Bin</div>
         </div>
         <div class="kpi good">
           <div class="label">Lỗ hổng Fast-Fail</div>
@@ -363,20 +363,20 @@ tr:hover td { background: #f9fcfd; }
           <div class="sub">Toàn bộ 10/10 lỗi P0/P1/P2 đã được vá và có unit test chứng minh</div>
         </div>
         <div class="kpi good">
-          <div class="label">Unit Tests (CLI)</div>
-          <div class="val">7,814 / 7,814</div>
-          <div class="sub">0 Failed &bull; Release CLI <code>4.44.44.44 Build: 08.12.2026 10:38:11</code> (0 Warning, 0 Error)</div>
+          <div class="label">MCP Unit Tests</div>
+          <div class="val">5,367 / 5,367</div>
+          <div class="sub">0 Failed &bull; Release CLI <code>4.44.44.44 Build: 08.12.2026 11:08:31</code> (0 Warning, 0 Error)</div>
         </div>
         <div class="kpi accent">
-          <div class="label">Còn lại cho Chặng 2</div>
-          <div class="val">8 + 7</div>
-          <div class="sub">8 resource có sẵn thiếu delete + 7 nhóm API chuyên biệt từ Microsoft Learn</div>
+          <div class="label">Còn lại cho Chặng 2B</div>
+          <div class="val">0 + 7</div>
+          <div class="sub">8/8 resource Nhóm A đã xong ở Chặng 2A; còn 7 nhóm API chuyên biệt từ Microsoft Learn (Nhóm B)</div>
         </div>
       </div>
 
       <div class="callout good">
-        <strong class="title">Trạng thái Chặng 1: ĐÃ HOÀN THÀNH &amp; KIỂM CHỨNG TOÀN DIỆN</strong>
-        Đã tạo lõi dùng chung <code>Mcp/Tools/Delete/McpDeletePipeline.cs</code>, nâng cấp <code>InteractiveConfirmation.cs</code> (<code>TextMismatch</code> + <code>ConfirmAsync</code> hỗ trợ 2FA), vá toàn bộ 10 lỗ hổng fast-fail, chuẩn hóa Backup fail-closed (Mức 1 + Mức 2), nâng 2FA cho 7 thao tác rủi ro cao, chặn <code>publisher</code> &amp; <code>report</code> trong <code>ProtectedSystemTables</code> / <code>BlockedEndpoints</code>, chuyển sang async + <code>McpProgressContext</code>, và cập nhật 8 tài liệu hướng dẫn nhúng <code>Mcp/Resources/Instructions/*.md</code>. Toàn bộ <strong>7,814 / 7,814 unit tests</strong> của <code>DynamicsCrm.DevKit.Cli.UnitTests</code> đều pass 100%.
+        <strong class="title">Trạng thái Chặng 1 &amp; Chặng 2A: ĐÃ HOÀN THÀNH &amp; KIỂM CHỨNG TOÀN DIỆN</strong>
+        <strong>Chặng 1</strong> đã xây lõi <code>McpDeletePipeline.cs</code>, vá toàn bộ 10 lỗ hổng fast-fail và chuẩn hóa 27 hành động xóa hiện có. <strong>Chặng 2A</strong> đã bổ sung trọn vẹn <strong>8/8 hành động xóa còn thiếu</strong> trên các MCP resource sẵn có (<code>choice</code>, <code>app</code>, <code>flow|workflow|business_rule|bpf</code>, <code>field_security</code>, <code>report</code>, <code>connection_ref</code>, <code>publisher</code>, <code>offline_profile</code>) tuân thủ đủ Pipeline 8 bước (Fast-Fail &rarr; Dependency/Role Gate &rarr; DryRun &rarr; 1FA/2FA &rarr; Fail-Closed Backup &rarr; Progress + Heartbeat), cập nhật 5 embedded docs và chứng minh bằng <strong>5,367 / 5,367 MCP unit tests pass</strong> + CLI Release build.
       </div>
     </section>
 
@@ -810,83 +810,83 @@ tr:hover td { background: #f9fcfd; }
       <h2>5. Khảo sát Toàn diện Microsoft Learn (Dataverse): Các Action Delete mà MCP Tools đang còn THIẾU</h2>
       <p>Đối chiếu đầy đủ với tài liệu chính thức trên <strong>Microsoft Learn</strong> (<code>Microsoft.Xrm.Sdk.Messages</code>, <code>Microsoft.Crm.Sdk.Messages</code>, Dataverse Web API Action Reference, Solution Component Types, Elastic Tables, Recycle Bin, Audit &amp; Long-Term Retention) với 14 MCP tools hiện có:</p>
 
-      <h3>5.1. Nhóm A — Đã có MCP Resource (có <code>create</code>/<code>update</code>/<code>list</code>) nhưng THIẾU <code>delete</code> (8 loại &bull; P0/P1)</h3>
+      <h3>5.1. Nhóm A — Đã có MCP Resource (có <code>create</code>/<code>update</code>/<code>list</code>) &rarr; <span class="badge b-good">ĐÃ BỔ SUNG ĐỦ 8/8 Ở CHẶNG 2A</span></h3>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Ưu tiên</th>
+              <th>Trạng thái</th>
               <th>Dataverse Object</th>
-              <th>MCP Tool / Resource hiện có</th>
+              <th>MCP Tool / Resource</th>
               <th>Dataverse SDK / Web API</th>
-              <th>ComponentType &amp; Fast-Fail bắt buộc</th>
-              <th>Backup &amp; Confirm đề xuất</th>
+              <th>ComponentType &amp; Fast-Fail đã triển khai</th>
+              <th>Backup, Confirm &amp; Progress đã triển khai</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><span class="badge b-p0">P0</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>Global Choice</strong><br>(OptionSet)</td>
-              <td><code>manage_schema(resource='choice')</code><br><span class="small-note">Đã có list|detail|create|update</span></td>
+              <td><code>manage_schema(resource='choice', action='delete')</code><br><span class="small-note">ManageChoiceTool.cs</span></td>
               <td><code>DeleteOptionSetRequest</code></td>
-              <td>Type <strong>9</strong>. Check <code>IsGlobal==true</code>, <code>IsCustomOptionSet==true</code>, <code>IsManaged==false</code>, <code>RetrieveDependenciesForDelete(9)</code> (lỗi <code>-2147160033</code> nếu còn cột tham chiếu).</td>
-              <td>Backup JSON options/labels/colors. <strong>1FA</strong> (hoặc 2FA vì schema). + Progress &amp; Publish.</td>
+              <td>Type <strong>9</strong>. Fast-fail <code>IsGlobal!=true</code>, <code>IsCustomOptionSet!=true</code>, <code>IsManaged==true</code>, <code>RetrieveDependenciesForDelete(9)</code>.</td>
+              <td>Fail-closed JSON backup (options/labels/colors). <strong>2FA (<code>confirmChoiceName</code>)</strong>. + Progress &amp; Heartbeat + <code>MetadataOperationWaitHelper</code>.</td>
             </tr>
             <tr>
-              <td><span class="badge b-p0">P0</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>Model-Driven App</strong><br>(<code>appmodule</code>)</td>
-              <td><code>manage_ui(resource='app')</code><br><span class="small-note">Đã có create|update|components...</span></td>
+              <td><code>manage_ui(resource='app', action='delete')</code><br><span class="small-note">ManageAppTool.cs</span></td>
               <td><code>Delete("appmodule", id)</code></td>
-              <td>Type <strong>80</strong>. Check <code>ismanaged==false</code>, <code>RetrieveDependenciesForDelete(80)</code>, cảnh báo/giữ SiteMap nếu đang dùng chung.</td>
-              <td>Backup JSON app + components + SiteMap XML. <strong>2FA (gõ <code>uniqueName</code>)</strong>. + Progress.</td>
+              <td>Type <strong>80</strong>. Fast-fail <code>ismanaged==true/null</code>, <code>RetrieveDependenciesForDelete(80)</code>, kiểm tra SiteMap có dùng chung với app khác (giữ nguyên SiteMap).</td>
+              <td>Fail-closed JSON backup (app + components + SiteMap XML). <strong>2FA (<code>confirmAppName</code>)</strong>. + Progress &amp; Heartbeat.</td>
             </tr>
             <tr>
-              <td><span class="badge b-p1">P1</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>Automation Definitions</strong><br>(<code>flow</code>, <code>workflow</code>, <code>business_rule</code>, <code>bpf</code>)</td>
-              <td><code>manage_logic(resource='flow'|'workflow'|'business_rule'|'bpf')</code><br><span class="small-note">Mới có activate|deactivate</span></td>
+              <td><code>manage_logic(resource='flow'|'workflow'|'business_rule'|'bpf', action='delete')</code><br><span class="small-note">Workflow/AutomationDelete.cs</span></td>
               <td><code>Delete("workflow", id)</code></td>
-              <td>Type <strong>29</strong>. Check <code>ismanaged==false</code>, <code>canbedeleted</code>, <strong>bắt buộc Draft (<code>statecode==0</code>)</strong> (Dataverse cấm xóa process đang Activated!), <code>RetrieveDependenciesForDelete(29)</code>.</td>
-              <td>Backup <code>clientdata</code> (Flow JSON) hoặc <code>xaml</code> (Workflow/BR/BPF). <strong>1FA</strong> (riêng BPF nên <strong>2FA</strong> vì xóa luôn bảng BPF stage data!).</td>
+              <td>Type <strong>29</strong>. Fast-fail category/type khớp resource, <code>ismanaged==true/null</code>, <code>canbedeleted!=true</code>, <strong>bắt buộc Draft (<code>statecode==0</code>)</strong>, <code>RetrieveDependenciesForDelete(29)</code>.</td>
+              <td>Fail-closed JSON backup (<code>clientdata</code> cho Flow / <code>xaml</code> cho Workflow, BR, BPF). <strong>1FA</strong> (riêng BPF là <strong>2FA <code>confirmProcessName</code></strong>). + Progress &amp; Heartbeat.</td>
             </tr>
             <tr>
-              <td><span class="badge b-p1">P1</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>Field Security Profile</strong><br>(<code>fieldsecurityprofile</code>)</td>
-              <td><code>manage_admin(resource='field_security')</code><br><span class="small-note">Đã có create|update|permissions|assign</span></td>
+              <td><code>manage_admin(resource='field_security', action='delete')</code><br><span class="small-note">Admin/FieldSecurityDelete.cs</span></td>
               <td><code>Delete("fieldsecurityprofile", id)</code></td>
-              <td>Type <strong>70</strong>. Check <code>ismanaged==false</code>, chặn System Administrator profile, <code>RetrieveDependenciesForDelete(70)</code>, đếm users/teams đang gán.</td>
-              <td>Backup JSON profile + toàn bộ <code>fieldpermission</code> + users/teams. <strong>1FA</strong> (2FA nếu &gt; 0 users/teams).</td>
+              <td>Type <strong>70</strong>. <code>RoleGate(SysAdmin)</code>. Chặn built-in System Administrator profile (<code>572329c1-...</code>), <code>ismanaged==true/null</code>, <code>RetrieveDependenciesForDelete(70)</code>, đếm users/teams đang gán.</td>
+              <td>Fail-closed JSON backup (profile + <code>fieldpermission</code> + users/teams). <strong>Adaptive 1FA / 2FA (<code>confirmProfileName</code> khi &gt; 0 users/teams)</strong>. + Progress &amp; Heartbeat.</td>
             </tr>
             <tr>
-              <td><span class="badge b-p1">P1</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>SSRS Report</strong><br>(<code>report</code>)</td>
-              <td><code>manage_assets(resource='report')</code><br><span class="small-note">Đã có create|download|update|dataset</span></td>
+              <td><code>manage_assets(resource='report', action='delete')</code><br><span class="small-note">ManageReportTool.cs</span></td>
               <td><code>Delete("report", id)</code></td>
-              <td>Type <strong>31</strong>. Check <code>ismanaged==false</code>, <code>RetrieveDependenciesForDelete(31)</code> (sub-report / parent report). <em>(Đã chặn <code>report</code> trong <code>ProtectedSystemTables</code> &amp; <code>BlockedEndpoints</code> ở Chặng 1)</em></td>
-              <td>Backup file <code>.rdl</code> + metadata qua <code>ReportBackupHelper</code>. <strong>1FA</strong>.</td>
+              <td>Type <strong>31</strong>. Fast-fail <code>ismanaged==true/null</code>, chặn xóa parent report khi còn child sub-reports (<code>parentreportid</code>), <code>RetrieveDependenciesForDelete(31)</code>.</td>
+              <td>Fail-closed paired <code>.rdl</code> + <code>.meta.json</code> backup qua <code>SaveBinaryBackup</code>. <strong>1FA</strong>. + Progress &amp; Heartbeat.</td>
             </tr>
             <tr>
-              <td><span class="badge b-p1">P1</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>Connection Reference</strong><br>(<code>connectionreference</code>)</td>
-              <td><code>manage_admin(resource='connection_ref')</code><br><span class="small-note">Đã có list|detail|bind</span></td>
+              <td><code>manage_admin(resource='connection_ref', action='delete')</code><br><span class="small-note">Admin/ConnectionReferenceOperations.cs</span></td>
               <td><code>Delete("connectionreference", id)</code></td>
-              <td>Dynamic ComponentType (<code>connectionreference</code>). Check <code>ismanaged==false</code>, <code>RetrieveDependenciesForDelete</code> (Cloud Flows đang tham chiếu sẽ block!).</td>
-              <td>Backup JSON (<code>logicalname</code>, <code>connectorid</code>, <code>connectionid</code>). <strong>1FA</strong>.</td>
+              <td>Dynamic ComponentType (<code>TryResolveDynamicComponentType("connectionreference")</code>). Fast-fail <code>ismanaged==true/null</code>, <code>RetrieveDependenciesForDelete</code> (chặn nếu Cloud Flow đang tham chiếu).</td>
+              <td>Fail-closed JSON backup (<code>logicalname</code>, <code>connectorid</code>, <code>connectionid</code>). <strong>1FA</strong>. + Progress &amp; Heartbeat.</td>
             </tr>
             <tr>
-              <td><span class="badge b-p1">P1</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>Publisher</strong><br>(<code>publisher</code>)</td>
-              <td><code>manage_admin(resource='publisher')</code><br><span class="small-note">Đã có list|detail|create|update</span></td>
+              <td><code>manage_admin(resource='publisher', action='delete')</code><br><span class="small-note">Admin/PublisherManagement.cs</span></td>
               <td><code>Delete("publisher", id)</code></td>
-              <td>Check <code>isreadonly==false</code> (chặn Microsoft/Default publisher), query <code>solution</code> còn tham chiếu <code>publisherid</code> &rarr; fast-fail nếu &gt; 0. <em>(Đã chặn <code>publisher</code> trong <code>ProtectedSystemTables</code> &amp; <code>BlockedEndpoints</code> ở Chặng 1)</em></td>
-              <td>Backup JSON publisher metadata. <strong>1FA</strong>.</td>
+              <td><code>RoleGate(SysAdmin)</code>. Chặn readonly / Microsoft / Default / Cdsonline publishers, query <code>solution</code> theo <code>publisherid</code> &rarr; fast-fail nếu còn giải pháp phụ thuộc.</td>
+              <td>Fail-closed JSON backup publisher metadata. <strong>1FA</strong>. + Progress &amp; Heartbeat.</td>
             </tr>
             <tr>
-              <td><span class="badge b-p1">P1</span></td>
+              <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2A)</span></td>
               <td><strong>Mobile Offline Profile</strong><br>(<code>mobileofflineprofile</code>)</td>
-              <td><code>manage_ui(resource='offline_profile')</code><br><span class="small-note">Đã có list|detail|add/remove_entity</span></td>
+              <td><code>manage_ui(resource='offline_profile', action='delete')</code><br><span class="small-note">Ui/MobileOfflineProfileOperations.cs</span></td>
               <td><code>Delete("mobileofflineprofile", id)</code></td>
-              <td>Type <strong>161</strong>. Check <code>ismanaged==false</code>, <code>RetrieveDependenciesForDelete(161)</code>, kiểm tra apps/users đang gắn profile.</td>
-              <td>Backup JSON profile + items. <strong>1FA</strong>.</td>
+              <td>Type <strong>161</strong>. <code>RoleGate(SysAdmin)</code>. Fast-fail <code>ismanaged==true/null</code>, <code>RetrieveDependenciesForDelete(161)</code>.</td>
+              <td>Fail-closed JSON backup (profile + toàn bộ <code>mobileofflineprofileitem</code>). <strong>1FA</strong>. + Progress &amp; Heartbeat.</td>
             </tr>
           </tbody>
         </table>
@@ -1245,19 +1245,19 @@ internal static class McpDeletePipeline
               <td><strong>4</strong><br><span class="badge b-p1">P1 &bull; Mở rộng Dataverse</span></td>
               <td><strong>Bổ sung 8 Dataverse Delete Actions đang còn thiếu (đã có MCP Resource)</strong></td>
               <td>
-                Theo thứ tự ưu tiên sử dụng thực tế:
+                Đã triển khai đầy đủ theo Pipeline 8 bước:
                 <ol>
-                  <li><code>manage_schema(choice, delete)</code> — <code>DeleteOptionSetRequest</code> (Type 9 + backup + Progress + Publish).</li>
-                  <li><code>manage_ui(app, delete)</code> — <code>appmodule</code> (Type 80 + backup app/sitemap + 2FA gõ <code>uniqueName</code> + Progress).</li>
-                  <li><code>manage_logic(flow|workflow|business_rule|bpf, delete)</code> — Type 29 + bắt buộc Draft + backup XAML/ClientData + 2FA cho BPF.</li>
-                  <li><code>manage_admin(field_security, delete)</code> — Type 70 + backup permissions/members.</li>
-                  <li><code>manage_assets(report, delete)</code> — Type 31 + backup <code>.rdl</code> qua <code>ReportBackupHelper</code>.</li>
-                  <li><code>manage_admin(connection_ref, delete)</code> — dynamic component deps + backup JSON.</li>
-                  <li><code>manage_admin(publisher, delete)</code> — check solutions đang dùng + backup JSON.</li>
-                  <li><code>manage_ui(offline_profile, delete)</code> — Type 161 + backup JSON.</li>
+                  <li><code>manage_schema(choice, delete)</code> — <code>DeleteOptionSetRequest</code> (Type 9 + 2FA <code>confirmChoiceName</code> + JSON backup + Progress + Metadata wait).</li>
+                  <li><code>manage_ui(app, delete)</code> — <code>appmodule</code> (Type 80 + 2FA <code>confirmAppName</code> + backup app/components/SiteMap + bảo toàn SiteMap + Progress).</li>
+                  <li><code>manage_logic(flow|workflow|business_rule|bpf, delete)</code> — Type 29 + bắt buộc Draft + backup <code>clientdata</code>/<code>xaml</code> + 1FA (2FA <code>confirmProcessName</code> cho BPF) + Progress.</li>
+                  <li><code>manage_admin(field_security, delete)</code> — Type 70 + <code>RoleGate</code> + chặn SysAdmin profile + adaptive 2FA + backup permissions/members + Progress.</li>
+                  <li><code>manage_assets(report, delete)</code> — Type 31 + chặn parent report còn sub-reports + paired <code>.rdl</code>/<code>.meta.json</code> backup + 1FA + Progress.</li>
+                  <li><code>manage_admin(connection_ref, delete)</code> — dynamic component deps + JSON backup + 1FA + Progress.</li>
+                  <li><code>manage_admin(publisher, delete)</code> — <code>RoleGate</code> + chặn protected publishers + check solutions đang dùng + JSON backup + 1FA + Progress.</li>
+                  <li><code>manage_ui(offline_profile, delete)</code> — Type 161 + <code>RoleGate</code> + JSON backup (profile + items) + 1FA + Progress.</li>
                 </ol>
               </td>
-              <td><span class="badge b-p1">Chặng 2 &bull; Sau khi test Chặng 1</span></td>
+              <td><span class="badge b-good">Chặng 2A &bull; HOÀN THÀNH &amp; VERIFIED</span></td>
             </tr>
             <tr>
               <td><strong>5</strong><br><span class="badge b-p1">P1 / P2 &bull; API Chuyên biệt Dataverse</span></td>
@@ -1270,15 +1270,24 @@ internal static class McpDeletePipeline
                   <li><strong>Audit &amp; Operational Logs Cleanup (Tùy chọn P2):</strong> <code>DeleteRecordChangeHistoryRequest</code> (GDPR xóa audit của 1 record), dọn <code>plugintracelog</code> / <code>asyncoperation</code> đã hoàn tất, và <code>RemoveMembersTeam</code> / <code>RemoveUserFromRecordTeam</code>.</li>
                 </ol>
               </td>
-              <td><span class="badge b-p2">Chặng 2 &bull; Chốt chi tiết sau</span></td>
+              <td><span class="badge b-p2">Chặng 2B &bull; Chờ aP duyệt</span></td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <h3>7.3. Bằng chứng Kiểm chứng Chặng 1 (Unit Tests &amp; CLI Release Build)</h3>
+      <h3>7.3. Bằng chứng Kiểm chứng (Unit Tests &amp; CLI Release Build)</h3>
       <div class="callout good">
-        <strong class="title">100% Green — 7,814 / 7,814 CLI Unit Tests Passed &amp; Release Artifact Verified</strong>
+        <strong class="title">Chặng 2A — 100% Green: 5,367 / 5,367 MCP Unit Tests Passed &amp; Release CLI Verified</strong>
+        <ul>
+          <li><strong>Full MCP Test Suite (<code>--filter "FullyQualifiedName~Mcp"</code>):</strong> <strong>5,367 / 5,367 Passed, 0 Failed, 0 Skipped</strong> (57s) — bao gồm bộ <code>McpDeleteStage2ATests</code> (8/8 tests chứng minh fast-fail, 1FA/2FA, fail-closed backup, RoleGate, và thực thi xóa thành công cho cả 8 actions mới) + kiểm tra toàn vẹn guide sections (<code>ReadInstructionToolTests</code>).</li>
+          <li><strong>CLI Release Build (<code>Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release</code>):</strong> Exit code <code>0</code> (<code>0 Warning(s)</code>, <code>0 Error(s)</code>), <code>devkit --version</code> = <code>4.44.44.44 Build: 08.12.2026 11:08:31</code>.</li>
+          <li><strong>Artifact Integrity:</strong> <code>DynamicsCrm.DevKit.Cli.4.44.44.44.nupkg</code> SHA-256 khớp manifest (<code>97247035...7B5715A</code>), installed assembly SHA-256 khớp manifest (<code>52106303...21711DA</code>), placeholder <code>xxxx.yy.zz HH.mm.ss</code> trong <code>Const.cs</code> &amp; <code>14.DataverseTestProjectTemplate/README.md</code> đã được khôi phục nguyên vẹn, <code>devkit mcp --tools</code> giữ nguyên đủ 14 tools.</li>
+        </ul>
+      </div>
+
+      <div class="callout good">
+        <strong class="title">Chặng 1 — 100% Green: 7,814 / 7,814 CLI Unit Tests Passed &amp; Đã push lên <code>origin/v5.5</code></strong>
         <ul>
           <li><strong>Full <code>DynamicsCrm.DevKit.Cli.UnitTests</code> (net10.0, không filter):</strong> <strong>7,814 / 7,814 Passed, 0 Failed</strong> (bao gồm các test mới cho P0 managed/dependency fast-fail, 2FA text mismatch trên table/column/relationship/solution/role/bulk, fail-closed backup, Power BI 404/backup, System Theme <code>type=false</code>, Bulk Delete Job <code>estimate=0</code>, và fix luôn 2 test pre-existing ở <code>ManageUiTool</code> <code>ViewReadKeys</code> + <code>Wave2Phase2UxAndOpsTests</code>).</li>
           <li><strong>CLI Release Build (<code>Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release</code>):</strong> Exit code <code>0</code> (<code>0 Warning(s)</code>, <code>0 Error(s)</code>), <code>devkit --version</code> = <code>4.44.44.44 Build: 08.12.2026 10:38:11</code> (sau merge <code>origin/v5.5</code>, 5,359 / 5,359 MCP tests pass).</li>
