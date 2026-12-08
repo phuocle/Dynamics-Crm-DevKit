@@ -52,7 +52,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] FieldSecurityProfileKeys = ["name", "description"];
         private static readonly string[] FieldSecurityPermissionKeys = ["permissions"];
         private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id"];
-        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish"];
+        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "record_id", "older_than_days", "before_date", "preview", "job_name"];
+        private static readonly string[] DiagnosticsKeys = ["target_type", "older_than_days", "status_filter", "preview", "job_name"];
+        private static readonly string[] TeamKeys = ["team_id", "user_id", "user_ids"];
         private static readonly string[] SearchIndexKeys = ["enabled", "columns", "add_columns", "remove_columns", "custom_only", "publish"];
 
         [McpServerTool(
@@ -73,16 +75,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'publisher': list (default) | detail | create | update | delete (checks dependent solutions + RoleGate + Elicitation + JSON backup)\n" +
             "- 'solution': list (default) | detail | create | update | export | import (file_path .zip, Elicitation) | clone_patch | clone_solution | delete (unmanaged, Elicitation) | remove_active_layer (component GUID in target, Elicitation)\n" +
             "- 'connection_ref': list (default, optional solution_name/unbound_only) | detail | bind (payload.connection_id) | delete (unmanaged, checks flow dependencies + Elicitation + JSON backup)\n" +
-            "- 'audit': status (default) | set_org | set_table | set_column (Elicitation when disabling audit)\n" +
+            "- 'audit': status (default) | set_org | set_table | set_column (Elicitation when disabling audit) | delete_record_history (GDPR DeleteRecordChangeHistoryRequest, SysAdmin + 2FA) | purge_logs (BulkDeleteRequest on audit older than cutoff, preview=true default, SysAdmin + 2FA)\n" +
+            "- 'diagnostics': cleanup (BulkDeleteRequest for old plugin_traces, completed system_jobs, completed bulk_delete_jobs, or import_files; preview=true default, SysAdmin + Elicitation)\n" +
+            "- 'team': remove_members (RemoveMembersTeamRequest for non-default owner/AAD teams, Elicitation)\n" +
             "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; Elicitation when disabling org search)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; env_setting=env_settings; publisher, connection_ref; solution=solution_lifecycle; remove_active_layer, audit, publish\n" +
+            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; env_setting=env_settings; publisher, connection_ref; solution=solution_lifecycle; remove_active_layer, audit, diagnostics, team, publish\n" +
             "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'search_index', or 'publish'.")] string? resource = null,
-            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'|'delete'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; env_setting='list' (default)|'detail'|'set'|'list_definitions'; publisher='list' (default)|'detail'|'create'|'update'|'delete'; solution='list' (default)|'detail'|'create'|'update'|'export'|'import'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; connection_ref='list' (default)|'detail'|'bind'|'delete'; audit='status' (default)|'set_org'|'set_table'|'set_column'; search_index='status' (default)|'set_org'|'set_table'|'set_find_columns'; publish='publish' (default).")] string? action = null,
+            [Description("Required: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', or 'publish'.")] string? resource = null,
+            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'|'delete'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; env_setting='list' (default)|'detail'|'set'|'list_definitions'; publisher='list' (default)|'detail'|'create'|'update'|'delete'; solution='list' (default)|'detail'|'create'|'update'|'export'|'import'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; connection_ref='list' (default)|'detail'|'bind'|'delete'; audit='status' (default)|'set_org'|'set_table'|'set_column'|'delete_record_history'|'purge_logs'; diagnostics='cleanup' (default); team='remove_members' (default); search_index='status' (default)|'set_org'|'set_table'|'set_find_columns'; publish='publish' (default).")] string? action = null,
             [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
@@ -91,11 +95,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'search_index', 'publish'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "field_security" or "env_var" or "env_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "search_index" or "publish"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'search_index', 'publish'."));
+            if (normalizedResource is not ("role" or "field_security" or "env_var" or "env_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
@@ -120,6 +124,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "solution" => normalizedAction == "remove_active_layer" ? RemoveActiveLayerKeys : SolutionLifecycleKeys,
                 "connection_ref" => ConnectionRefKeys,
                 "audit" => AuditKeys,
+                "diagnostics" => DiagnosticsKeys,
+                "team" => TeamKeys,
                 "search_index" => SearchIndexKeys,
                 _ => PublishKeys
             };
@@ -247,6 +253,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Task.FromResult(Error("Audit operations do not accept solution_name."));
                 return McpToolInvocation.InvokeAsync(connections, env, conn => AuditConfigurationOperations.RunAsync(
                     conn, normalizedAction, target, entity_name, p,
+                    InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "diagnostics")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Diagnostics cleanup does not accept entity_name or solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => OperationalLogsCleanup.RunAsync(
+                    conn, normalizedAction, target, p,
+                    InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "team")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Team operations do not accept entity_name or solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => TeamMembershipOperations.RunAsync(
+                    conn, normalizedAction, target, p,
                     InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 

@@ -28,16 +28,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
 
         internal static Task<CallToolResult> RunAsync(ConnectionBundle connection, McpServer? server, string? entityName,
             JsonElement? recordIds, JsonElement? importSequenceNumber, JsonElement? preview, CancellationToken cancellationToken,
-            int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism, JsonElement? bypassCustomLogic = null)
+            int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism, JsonElement? bypassCustomLogic = null,
+            JsonElement? partitionId = null)
         {
             return RunAsync(connection, entityName, recordIds, importSequenceNumber, preview,
                 InteractiveConfirmation.FormHandler(server),
-                cancellationToken, batchSize, maxParallelism, bypassCustomLogic);
+                cancellationToken, batchSize, maxParallelism, bypassCustomLogic, partitionId);
         }
 
         internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, string? entityName, JsonElement? recordIds,
             JsonElement? importSequenceNumber, JsonElement? preview, Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken, int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism, JsonElement? bypassCustomLogic = null)
+            CancellationToken cancellationToken, int batchSize = DefaultBatchSize, int maxParallelism = MaxParallelism, JsonElement? bypassCustomLogic = null,
+            JsonElement? partitionId = null)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error("entity_name must be an explicit table logical name for bulk delete.");
@@ -49,6 +51,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 return McpToolResults.Error($"payload.batch_size must be between 1 and {MaxRecords}.");
             if (maxParallelism is < 1 or > MaxParallelism)
                 return McpToolResults.Error($"payload.max_parallelism must be between 1 and {MaxParallelism}.");
+
+            string? partitionIdValue = null;
+            if (partitionId is { } partitionJson)
+            {
+                if (partitionJson.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(partitionJson.GetString()))
+                    return McpToolResults.Error("payload.partition_id must be a non-empty string.");
+                partitionIdValue = partitionJson.GetString()!.Trim();
+            }
 
             var bypass = bypassCustomLogic?.ValueKind == JsonValueKind.True;
 
@@ -97,36 +107,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 if (table == null || !string.Equals(logicalName, table.LogicalName, StringComparison.OrdinalIgnoreCase)
                     || string.IsNullOrEmpty(table.PrimaryIdAttribute))
                     return McpToolResults.Error($"No table with logical name '{logicalName}' was found.");
-                if (table.IsOptimisticConcurrencyEnabled != true)
+
+                var isElastic = string.Equals(table.TableType, "Elastic", StringComparison.OrdinalIgnoreCase);
+                if (!isElastic && partitionIdValue != null)
+                    return McpToolResults.Error($"payload.partition_id is only supported for Elastic tables ('{logicalName}' has TableType='{table.TableType ?? "Standard"}').");
+                if (!isElastic && table.IsOptimisticConcurrencyEnabled != true)
                     return McpToolResults.Error($"Table '{logicalName}' does not support row-version checks. Bulk delete is blocked.");
                 if (sequence.HasValue && table.Attributes?.Any(attribute => attribute.LogicalName == ImportSequenceNumber
                     && attribute.AttributeType == AttributeTypeCode.Integer && attribute.IsValidForRead == true) != true)
                     return McpToolResults.Error($"Table '{logicalName}' has no readable {ImportSequenceNumber} integer column.");
 
+                var hasPartitionIdAttr = isElastic && table.Attributes?.Any(a => string.Equals(a.LogicalName, "partitionid", StringComparison.OrdinalIgnoreCase)) == true;
                 var query = new QueryExpression(logicalName)
                 {
                     TopCount = MaxRecords + 1,
-                    ColumnSet = new ColumnSet(table.PrimaryIdAttribute, "versionnumber"),
+                    ColumnSet = isElastic
+                        ? new ColumnSet(table.PrimaryIdAttribute)
+                        : new ColumnSet(table.PrimaryIdAttribute, "versionnumber"),
                     Orders = { new OrderExpression(table.PrimaryIdAttribute, OrderType.Ascending) }
                 };
+                if (hasPartitionIdAttr)
+                    query.ColumnSet.AddColumn("partitionid");
                 if (!string.IsNullOrEmpty(table.PrimaryNameAttribute))
                     query.ColumnSet.AddColumn(table.PrimaryNameAttribute);
                 if (ids.Count != 0)
                     query.Criteria.AddCondition(table.PrimaryIdAttribute, ConditionOperator.In, ids.Cast<object>().ToArray());
                 if (sequence is int number)
                     query.Criteria.AddCondition(ImportSequenceNumber, ConditionOperator.Equal, number);
+                if (isElastic && partitionIdValue != null)
+                    query.Criteria.AddCondition("partitionid", ConditionOperator.Equal, partitionIdValue);
 
                 var matches = orgService.RetrieveMultiple(query);
                 if (matches.MoreRecords || matches.Entities.Count > MaxRecords)
                     return McpToolResults.Error($"Bulk delete matched more than {MaxRecords} records. Refine the selection with explicit record_ids.");
-                var rows = matches.Entities.Select(row => new DeleteTarget(row.Id,
+                var rows = matches.Entities.Select(row => new DeleteTarget(
+                    row.Id,
                     string.IsNullOrEmpty(table.PrimaryNameAttribute) ? null : row.GetAttributeValue<string>(table.PrimaryNameAttribute),
-                    row.RowVersion ?? row.GetAttributeValue<long?>("versionnumber")?.ToString(CultureInfo.InvariantCulture))).ToArray();
+                    isElastic ? null : (row.RowVersion ?? row.GetAttributeValue<long?>("versionnumber")?.ToString(CultureInfo.InvariantCulture)),
+                    isElastic ? (row.GetAttributeValue<string>("partitionid") ?? partitionIdValue) : null)).ToArray();
                 var matchedIds = rows.Select(row => row.Id).ToHashSet();
                 if (ids.Count != 0 && !ids.SetEquals(matchedIds))
                     return McpToolResults.Error("Some supplied record IDs were not found, visible, or matched by importsequencenumber. The whole request was stopped.");
-                if (rows.Any(row => row.Id == Guid.Empty || !long.TryParse(row.Version, NumberStyles.None, CultureInfo.InvariantCulture, out var version) || version <= 0)
-                    || matchedIds.Count != rows.Length)
+                if (matchedIds.Count != rows.Length || rows.Any(row => row.Id == Guid.Empty)
+                    || (!isElastic && rows.Any(row => !long.TryParse(row.Version, NumberStyles.None, CultureInfo.InvariantCulture, out var version) || version <= 0)))
                     return McpToolResults.Error("The batch contains missing or duplicate IDs or invalid row versions. Bulk delete is blocked.");
 
                 var cascadeRelationships = table.OneToManyRelationships?
@@ -143,7 +166,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 {
                     var details = new
                     {
-                        status, environment, environmentHost, entityName = logicalName, importSequenceNumber = sequence,
+                        status, environment, environmentHost, entityName = logicalName,
+                        tableType = isElastic ? "Elastic" : null,
+                        partitionId = partitionIdValue,
+                        importSequenceNumber = sequence,
                         matched = rows.Length, deleted, records = rows.Select(row => new { id = row.Id, name = row.Name }).ToArray(),
                         cascadeRelationships, confirmationRequired = rows.Length != 0 && !confirmationGranted,
                         batchSize, batchCount = batches.Length, parallelism,
@@ -172,6 +198,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     return InteractiveConfirmation.BuildUnavailableResult($"Bulk deleting records in '{logicalName}'");
 
                 var filter = sequence is int batch ? $" Import sequence: {batch}." : "";
+                var partitionNote = partitionIdValue != null ? $" Partition ID: '{partitionIdValue}'." : "";
                 var bypassNote = bypass
                     ? " Custom sync+async plugins/workflows will be bypassed (BypassBusinessLogicExecution=CustomSync,CustomAsync)."
                     : "";
@@ -179,8 +206,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 var twoFactorNote = requires2fa
                     ? $"\nType '{logicalName}' in the confirmation form to confirm ({(rows.Length >= 20 ? $"{rows.Length} records" : "")}{(rows.Length >= 20 && cascadeRelationships.Length > 0 ? ", " : "")}{(cascadeRelationships.Length > 0 ? $"cascade relationships: {string.Join(", ", cascadeRelationships)}" : "")})."
                     : "";
-                var message = $"Permanently delete {rows.Length} record(s) from '{logicalName}' in '{environment}' ({environmentHost})?{filter}\n" +
-                    $"Execution uses {batches.Length} transaction batch(es), up to {parallelism} concurrently. A failed batch cannot roll back other batches.\n" +
+                var executionModeLine = isElastic
+                    ? $"Execution uses Elastic Table DeleteMultiple in {batches.Length} batch(es), up to {parallelism} concurrently."
+                    : $"Execution uses {batches.Length} transaction batch(es), up to {parallelism} concurrently. A failed batch cannot roll back other batches.";
+                var message = $"Permanently delete {rows.Length} record(s) from '{logicalName}' in '{environment}' ({environmentHost})?{filter}{partitionNote}\n" +
+                    $"{executionModeLine}\n" +
                     $"Dataverse cascade rules and delete plugins can delete or change related records outside this list.{bypassNote} Confirm only if you intend this deletion.{twoFactorNote}\n" +
                     $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
@@ -219,7 +249,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     new ParallelOptions { MaxDegreeOfParallelism = parallelism }, async (index, _) =>
                     {
                         results[index] = await ExecuteBatchAsync(connection, logicalName, batches[index], index + 1,
-                            parallelism > 1, bypass, cancellationToken).ConfigureAwait(false);
+                            parallelism > 1, bypass, isElastic, cancellationToken).ConfigureAwait(false);
                         var done = Interlocked.Increment(ref completedBatches);
                         await reporter.ReportAsync(
                             done, batches.Length,
@@ -241,7 +271,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
         }
 
         private static async Task<BatchResult> ExecuteBatchAsync(ConnectionBundle connection, string logicalName, DeleteTarget[] rows,
-            int batchNumber, bool cloneClient, bool bypassCustomLogic, CancellationToken cancellationToken)
+            int batchNumber, bool cloneClient, bool bypassCustomLogic, bool isElastic, CancellationToken cancellationToken)
         {
             var ids = rows.Select(row => row.Id).ToArray();
             DateTimeOffset? startedAt = null;
@@ -250,19 +280,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             if (cancellationToken.IsCancellationRequested)
                 return Outcome("not_started", error: "The caller cancelled before dispatch.");
 
-            var requests = new OrganizationRequestCollection();
-            foreach (var row in rows)
+            OrganizationRequest request;
+            if (isElastic)
             {
-                var deleteRequest = new DeleteRequest
+                var targets = new EntityReferenceCollection();
+                foreach (var row in rows)
                 {
-                    Target = new EntityReference(logicalName, row.Id) { RowVersion = row.Version },
-                    ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
+                    var reference = new EntityReference(logicalName, row.Id);
+                    if (!string.IsNullOrWhiteSpace(row.PartitionId))
+                        reference.KeyAttributes["partitionid"] = row.PartitionId;
+                    targets.Add(reference);
+                }
+                request = new OrganizationRequest("DeleteMultiple")
+                {
+                    Parameters =
+                    {
+                        ["Targets"] = targets
+                    }
                 };
                 if (bypassCustomLogic)
-                    deleteRequest.Parameters["BypassBusinessLogicExecution"] = "CustomSync,CustomAsync";
-                requests.Add(deleteRequest);
+                    request.Parameters["BypassBusinessLogicExecution"] = "CustomSync,CustomAsync";
             }
-            var request = new ExecuteTransactionRequest { Requests = requests, ReturnResponses = false };
+            else
+            {
+                var requests = new OrganizationRequestCollection();
+                foreach (var row in rows)
+                {
+                    var deleteRequest = new DeleteRequest
+                    {
+                        Target = new EntityReference(logicalName, row.Id) { RowVersion = row.Version },
+                        ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
+                    };
+                    if (bypassCustomLogic)
+                        deleteRequest.Parameters["BypassBusinessLogicExecution"] = "CustomSync,CustomAsync";
+                    requests.Add(deleteRequest);
+                }
+                request = new ExecuteTransactionRequest { Requests = requests, ReturnResponses = false };
+            }
             try
             {
                 var serviceClient = connection.Client;
@@ -294,7 +348,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             }
         }
 
-        private sealed record DeleteTarget(Guid Id, string? Name, string? Version);
+        private sealed record DeleteTarget(Guid Id, string? Name, string? Version, string? PartitionId = null);
         private sealed record BatchResult(int batchNumber, string status, Guid[] recordIds, int deleted,
             DateTimeOffset? startedAtUtc, DateTimeOffset completedAtUtc, string? error);
     }

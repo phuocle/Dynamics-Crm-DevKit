@@ -1,6 +1,8 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
@@ -8,6 +10,7 @@ using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -29,10 +32,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             try
             {
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "status" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("status" or "set_org" or "set_table" or "set_column"))
+                if (effectiveAction is not ("status" or "set_org" or "set_table" or "set_column" or "delete_record_history" or "purge_logs"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_admin(resource='audit').",
-                        "Valid actions: 'status' (default), 'set_org', 'set_table', 'set_column'.");
+                        "Valid actions: 'status' (default), 'set_org', 'set_table', 'set_column', 'delete_record_history', 'purge_logs'.");
 
                 var tableSelector = !string.IsNullOrWhiteSpace(entityName) ? entityName.Trim() : (target ?? "").Trim();
 
@@ -42,6 +45,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "set_org" => await HandleSetOrgAsync(conn, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "set_table" => await HandleSetTableAsync(conn, tableSelector, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "set_column" => await HandleSetColumnAsync(conn, tableSelector, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    "delete_record_history" => await HandleDeleteRecordHistoryAsync(conn, target, entityName, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    "purge_logs" => await HandlePurgeLogsAsync(conn, payload, askUser, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported audit action '{effectiveAction}'.")
                 };
             }
@@ -388,6 +393,277 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 isAuditEnabled = reqAudit.Value,
                 published = publish
             });
+        }
+
+        private static async Task<CallToolResult> HandleDeleteRecordHistoryAsync(
+            ConnectionBundle conn,
+            string? target,
+            string? entityName,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(entityName))
+                return McpToolResults.Error(
+                    "entity_name (table logical or display name) is required for audit delete_record_history.",
+                    "Pass entity_name='account' and target='<record GUID>' (or payload.record_id).");
+
+            var rawRecordId = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("record_id").Trim();
+            if (!Guid.TryParse(rawRecordId, out var recordId) || recordId == Guid.Empty)
+                return McpToolResults.Error(
+                    "target (or payload.record_id) must be a non-empty record GUID for audit delete_record_history.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, entityName.Trim(), "manage_admin(audit)");
+            if (!resolved.IsSuccess)
+                return McpToolResults.Error(resolved.Error ?? $"Table '{entityName}' not found.");
+            var logicalName = resolved.Value.LogicalName;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var envName = conn.EnvFolderName;
+
+            if (dryRun)
+            {
+                return McpToolResults.DryRun(
+                    $"Would PERMANENTLY delete all audit change history for '{logicalName}' record {recordId:D} in '{envName}' (requires System Administrator & 2FA).",
+                    new
+                    {
+                        action = "delete_record_history",
+                        status = "not_executed",
+                        dryRun = true,
+                        requiresConfirmation = true,
+                        entityName = logicalName,
+                        recordId = recordId.ToString("D")
+                    });
+            }
+
+            var gateError = CheckLiveMutationGate(conn, "manage_admin(audit, delete_record_history)");
+            if (gateError != null) return gateError;
+
+            var confirmMessage =
+                $"PERMANENTLY delete ALL Dataverse audit change history for '{logicalName}' record {recordId:D} in '{envName}'?\n" +
+                "This GDPR purge (DeleteRecordChangeHistoryRequest) cannot be undone and does not enter the Recycle Bin.\n" +
+                $"Type '{logicalName}' to confirm permanent audit history deletion.";
+            var confirm = await InteractiveConfirmation.RequestAsync(
+                askUser,
+                confirmMessage,
+                "confirmDeleteRecordAudit",
+                $"Confirm permanent audit history deletion for {logicalName}",
+                cancellationToken,
+                conn.Context.BypassElicitation,
+                requiredTextField: "confirmTableName",
+                requiredTextTitle: $"Type '{logicalName}' to confirm deleting record audit history",
+                expectedTextValue: logicalName).ConfigureAwait(false);
+            if (confirm.Decision != ConfirmationDecision.Accepted)
+                return InteractiveConfirmation.BuildBlockedResult(
+                    confirm,
+                    $"Deleting audit history for '{logicalName}' record {recordId:D}",
+                    new
+                    {
+                        action = "delete_record_history",
+                        entityName = logicalName,
+                        recordId = recordId.ToString("D")
+                    });
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Deleting audit history for '{logicalName}' {recordId:D}...", cancellationToken).ConfigureAwait(false);
+
+            OrganizationResponse? response;
+            using (reporter.StartHeartbeat("Waiting for Dataverse DeleteRecordChangeHistory...", 60, 100))
+            {
+                response = DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new DeleteRecordChangeHistoryRequest
+                {
+                    Target = new EntityReference(logicalName, recordId)
+                });
+            }
+
+            int? deletedEntries = response is DeleteRecordChangeHistoryResponse typed
+                ? typed.DeletedEntriesCount
+                : (response?.Results != null && response.Results.TryGetValue("DeletedEntriesCount", out var raw) && raw is int count ? count : null);
+
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted audit history for '{logicalName}' {recordId:D}.", cancellationToken).ConfigureAwait(false);
+
+            var countText = deletedEntries.HasValue ? $" ({deletedEntries.Value} audit entry/entries removed)" : "";
+            return McpToolResults.Success(
+                $"Permanently deleted audit change history for '{logicalName}' record {recordId:D}{countText}.",
+                new
+                {
+                    action = "delete_record_history",
+                    status = "deleted",
+                    entityName = logicalName,
+                    recordId = recordId.ToString("D"),
+                    deletedEntriesCount = deletedEntries
+                });
+        }
+
+        private static async Task<CallToolResult> HandlePurgeLogsAsync(
+            ConnectionBundle conn,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            var hasDays = payload.HasKey("older_than_days");
+            var hasBefore = payload.HasKey("before_date");
+            if (hasDays == hasBefore)
+                return McpToolResults.Error(
+                    "Specify exactly one of payload.older_than_days (positive integer) or payload.before_date (ISO 8601 UTC date in the past) for audit purge_logs.",
+                    "Unbounded deletion of all audit logs without a cutoff date is blocked.");
+
+            var nowUtc = DateTime.UtcNow;
+            DateTime cutoffUtc;
+            if (hasDays)
+            {
+                var daysEl = payload.GetJsonElement("older_than_days");
+                if (daysEl is not { ValueKind: JsonValueKind.Number } || !daysEl.Value.TryGetInt32(out var days) || days < 1)
+                    return McpToolResults.Error("payload.older_than_days must be a positive integer (>= 1).");
+                cutoffUtc = nowUtc.AddDays(-days);
+            }
+            else
+            {
+                var beforeText = payload.GetString("before_date").Trim();
+                if (!DateTimeOffset.TryParse(beforeText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
+                    return McpToolResults.Error($"payload.before_date '{beforeText}' is not a valid ISO 8601 date.");
+                cutoffUtc = parsed.UtcDateTime;
+                if (cutoffUtc >= nowUtc)
+                    return McpToolResults.Error("payload.before_date must be strictly in the past (UTC).");
+            }
+
+            var preview = payload.GetBool("preview", true);
+            var jobName = payload.GetString("job_name").Trim();
+            if (jobName.Length > 256)
+                return McpToolResults.Error("payload.job_name must be 256 characters or fewer.");
+            if (jobName.Length == 0)
+                jobName = $"MCP Audit Log Purge - before {cutoffUtc:yyyy-MM-dd} UTC";
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var query = new QueryExpression("audit")
+            {
+                ColumnSet = new ColumnSet("auditid"),
+                Criteria = new FilterExpression(LogicalOperator.And)
+                {
+                    Conditions =
+                    {
+                        new ConditionExpression("createdon", ConditionOperator.LessThan, cutoffUtc)
+                    }
+                }
+            };
+
+            var countQuery = new QueryExpression("audit")
+            {
+                ColumnSet = new ColumnSet("auditid"),
+                TopCount = 5000,
+                Criteria = query.Criteria
+            };
+            var sampleResult = conn.OrgService.RetrieveMultiple(countQuery);
+            var estimatedCount = sampleResult.Entities.Count;
+            var countExceeded5000 = sampleResult.MoreRecords || estimatedCount >= 5000;
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
+            var envName = conn.EnvFolderName;
+            var cutoffIso = cutoffUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+
+            if (estimatedCount == 0 && !countExceeded5000)
+            {
+                return McpToolResults.Success(
+                    $"No audit log rows found older than {cutoffIso}. No purge job was submitted.",
+                    new
+                    {
+                        action = "purge_logs",
+                        status = "no_matches",
+                        cutoffUtc = cutoffIso,
+                        estimatedCount = 0,
+                        countExceeded5000 = false,
+                        jobId = (Guid?)null
+                    });
+            }
+
+            var countLabel = countExceeded5000 ? "5,000+" : estimatedCount.ToString(CultureInfo.InvariantCulture);
+            if (preview || dryRun)
+            {
+                var summary = $"Audit log purge preview in '{envName}': {countLabel} audit row(s) created before {cutoffIso}. No job was submitted.";
+                var details = new
+                {
+                    action = "purge_logs",
+                    status = dryRun ? "not_executed" : "preview",
+                    cutoffUtc = cutoffIso,
+                    estimatedCount,
+                    countExceeded5000,
+                    jobName,
+                    requiresConfirmation = true
+                };
+                return dryRun ? McpToolResults.DryRun(summary, details) : McpToolResults.Success(summary, details);
+            }
+
+            var gateError = CheckLiveMutationGate(conn, "manage_admin(audit, purge_logs)");
+            if (gateError != null) return gateError;
+
+            const string confirmToken = "PURGE_AUDIT_LOGS";
+            var confirmMessage =
+                $"Submit an asynchronous Dataverse BulkDelete job to PERMANENTLY PURGE {countLabel} audit log row(s) created before {cutoffIso} in '{envName}'?\n" +
+                $"Job name: {jobName}\n" +
+                "Purged audit logs cannot be recovered.\n" +
+                $"Type '{confirmToken}' to confirm submitting this audit purge job.";
+            var confirm = await InteractiveConfirmation.RequestAsync(
+                askUser,
+                confirmMessage,
+                "confirmPurgeAuditLogs",
+                "Confirm permanent audit log purge job",
+                cancellationToken,
+                conn.Context.BypassElicitation,
+                requiredTextField: "confirmPhrase",
+                requiredTextTitle: $"Type '{confirmToken}' to confirm audit log purge",
+                expectedTextValue: confirmToken).ConfigureAwait(false);
+            if (confirm.Decision != ConfirmationDecision.Accepted)
+                return InteractiveConfirmation.BuildBlockedResult(
+                    confirm,
+                    $"Purging audit logs before {cutoffIso} in '{envName}'",
+                    new
+                    {
+                        action = "purge_logs",
+                        cutoffUtc = cutoffIso,
+                        estimatedCount,
+                        countExceeded5000
+                    });
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Submitting Dataverse BulkDelete job to purge audit logs before {cutoffIso}...", cancellationToken).ConfigureAwait(false);
+
+            OrganizationResponse? response;
+            using (reporter.StartHeartbeat("Submitting audit log purge BulkDeleteRequest...", 65, 100))
+            {
+                var request = new BulkDeleteRequest
+                {
+                    JobName = jobName,
+                    QuerySet = [query],
+                    StartDateTime = DateTime.UtcNow,
+                    RecurrencePattern = string.Empty,
+                    SendEmailNotification = false,
+                    ToRecipients = [],
+                    CCRecipients = []
+                };
+                response = DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, request);
+            }
+
+            Guid? jobId = response is BulkDeleteResponse bulkResp
+                ? bulkResp.JobId
+                : (response?.Results != null && response.Results.TryGetValue("JobId", out var rawJobId) && rawJobId is Guid g ? g : null);
+
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Submitted audit log purge job {(jobId.HasValue ? jobId.Value.ToString("D") : "")}.", cancellationToken).ConfigureAwait(false);
+
+            return McpToolResults.Success(
+                $"Submitted asynchronous audit log purge job '{jobName}' (jobId={jobId?.ToString("D") ?? "unknown"}) targeting {countLabel} row(s) before {cutoffIso}.",
+                new
+                {
+                    action = "purge_logs",
+                    status = "submitted",
+                    cutoffUtc = cutoffIso,
+                    estimatedCount,
+                    countExceeded5000,
+                    jobName,
+                    jobId = jobId?.ToString("D")
+                });
         }
 
         private static Entity? ReadOrganization(IOrganizationService orgService)

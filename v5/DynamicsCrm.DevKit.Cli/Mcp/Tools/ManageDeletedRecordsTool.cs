@@ -14,6 +14,9 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
@@ -58,7 +61,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(ManageDeletedRecordsResult)),
         Description(
-            "Manage soft-deleted (recycle bin) records. Actions: 'list', 'detail', 'status' (read-only) | 'restore', 'turn' (mutations). " +
+            "Manage soft-deleted (recycle bin) records. Actions: 'list', 'detail', 'status' (read-only) | 'restore', 'turn', 'empty' (mutations). " +
             "Soft-deleted records stay recoverable up to the retention period (1-30 days, default 30), then are auto-purged. " +
             "Bin exposes record attributes only (no deletedon/deletedby; use modifiedOn as delete-time proxy).\n\n" +
             "WHEN TO USE:\n" +
@@ -70,12 +73,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- inspect_diagnostics(resource='audit') → who deleted a record and when\n" +
             "- execute_webapi → raw access (Restore action is redirected here)")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
-            [Description("Action: 'list' (default) | 'detail' | 'restore' | 'status' | 'turn'.")] string action = "list",
-            [Description("Entity Display/logical name. Required for list, detail, and restore, including mixed-entity restores. Not used for status or turn.")] string entity_name = "",
-            [Description("Single GUID. detail: required. list: not used. restore: optional if record_ids set.")] string record_id = "",
+            [Description("Action: 'list' (default) | 'detail' | 'restore' | 'status' | 'turn' | 'empty'.")] string action = "list",
+            [Description("Entity Display/logical name. Required for list, detail, and restore, including mixed-entity restores. Not used for status, turn, or empty.")] string entity_name = "",
+            [Description("Single GUID. detail: required. list/status/turn/empty: not used. restore: optional if record_ids set.")] string record_id = "",
             [Description("Array of GUIDs (preferred for restore). detail/list: not used. restore: alternative to record_id.")] string[] record_ids = null,
             [Description("Search by primary attribute value (contains, case-insensitive). list only. Empty = all deleted records of entity.")] string name_filter = "",
-            [Description("Max records. list: default 100, max 5000. detail/restore/status/turn: not used.")] int max_records = 100,
+            [Description("Max records. list: default 100, max 5000. detail/restore/status/turn/empty: not used.")] int max_records = 100,
             [Description("Toggle direction for action='turn': 'on' to enable soft-delete, 'off' to disable. Required when action='turn'.")] string turn = "",
             [Description("Retention days for action='turn' turn='on'. Integer 1..30 inclusive. Default 30. Ignored for turn='off' or other actions.")] int retention_days = 30,
             [Description("restore only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to restore names unchanged.")] string name_prefix = "[RESTORE] ",
@@ -84,26 +87,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageDeletedRecordsTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_deleted_records(action, entity_name, record_id, record_ids, name_filter, max_records, turn, retention_days, name_prefix));
+                var worker = new ManageDeletedRecordsTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi)
+                {
+                    EnvironmentLabel = conn.EnvFolderName
+                };
+                return worker.manage_deleted_records_async(action, entity_name, record_id, record_ids, name_filter, max_records, turn, retention_days, name_prefix, cancellationToken);
             }, cancellationToken);
         }
 
         public CallToolResult manage_deleted_records(
-            [Description("Action: 'list' (default) | 'detail' | 'restore' | 'status' | 'turn'.")] string action = "list",
-            [Description("Entity Display/logical name. Required for list, detail, and restore, including mixed-entity restores. Not used for status or turn.")] string entity_name = "",
-            [Description("Single GUID. detail: required. list: not used. restore: optional if record_ids set.")] string record_id = "",
+            [Description("Action: 'list' (default) | 'detail' | 'restore' | 'status' | 'turn' | 'empty'.")] string action = "list",
+            [Description("Entity Display/logical name. Required for list, detail, and restore, including mixed-entity restores. Not used for status, turn, or empty.")] string entity_name = "",
+            [Description("Single GUID. detail: required. list/status/turn/empty: not used. restore: optional if record_ids set.")] string record_id = "",
             [Description("Array of GUIDs (preferred for restore). detail/list: not used. restore: alternative to record_id.")] string[] record_ids = null,
             [Description("Search by primary attribute value (contains, case-insensitive). list only. Empty = all deleted records of entity.")] string name_filter = "",
-            [Description("Max records. list: default 100, max 5000. detail/restore/status/turn: not used.")] int max_records = 100,
+            [Description("Max records. list: default 100, max 5000. detail/restore/status/turn/empty: not used.")] int max_records = 100,
             [Description("Toggle direction for action='turn': 'on' to enable soft-delete, 'off' to disable. Required when action='turn'.")] string turn = "",
             [Description("Retention days for action='turn' turn='on'. Integer 1..30 inclusive. Default 30. Ignored for turn='off' or other actions.")] int retention_days = 30,
-            [Description("restore only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to restore names unchanged.")] string name_prefix = "[RESTORE] ")
+            [Description("restore only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to restore names unchanged.")] string name_prefix = "[RESTORE] ") =>
+            manage_deleted_records_async(action, entity_name, record_id, record_ids, name_filter, max_records, turn, retention_days, name_prefix, CancellationToken.None).GetAwaiter().GetResult();
+
+        public async Task<CallToolResult> manage_deleted_records_async(
+            string action = "list",
+            string entity_name = "",
+            string record_id = "",
+            string[] record_ids = null,
+            string name_filter = "",
+            int max_records = 100,
+            string turn = "",
+            int retention_days = 30,
+            string name_prefix = "[RESTORE] ",
+            CancellationToken cancellationToken = default)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'restore', 'status', 'turn'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'restore', 'status', 'turn', 'empty'.");
 
                 var normalized = action.Trim().ToLowerInvariant();
                 return normalized switch
@@ -113,8 +132,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "restore" => ExecuteRestore(entity_name, record_id, record_ids, name_prefix),
                     "status" => ExecuteStatus(),
                     "turn" => ExecuteTurn(turn, retention_days),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'restore', 'status', 'turn'.")
+                    "empty" => await ExecuteEmptyAsync(entity_name, record_id, cancellationToken).ConfigureAwait(false),
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'restore', 'status', 'turn', 'empty'.")
                 };
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -626,6 +650,117 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 };
                 return Success(text, structured);
             }
+        }
+
+        private async Task<CallToolResult> ExecuteEmptyAsync(string entityName, string recordId, CancellationToken cancellationToken)
+        {
+            if (!string.IsNullOrWhiteSpace(entityName) || !string.IsNullOrWhiteSpace(recordId))
+                return Error(
+                    "action='empty' purges the entire org-level Recycle Bin. Omit entity_name and record_id.",
+                    "EmptyRecycleBin removes all soft-deleted records and attachments across every Recycle Bin-enabled table in the environment.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var orgRow = GetOrgRecycleBinConfigRow();
+            bool isReady = orgRow?.GetAttributeValue<bool?>("isreadyforrecyclebin").GetValueOrDefault(false) ?? false;
+            int state = orgRow?.GetAttributeValue<OptionSetValue>("statecode")?.Value ?? 1;
+            bool isOn = orgRow != null && state == 0 && isReady;
+            if (!isOn)
+            {
+                return Error(
+                    "Dataverse Recycle Bin is currently OFF (or not provisioned). Nothing to empty.",
+                    "Call manage_data(resource='deleted', action='status') to inspect Recycle Bin configuration.");
+            }
+
+            var tableQuery = new QueryExpression(RecycleBinConfigTable)
+            {
+                ColumnSet = new ColumnSet("recyclebinconfigid"),
+                Criteria = new FilterExpression(LogicalOperator.And)
+                {
+                    Conditions =
+                    {
+                        new ConditionExpression("name", ConditionOperator.NotEqual, OrgRowName)
+                    }
+                }
+            };
+            var enabledTableCount = _orgService.RetrieveMultiple(tableQuery).Entities.Count;
+            var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+
+            if (_options.DryRun || _context.MutationsBlocked)
+            {
+                var preview = new ManageDeletedRecordsResult
+                {
+                    Action = "empty",
+                    SoftDeleteSupported = true,
+                    EnabledTableCount = enabledTableCount,
+                    Warnings = new List<string>
+                    {
+                        "EmptyRecycleBin permanently and irreversibly purges ALL soft-deleted records and attachments across the entire environment.",
+                        "Execution requires System Administrator role and strict 2FA confirmation (typing 'EMPTY_RECYCLE_BIN')."
+                    }
+                };
+                return DryRun(
+                    $"Would PERMANENTLY EMPTY the Dataverse Recycle Bin in '{envName}' ({enabledTableCount} enabled table(s)).",
+                    preview);
+            }
+
+            const string requiredRoleName = DynamicsCrm.DevKit.Shared.Const.SystemAdministratorRoleName;
+            if (!RoleGateHelper.IsSystemAdministrator(_orgService))
+            {
+                var haveRoles = RoleGateHelper.GetCurrentRoleNames(_orgService);
+                var haveList = haveRoles.Count > 0 ? string.Join(", ", haveRoles) : "(no roles assigned)";
+                return Error(
+                    $"Action 'empty' requires the '{requiredRoleName}' role. The calling user does not have it.",
+                    $"Emptying the Recycle Bin permanently deletes all soft-deleted records org-wide and cannot be undone. Current roles: {haveList}.");
+            }
+
+            const string confirmToken = "EMPTY_RECYCLE_BIN";
+            var confirmMessage =
+                $"PERMANENTLY EMPTY the entire Dataverse Recycle Bin in '{envName}' ({enabledTableCount} enabled table(s))?\n" +
+                "ALL soft-deleted records and file attachments across every table in this environment will be permanently purged and CANNOT be restored.\n" +
+                $"Type '{confirmToken}' to confirm this irreversible org-wide purge.";
+
+            var confirm = await InteractiveConfirmation.RequestAsync(
+                AskUser,
+                confirmMessage,
+                "confirmEmptyRecycleBin",
+                "Confirm permanent org-wide Recycle Bin purge",
+                cancellationToken,
+                _context.BypassElicitation,
+                requiredTextField: "confirmPhrase",
+                requiredTextTitle: $"Type '{confirmToken}' to confirm emptying Recycle Bin",
+                expectedTextValue: confirmToken).ConfigureAwait(false);
+            if (confirm.Decision != ConfirmationDecision.Accepted)
+                return InteractiveConfirmation.BuildBlockedResult(
+                    confirm,
+                    $"Emptying Dataverse Recycle Bin in '{envName}'",
+                    new ManageDeletedRecordsResult
+                    {
+                        Action = "empty",
+                        SoftDeleteSupported = true,
+                        EnabledTableCount = enabledTableCount
+                    });
+
+            EnsureMutationAllowed();
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var reporter = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Emptying Dataverse Recycle Bin in '{envName}'...", cancellationToken).ConfigureAwait(false);
+            using (reporter.StartHeartbeat("Waiting for Dataverse EmptyRecycleBin...", 60, 100))
+            {
+                DataverseMutationExecutor.Execute(_context, _orgService, new OrganizationRequest("EmptyRecycleBin"));
+            }
+            await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Dataverse Recycle Bin emptied in '{envName}'.", cancellationToken).ConfigureAwait(false);
+
+            var structured = new ManageDeletedRecordsResult
+            {
+                Action = "empty",
+                SoftDeleteSupported = true,
+                EnabledTableCount = enabledTableCount
+            };
+            return Success(
+                $"Emptied Dataverse Recycle Bin in '{envName}' ({enabledTableCount} enabled table(s)). All soft-deleted records and attachments have been permanently purged.",
+                structured);
         }
 
         private Guid? TurnOff()

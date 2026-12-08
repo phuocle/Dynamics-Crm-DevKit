@@ -606,8 +606,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     [
                         "create", "read", "update", "delete", "associate", "disassociate", "add_to_solution",
                         "remove_from_solution", "list_solutions", "add_solution_component", "share", "unshare",
-                        "set_state", "upsert", "delete_job", "async_delete", "delete_job_status", "info",
-                        "upload", "download", "list", "detail", "restore", "status", "turn", "generate"
+                        "set_state", "remove_from_access_team", "remove_from_queue", "upsert", "delete_job",
+                        "async_delete", "delete_job_status", "info", "upload", "download", "list", "detail",
+                        "restore", "status", "turn", "empty", "generate"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -623,8 +624,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["relationship_name"] = Str("record associate or disassociate. Relationship schema name."),
                     ["component_type"] = StringOrInt("record add_solution_component. Solution component name or code."),
                     ["bypass_custom_logic"] = Bool("Skip custom plug-ins and workflows when supported. Requires System Administrator.", false),
-                    ["user_id"] = Str("record share or unshare. Target user GUID."),
+                    ["partition_id"] = Str("record delete or bulk delete. Elastic Table partition key value (partitionId)."),
+                    ["user_id"] = Str("record share, unshare, or remove_from_access_team. Target user GUID."),
                     ["team_id"] = Str("record share or unshare. Target team GUID."),
+                    ["team_template_id"] = Str("record remove_from_access_team. Access Team Template GUID."),
                     ["access_rights"] = StrArray("record share. Access rights such as Read or Write. Defaults to Read."),
                     ["state"] = StringOrInt("record set_state. Desired Dataverse state label or integer code."),
                     ["status"] = StringOrInt("record set_state. Desired status reason label or integer code."),
@@ -665,13 +668,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["role", "field_security", "env_var", "env_setting", "publisher", "solution", "connection_ref", "audit", "search_index", "publish"],
+                    ["resource"] = ["role", "field_security", "env_var", "env_setting", "publisher", "solution", "connection_ref", "audit", "diagnostics", "team", "search_index", "publish"],
                     ["action"] =
                     [
                         "list", "detail", "create", "update", "set_permissions", "assign", "unassign", "user",
                         "effective_privileges", "compare", "delete", "copy", "restore", "clear", "set", "list_definitions", "export",
                         "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "status",
-                        "set_org", "set_table", "set_column", "set_find_columns", "publish"
+                        "set_org", "set_table", "set_column", "delete_record_history", "purge_logs", "cleanup",
+                        "remove_members", "set_find_columns", "publish"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -738,6 +742,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         })),
                     ["is_audit_enabled"] = Bool("audit. Enable auditing for the selected scope."),
                     ["is_user_access_audit_enabled"] = Bool("audit set_org. Enable user access auditing."),
+                    ["record_id"] = Str("audit delete_record_history. Record GUID whose audit history will be purged."),
+                    ["older_than_days"] = Int("audit purge_logs or diagnostics cleanup. Delete rows older than N days (>= 1)."),
+                    ["before_date"] = Str("audit purge_logs. ISO 8601 UTC cutoff date in the past."),
+                    ["preview"] = Bool("audit purge_logs or diagnostics cleanup. Preview without submitting a BulkDelete job.", true),
+                    ["job_name"] = Str("audit purge_logs or diagnostics cleanup. Optional asynchronous BulkDelete job name."),
+                    ["target_type"] = Str("diagnostics cleanup. Target log table: plugin_traces, system_jobs, bulk_delete_jobs, or import_files."),
+                    ["status_filter"] = Str("diagnostics cleanup (system_jobs/bulk_delete_jobs). completed_all (default), succeeded, failed, or canceled."),
+                    ["user_ids"] = StrArray("team remove_members. Array of SystemUser GUIDs to remove from the team."),
                     ["columns"] = StrArray("audit set_column or search_index set_find_columns. Column logical names."),
                     ["add_columns"] = StrArray("search_index set_find_columns. Columns to add."),
                     ["remove_columns"] = StrArray("search_index set_find_columns. Columns to remove."),

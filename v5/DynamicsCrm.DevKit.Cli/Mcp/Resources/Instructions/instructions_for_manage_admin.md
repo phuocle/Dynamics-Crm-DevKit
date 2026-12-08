@@ -241,8 +241,23 @@ Use `resource='publish'` with `action='publish'` or omit the action. Payload tar
 ```
 
 
-## `audit` — Audit Configuration (`resource='audit'`)
+## `audit` — Audit Configuration & Cleanup (`resource='audit'`)
 
-Actions: `status` (default), `set_org`, `set_table`, `set_column`.
+Actions: `status` (default), `set_org`, `set_table`, `set_column`, `delete_record_history`, `purge_logs`.
 - `status`: inspect org-level `isAuditEnabled`/`isUserAccessAuditEnabled` and audited tables (optional `payload.custom_only`), or pass `entity_name`/`target` to list audited columns on a specific table.
 - `set_org` / `set_table` / `set_column`: server-level dry-run previews without writing. Disabling audit (`is_audit_enabled=false` or `is_user_access_audit_enabled=false`) requires System Administrator and **MCP Elicitation** confirmation.
+- `delete_record_history`: GDPR purge of all audit change history for a single record via `DeleteRecordChangeHistoryRequest` (`entity_name` + `target` or `payload.record_id`). Requires System Administrator and **2FA confirmation** (typing exact table logical name). Returns `deletedEntriesCount`.
+- `purge_logs`: submits an asynchronous Dataverse `BulkDeleteRequest` on `audit` rows created before a mandatory cutoff (`payload.older_than_days >= 1` OR `payload.before_date` ISO UTC date strictly in the past). Defaults to `payload.preview=true`; live submission (`preview=false`) requires System Administrator and **2FA confirmation** (typing `PURGE_AUDIT_LOGS`).
+
+## `diagnostics` — Operational Logs Cleanup (`resource='diagnostics'`)
+
+Action: `cleanup` (default).
+- Submits an asynchronous Dataverse `BulkDeleteRequest` to reclaim DB/Log storage for `target` (or `payload.target_type`): `'plugin_traces'` (`plugintracelog`), `'system_jobs'` (`asyncoperation`), `'bulk_delete_jobs'` (`bulkdeleteoperation`), or `'import_files'` (`importfile`).
+- Always filters `createdon < cutoffUtc` using `payload.older_than_days` (default `30`, minimum `1`). For `system_jobs` and `bulk_delete_jobs`, strictly restricts to **Completed (`statecode=3`)** jobs (`payload.status_filter`: `'completed_all'` [default], `'succeeded'`, `'failed'`, or `'canceled'`) so active/in-progress jobs are never deleted.
+- Defaults to `payload.preview=true`; live submission requires System Administrator and MCP Elicitation confirmation.
+
+## `team` — Team Membership Cleanup (`resource='team'`)
+
+Action: `remove_members` (default).
+- Removes one or more users from an Owner or AAD team via `RemoveMembersTeamRequest` (`target` or `payload.team_id`, plus `payload.user_id` or `payload.user_ids`).
+- Fast-fails on missing teams (404), default Business Unit teams (`isdefault=true`), and Access Teams (`teamtype=1`, use `manage_data(resource='record', action='remove_from_access_team')` instead). Follows MCP Elicitation confirmation and emits progress notifications.

@@ -27,6 +27,10 @@ Pass the table display or logical name and the record GUID. Supply one Dataverse
 
 For either action, pass a user- or team-owned table and exactly one recipient GUID in `payload.user_id` or `payload.team_id`. `share` adds rights to the recipient's existing direct share. `access_rights` defaults to `["Read"]`; allowed values are `Read`, `Write`, `Append`, `AppendTo`, `Delete`, `Assign`, and `Share`. `unshare` revokes the selected recipient's direct share in full. Dataverse can cascade the change to related records according to relationship settings. Use `inspect_diagnostics(resource='record_access')` to check direct shares and effective rights.
 
+For Access Team or Queue membership cleanup on a record:
+- `action='remove_from_access_team'`: removes a user from a record-scoped Access Team via `RemoveUserFromRecordTeamRequest` (`entity_name`, `record_id`, `payload.user_id`, `payload.team_template_id`; requires MCP Elicitation).
+- `action='remove_from_queue'`: removes a `queueitem` from its queue via `RemoveFromQueueRequest` (`record_id` = queueitem GUID; preserves the underlying record; requires MCP Elicitation).
+
 Server dry-run returns the current and proposed direct rights with `status="not_executed"` when a change would be made. Repeating an already applied action returns `status="no_changes"`.
 
 ## `poa_report` — inspect_diagnostics(resource='poa_report')
@@ -65,7 +69,7 @@ Preview defaults to `true`. Review the environment, table, matched count, record
 
 Preview and server dry-run submit zero deletes. Once approved, the tool splits the approved GUIDs into batches of up to `batch_size` records (default 25, range 1–100) and sends up to `max_parallelism` batches concurrently (default 4, range 1–4). Each batch is one Dataverse transaction of row-version-checked deletes. A rejected row rolls back its batch. Other batches commit independently. Use `batch_size:100` when all approved records must share one transaction. Pass `bypass_custom_logic:true` (JSON Boolean, default `false`; requires System Administrator / `prvBypassCustomBusinessLogic`) to attach `BypassBusinessLogicExecution=CustomSync,CustomAsync` to every `DeleteRequest` in the batch.
 
-Tables without row-version checks are blocked. Cascade rules and plug-ins can affect related records outside the selected set. The returned `matched` and `deleted` counts cover direct targets. Check each entry in `batches` for status and record IDs. If an outcome is unknown, read the listed records before requesting another deletion.
+Tables without row-version checks are blocked for standard SQL tables. For **Elastic Tables** (`TableType='Elastic'`), bulk delete executes via Dataverse `DeleteMultiple` without SQL row-version checks and supports optional `payload.partition_id` (attached to each `EntityReference.KeyAttributes["partitionid"]`). Cascade rules and plug-ins can affect related records outside the selected set. The returned `matched` and `deleted` counts cover direct targets. Check each entry in `batches` for status and record IDs. If an outcome is unknown, read the listed records before requesting another deletion.
 
 ## `bulk_delete_job` — manage_data(resource='bulk', action='delete_job') — Asynchronous Bulk Delete
 
@@ -130,6 +134,8 @@ Common polymorphic lookups:
 ### Delete Considerations
 - Protected system tables (including `publisher`, `report`, `solution`, `systemform`, `savedquery`, `webresource`, `role`, etc.) cannot be deleted via `manage_data` or `execute_webapi`.
 - Single-record `delete` fast-fails on non-existent records (404) before opening MCP Elicitation, and discloses cascade/restrict delete relationships in the confirmation prompt.
+- For **Elastic Tables** with custom partition keys, pass `payload.partition_id` on `manage_data(resource='record', action='delete')` (attached as `Parameters["partitionId"]` on both the pre-delete `RetrieveRequest` and `DeleteRequest`).
+- For org-wide Recycle Bin cleanup, `manage_data(resource='deleted', action='empty')` calls `EmptyRecycleBin` after checking Recycle Bin is enabled, enforcing System Administrator (`RoleGate`), and requiring strict 2FA confirmation (typing `EMPTY_RECYCLE_BIN`).
 - Some records fail to delete due to dependencies (child records, required lookups)
 - Deleting a parent record may cascade-delete child records depending on relationship cascade config
 - Use inspect_metadata(resource='tables') with entity_name to check relationships before deleting parent records

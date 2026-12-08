@@ -109,7 +109,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string solution_name = null,
             JsonElement? component_type = null,
             bool bypass_custom_logic = false,
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            string partition_id = null)
         {
             try
             {
@@ -117,6 +118,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"action is required. Valid values: {SupportedActions}.", $"Provide one of: {SupportedActions}.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
+                if (!string.IsNullOrWhiteSpace(partition_id) && normalizedAction != "delete")
+                    return Error("partition_id is supported only for record 'delete' on Elastic tables.");
                 if (bypass_custom_logic && normalizedAction is not ("create" or "update" or "delete" or "associate" or "disassociate"))
                     return Error("bypass_custom_logic is supported only for record mutations: 'create', 'update', 'delete', 'associate', and 'disassociate'.");
                 if (normalizedAction == "add_solution_component")
@@ -183,7 +186,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "create" => HandleCreate(entityName, fields_json, solution_name, bypass_custom_logic),
                     "read" => HandleRead(entityName, record_id, columns),
                     "update" => HandleUpdate(entityName, record_id, fields_json, bypass_custom_logic),
-                    "delete" => await HandleDeleteAsync(entityName, record_id, bypass_custom_logic, cancellationToken).ConfigureAwait(false),
+                    "delete" => await HandleDeleteAsync(entityName, record_id, bypass_custom_logic, cancellationToken, partition_id).ConfigureAwait(false),
                     "associate" => HandleAssociate(entityName, record_id, related_entity_name, related_record_id, relationship_name, bypass_custom_logic),
                     "disassociate" => HandleDisassociate(entityName, record_id, related_entity_name, related_record_id, relationship_name, bypass_custom_logic),
                     "add_to_solution" or "remove_from_solution" or "list_solutions" => HandleSolutionMembership(normalizedAction, entityName, Guid.Parse(record_id.Trim()), solution_name),
@@ -537,19 +540,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleDelete(string entityName, string recordId, bool bypassCustomLogic = false) =>
             HandleDeleteAsync(entityName, recordId, bypassCustomLogic, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
 
-        private async System.Threading.Tasks.Task<CallToolResult> HandleDeleteAsync(string entityName, string recordId, bool bypassCustomLogic = false, System.Threading.CancellationToken cancellationToken = default)
+        private async System.Threading.Tasks.Task<CallToolResult> HandleDeleteAsync(string entityName, string recordId, bool bypassCustomLogic = false, System.Threading.CancellationToken cancellationToken = default, string partitionId = null)
         {
             var id = Guid.Parse(recordId.Trim());
+            var effectivePartitionId = string.IsNullOrWhiteSpace(partitionId) ? null : partitionId.Trim();
             var bypassText = FormatBypassText(bypassCustomLogic);
+            var partitionText = effectivePartitionId != null ? $" (partitionId='{effectivePartitionId}')" : "";
 
             if (_options.DryRun)
-                return DryRun($"Would DELETE '{entityName}' record {id}{bypassText}.", new CrudResult
+                return DryRun($"Would DELETE '{entityName}' record {id}{partitionText}{bypassText}.", new CrudResult
                 {
                     Action = "delete",
                     Entity = entityName,
                     Id = id.ToString(),
                     Status = "not_executed",
-                    BypassCustomLogic = bypassCustomLogic ? true : null
+                    BypassCustomLogic = bypassCustomLogic ? true : null,
+                    PartitionId = effectivePartitionId
                 });
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -557,6 +563,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string primaryName = null;
             string rowVersion = null;
             bool optimisticConcurrency = false;
+            bool isElastic = false;
             string[] cascadeRelationships = [];
             try
             {
@@ -566,6 +573,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     EntityFilters = Microsoft.Xrm.Sdk.Metadata.EntityFilters.Entity | Microsoft.Xrm.Sdk.Metadata.EntityFilters.Relationships,
                     RetrieveAsIfPublished = false
                 }))?.EntityMetadata;
+                isElastic = string.Equals(entityMeta?.TableType, "Elastic", StringComparison.OrdinalIgnoreCase);
+                if (effectivePartitionId != null && entityMeta != null && !isElastic)
+                {
+                    return Error(
+                        $"payload.partition_id is only supported for Elastic tables ('{entityName}' has TableType='{entityMeta.TableType ?? "Standard"}').",
+                        "Omit payload.partition_id when deleting from standard SQL Dataverse tables.");
+                }
                 optimisticConcurrency = entityMeta?.IsOptimisticConcurrencyEnabled == true;
                 cascadeRelationships = (entityMeta?.OneToManyRelationships ?? [])
                     .Where(rel => rel.CascadeConfiguration?.Delete is
@@ -578,7 +592,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     .ToArray();
                 var primaryAttr = entityMeta?.PrimaryNameAttribute;
                 var cols = !string.IsNullOrWhiteSpace(primaryAttr) ? new ColumnSet(primaryAttr) : new ColumnSet(false);
-                var existing = _orgService.Retrieve(entityName, id, cols);
+                Entity existing;
+                if (effectivePartitionId != null)
+                {
+                    var retrieveReq = new RetrieveRequest
+                    {
+                        Target = new EntityReference(entityName, id),
+                        ColumnSet = cols
+                    };
+                    retrieveReq.Parameters["partitionId"] = effectivePartitionId;
+                    existing = ((RetrieveResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, retrieveReq))?.Entity;
+                }
+                else
+                {
+                    existing = _orgService.Retrieve(entityName, id, cols);
+                }
                 if (existing != null)
                 {
                     if (!string.IsNullOrWhiteSpace(primaryAttr))
@@ -588,8 +616,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             catch (Exception ex) when (McpDeletePipeline.IsNotFoundException(ex))
             {
-                return Error($"No '{entityName}' record found with ID '{id:D}'.",
-                    "Verify entity_name and record_id (e.g. via query_data) before retrying.");
+                var notFoundHint = isElastic && effectivePartitionId == null
+                    ? "Elastic tables with custom partition keys require payload.partition_id to locate and delete a record. Verify entity_name, record_id, and partition_id."
+                    : "Verify entity_name and record_id (e.g. via query_data) before retrying.";
+                return Error($"No '{entityName}' record found with ID '{id:D}'{partitionText}.", notFoundHint);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -602,7 +632,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var cascadeNote = cascadeRelationships.Length > 0
                 ? $"\nCascade/Restrict delete relationships ({cascadeRelationships.Length}): {string.Join(", ", cascadeRelationships)}."
                 : "";
-            var confirmMessage = $"Permanently delete '{entityName}' record {displayLabel} in '{envName}'?{bypassText}{cascadeNote}\n" +
+            var confirmMessage = $"Permanently delete '{entityName}' record {displayLabel}{partitionText} in '{envName}'?{bypassText}{cascadeNote}\n" +
                 "Dataverse cascade rules and delete plug-ins may affect related records. Recoverability depends on Recycle Bin configuration.";
             var confirm = await InteractiveConfirmation.RequestAsync(
                 AskUser,
@@ -614,18 +644,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
                     confirm,
-                    $"Deleting '{entityName}' record {displayLabel}",
+                    $"Deleting '{entityName}' record {displayLabel}{partitionText}",
                     new CrudResult
                     {
                         Action = "delete",
                         Entity = entityName,
                         Id = id.ToString(),
                         Status = "not_confirmed",
-                        BypassCustomLogic = bypassCustomLogic ? true : null
+                        BypassCustomLogic = bypassCustomLogic ? true : null,
+                        PartitionId = effectivePartitionId
                     });
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion))
+            if (effectivePartitionId != null)
+            {
+                var request = new DeleteRequest { Target = new EntityReference(entityName, id) };
+                request.Parameters["partitionId"] = effectivePartitionId;
+                if (optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion))
+                {
+                    request.Target.RowVersion = rowVersion;
+                    request.ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches;
+                }
+                if (bypassCustomLogic)
+                    ApplyBypass(request, true);
+                DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
+            else if (optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion))
             {
                 var request = new DeleteRequest
                 {
@@ -653,9 +697,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Entity = entityName,
                 Id = id.ToString(),
                 Status = "deleted",
-                BypassCustomLogic = bypassCustomLogic ? true : null
+                BypassCustomLogic = bypassCustomLogic ? true : null,
+                PartitionId = effectivePartitionId
             };
-            return Success($"Deleted {entityName} {id}{bypassText}", structured);
+            return Success($"Deleted {entityName} {id}{partitionText}{bypassText}", structured);
         }
 
         private CallToolResult HandleAssociate(string entityName, string recordId, string relatedEntityName, string relatedRecordId, string relationshipName, bool bypassCustomLogic = false)
