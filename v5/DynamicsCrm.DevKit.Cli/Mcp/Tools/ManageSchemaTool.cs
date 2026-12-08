@@ -62,6 +62,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled"
         ];
 
+        private static readonly string[] TableDeleteKeys =
+        [
+            "logical_name"
+        ];
+
+        private static readonly string[] ColumnDeleteKeys =
+        [
+            "logical_name"
+        ];
+
         private static readonly string[] KeyPayloadKeys =
         [
             "display_name", "schema_name", "logical_name", "key_attributes"
@@ -78,19 +88,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Create or update Dataverse schema metadata: tables, columns (including lookups, choices, autonumbers, alternate keys, Power Fx/Calculated/Rollup formulas), 1:N/N:N/polymorphic relationships, composite alternate keys, and global choices.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; MCP Elicitation)\n" +
-            "- 'column': upsert (default — auto-detects create vs update), create, or update\n" +
+            "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, delete (unmanaged custom tables; checks deletion dependencies + two-factor MCP Elicitation), or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; MCP Elicitation)\n" +
+            "- 'column': upsert (default — auto-detects create vs update), create, update, or delete (unmanaged custom columns including lookup/customer; checks deletion dependencies + MCP Elicitation)\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | reactivate\n" +
             "- 'choice': list | detail | create | update\n\n" +
-            "(Table and column deletion are intentionally unsupported — remove dependencies first and delete in Power Apps Maker Portal.)\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: table, column; autonumber=column_autonumber; relationship, key, choice\n" +
             "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
-            [Description("Action: table='upsert' (default)|'create'|'update'|'enable_capabilities'; column='upsert' (default)|'create'|'update'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'reactivate'; choice='list'|'detail'|'create'|'update'.")] string? action = null,
+            [Description("Action: table='upsert' (default)|'create'|'update'|'delete'|'enable_capabilities'; column='upsert' (default)|'create'|'update'|'delete'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'reactivate'; choice='list'|'detail'|'create'|'update'.")] string? action = null,
             [Description("Table Display or logical name (required for column and key; optional for table/relationship polymorphic).")] string? entity_name = null,
             [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
@@ -110,7 +119,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var allowedKeys = normalizedResource switch
             {
                 "table" when normalizedAction == "enable_capabilities" => TableCapabilityKeys,
+                "table" when normalizedAction == "delete" => TableDeleteKeys,
                 "table" => TableKeys,
+                "column" when normalizedAction == "delete" => ColumnDeleteKeys,
                 "column" => ColumnKeys,
                 "relationship" => RelationshipKeys,
                 "key" => KeyPayloadKeys,
@@ -127,6 +138,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     conn, tableName, solution_name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 
+            if (normalizedResource == "table" && normalizedAction == "delete")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, conn => TableDeleteOperation.RunAsync(
+                    conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "column" && normalizedAction == "delete")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, conn => ColumnDeleteOperation.RunAsync(
+                    conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
             if (normalizedResource == "key")
             {
                 return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
@@ -141,8 +164,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Task.FromResult(Error(
                     $"Invalid action '{action?.Trim()}' for resource '{normalizedResource}'.",
                     normalizedResource == "table"
-                        ? "Valid values: 'upsert' (default), 'create', 'update', or 'enable_capabilities'."
-                        : "Valid values: 'upsert' (default), 'create', or 'update'."));
+                        ? "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'enable_capabilities'."
+                        : "Valid values: 'upsert' (default), 'create', 'update', or 'delete'."));
             }
 
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>

@@ -3,7 +3,7 @@
 
 # Schema Tools Guide
 
-Reference for `manage_schema(resource='table')`, `manage_schema(resource='column')`, `manage_schema(resource='relationship')`, and `manage_schema(resource='choice')`. Delete is available for relationships only.
+Reference for `manage_schema(resource='table')`, `manage_schema(resource='column')`, `manage_schema(resource='relationship')`, `manage_schema(resource='key')`, and `manage_schema(resource='choice')`. Delete supports unmanaged custom tables, columns, relationships, and keys.
 
 ## `dependencies` — inspect_metadata(resource='dependencies')
 
@@ -106,6 +106,18 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
 - Live execution requires System Administrator and follows the MCP Elicitation confirmation policy. Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
 - `execute_webapi` allows writes to verified row CRUD endpoints only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
 
+### Delete
+
+```json
+{"resource":"table","action":"delete","name":"prefix_legacyticket"}
+```
+
+- Pass the exact table `logical_name` (or `SchemaName`) in top-level `name` (or `entity_name` / `payload.logical_name`). Fuzzy and display-name matching are disabled for table deletion.
+- **Fast-fail protection:** Managed tables (`IsManaged=true`), system/OOB tables (`IsCustomEntity=false`), intersect N:N tables (`IsIntersect=true` — delete via `manage_schema(resource='relationship', action='delete')`), and tables with unverified managed/custom status fail immediately before dependency queries or confirmation.
+- **Mandatory dependency gate:** Before dry-run preview or confirmation, the tool calls `RetrieveDependenciesForDelete` (component type `1`). If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (relationships, apps/sitemaps, forms/subgrids, views, charts, workflows/flows, plugin steps, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
+- Server-level dry-run runs all protection and dependency checks and returns `not_executed` (with best-effort estimated record count) without writing.
+- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteTable` checkbox + typing the exact table `logical_name` into `confirmTableName`), permanently destroys the table schema and all stored records (not recoverable from Recycle Bin), invalidates cached table metadata, and emits MCP progress notifications.
+
 ## `key` — manage_schema(resource='key') — Composite Alternate Keys
 
 Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'delete'`, or `'reactivate'` to manage 1–5 column Alternate Keys on a table.
@@ -144,6 +156,18 @@ For `table` and `column`, `create` and `update` use the same automatic detection
  "payload":{"add_options":[{"label":"Urgent","value":100000003}],
  "update_options":[{"value":100000000,"label":"Very Low"}],"delete_options":[100000001]}}
 ```
+
+### Delete
+
+```json
+{"resource":"column","action":"delete","entity_name":"prefix_ticket","name":"prefix_legacycode"}
+```
+
+- Pass the table in `entity_name` and the exact column `logical_name` (or `SchemaName`) in top-level `name` (or `payload.logical_name`). Fuzzy name matching is disabled for deletion.
+- Only unmanaged custom columns can be deleted (including Lookup, Customer, and Polymorphic Lookup columns, whose associated 1:N relationships are deleted automatically by Dataverse). System/OOB columns, managed columns (or columns backed by managed relationships), primary ID/name columns, and companion/virtual attributes (`AttributeOf`, e.g. `*_base`) are rejected.
+- **Mandatory dependency gate:** Before dry-run confirmation or execution, the tool calls `RetrieveDependenciesForDelete` for the column (component type `2`) and any associated 1:N relationships (component type `10`), and checks table alternate keys. If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (forms, views, charts, workflows, business rules, formulas, keys, subgrids, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
+- Server-level dry-run runs all protection and dependency checks and returns `not_executed` without writing.
+- Live deletion follows the **MCP Elicitation** confirmation policy (`confirmDeleteColumn`), permanently deletes the column (and associated 1:N relationships for lookups) along with all data stored in it, invalidates cached table metadata, and publishes affected table(s).
 
 ### Three-Field Name Model (same convention as manage_schema(resource='table'))
 - **display_name** -- human label (required for CREATE; mutable on UPDATE)
