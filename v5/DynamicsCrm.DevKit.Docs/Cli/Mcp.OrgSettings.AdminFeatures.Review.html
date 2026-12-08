@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review MCP env_setting vs Power Platform Admin Features (Verified) · DynamicsCrm.DevKit</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #182b39;
+    --muted: #465e70;
+    --border: #d6e2e8;
+    --page: #edf3f6;
+    --surface: #fff;
+    --accent: #075c57;
+    --ok: #13653f;
+    --ok-bg: #e4f6ec;
+    --warn: #854806;
+    --warn-bg: #fff3dc;
+    --info: #0b5394;
+    --info-bg: #e8f3ff;
+    --purple: #5b2c83;
+    --purple-bg: #f3eafc;
+    --skip: #52606d;
+    --skip-bg: #eef2f5;
+    --danger: #9b1c1c;
+    --danger-bg: #fdecec;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: var(--page); font: 15.5px/1.6 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 38px max(22px, calc((100vw - 1360px)/2)) 34px; background: #102d40; color: #fff; border-bottom: 5px solid #4bd2b9; }
+  header p { color: #d8e8ee; max-width: 940px; margin: .5rem 0 0; }
+  header .meta { color: #93e5d6; font-weight: 650; font-size: .88rem; }
+  h1, h2, h3 { line-height: 1.24; }
+  h1 { margin: .34rem 0 .65rem; font-size: clamp(1.85rem, 3.6vw, 2.7rem); }
+  h2 { margin: 0 0 .75rem; font-size: 1.45rem; color: #102d40; }
+  h3 { margin: 1.35rem 0 .5rem; font-size: 1.1rem; color: #143b4b; }
+  h3:first-child { margin-top: 0; }
+  p { margin: .5rem 0 .8rem; }
+  a { color: var(--accent); text-underline-offset: .16em; }
+  code { font: .87em/1.48 Consolas, "Cascadia Mono", monospace; color: #154350; background: #eaf2f4; padding: .08em .26em; border-radius: .22em; overflow-wrap: anywhere; }
+  header code { background: #20465a; color: #fff; }
+  .layout { max-width: 1404px; margin: 22px auto 48px; padding: 0 22px; display: grid; grid-template-columns: 218px minmax(0, 1fr); align-items: start; gap: 22px; }
+  nav, section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  nav { position: sticky; top: 18px; padding: 13px; display: grid; gap: .2rem; }
+  nav a { display: block; padding: .32rem .45rem; border-radius: 5px; font-size: .9rem; text-decoration: none; }
+  nav a:hover { background: #e5f4f1; }
+  section { padding: clamp(16px, 2.5vw, 26px); margin-bottom: 18px; scroll-margin-top: 14px; }
+  section:target { border-color: #42958b; }
+  .note { border-left: 4px solid #398a81; background: #eaf6f3; padding: .7rem .95rem; margin: .8rem 0; border-radius: 0 6px 6px 0; }
+  .warn-box { border-left: 4px solid #d48806; background: #fff9e6; padding: .7rem .95rem; margin: .8rem 0; border-radius: 0 6px 6px 0; }
+  .decision-banner { max-width: 1360px; margin: 16px auto 0; background: #eef6ff; color: #14283c; border: 2px solid #0b6bcb; border-left: 7px solid #0b6bcb; border-radius: 9px; padding: 14px 18px; }
+  .decision-banner h2 { margin: 0 0 .4rem; font-size: 1.08rem; color: #0b5394; }
+  .decision-banner ul { margin: .3rem 0 0; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin: 14px 0 8px; }
+  .kpi { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: #f8fbfc; }
+  .kpi .num { font-size: 1.65rem; font-weight: 750; color: #102d40; line-height: 1.15; }
+  .kpi .lbl { font-size: .86rem; color: var(--muted); margin-top: 3px; }
+  .table { overflow: auto; margin: .65rem 0 1rem; border: 1px solid var(--border); border-radius: 7px; }
+  table { width: 100%; border-collapse: collapse; min-width: 700px; font-size: .92rem; }
+  th, td { vertical-align: top; text-align: left; padding: .55rem .68rem; border-bottom: 1px solid var(--border); }
+  th { color: #143b4b; background: #e8f1f5; font-weight: 650; }
+  tr:nth-child(even) { background: #f7fafb; }
+  tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-block; font-weight: 700; font-size: .78rem; white-space: nowrap; border-radius: 4px; padding: .14rem .42rem; }
+  .b-ok { color: var(--ok); background: var(--ok-bg); }
+  .b-p0 { color: var(--danger); background: var(--danger-bg); }
+  .b-p1 { color: var(--warn); background: var(--warn-bg); }
+  .b-p2 { color: var(--info); background: var(--info-bg); }
+  .b-xml { color: var(--purple); background: var(--purple-bg); }
+  .b-skip { color: var(--skip); background: var(--skip-bg); }
+  .b-elicit { color: #9b1c1c; background: #fdecec; border: 1px solid #f5b5b5; }
+  .proposal-card { border: 1px solid var(--border); border-left: 5px solid #075c57; border-radius: 8px; padding: 14px 18px; margin: 12px 0; background: #fcfefe; }
+  .proposal-card.p0 { border-left-color: #c53030; }
+  .proposal-card.p1 { border-left-color: #d48806; }
+  .proposal-card.p2 { border-left-color: #0b5394; }
+  ul, ol { margin: .4rem 0 .8rem; padding-left: 1.3rem; }
+  li { margin: .32rem 0; }
+  pre { background: #142634; color: #e6f1f5; padding: 12px 14px; border-radius: 7px; overflow: auto; font: .86rem/1.5 Consolas, "Cascadia Mono", monospace; }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: minmax(0, 1fr); padding: 0 12px; gap: 12px; }
+    nav { position: static; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  }
+  @media print {
+    body, header, section { background: #fff; color: #000; }
+    nav { display: none; }
+    .layout { display: block; padding: 0; }
+    section { border: 0; padding: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <p class="meta">DynamicsCrm.DevKit · MCP Review &amp; Verified Spec · 08/12/2026 · Live-Verified on <code>dynamics-crm-devkit-2</code></p>
+  <h1>Thiết kế nâng cấp MCP <code>env_setting</code> đối chiếu PPAC Settings &gt; Features</h1>
+  <p>Bản cập nhật sau phiên <code>/grill-me</code> và <strong>xác minh metadata read-only trực tiếp</strong> trên môi trường Dataverse <code>dynamics-crm-devkit-2</code> (bảng <code>organization</code>, chuỗi XML <code>orgdborgsettings</code>, và 96 bản ghi <code>settingdefinition</code> overridable cấp Environment). <strong>Trạng thái: Đang chờ duyệt bản chốt cuối trước khi viết code.</strong></p>
+
+  <div class="decision-banner">
+    <h2>QUYẾT ĐỊNH ĐÃ CHỐT TRONG PHIÊN /GRILL-ME</h2>
+    <ul>
+      <li><strong>Phạm vi triển khai:</strong> <strong>Gói 1 + Gói 2 + Gói 3</strong> (3 tầng Dataverse SDK: <code>OrgDBOrgSettings</code> XML + Cột trực tiếp trên <code>organization</code> + Environment <code>settingdefinition</code> / <code>organizationsetting</code>). Chưa làm Gói 4 (<code>allowedmcpclient</code> &amp; các cờ Copilot/BAP ngoài phạm vi).</li>
+      <li><strong>Tầng <code>OrgDBOrgSettings</code> XML (Gói 1):</strong> Chỉ cho phép <strong>ghi theo danh sách curated đã kiểm chứng</strong> (type-safe, tránh tạo nhầm tag XML rác), nhưng khi <code>list</code> / <code>detail</code> có thể <strong>hiển thị các key <code>orgdborgsettings</code> hiện đang tồn tại</strong> trong môi trường.</li>
+      <li><strong>Đổi tên resource (chưa lên production):</strong> Đổi dứt điểm <code>manage_admin(resource="org_setting")</code> → <strong><code>manage_admin(resource="env_setting")</code></strong> (đồng bộ với <code>env_var</code>, khớp ngữ cảnh PPAC Environment Settings và phản ánh đủ 3 tầng; thư mục backup đổi thành <code>.devkit/{env}/env_setting/</code>, section doc thành <code>env_settings</code>).</li>
+      <li><strong>Tầng Environment <code>settingdefinition</code> (Gói 3):</strong> Gộp chung trong <code>resource="env_setting"</code> và giữ tương thích 100% target <code>form_fill_assistance</code>. Curated aliases dùng <code>target="&lt;snake_case&gt;"</code>; generic env setting dùng <code>target="setting:&lt;UniqueName&gt;"</code> + tra cứu <code>settingdefinition</code> qua <code>action="list_definitions"</code> (có optional filter/max_records).</li>
+      <li><strong>Chính sách an toàn (4 lớp bảo vệ):</strong> Vì các setting đều là cấu hình bật/tắt có thể đảo ngược (reversible), áp dụng 4 lớp bảo vệ chuẩn: <strong>System Administrator gate</strong> + <strong>auto backup JSON/XML</strong> vào <code>.devkit/{env}/env_setting/</code> + <strong>server-level <code>--dry-run</code></strong> + <strong>curated allow-list &amp; readback verify</strong>.</li>
+    </ul>
+  </div>
+</header>
+
+<div class="layout">
+<nav aria-label="Mục lục">
+  <a href="#ket-qua-verify">1. Phát hiện sau Live Verify</a>
+  <a href="#goi-1">2. Gói 1: OrgDBOrgSettings XML</a>
+  <a href="#goi-2">3. Gói 2: Cột organization (Verified)</a>
+  <a href="#goi-3">4. Gói 3: SettingDefinition (Verified)</a>
+  <a href="#api-contract">5. Contract API &amp; Bảo vệ</a>
+  <a href="#da-co-va-skip">6. Đã có &amp; Nhóm Skip</a>
+  <a href="#checklist">7. Điểm cần review trước khi code</a>
+</nav>
+
+<main>
+<section id="ket-qua-verify">
+  <h2>1. Phát hiện quan trọng sau bước Live Metadata Verification (Read-only)</h2>
+  <p>Khi kiểm tra trực tiếp trên môi trường <code>dynamics-crm-devkit-2</code> (<code>organizationid = 82131d86-1aa7-f011-8706-00224806e819</code>), có <strong>4 phát hiện quan trọng</strong> giúp tránh sai tên cột/kiểu dữ liệu khi viết code:</p>
+  <ol>
+    <li><strong>Nhiều feature tưởng là <code>settingdefinition</code> hóa ra là cột Boolean trực tiếp trên bảng <code>organization</code>!</strong>
+      <ul>
+        <li>Show Edit columns button → <code>advancedcolumneditorenabled</code> (Boolean)</li>
+        <li>Show Edit filters button → <code>advancedcolumnfilteringenabled</code> (Boolean)</li>
+        <li>Show only activities configured in the app → <code>activitytypefilter</code> (Boolean)</li>
+        <li>Single table search option → <code>tablescopeddvsearchinapps</code> (Boolean)</li>
+        <li>Advanced Settings redirection → <code>enableredirectiontomodernsettings</code> (Boolean)</li>
+        <li>Mobile offline conflict detection → <code>isconflictdetectionenabledformobileclient</code> (Boolean)</li>
+        <li>Create new canvas apps &amp; cloud flows in Dataverse solutions → <code>enablecanvasappsinsolutionsbydefault</code> (Boolean)</li>
+        <li>Enable Custom Help Panes → tên thực tế là <code>iscontextualhelpenabled</code> (KHÔNG phải <code>iscustomhelppanesenabled</code>!).</li>
+      </ul>
+    </li>
+    <li><strong>Nhiều cột hợp lệ trên <code>organization</code> có thể trả về <code>null</code> khi chưa từng được set!</strong>
+      <ul>
+        <li>Ví dụ thực tế từ row <code>organization</code> vừa query: <code>defaultcountrycode</code>, <code>enableasyncmergeapiforuci</code>, <code>isgeospatialazuremapsintegrationenabled</code>, <code>powerappsmakerbotenabled</code> đều trả về <code>null</code>; <code>globalhelpurl</code> trả về chuỗi rỗng <code>""</code>.</li>
+        <li><strong>Ảnh hưởng code trong <code>OrganizationSettings.cs</code>:</strong> Hiện tại <code>OrganizationSettings.cs</code> dòng 143 đang báo lỗi <code>value_unavailable</code> nếu <code>before == null</code> và dòng 263 bỏ qua chuỗi rỗng (<code>!string.IsNullOrEmpty(text)</code>). Khi thêm các cột mới này, cần hỗ trợ cờ <code>AllowNullOrEmpty</code> (ví dụ: Boolean nullable mặc định đọc là <code>false</code>/<code>null</code> vẫn cho phép <code>set</code>; String URL/CountryCode cho phép giá trị ban đầu <code>""</code> hoặc <code>null</code> và cho phép xóa về <code>""</code>).</li>
+      </ul>
+    </li>
+    <li><strong>Định dạng thực tế của <code>organization.orgdborgsettings</code> trên môi trường live:</strong>
+      <pre>&lt;OrgSettings&gt;
+  &lt;IsCommandingModifiedOnEnabled&gt;true&lt;/IsCommandingModifiedOnEnabled&gt;
+  &lt;IsLinkToFabricEnabled&gt;true&lt;/IsLinkToFabricEnabled&gt;
+  &lt;CanCreateApplicationStubUser&gt;false&lt;/CanCreateApplicationStubUser&gt;
+  &lt;EnableActivitiesFeatures&gt;1&lt;/EnableActivitiesFeatures&gt;
+  &lt;AllowRoleAssignmentOnDisabledUsers&gt;false&lt;/AllowRoleAssignmentOnDisabledUsers&gt;
+  &lt;SearchAndCopilotIndexMode&gt;1&lt;/SearchAndCopilotIndexMode&gt;
+  &lt;TDSListenerInitialized&gt;1&lt;/TDSListenerInitialized&gt;
+&lt;/OrgSettings&gt;</pre>
+      <p>Các key chưa set sẽ không có thẻ trong XML (mặc định của platform). Khi <code>set</code>, helper sẽ đọc toàn bộ XML hiện tại, parse <code>XDocument</code>, chỉ cập nhật/thêm đúng 1 thẻ con trực tiếp dưới <code>&lt;OrgSettings&gt;</code>, giữ nguyên 100% các thẻ khác.</p>
+    </li>
+    <li><strong><code>settingdefinition</code> overridable cấp Environment:</strong> Tìm thấy đúng <strong>96 bản ghi</strong> có <code>isoverridable = true</code> và <code>overridablelevel in (0, 1)</code> (App And Organization / Organization), trong đó đã xác minh chính xác các tên: <code>EnableNLGridSearch</code>, <code>NLGridSearchSetting</code>, <code>NLChartVisualizationSetting</code>, <code>NLChartDataVisualizationSetting</code>, <code>NLChartConvergeStylingSetting</code>, <code>EnableFormInsights</code>, <code>EnableFormInsightsAppSetting</code>, <code>EnableGridInsights</code>, <code>EnableCopilotAnswerControl</code>, <code>EnableGenerativePages</code>, <code>FuzzySearchSetting</code>, <code>EnablePowerBIQuickReport</code>, v.v.</li>
+  </ol>
+</section>
+
+<section id="goi-1">
+  <h2>2. Gói 1 — Tầng <code>OrgDBOrgSettings</code> XML</h2>
+  <p>Tất cả các mục trong Gói 1 đều đọc/ghi qua cột <code>organization.orgdborgsettings</code>, có backup JSON + raw XML trước/sau, dry-run, System Admin gate và readback verify.</p>
+
+  <div class="table">
+    <table>
+      <thead>
+        <tr>
+          <th>MCP Setting Key (<code>target</code>)</th>
+          <th>XML Element trong <code>orgdborgsettings</code></th>
+          <th>Kiểu &amp; Mặc định</th>
+          <th>Tương ứng PPAC Features</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>disable_empty_address_record_creation</code></td>
+          <td><code>CreateOnlyNonEmptyAddressRecordsForEligibleEntities</code></td>
+          <td>Boolean (default: <code>false</code>)</td>
+          <td><strong>Disable Empty Address Record Creation</strong> (Account, Contact, Lead)</td>
+        </tr>
+        <tr>
+          <td><code>enable_deletion_of_address_records</code></td>
+          <td><code>EnableDeleteAddressRecords</code></td>
+          <td>Boolean (default: <code>false</code>)</td>
+          <td><strong>Enable Deletion of Address Records</strong> (CustomerAddress)</td>
+        </tr>
+        <tr>
+          <td><code>block_deletion_of_oob_attribute_maps</code></td>
+          <td><code>BlockDeleteManagedAttributeMap</code></td>
+          <td>Boolean (default: <code>true</code>)</td>
+          <td><strong>Block Deletion of Out-of-the-box Attribute Maps</strong></td>
+        </tr>
+        <tr>
+          <td><code>enable_tds_endpoint</code></td>
+          <td><code>EnableTDSEndpoint</code></td>
+          <td>Boolean (default: <code>true</code>)</td>
+          <td><strong>TDS endpoint</strong> — Enable TDS endpoint</td>
+        </tr>
+        <tr>
+          <td><code>enable_attachment_security</code></td>
+          <td><code>EnableAttachmentSecurity</code></td>
+          <td>Boolean (default: <code>false</code>)</td>
+          <td><strong>Attachment Security</strong> — Enable security on Attachment entity</td>
+        </tr>
+        <tr>
+          <td><code>always_move_record_to_owner_business_unit</code></td>
+          <td><code>AlwaysMoveRecordToOwnerBusinessUnit</code></td>
+          <td>Boolean (default: <code>true</code>)</td>
+          <td>Liên quan <strong>Record ownership across Business Units</strong> (<code>false</code> = giữ BU khi đổi owner)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note">
+    <strong>Hiển thị read-only các key <code>orgdborgsettings</code> đang có trong env:</strong><br>
+    Khi gọi <code>manage_admin(resource="env_setting", action="list")</code> (hoặc <code>action="detail", target="orgdb_raw"</code>), kết quả sẽ trả về danh sách các key thực tế đang có trong XML <code>orgdborgsettings</code> (read-only) để admin/AI kiểm tra nhanh mà không mở quyền ghi tùy tiện vào các key chưa kiểm chứng.
+  </div>
+
+  <div class="warn-box">
+    <strong>Lưu ý cần xác nhận ở Gói 1:</strong><br>
+    3 mục trên trang PPAC (<code>BlockUnmanagedCustomizations</code>, <code>Delete disabled users</code>, <code>TDS user-level access control</code>) <strong>không xuất hiện</strong> trong metadata cột <code>organization</code> cũng như bảng <code>settingdefinition</code> trên môi trường <code>dynamics-crm-devkit-2</code>. Chúng có thể được PPAC ghi qua Power Platform Admin API (BAP) hoặc OrgDB key chưa có trong XML mặc định. Đề xuất: <strong>chưa hardcode 3 key chưa kiểm chứng này</strong> để bảo đảm 100% các key MCP đưa ra đều hoạt động chắc chắn (hoặc nếu bạn muốn test bật thử 1 cái trên PPAC rồi xem XML/row thay đổi cột nào thì ta sẽ thêm chính xác 100%).
+  </div>
+</section>
+
+<section id="goi-2">
+  <h2>3. Gói 2 — Các cột trực tiếp trên bảng <code>organization</code> (100% Live-Verified)</h2>
+  <p>Tất cả 15 cột dưới đây đã được <strong>xác minh tồn tại thực tế</strong> qua <code>inspect_metadata</code> + FetchXML trên bảng <code>organization</code> của <code>dynamics-crm-devkit-2</code>:</p>
+
+  <div class="table">
+    <table>
+      <thead>
+        <tr>
+          <th>MCP Setting Key (<code>target</code>)</th>
+          <th>Cột <code>organization</code> (Verified)</th>
+          <th>Kiểu</th>
+          <th>Giá trị đo trên env live</th>
+          <th>Tương ứng PPAC Features</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>enable_bing_maps</code></td>
+          <td><code>enablebingmapsintegration</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Embedded content → Bing Maps</td>
+        </tr>
+        <tr>
+          <td><code>enable_power_bi_embedding</code></td>
+          <td><code>powerbifeatureenabled</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (Disable)</td>
+          <td>Embedded content → Power BI visualization embedding</td>
+        </tr>
+        <tr>
+          <td><code>prevent_social_data</code></td>
+          <td><code>disablesocialcare</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Embedded content → Prevent social data in Dynamics</td>
+        </tr>
+        <tr>
+          <td><code>country_code_prefixing_enabled</code></td>
+          <td><code>isdefaultcountrycodecheckenabled</code></td>
+          <td>Boolean</td>
+          <td><code>true</code> (Yes)</td>
+          <td>Communications → Country/region code prefixing</td>
+        </tr>
+        <tr>
+          <td><code>default_country_code</code></td>
+          <td><code>defaultcountrycode</code></td>
+          <td>String (nullable, vd: <code>"+84"</code>, <code>"+1"</code>)</td>
+          <td><code>null</code></td>
+          <td>Communications → Default country/region code</td>
+        </tr>
+        <tr>
+          <td><code>enable_pcf_for_canvas_apps</code></td>
+          <td><code>iscustomcontrolsincanvasappsenabled</code></td>
+          <td>Boolean</td>
+          <td><code>true</code> (Yes)</td>
+          <td>Power Apps component framework for canvas apps</td>
+        </tr>
+        <tr>
+          <td><code>enable_async_merge</code></td>
+          <td><code>enableasyncmergeapiforuci</code></td>
+          <td>Boolean (nullable)</td>
+          <td><code>null</code></td>
+          <td>Asynchronous merge → Allow records to be merged asynchronously</td>
+        </tr>
+        <tr>
+          <td><code>global_help_url_enabled</code></td>
+          <td><code>globalhelpurlenabled</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Help features → Custom help for customizable entities</td>
+        </tr>
+        <tr>
+          <td><code>global_help_url</code></td>
+          <td><code>globalhelpurl</code></td>
+          <td>String (URL, nullable/empty)</td>
+          <td><code>""</code></td>
+          <td>Help features → Global custom help URL</td>
+        </tr>
+        <tr>
+          <td><code>enable_custom_help_panes</code></td>
+          <td><code>iscontextualhelpenabled</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Help features → Enable Custom Help Panes</td>
+        </tr>
+        <tr>
+          <td><code>use_quick_find_view_for_grid_search</code></td>
+          <td><code>usequickfindviewforgridsearch</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Search → Use quick find view for searching on grids &amp; sub-grids</td>
+        </tr>
+        <tr>
+          <td><code>single_table_search_enabled</code></td>
+          <td><code>tablescopeddvsearchinapps</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Search → Single table search option</td>
+        </tr>
+        <tr>
+          <td><code>show_edit_columns_on_views</code></td>
+          <td><code>advancedcolumneditorenabled</code></td>
+          <td>Boolean</td>
+          <td><code>true</code> (Yes)</td>
+          <td>Grids and views → Show the Edit columns button on views</td>
+        </tr>
+        <tr>
+          <td><code>show_edit_filters_on_views</code></td>
+          <td><code>advancedcolumnfilteringenabled</code></td>
+          <td>Boolean</td>
+          <td><code>true</code> (Yes)</td>
+          <td>Grids and views → Show the Edit filters button on views</td>
+        </tr>
+        <tr>
+          <td><code>show_app_activities_only</code></td>
+          <td><code>activitytypefilter</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Activities → Show only activities configured in the app ("New activity")</td>
+        </tr>
+        <tr>
+          <td><code>advanced_settings_redirection</code></td>
+          <td><code>enableredirectiontomodernsettings</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Environment settings behavior → Advanced Settings redirection</td>
+        </tr>
+        <tr>
+          <td><code>mobile_offline_conflict_detection</code></td>
+          <td><code>isconflictdetectionenabledformobileclient</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Advanced mobile offline → Enable conflict detection for mobile offline sync</td>
+        </tr>
+        <tr>
+          <td><code>create_canvas_apps_in_solutions</code></td>
+          <td><code>enablecanvasappsinsolutionsbydefault</code></td>
+          <td>Boolean</td>
+          <td><code>false</code> (No)</td>
+          <td>Create new canvas apps and cloud flows in Dataverse solutions</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p><em>Tổng Gói 2: <strong>18 cột</strong> trực tiếp trên <code>organization</code> — 100% đã xác minh tồn tại thực tế!</em></p>
+</section>
+
+<section id="goi-3">
+  <h2>4. Gói 3 — Tầng Environment <code>settingdefinition</code> / <code>organizationsetting</code> (100% Live-Verified)</h2>
+  <p>Gộp chung trong <code>resource="env_setting"</code> và giữ tương thích 100% target <code>form_fill_assistance</code>. Bổ sung 2 năng lực:</p>
+
+  <h3>4.1. Generic Environment Setting Definitions (Không bao giờ lỗi thời)</h3>
+  <ul>
+    <li><strong>Tra cứu danh sách:</strong> <code>manage_admin(resource="env_setting", action="list_definitions", payload={"filter": "...", "max_records": 100})</code> — query các bản ghi <code>settingdefinition</code> có <code>isoverridable = true</code> và <code>overridablelevel in (0, 1)</code> kèm giá trị override hiện tại trong <code>organizationsetting</code>.</li>
+    <li><strong>Đọc 1 setting definition:</strong> <code>manage_admin(resource="env_setting", action="detail", target="setting:&lt;UniqueName&gt;")</code> — trả về <code>uniqueName</code>, <code>displayName</code>, <code>dataType</code> (Boolean/Number/String), <code>defaultValue</code>, <code>environmentValue</code>, <code>effectiveValue</code>, <code>overridableLevel</code>.</li>
+    <li><strong>Ghi 1 setting definition:</strong> <code>manage_admin(resource="env_setting", action="set", target="setting:&lt;UniqueName&gt;", payload={"value": ...})</code> — validate đúng kiểu theo <code>datatype</code>, backup JSON, dry-run, System Admin gate, gọi <code>SaveSettingValue</code> (không truyền <code>AppUniqueName</code>), và readback verify từ <code>organizationsetting</code>.</li>
+  </ul>
+
+  <h3>4.2. Curated Aliases (100% Live-Verified từ 96 <code>settingdefinition</code> trên env)</h3>
+  <div class="table">
+    <table>
+      <thead>
+        <tr>
+          <th>MCP Setting Key (<code>target</code>)</th>
+          <th><code>settingdefinition.uniquename</code> (Verified)</th>
+          <th>Kiểu &amp; Default</th>
+          <th>Tương ứng PPAC Features</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>form_fill_assistance</code> <em>(giữ nguyên)</em></td>
+          <td>4 keys (<code>FormPredictEnabled</code>, <code>FormPredictSmartPasteEnabledOnByDefault</code>, <code>FormFillFileUploadEnabled</code>, <code>FormFillBarUXEnabled</code>)</td>
+          <td>Choice: <code>on</code> / <code>off</code> / <code>default</code></td>
+          <td>AI form fill assistance (tương thích ngược 100%)</td>
+        </tr>
+        <tr>
+          <td><code>natural_language_grid_search</code></td>
+          <td><code>NLGridSearchSetting</code> (Number: <code>0</code>=Default, <code>1</code>=Off, <code>2</code>=On) / <code>EnableNLGridSearch</code> (Bool)</td>
+          <td>Choice / Boolean</td>
+          <td>Natural language grid and view search</td>
+        </tr>
+        <tr>
+          <td><code>ai_chart_generation</code></td>
+          <td><code>NLChartDataVisualizationSetting</code> (Number) / <code>NLChartVisualizationSetting</code> (Bool)</td>
+          <td>Choice / Boolean</td>
+          <td>Allow AI to generate charts to visualize data in a view</td>
+        </tr>
+        <tr>
+          <td><code>ai_chart_styling</code></td>
+          <td><code>NLChartConvergeStylingSetting</code></td>
+          <td>Boolean (default: <code>true</code>)</td>
+          <td>Apply AI-generated chart styling to all charts</td>
+        </tr>
+        <tr>
+          <td><code>ai_insight_cards_forms</code></td>
+          <td><code>EnableFormInsights</code> (Bool, default: <code>true</code>)</td>
+          <td>Boolean</td>
+          <td>AI insight cards on main forms</td>
+        </tr>
+        <tr>
+          <td><code>ai_insight_cards_views</code></td>
+          <td><code>EnableGridInsights</code> (Bool, default: <code>true</code>)</td>
+          <td>Boolean</td>
+          <td>AI insight cards on view pages</td>
+        </tr>
+        <tr>
+          <td><code>enable_copilot_answer_control</code></td>
+          <td><code>EnableCopilotAnswerControl</code></td>
+          <td>Boolean (default: <code>true</code>)</td>
+          <td>Copilot → Allow canvas editors to insert Copilot answer component</td>
+        </tr>
+        <tr>
+          <td><code>enable_generative_pages</code></td>
+          <td><code>EnableGenerativePages</code></td>
+          <td>Boolean (default: <code>true</code>)</td>
+          <td>Power Apps Generative Pages → Enable generative pages</td>
+        </tr>
+        <tr>
+          <td><code>enable_power_bi_quick_report</code></td>
+          <td><code>EnablePowerBIQuickReport</code></td>
+          <td>Boolean (default: <code>true</code>)</td>
+          <td>Power BI quick report visualization on a table</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="api-contract">
+  <h2>5. Contract API &amp; Bảo vệ</h2>
+  <div class="table">
+    <table>
+      <thead>
+        <tr>
+          <th>Khía cạnh</th>
+          <th>Thiết kế chốt</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Actions của <code>manage_admin(resource="env_setting")</code></strong></td>
+          <td><code>list</code> (default) · <code>detail</code> · <code>set</code> · <code>list_definitions</code> (mới, chỉ cho Gói 3 tra cứu <code>settingdefinition</code> env-overridable; optional <code>payload.filter</code>, <code>payload.max_records</code>).</td>
+        </tr>
+        <tr>
+          <td><strong>Payload keys cho phép</strong></td>
+          <td><code>set</code>: <code>["value"]</code> (giữ nguyên). <code>list_definitions</code>: <code>["filter", "max_records"]</code>. <code>list</code> / <code>detail</code>: không nhận payload.</td>
+        </tr>
+        <tr>
+          <td><strong>4 lớp bảo vệ chuẩn</strong></td>
+          <td>
+            <ul>
+              <li><strong>System Administrator gate:</strong> mọi lệnh <code>set</code> bắt buộc quyền System Administrator.</li>
+              <li><strong>Auto Backup:</strong> lưu backup JSON vào <code>.devkit/{env}/env_setting/{yyyyMMddHHmmss}-{name}.json</code> trước khi ghi (với <code>OrgDBOrgSettings</code> lưu cả <code>previousXml</code> + <code>requestedXml</code>).</li>
+              <li><strong>Dry-run &amp; No-op:</strong> hỗ trợ server-level <code>--dry-run</code>; nếu giá trị đã khớp thì trả <code>no_changes</code> mà không ghi.</li>
+              <li><strong>Curated allow-list &amp; Readback verify:</strong> validate đúng kiểu dữ liệu và đọc lại bản ghi/XML/override sau khi ghi để xác nhận.</li>
+            </ul>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Xử lý giá trị <code>null</code> / chuỗi rỗng</strong></td>
+          <td>Cho phép đọc &amp; cập nhật các cột nullable trên <code>organization</code> (vd: <code>defaultcountrycode</code>, <code>globalhelpurl</code>, <code>enableasyncmergeapiforuci</code>) thay vì trả lỗi <code>value_unavailable</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="da-co-va-skip">
+  <h2>6. Tóm tắt phần Đã có &amp; Nhóm Skip (Ngoài Dataverse SDK)</h2>
+  <ul>
+    <li><strong>Đã có sẵn trong MCP (không đổi):</strong> <code>quick_find_record_limit_enabled</code>, <code>modern_advanced_find_enabled</code>, <code>allow_users_hiding_system_views</code>, <code>form_fill_assistance</code>, <code>manage_admin(resource="search_index")</code> (Dataverse Search), <code>manage_data(resource="deleted")</code> (Recycle Bin / Deleted records), <code>manage_admin(resource="audit")</code>.</li>
+    <li><strong>Gói 4 (chưa làm đợt này):</strong> Bảng <code>allowedmcpclient</code> (Dataverse MCP allow-list — hiện có thể dùng <code>manage_data</code>), <code>isgeospatialazuremapsintegrationenabled</code> (Map &amp; Address Services), <code>powerappsmakerbotenabled</code> (Maker Copilot).</li>
+    <li><strong>Skip (Ngoài Dataverse SDK — thuộc BAP/PPAC Admin API hoặc M365 Admin Center):</strong> Copilot Studio (transcripts, Viva Insights, maker credentials), Work IQ, External AI Models (Anthropic/Mistral), AI prompts / Prompt column processing, Computer Use &amp; Purview, Power Automate Process Mining / Hosted RPA &amp; Windows 365 / Automation center / Desktop flow schema v2 &amp; version control &amp; action logs &amp; savings &amp; connection embedding / FlowRun TTL / Capacity overage &amp; auto-claim, Microsoft Fabric Change Data Feed, Long-term data retention, Email validation (deprecated 31/07/2025), Collaboration (đã chuyển trang).</li>
+  </ul>
+</section>
+
+<section id="checklist">
+  <h2>7. Điểm cần bạn review cuối cùng trước khi tôi bắt tay vào viết code</h2>
+  <div class="note">
+    <ol>
+      <li><strong>Gói 1 (6 keys <code>OrgDBOrgSettings</code> XML):</strong> Bạn có đồng ý chốt đúng 6 keys này không? (<code>disable_empty_address_record_creation</code>, <code>enable_deletion_of_address_records</code>, <code>block_deletion_of_oob_attribute_maps</code>, <code>enable_tds_endpoint</code>, <code>enable_attachment_security</code>, <code>always_move_record_to_owner_business_unit</code>).</li>
+      <li><strong>Gói 2 (18 cột <code>organization</code> đã verify live):</strong> Danh sách 18 cột trên có cột nào bạn muốn bỏ bớt hoặc đổi tên key cho gọn hơn không?</li>
+      <li><strong>Gói 3 (Generic <code>setting:&lt;UniqueName&gt;</code> + <code>list_definitions</code> + 8 curated aliases đã verify live):</strong> Với <code>natural_language_grid_search</code> và <code>ai_chart_generation</code> (trên env có cả bản Boolean lẫn bản Number <code>0/1/2</code> tương tự FormFillAssistance), tôi sẽ ưu tiên bản Number (<code>default</code>/<code>off</code>/<code>on</code>) hoặc kiểm tra đúng setting PPAC đang dùng — bạn OK hướng này chứ?</li>
+      <li>Khi bạn xác nhận <strong>"OK, triển khai đi"</strong> (hoặc chỉnh sửa các mục trên), tôi sẽ code đầy đủ 3 gói + unit tests + build &amp; cài lại CLI Release.</li>
+    </ol>
+  </div>
+</section>
+</main>
+</div>
+</body>
+</html>
