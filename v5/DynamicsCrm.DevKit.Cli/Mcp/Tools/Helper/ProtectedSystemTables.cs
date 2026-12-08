@@ -98,6 +98,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 "Plugin type registrations link assemblies to message processing. Manage via the DevKit server command or Plugin Registration Tool."),
             ["sdkmessageprocessingstep"] = new("sdkmessageprocessingstep", null,
                 "SDK message processing steps control the plugin execution pipeline. Manage via the DevKit server command."),
+            ["sdkmessageprocessingstepimage"] = new("sdkmessageprocessingstepimage", null,
+                "SDK message processing step images belong to plugin step registrations. Manage via the DevKit server command or Plugin Registration Tool."),
             ["serviceendpoint"] = new("serviceendpoint", null,
                 "Service endpoints configure Azure integration. Manage via Plugin Registration Tool or Power Apps UI."),
             ["pluginpackage"] = new("pluginpackage", null,

@@ -746,9 +746,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var reporter = McpProgressContext.Current;
             await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Emptying Dataverse Recycle Bin in '{envName}'...", cancellationToken).ConfigureAwait(false);
+            OrganizationResponse emptyResponse;
             using (reporter.StartHeartbeat("Waiting for Dataverse EmptyRecycleBin...", 60, 100))
             {
-                DataverseMutationExecutor.Execute(_context, _orgService, new OrganizationRequest("EmptyRecycleBin"));
+                emptyResponse = DataverseMutationExecutor.Execute(_context, _orgService, new OrganizationRequest("EmptyRecycleBin"));
+            }
+            int? deletedCount = null;
+            if (emptyResponse?.Results != null && emptyResponse.Results.TryGetValue("DeletedCount", out var rawDeletedCount) && rawDeletedCount != null)
+            {
+                if (rawDeletedCount is int intCount)
+                    deletedCount = intCount;
+                else if (rawDeletedCount is long longCount && longCount <= int.MaxValue && longCount >= int.MinValue)
+                    deletedCount = (int)longCount;
+                else if (int.TryParse(rawDeletedCount.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCount))
+                    deletedCount = parsedCount;
             }
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Dataverse Recycle Bin emptied in '{envName}'.", cancellationToken).ConfigureAwait(false);
 
@@ -756,10 +767,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 Action = "empty",
                 SoftDeleteSupported = true,
-                EnabledTableCount = enabledTableCount
+                EnabledTableCount = enabledTableCount,
+                DeletedCount = deletedCount
             };
+            var countSummary = deletedCount.HasValue ? $" Removed {deletedCount.Value} deleted-item reference(s)." : "";
             return Success(
-                $"Emptied Dataverse Recycle Bin in '{envName}' ({enabledTableCount} enabled table(s)). All soft-deleted records and attachments have been permanently purged.",
+                $"Emptied Dataverse Recycle Bin in '{envName}' ({enabledTableCount} enabled table(s)).{countSummary} All soft-deleted records and attachments have been permanently purged.",
                 structured);
         }
 

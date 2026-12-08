@@ -529,6 +529,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return McpToolResults.Error("payload.before_date must be strictly in the past (UTC).");
             }
 
+            var mode = payload.GetString("mode", "bulk_delete").Trim().ToLowerInvariant();
+            if (mode is not ("bulk_delete" or "partitions"))
+                return McpToolResults.Error(
+                    $"Invalid payload.mode '{mode}' for audit purge_logs.",
+                    "Valid values: 'bulk_delete' (default, BulkDeleteRequest on audit for all environments) or 'partitions' (DeleteAuditDataRequest by EndDate for partition-based/CMK audit cleanup).");
+
             var preview = payload.GetBool("preview", true);
             var jobName = payload.GetString("job_name").Trim();
             if (jobName.Length > 256)
@@ -563,13 +569,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var envName = conn.EnvFolderName;
             var cutoffIso = cutoffUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
 
-            if (estimatedCount == 0 && !countExceeded5000)
+            if (mode == "bulk_delete" && estimatedCount == 0 && !countExceeded5000)
             {
                 return McpToolResults.Success(
                     $"No audit log rows found older than {cutoffIso}. No purge job was submitted.",
                     new
                     {
                         action = "purge_logs",
+                        mode,
                         status = "no_matches",
                         cutoffUtc = cutoffIso,
                         estimatedCount = 0,
@@ -581,15 +588,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var countLabel = countExceeded5000 ? "5,000+" : estimatedCount.ToString(CultureInfo.InvariantCulture);
             if (preview || dryRun)
             {
-                var summary = $"Audit log purge preview in '{envName}': {countLabel} audit row(s) created before {cutoffIso}. No job was submitted.";
+                var modeNote = mode == "partitions"
+                    ? " (DeleteAuditDataRequest partition purge — deletes closed partitions ending before cutoff; active partition is never deleted; requires prvDeleteAuditPartitions)"
+                    : " (BulkDeleteRequest asynchronous job)";
+                var summary = $"Audit log purge preview in '{envName}'{modeNote}: {countLabel} audit row(s) created before {cutoffIso}. No purge was executed.";
                 var details = new
                 {
                     action = "purge_logs",
+                    mode,
                     status = dryRun ? "not_executed" : "preview",
                     cutoffUtc = cutoffIso,
                     estimatedCount,
                     countExceeded5000,
-                    jobName,
+                    jobName = mode == "bulk_delete" ? jobName : null,
                     requiresConfirmation = true
                 };
                 return dryRun ? McpToolResults.DryRun(summary, details) : McpToolResults.Success(summary, details);
@@ -599,16 +610,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (gateError != null) return gateError;
 
             const string confirmToken = "PURGE_AUDIT_LOGS";
-            var confirmMessage =
-                $"Submit an asynchronous Dataverse BulkDelete job to PERMANENTLY PURGE {countLabel} audit log row(s) created before {cutoffIso} in '{envName}'?\n" +
-                $"Job name: {jobName}\n" +
-                "Purged audit logs cannot be recovered.\n" +
-                $"Type '{confirmToken}' to confirm submitting this audit purge job.";
+            var confirmMessage = mode == "partitions"
+                ? $"Execute DeleteAuditDataRequest to PERMANENTLY PURGE closed audit partitions ending before {cutoffIso} in '{envName}' (~{countLabel} older audit row(s) detected)?\n" +
+                  "Requires prvDeleteAuditPartitions privilege. The current active partition cannot be deleted. Purged audit partitions cannot be recovered.\n" +
+                  $"Type '{confirmToken}' to confirm permanent audit partition purge."
+                : $"Submit an asynchronous Dataverse BulkDelete job to PERMANENTLY PURGE {countLabel} audit log row(s) created before {cutoffIso} in '{envName}'?\n" +
+                  $"Job name: {jobName}\n" +
+                  "Purged audit logs cannot be recovered.\n" +
+                  $"Type '{confirmToken}' to confirm submitting this audit purge job.";
             var confirm = await InteractiveConfirmation.RequestAsync(
                 askUser,
                 confirmMessage,
                 "confirmPurgeAuditLogs",
-                "Confirm permanent audit log purge job",
+                mode == "partitions" ? "Confirm permanent audit partition purge" : "Confirm permanent audit log purge job",
                 cancellationToken,
                 conn.Context.BypassElicitation,
                 requiredTextField: "confirmPhrase",
@@ -621,6 +635,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     new
                     {
                         action = "purge_logs",
+                        mode,
                         cutoffUtc = cutoffIso,
                         estimatedCount,
                         countExceeded5000
@@ -628,6 +643,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             cancellationToken.ThrowIfCancellationRequested();
             var reporter = McpProgressContext.Current;
+
+            if (mode == "partitions")
+            {
+                await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Executing DeleteAuditDataRequest for partitions ending before {cutoffIso}...", cancellationToken).ConfigureAwait(false);
+
+                OrganizationResponse? partResp;
+                using (reporter.StartHeartbeat("Waiting for Dataverse DeleteAuditDataRequest...", 65, 100))
+                {
+                    partResp = DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new DeleteAuditDataRequest
+                    {
+                        EndDate = cutoffUtc
+                    });
+                }
+
+                int? partitionsDeleted = partResp is DeleteAuditDataResponse typedPart
+                    ? typedPart.PartitionsDeleted
+                    : (partResp?.Results != null && partResp.Results.TryGetValue("PartitionsDeleted", out var rawParts) && rawParts is int pCount ? pCount : null);
+
+                await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Completed audit partition purge before {cutoffIso}.", cancellationToken).ConfigureAwait(false);
+
+                var partsText = partitionsDeleted.HasValue ? $" ({partitionsDeleted.Value} partition(s) deleted)" : "";
+                return McpToolResults.Success(
+                    $"Executed DeleteAuditDataRequest for audit partitions ending before {cutoffIso}{partsText}.",
+                    new
+                    {
+                        action = "purge_logs",
+                        mode,
+                        status = "deleted",
+                        cutoffUtc = cutoffIso,
+                        estimatedCount,
+                        countExceeded5000,
+                        partitionsDeleted
+                    });
+            }
+
             await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Submitting Dataverse BulkDelete job to purge audit logs before {cutoffIso}...", cancellationToken).ConfigureAwait(false);
 
             OrganizationResponse? response;
@@ -657,6 +707,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 new
                 {
                     action = "purge_logs",
+                    mode,
                     status = "submitted",
                     cutoffUtc = cutoffIso,
                     estimatedCount,

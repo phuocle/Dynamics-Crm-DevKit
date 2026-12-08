@@ -98,6 +98,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string DataverseVersion { get; set; }
 
+        [JsonPropertyName("deletedCount")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? DeletedCount { get; set; }
+
         // ---- Turn on / turn off only ----
 
         [JsonPropertyName("previousValue")]

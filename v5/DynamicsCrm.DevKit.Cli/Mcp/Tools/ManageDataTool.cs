@@ -32,7 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
 
         private static readonly string[] BulkDeleteKeys = ["record_ids", "importsequencenumber", "preview", "batch_size", "max_parallelism", "bypass_custom_logic", "partition_id"];
-        private static readonly string[] BulkDeleteJobKeys = ["entity_name", "fetchxml", "job_name", "preview", "send_email"];
+        private static readonly string[] BulkDeleteJobKeys = ["entity_name", "fetchxml", "job_name", "preview", "send_email", "bypass_recycle_bin"];
         private static readonly string[] BulkDeleteJobStatusKeys = ["job_id", "record_id"];
 
         private static readonly string[] FileKeys =
@@ -143,6 +143,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Task.FromResult(Error("payload.preview must be a JSON Boolean."));
                 if (p.HasKey("send_email") && p.GetJsonElement("send_email") is not { ValueKind: System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False })
                     return Task.FromResult(Error("payload.send_email must be a JSON Boolean."));
+                if (p.HasKey("bypass_recycle_bin") && p.GetJsonElement("bypass_recycle_bin") is not { ValueKind: System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False })
+                    return Task.FromResult(Error("payload.bypass_recycle_bin must be a JSON Boolean."));
             }
             if (normalizedResource == "bulk" && normalizedAction == "delete_job_status")
             {
@@ -220,7 +222,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         "bulk" when normalizedAction is "delete_job" or "async_delete" => await BulkDeleteJob.SubmitAsync(
                             conn, server, p.GetString("entity_name", entity_name ?? ""), p.GetString("fetchxml"),
-                            p.GetString("job_name"), p.GetBool("preview", true), p.GetBool("send_email", false), cancellationToken).ConfigureAwait(false),
+                            p.GetString("job_name"), p.GetBool("preview", true), p.GetBool("send_email", false), cancellationToken,
+                            p.GetBool("bypass_recycle_bin", false)).ConfigureAwait(false),
 
                         "bulk" when normalizedAction == "delete_job_status" => BulkDeleteJob.GetStatus(conn.OrgService,
                             p.GetString("job_id", p.GetString("record_id", record_id ?? ""))),

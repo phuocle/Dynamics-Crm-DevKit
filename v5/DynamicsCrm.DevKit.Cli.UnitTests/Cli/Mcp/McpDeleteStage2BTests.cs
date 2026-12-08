@@ -6,6 +6,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Data;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using DynamicsCrm.DevKit.Shared.Services;
 using FakeItEasy;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -17,6 +18,9 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -31,11 +35,11 @@ public sealed class McpDeleteStage2BTests
     private static string Text(CallToolResult result) =>
         string.Join("\n", result.Content.OfType<TextContentBlock>().Select(item => item.Text));
 
-    private static ConnectionBundle MakeBundle(FakeSdkClient fake, bool dryRun = false, bool bypassElicitation = false, string env = "dev")
+    private static ConnectionBundle MakeBundle(FakeSdkClient fake, bool dryRun = false, bool bypassElicitation = false, string env = "dev", IWebApiExecutor? webApi = null)
     {
         var connInfo = A.Fake<IMcpConnectionInfo>();
         A.CallTo(() => connInfo.ConnectedOrgUri).Returns(new Uri("https://stage2b-test.crm.dynamics.com"));
-        return new ConnectionBundle(env, fake.Client, dryRun, null, fake.Client, fake.Client, connInfo, null, null, bypassElicitation: bypassElicitation);
+        return new ConnectionBundle(env, fake.Client, dryRun, null, fake.Client, fake.Client, connInfo, webApi, null, bypassElicitation: bypassElicitation);
     }
 
     private static McpProgressReporter CreateReporter(List<ProgressNotificationParams> sink, string token) =>
@@ -287,14 +291,16 @@ public sealed class McpDeleteStage2BTests
 
         // 3) SysAdmin + wrong 2FA phrase -> confirmation_text_mismatch
         WireSysAdmin(fake, isAdmin: true);
-        // Re-attach EmptyRecycleBin capture after WireSysAdmin
+        // Re-attach EmptyRecycleBin capture after WireSysAdmin (returns DeletedCount=42)
         var prevExec = fake.OnExecute;
         fake.OnExecute = req =>
         {
             if (string.Equals(req.RequestName, "EmptyRecycleBin", StringComparison.Ordinal))
             {
                 emptyCalled = true;
-                return new OrganizationResponse();
+                var resp = new OrganizationResponse();
+                resp.Results["DeletedCount"] = 42;
+                return resp;
             }
             return prevExec?.Invoke(req) ?? new OrganizationResponse();
         };
@@ -303,13 +309,16 @@ public sealed class McpDeleteStage2BTests
         Assert.IsFalse(emptyCalled);
         Assert.IsTrue(Text(mismatch).Contains("mismatch", StringComparison.OrdinalIgnoreCase) || Text(mismatch).Contains("EMPTY_RECYCLE_BIN", StringComparison.Ordinal));
 
-        // 4) SysAdmin + exact 2FA 'EMPTY_RECYCLE_BIN' -> executes EmptyRecycleBin + emits progress
+        // 4) SysAdmin + exact 2FA 'EMPTY_RECYCLE_BIN' -> executes EmptyRecycleBin + returns DeletedCount + emits progress
         var progress = new List<ProgressNotificationParams>();
         tool.AskUser = AcceptConfirm("confirmEmptyRecycleBin", "confirmPhrase", "EMPTY_RECYCLE_BIN");
         using (McpProgressContext.Begin(CreateReporter(progress, "empty-bin")))
         {
             var ok = await tool.manage_deleted_records_async(action: "empty");
             Assert.IsFalse(ok.IsError ?? false, $"Expected success, got: {Text(ok)}");
+            Assert.IsTrue(Text(ok).Contains("42", StringComparison.Ordinal), "Expected DeletedCount in summary text");
+            var structured = ok.StructuredContent?.GetRawText() ?? "";
+            Assert.IsTrue(structured.Contains("\"deletedCount\":42", StringComparison.Ordinal), $"Expected deletedCount=42 in structured content, got: {structured}");
         }
         Assert.IsTrue(emptyCalled, "EmptyRecycleBin request must be executed");
         Assert.IsTrue(progress.Count >= 2, "Expected progress notifications");
@@ -609,5 +618,193 @@ public sealed class McpDeleteStage2BTests
         Assert.IsFalse(qRes.IsError ?? false, $"Expected success, got: {Text(qRes)}");
         Assert.IsNotNull(capturedQueue);
         Assert.AreEqual(queueItemId, capturedQueue.QueueItemId);
+    }
+
+    // -----------------------------------------------------------------------
+    // Guardrail A: ExecuteWebApiTool & ProtectedSystemTables block bypass routes
+    // -----------------------------------------------------------------------
+    [TestMethod]
+    public async Task AntiBypassGuards_BlockDestructiveWebApiActions_And_StepImages()
+    {
+        var stepImageBlock = ProtectedSystemTables.CheckRecordMutation("sdkmessageprocessingstepimage", "delete");
+        Assert.IsNotNull(stepImageBlock, "sdkmessageprocessingstepimage must be protected in ProtectedSystemTables");
+
+        var fake = new FakeSdkClient();
+        var webApi = A.Fake<IWebApiExecutor>();
+        var bundle = MakeBundle(fake, webApi: webApi);
+        var tool = new ExecuteWebApiTool(webApi, bundle.Options, bundle.Context, bundle.ConnectionInfo);
+
+        string[] blockedPostUrls =
+        [
+            "EmptyRecycleBin",
+            "DeleteRecordChangeHistory",
+            "DeleteAuditData",
+            "PurgeRetainedContent",
+            "DeleteOptionSet",
+            "teams(11111111-1111-1111-1111-111111111111)/Microsoft.Dynamics.CRM.RemoveMembersTeam",
+            "RemoveUserFromRecordTeam",
+            "RemoveFromQueue"
+        ];
+        foreach (var url in blockedPostUrls)
+        {
+            var blocked = await tool.execute_webapi_async("POST", url, "{}", "", false, 200, CancellationToken.None);
+            Assert.IsTrue(blocked.IsError, $"Expected execute_webapi POST '{url}' to be blocked");
+        }
+
+        var blockedStepImage = await tool.execute_webapi_async("DELETE", "sdkmessageprocessingstepimages(11111111-1111-1111-1111-111111111111)", "", "", false, 200, CancellationToken.None);
+        Assert.IsTrue(blockedStepImage.IsError, "Expected execute_webapi DELETE on sdkmessageprocessingstepimages to be blocked");
+    }
+
+    // -----------------------------------------------------------------------
+    // B.2: Audit purge_logs mode='partitions' (DeleteAuditDataRequest)
+    // -----------------------------------------------------------------------
+    [TestMethod]
+    public async Task AuditPurgeLogs_PartitionsMode_ExecutesDeleteAuditDataRequest_AndReturnsPartitionsDeleted()
+    {
+        var fake = new FakeSdkClient();
+        DeleteAuditDataRequest? captured = null;
+
+        WireSysAdmin(fake, isAdmin: true);
+        var prevQuery = fake.OnRetrieveMultiple;
+        fake.OnRetrieveMultiple = query =>
+        {
+            if (query is QueryExpression qe && qe.EntityName == "audit")
+            {
+                var ec = new EntityCollection();
+                ec.Entities.Add(new Entity("audit", Guid.NewGuid()));
+                return ec;
+            }
+            return prevQuery?.Invoke(query) ?? new EntityCollection();
+        };
+        var prevExec = fake.OnExecute;
+        fake.OnExecute = req =>
+        {
+            if (req is DeleteAuditDataRequest dadr)
+            {
+                captured = dadr;
+                var resp = new DeleteAuditDataResponse();
+                resp.Results["PartitionsDeleted"] = 3;
+                return resp;
+            }
+            return prevExec?.Invoke(req) ?? new OrganizationResponse();
+        };
+
+        var bundle = MakeBundle(fake);
+        var payload = McpPayload.From(new JsonObject
+        {
+            ["before_date"] = "2025-01-01T00:00:00Z",
+            ["mode"] = "partitions",
+            ["preview"] = false
+        });
+
+        var res = await AuditConfigurationOperations.RunAsync(
+            bundle, "purge_logs", null, null, payload,
+            AcceptConfirm("confirmPurgeAuditLogs", "confirmPhrase", "PURGE_AUDIT_LOGS"),
+            CancellationToken.None);
+
+        Assert.IsFalse(res.IsError ?? false, $"Expected success, got: {Text(res)}");
+        Assert.IsNotNull(captured, "DeleteAuditDataRequest must be executed in partitions mode");
+        Assert.AreEqual(new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc), captured.EndDate);
+        Assert.IsTrue(Text(res).Contains("3 partition(s) deleted", StringComparison.Ordinal));
+    }
+
+    // -----------------------------------------------------------------------
+    // B.3: BulkDeleteJob bypass_recycle_bin=true (Options.CanRecoverDeletedRecords=false)
+    // -----------------------------------------------------------------------
+    [TestMethod]
+    public async Task BulkDeleteJob_BypassRecycleBin_RequiresSysAdminAnd2FA_AndPostsWebApiWithCanRecoverFalse()
+    {
+        var fake = new FakeSdkClient();
+        var expectedJobId = Guid.NewGuid();
+        string? capturedBody = null;
+        string? capturedUrl = null;
+
+        var webApi = A.Fake<IWebApiExecutor>();
+        A.CallTo(() => webApi.ExecuteWebRequest(
+                A<HttpMethod>.Ignored, A<string>.Ignored, A<string>.Ignored,
+                A<Dictionary<string, List<string>>>.Ignored, A<string>.Ignored, A<CancellationToken>.Ignored))
+            .ReturnsLazily(call =>
+            {
+                capturedUrl = call.GetArgument<string>(1);
+                capturedBody = call.GetArgument<string>(2);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"{{\"JobId\":\"{expectedJobId:D}\"}}", Encoding.UTF8, "application/json")
+                };
+            });
+
+        var isAdmin = false;
+        var userId = Guid.NewGuid();
+        fake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest)
+            {
+                var resp = new WhoAmIResponse();
+                resp.Results["UserId"] = userId;
+                return resp;
+            }
+            if (req is RetrieveEntityRequest re)
+            {
+                var resp = new RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = BuildEntityMetadata(re.LogicalName);
+                return resp;
+            }
+            if (req is FetchXmlToQueryExpressionRequest)
+            {
+                var q = new QueryExpression("account");
+                q.Criteria.AddCondition("statecode", ConditionOperator.Equal, 1);
+                var resp = new FetchXmlToQueryExpressionResponse();
+                resp.Results["Query"] = q;
+                return resp;
+            }
+            return new OrganizationResponse();
+        };
+        fake.OnRetrieveMultiple = query =>
+        {
+            if (query is FetchExpression fe && fe.Query.Contains("systemuserroles", StringComparison.OrdinalIgnoreCase))
+            {
+                var roles = new EntityCollection();
+                if (isAdmin)
+                    roles.Entities.Add(new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" });
+                return roles;
+            }
+            var ec = new EntityCollection { TotalRecordCount = 5 };
+            ec.Entities.Add(new Entity("account", Guid.NewGuid()) { ["name"] = "Inactive Co" });
+            return ec;
+        };
+
+        var bundle = MakeBundle(fake, webApi: webApi);
+        const string filteredFetch = "<fetch><entity name='account'><filter><condition attribute='statecode' operator='eq' value='1'/></filter></entity></fetch>";
+
+        // 1) Non-SysAdmin rejected
+        var noAdmin = await BulkDeleteJob.SubmitAsync(
+            bundle, "account", filteredFetch, "Purge Inactive", preview: false, sendEmail: false,
+            AcceptConfirm("confirmDeleteJob", "confirmTableName", "account"),
+            CancellationToken.None, bypassRecycleBin: true);
+        Assert.IsTrue(noAdmin.IsError, "Non-SysAdmin must be blocked when bypass_recycle_bin=true");
+
+        // 2) SysAdmin with wrong 2FA text on filtered job -> blocked (2FA enforced even when filtered!)
+        isAdmin = true;
+        var mismatch = await BulkDeleteJob.SubmitAsync(
+            bundle, "account", filteredFetch, "Purge Inactive", preview: false, sendEmail: false,
+            AcceptConfirm("confirmDeleteJob", "confirmTableName", "wrong"),
+            CancellationToken.None, bypassRecycleBin: true);
+        Assert.IsNull(capturedBody, "Must not submit on 2FA mismatch");
+        Assert.IsTrue(Text(mismatch).Contains("account", StringComparison.OrdinalIgnoreCase));
+
+        // 3) SysAdmin + exact 2FA -> submits POST BulkDelete with Options.CanRecoverDeletedRecords=false
+        var ok = await BulkDeleteJob.SubmitAsync(
+            bundle, "account", filteredFetch, "Purge Inactive", preview: false, sendEmail: false,
+            AcceptConfirm("confirmDeleteJob", "confirmTableName", "account"),
+            CancellationToken.None, bypassRecycleBin: true);
+        Assert.IsFalse(ok.IsError ?? false, $"Expected success, got: {Text(ok)}");
+        Assert.AreEqual("BulkDelete", capturedUrl);
+        Assert.IsNotNull(capturedBody);
+        using var parsed = JsonDocument.Parse(capturedBody);
+        Assert.IsFalse(parsed.RootElement.GetProperty("Options").GetProperty("CanRecoverDeletedRecords").GetBoolean());
+        var condVal = parsed.RootElement.GetProperty("QuerySet")[0].GetProperty("Criteria").GetProperty("Conditions")[0].GetProperty("Values")[0];
+        Assert.AreEqual("System.Int32", condVal.GetProperty("Type").GetString());
+        Assert.AreEqual("1", condVal.GetProperty("Value").GetString());
+        Assert.IsTrue(Text(ok).Contains(expectedJobId.ToString("D"), StringComparison.OrdinalIgnoreCase));
     }
 }

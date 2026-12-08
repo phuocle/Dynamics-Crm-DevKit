@@ -52,7 +52,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] FieldSecurityProfileKeys = ["name", "description"];
         private static readonly string[] FieldSecurityPermissionKeys = ["permissions"];
         private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id"];
-        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "record_id", "older_than_days", "before_date", "preview", "job_name"];
+        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "record_id", "older_than_days", "before_date", "mode", "preview", "job_name"];
         private static readonly string[] DiagnosticsKeys = ["target_type", "older_than_days", "status_filter", "preview", "job_name"];
         private static readonly string[] TeamKeys = ["team_id", "user_id", "user_ids"];
         private static readonly string[] SearchIndexKeys = ["enabled", "columns", "add_columns", "remove_columns", "custom_only", "publish"];

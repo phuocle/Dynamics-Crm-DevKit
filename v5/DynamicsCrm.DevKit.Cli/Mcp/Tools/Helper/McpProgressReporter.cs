@@ -31,6 +31,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         private bool _hasSent;
         private long _lastSentMs;
         private double _lastDeterminateProgress = double.NegativeInfinity;
+        private float _lastSentDeterminateProgress = float.NegativeInfinity;
         private volatile bool _disposed;
 
         private McpProgressReporter()
@@ -140,6 +141,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 {
                     if (_disposed)
                         return;
+                    if (payload.Progress.Total.HasValue)
+                    {
+                        if (payload.Progress.Progress < _lastSentDeterminateProgress)
+                        {
+                            payload = new ProgressNotificationParams
+                            {
+                                ProgressToken = _token,
+                                Progress = new ProgressNotificationValue
+                                {
+                                    Progress = _lastSentDeterminateProgress,
+                                    Total = payload.Progress.Total,
+                                    Message = payload.Progress.Message
+                                }
+                            };
+                        }
+                        else
+                        {
+                            _lastSentDeterminateProgress = payload.Progress.Progress;
+                        }
+                    }
                     await _sendAsync!(payload, effectiveCt).ConfigureAwait(false);
                 }
                 finally
