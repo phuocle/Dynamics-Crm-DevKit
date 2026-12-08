@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.App;
 using Microsoft.Crm.Sdk.Messages;
@@ -21,6 +22,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
@@ -48,8 +50,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
-        private string _workspaceFolder;
+        internal string _workspaceFolder;
         internal string _envFolder = "default";
+        internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> AskUser { get; set; }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -81,7 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- execute_webapi → blocked for appmodule/sitemap/appmodulecomponent; use this tool instead")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo', or 'delete'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -104,15 +107,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageAppTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
+                var worker = new ManageAppTool(conn.OrgService, conn.Options, conn.Context)
+                {
+                    _envFolder = conn.EnvFolderName,
+                    AskUser = InteractiveConfirmation.FormHandler(server)
+                };
                 return worker.manage_app(server, action, app, app_name, solution_name, display_name, unique_name, description, icon_webresource, operations, max_records,
-                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids, role_ids, setting_name, value);
+                    entity_name, view_ids, form_ids, dashboard_ids, chart_ids, role_ids, setting_name, value, cancellationToken: cancellationToken);
             }, cancellationToken);
         }
 
         public async Task<CallToolResult> manage_app(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', or 'undo'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo', or 'delete'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -131,14 +138,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string setting_name = null,
             JsonElement? value = null,
             string[] page_ids = null,
-            string[] bpf_ids = null)
+            string[] bpf_ids = null,
+            CancellationToken cancellationToken = default)
         {
             try
             {
                 var normalizedAction = (action ?? "detail").Trim().ToLowerInvariant();
 
-                if (normalizedAction is "update" or "update_navigation" or "add_components" or "remove_components" or "undo")
-                    _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
+                if (string.IsNullOrWhiteSpace(_workspaceFolder) &&
+                    normalizedAction is "update" or "update_navigation" or "add_components" or "remove_components" or "undo" or "delete")
+                    _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
 
                 return normalizedAction switch
                 {
@@ -153,10 +162,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, operations),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo'.")
+                    "delete" => await HandleDeleteAsync(app, cancellationToken).ConfigureAwait(false),
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo', 'delete'.")
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
@@ -222,6 +232,165 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var (appModule, resolveError) = ResolveApp(app.Trim());
             return resolveError ?? AppSettings.Apply(_orgService, _options, _context, action, appModule,
                 settingName, value, maxRecords, solutionName);
+        }
+
+        private async Task<CallToolResult> HandleDeleteAsync(string app, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(app))
+                return Error("app is required for action='delete'. Provide an app display name, unique name, or GUID.",
+                    DiscoverAppsHint);
+
+            var progress = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(progress, 10, $"Resolving model-driven app '{app.Trim()}'...", cancellationToken).ConfigureAwait(false);
+
+            var (appModule, resolveError) = ResolveApp(app.Trim());
+            if (resolveError != null)
+                return resolveError;
+
+            var appName = appModule.GetAttributeValue<string>("name") ?? appModule.GetAttributeValue<string>("uniquename") ?? appModule.Id.ToString("D");
+            var uniqueName = appModule.GetAttributeValue<string>("uniquename") ?? "";
+            var confirmToken = !string.IsNullOrWhiteSpace(uniqueName) ? uniqueName : appName;
+            var isManaged = appModule.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged != false)
+                return Error($"Model-driven app '{confirmToken}' ({appModule.Id:D}) is managed (or ismanaged could not be verified as unmanaged) and cannot be deleted.");
+
+            await McpDeletePipeline.ReportStageAsync(progress, 30, $"Checking deletion dependencies for app '{confirmToken}'...", cancellationToken).ConfigureAwait(false);
+
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgService, 80, appModule.Id);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError($"Model-driven app '{confirmToken}' ({appModule.Id:D})", depCheck);
+
+            var appModuleIdUnique = appModule.GetAttributeValue<Guid?>("appmoduleidunique");
+            var appComponents = appModuleIdUnique.HasValue ? GetAppComponents(appModuleIdUnique.Value) : [];
+            var componentRefs = appComponents
+                .Select(c => $"{c.GetAttributeValue<OptionSetValue>("componenttype")?.Value}:{c.GetAttributeValue<Guid?>("objectid")}")
+                .ToList();
+            var siteMapId = appModuleIdUnique.HasValue ? ResolveSiteMapId(appModuleIdUnique.Value, uniqueName) : null;
+            var siteMapXml = siteMapId.HasValue ? RetrieveSiteMapXml(siteMapId.Value) : null;
+            var siteMapShared = siteMapId.HasValue && appModuleIdUnique.HasValue && IsSiteMapSharedByOtherApps(siteMapId.Value, appModuleIdUnique.Value);
+
+            var siteMapNote = siteMapId.HasValue
+                ? (siteMapShared
+                    ? $"Associated SiteMap ({siteMapId.Value:D}) is shared by other apps and will NOT be deleted."
+                    : $"Associated SiteMap ({siteMapId.Value:D}) will NOT be deleted automatically (backed up in snapshot).")
+                : "No associated SiteMap found.";
+
+            if (_options.DryRun)
+            {
+                return DryRun(
+                    $"Would DELETE model-driven app '{appName}' ({confirmToken}, {appModule.Id:D}). Components: {appComponents.Count}. Dependencies: 0 blocker(s). {siteMapNote}",
+                    new ManageAppResult
+                    {
+                        Action = "delete",
+                        Status = "not_executed",
+                        AppModuleId = appModule.Id.ToString(),
+                        AppModuleIdUnique = appModuleIdUnique?.ToString(),
+                        AppName = appModule.GetAttributeValue<string>("name"),
+                        UniqueName = uniqueName,
+                        SiteMapId = siteMapId?.ToString(),
+                        AppComponents = componentRefs.Count > 0 ? componentRefs : null,
+                        Published = false
+                    });
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 50, $"Requesting 2FA confirmation to delete app '{confirmToken}'...", cancellationToken).ConfigureAwait(false);
+
+            var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete model-driven app '{appName}' (uniqueName: '{confirmToken}', id: {appModule.Id:D}) in '{envName}'?\n" +
+                $"Components linked: {appComponents.Count}. Deletion dependencies verified: 0 blocker(s).\n" +
+                $"{siteMapNote}\n" +
+                $"A full JSON backup (app metadata, components, and SiteMap XML) will be saved before deletion. This action is irreversible.\n" +
+                $"To confirm, check the box and type '{confirmToken}' exactly.",
+                "confirmDeleteApp",
+                $"Confirm permanent deletion of app '{confirmToken}'",
+                $"Deleting model-driven app '{confirmToken}'",
+                cancelledResult: new ManageAppResult
+                {
+                    Action = "delete",
+                    Status = "not_confirmed",
+                    AppModuleId = appModule.Id.ToString(),
+                    AppModuleIdUnique = appModuleIdUnique?.ToString(),
+                    AppName = appModule.GetAttributeValue<string>("name"),
+                    UniqueName = uniqueName,
+                    SiteMapId = siteMapId?.ToString(),
+                    Published = false
+                },
+                requiredTextField: "confirmAppName",
+                requiredTextTitle: $"Type '{confirmToken}' to confirm",
+                expectedTextValue: confirmToken,
+                treatFalseAsDeclined: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of model-driven app '{confirmToken}'...", cancellationToken).ConfigureAwait(false);
+
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                _workspaceFolder,
+                _envFolder,
+                "app",
+                appModule.Id,
+                "delete.app.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    appModuleId = appModule.Id,
+                    appModuleIdUnique,
+                    name = appModule.GetAttributeValue<string>("name"),
+                    uniqueName,
+                    description = appModule.GetAttributeValue<string>("description"),
+                    isManaged,
+                    clientType = appModule.GetAttributeValue<int?>("clienttype"),
+                    navigationType = appModule.GetAttributeValue<OptionSetValue>("navigationtype")?.Value,
+                    formFactor = appModule.GetAttributeValue<int?>("formfactor"),
+                    webResourceId = appModule.GetAttributeValue<Guid?>("webresourceid"),
+                    siteMapId,
+                    siteMapShared,
+                    siteMapXml,
+                    components = appComponents.Select(c => new
+                    {
+                        componentType = c.GetAttributeValue<OptionSetValue>("componenttype")?.Value,
+                        objectId = c.GetAttributeValue<Guid?>("objectid"),
+                        rootComponentBehavior = c.GetAttributeValue<OptionSetValue>("rootcomponentbehavior")?.Value
+                    }).ToArray()
+                });
+
+            await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting model-driven app '{confirmToken}' from Dataverse...", cancellationToken).ConfigureAwait(false);
+
+            using (progress.StartHeartbeat($"Deleting model-driven app '{confirmToken}'", 85, 100))
+            {
+                DataverseMutationExecutor.Delete(_context, _orgService, "appmodule", appModule.Id);
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted model-driven app '{confirmToken}'.", cancellationToken).ConfigureAwait(false);
+
+            return Success($"Deleted model-driven app '{appName}' ({confirmToken}, {appModule.Id:D}). {siteMapNote} Backup: {backupPath}", new ManageAppResult
+            {
+                Action = "delete",
+                Status = "deleted",
+                AppModuleId = appModule.Id.ToString(),
+                AppModuleIdUnique = appModuleIdUnique?.ToString(),
+                AppName = appModule.GetAttributeValue<string>("name"),
+                UniqueName = uniqueName,
+                SiteMapId = siteMapId?.ToString(),
+                BackupPath = backupPath,
+                Published = true
+            });
+        }
+
+        private bool IsSiteMapSharedByOtherApps(Guid siteMapId, Guid currentAppModuleIdUnique)
+        {
+            var query = new QueryExpression("appmodulecomponent")
+            {
+                ColumnSet = new ColumnSet("appmoduleidunique"),
+                TopCount = 2
+            };
+            query.Criteria.AddCondition("componenttype", ConditionOperator.Equal, 62);
+            query.Criteria.AddCondition("objectid", ConditionOperator.Equal, siteMapId);
+            query.Criteria.AddCondition("appmoduleidunique", ConditionOperator.NotEqual, currentAppModuleIdUnique);
+            return _orgService.RetrieveMultiple(query).Entities.Count > 0;
         }
 
         private CallToolResult HandleDetail(string app)
@@ -1250,7 +1419,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var queryById = new QueryExpression("appmodule")
                 {
-                    ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid"),
+                    ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid", "ismanaged", "clienttype", "navigationtype", "formfactor"),
                     TopCount = 1
                 };
                 queryById.Criteria.AddCondition("appmoduleid", ConditionOperator.Equal, appModuleId);
@@ -1262,7 +1431,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var query = new QueryExpression("appmodule")
             {
-                ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid"),
+                ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid", "ismanaged", "clienttype", "navigationtype", "formfactor"),
                 TopCount = 10,
                 Criteria = new FilterExpression(LogicalOperator.Or)
             };

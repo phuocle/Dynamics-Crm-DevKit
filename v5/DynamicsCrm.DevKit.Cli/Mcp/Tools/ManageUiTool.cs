@@ -88,6 +88,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AppRoleKeys = ["role_ids"];
         private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
         private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
+        private static readonly string[] AppDeleteKeys = ["app"];
         private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records"];
 
         [McpServerTool(
@@ -125,8 +126,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "- theme — list (default), detail, apply_modern, clone, update, publish, delete\n" +
                 "- view — list, detail, create, update, rename, copy, set_default, set_state, delete, share, unshare, bind_control, update_control, unbind_control, undo\n" +
                 "- chart — list, detail, create, update, rename, set_default, delete, undo\n" +
-                "- app — list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, undo\n" +
-                "- offline_profile — list (default), detail, add_entity, remove_entity, publish")] string? action = null,
+                "- app — list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, undo, delete\n" +
+                "- offline_profile — list (default), detail, add_entity, remove_entity, publish, delete")] string? action = null,
             [Description("Table display or logical name. Use the logical name for form set_order.")] string? entity_name = null,
             [Description("GUID of the existing UI artifact.")] string? id = null,
             [Description("Artifact display or unique name, list filter, or new name for create and rename where supported.")] string? name = null,
@@ -167,6 +168,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "app" when normalizedAction == "set_roles" => (AppRoleKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "get_settings" => (AppGetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "set_setting" => (AppSetSettingKeys, "docs://instructions_for_manage_app"),
+                "app" when normalizedAction == "delete" => (AppDeleteKeys, "docs://instructions_for_manage_app"),
                 "offline_profile" => (OfflineProfileKeys, (string?)null),
                 _ => (AppKeys, "docs://instructions_for_manage_app")
             };
@@ -461,7 +463,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 ? id
                                 : (!string.IsNullOrWhiteSpace(name) ? name : p.GetString("app"));
                             var appNameFilter = p.HasKey("app_name") ? p.GetString("app_name") : (name ?? "");
-                            return await new ManageAppTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_app(
+                            return await new ManageAppTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                _envFolder = conn.EnvFolderName,
+                                AskUser = InteractiveConfirmation.FormHandler(server)
+                            }.manage_app(
                                 server,
                                 string.IsNullOrWhiteSpace(action) ? "detail" : action,
                                 appSelector,
@@ -482,7 +488,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("setting_name"),
                                 p.GetJsonElement("value"),
                                 p.GetStringArray("page_ids"),
-                                p.GetStringArray("bpf_ids")).ConfigureAwait(false);
+                                p.GetStringArray("bpf_ids"),
+                                cancellationToken).ConfigureAwait(false);
                         }
                     }
                 }

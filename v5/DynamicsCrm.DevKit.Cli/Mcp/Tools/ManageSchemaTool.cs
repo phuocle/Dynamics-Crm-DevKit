@@ -56,6 +56,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "add_options", "update_options", "remove_options", "option_colors"
         ];
 
+        private static readonly string[] ChoiceDeleteKeys =
+        [
+            "optionset_name"
+        ];
+
         private static readonly string[] TableCapabilityKeys =
         [
             "has_notes", "has_activities", "has_feedback", "change_tracking",
@@ -92,14 +97,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'column': upsert (default — auto-detects create vs update), create, update, or delete (unmanaged custom columns including lookup/customer; checks deletion dependencies + MCP Elicitation)\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | reactivate\n" +
-            "- 'choice': list | detail | create | update\n\n" +
+            "- 'choice': list | detail | create | update | delete (unmanaged custom global choices; checks deletion dependencies + two-factor MCP Elicitation + JSON backup)\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: table, column; autonumber=column_autonumber; relationship, key, choice\n" +
             "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
-            [Description("Action: table='upsert' (default)|'create'|'update'|'delete'|'enable_capabilities'; column='upsert' (default)|'create'|'update'|'delete'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'reactivate'; choice='list'|'detail'|'create'|'update'.")] string? action = null,
+            [Description("Action: table='upsert' (default)|'create'|'update'|'delete'|'enable_capabilities'; column='upsert' (default)|'create'|'update'|'delete'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'reactivate'; choice='list'|'detail'|'create'|'update'|'delete'.")] string? action = null,
             [Description("Table Display or logical name (required for column and key; optional for table/relationship polymorphic).")] string? entity_name = null,
             [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
@@ -125,6 +130,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "column" => ColumnKeys,
                 "relationship" => RelationshipKeys,
                 "key" => KeyPayloadKeys,
+                "choice" when normalizedAction == "delete" => ChoiceDeleteKeys,
                 _ => ChoiceKeys
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide");
@@ -309,7 +315,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 AskUser = InteractiveConfirmation.FormHandler(server),
                                 EnvironmentLabel = conn.EnvFolderName
                             };
-                            if (normalizedAction == "update" && p.HasKey("remove_options"))
+                            if (normalizedAction == "delete" || (normalizedAction == "update" && p.HasKey("remove_options")))
                                 choiceWorker.WorkspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
                             return await choiceWorker.manage_choice_async(
                                 action ?? "",

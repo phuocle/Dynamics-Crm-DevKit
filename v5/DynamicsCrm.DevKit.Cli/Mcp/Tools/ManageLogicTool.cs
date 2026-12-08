@@ -42,13 +42,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES & ACTIONS:\n" +
             "- 'custom_api': list | detail | create | update | delete\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n\n" +
-            "- 'flow' | 'workflow' | 'business_rule' | 'bpf': activate | deactivate by definition GUID in id\n\n" +
+            "- 'flow' | 'workflow' | 'business_rule' | 'bpf': activate | deactivate | delete (Draft unmanaged definitions; checks dependencies + MCP Elicitation [2FA for bpf] + JSON backup) by definition GUID in id\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://server_logic_guide | sections: custom_api, function; activate/deactivate=set_state\n" +
             "For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', or 'bpf'.")] string? resource = null,
-            [Description("Action: custom_api='list'|'detail'|'create'|'update'|'delete'; function='list'|'detail'|'validate'|'invoke'; automation='activate'|'deactivate'.")] string? action = null,
+            [Description("Action: custom_api='list'|'detail'|'create'|'update'|'delete'; function='list'|'detail'|'validate'|'invoke'; automation='activate'|'deactivate'|'delete'.")] string? action = null,
             [Description("Target name: api_name or function_name (Display Name, unique name, or GUID).")] string? name = null,
             [Description("custom_api only: bound entity Display or logical name.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
@@ -66,16 +66,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource is "flow" or "workflow" or "business_rule" or "bpf")
             {
                 var stateAction = action?.Trim().ToLowerInvariant();
-                if (stateAction is not ("activate" or "deactivate"))
-                    return Task.FromResult(Error("Automation state action must be 'activate' or 'deactivate'."));
+                if (stateAction is not ("activate" or "deactivate" or "delete"))
+                    return Task.FromResult(Error("Automation action must be 'activate', 'deactivate', or 'delete'."));
                 if (!Guid.TryParse(id?.Trim(), out var workflowId) || workflowId == Guid.Empty)
                     return Task.FromResult(Error("id must be a non-empty process definition GUID.",
                         "Use inspect_automation to find the workflowid for the requested resource."));
                 if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
-                    return Task.FromResult(Error("Automation state actions use id only. Omit name, entity_name, and solution_name."));
+                    return Task.FromResult(Error("Automation actions use id only. Omit name, entity_name, and solution_name."));
                 var automationKeyError = p.ValidateAllowedKeys(AutomationStateKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide");
                 if (automationKeyError != null)
                     return Task.FromResult(automationKeyError);
+                if (stateAction == "delete")
+                {
+                    return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                        AutomationDelete.RunAsync(conn, normalizedResource, workflowId,
+                            Helper.InteractiveConfirmation.FormHandler(server),
+                            () => Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                            cancellationToken), cancellationToken);
+                }
                 return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
                     AutomationState.Set(conn, normalizedResource, workflowId, stateAction, false,
                         cancellationToken)), cancellationToken);

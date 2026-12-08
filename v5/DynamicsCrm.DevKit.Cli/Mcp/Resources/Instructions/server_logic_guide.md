@@ -29,7 +29,7 @@ These tools support list and detail modes, but their identifiers differ:
 
 An unambiguous top-level `name` can select one result for plugins, workflows, or BPFs. Business rules require `entity_name` in both modes.
 
-## `set_state` — Activate or deactivate automation
+## `set_state` — Activate, deactivate, or delete automation
 
 Use `manage_logic` with `flow` (solution-aware Cloud Flow), `workflow` (Classic Workflow), `business_rule`, or `bpf`. Pass the definition `workflowid` from `inspect_automation` in top-level `id`. Each call targets one GUID in the selected `env`.
 
@@ -41,7 +41,13 @@ Use `manage_logic` with `flow` (solution-aware Cloud Flow), `workflow` (Classic 
 {"resource":"business_rule","action":"deactivate","id":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Server-level dry-run previews the current and requested state and status reason without writing. Live execution checks the definition's category, rejects suspended processes, and verifies the state and status reason after applying. An already matching state returns `no_changes`.
+```json
+{"resource":"flow","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
+```
+
+Server-level dry-run previews the current and requested state and status reason without writing. Live `activate`/`deactivate` checks the definition's category, rejects suspended processes, and verifies the state and status reason after applying. An already matching state returns `no_changes`.
+
+Live `delete` fast-fails on category mismatch, non-definition rows (`type != 1`), managed processes, `canbedeleted=false`, non-Draft state (must call `deactivate` first), and `RetrieveDependenciesForDelete` blockers (component type `29`). It follows the MCP Elicitation confirmation policy (requiring two-factor typing of `confirmProcessName` for `bpf` because deleting a BPF destroys its stage tracking table and history), saves a fail-closed JSON backup containing `clientdata`/`xaml` (`backupPath`), and emits MCP progress notifications.
 
 Activation can enable triggers and can provision the instance table for a BPF. Deactivation changes the definition state. It does not cancel runs already in progress or update existing BPF instances.
 

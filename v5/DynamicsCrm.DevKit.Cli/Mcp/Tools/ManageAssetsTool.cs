@@ -37,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage file-backed Dataverse assets: Web Resources (JS, HTML, CSS, XML, PNG, JPG, GIF, XAP, XSL, ICO, SVG, RESX) and SSRS Reports (including local RDL dataset authoring).\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'webresource': list | detail | create | update | delete\n" +
-            "- 'report': list | detail | create | download | update | add_dataset | update_dataset\n\n" +
+            "- 'report': list | detail | create | download | update | delete | add_dataset | update_dataset\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_webresource | sections: list/detail=list_detail; create, update, delete\n" +
             "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
@@ -45,7 +45,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'webresource' or 'report'.")] string? resource = null,
-            [Description("Action: webresource='list'|'detail'|'create'|'update'|'delete'; report='list'|'detail'|'create'|'download'|'update'|'add_dataset'|'update_dataset'.")] string? action = null,
+            [Description("Action: webresource='list'|'detail'|'create'|'update'|'delete'; report='list'|'detail'|'create'|'download'|'update'|'delete'|'add_dataset'|'update_dataset'.")] string? action = null,
             [Description("Target selector: web_resource_id (GUID/Display/unique name) or report_id (GUID, name, or .rdl filename).")] string? id = null,
             [Description("webresource: unique name (create) or contains filter (list); report: new report name (create) or name_filter (list).")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
@@ -100,7 +100,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
 
                     var nameFilter = p.HasKey("name_filter") ? p.GetString("name_filter") : (name ?? "");
-                    return await new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo) { _envFolder = conn.EnvFolderName }.manage_report(
+                    return await new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo)
+                    {
+                        _envFolder = conn.EnvFolderName,
+                        AskUser = InteractiveConfirmation.FormHandler(server)
+                    }.manage_report(
                         server,
                         action ?? "",
                         id ?? "",
@@ -115,7 +119,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         p.GetString("fetchxml"),
                         p.GetString("entity_name"),
                         p.GetString("output_folder"),
-                        p.GetBool("prefilter", true)).ConfigureAwait(false);
+                        p.GetBool("prefilter", true),
+                        cancellationToken).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {

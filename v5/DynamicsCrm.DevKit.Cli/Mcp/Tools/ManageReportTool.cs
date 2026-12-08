@@ -14,10 +14,12 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using System.Xml;
 using System.Globalization;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
@@ -34,6 +36,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         internal string _envFolder = "default";
+        internal string _workspaceFolder;
+        internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> AskUser { get; set; }
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
         public ManageReportTool(IOrganizationServiceAsync2 orgServiceAsync, McpDryRunOptions options, McpExecutionContext context, IMcpConnectionInfo connectionInfo) : this(orgServiceAsync, options, context, connectionInfo, null) { }
@@ -54,13 +58,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(ManageReportResult)),
         Description(
-            "Manage Dataverse SSRS reports and local RDL files: list/detail/download read Dataverse; update writes an existing unmanaged report. create, add_dataset and update_dataset operate locally only. New reports are deployed via VSIX/CLI; update needs no publish.\n\n" +
+            "Manage Dataverse SSRS reports and local RDL files: list/detail/download read Dataverse; update/delete mutate an existing unmanaged report. create, add_dataset and update_dataset operate locally only. New reports are deployed via VSIX/CLI; update/delete need no publish.\n\n" +
             "Before RDL or dataset work, read docs://instructions_for_manage_report for local paths, backups, FetchXML support, language selection and deployment behavior. Dataset actions require file_path, dataset_name and fetchxml; a system view name also requires entity_name.\n\n" +
             "Use inspect_metadata(resource='solution_components') to find solutions and query_data(mode='fetchxml') to query report records.")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'download', 'update', 'add_dataset', 'update_dataset'.")] string action = "",
-            [Description("Report identifier: GUID, report name, or .rdl file name. Required for detail/download/update.")] string report_id = "",
+            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.")] string action = "",
+            [Description("Report identifier: GUID, report name, or .rdl file name. Required for detail/download/update/delete.")] string report_id = "",
             [Description("create/update: local .rdl file path. Relative paths resolve against the workspace folder (auto-resolved from MCP roots or server cwd). create: content source for the new local file — omit to use the embedded ReportTemplate.rdl.")] string file_path = "",
             [Description("create: report name, also used for the new local file name. Default: file_path file name without extension, or 'Report Template' when using the embedded template.")] string name = "",
             [Description("update: report description.")] string description = "",
@@ -78,15 +82,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo) { _envFolder = conn.EnvFolderName };
-                return worker.manage_report(server, action, report_id, file_path, name, description, language, solution_name, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter);
+                var worker = new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo)
+                {
+                    _envFolder = conn.EnvFolderName,
+                    AskUser = InteractiveConfirmation.FormHandler(server)
+                };
+                return worker.manage_report(server, action, report_id, file_path, name, description, language, solution_name, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter, cancellationToken);
             }, cancellationToken);
         }
 
         public async Task<CallToolResult> manage_report(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'download', 'update', 'add_dataset', 'update_dataset'.")] string action = "",
-            [Description("Report identifier: GUID, report name, or .rdl file name. Required for detail/download/update.")] string report_id = "",
+            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.")] string action = "",
+            [Description("Report identifier: GUID, report name, or .rdl file name. Required for detail/download/update/delete.")] string report_id = "",
             [Description("create/update: local .rdl file path. Relative paths resolve against the workspace folder (auto-resolved from MCP roots or server cwd). create: content source for the new local file — omit to use the embedded ReportTemplate.rdl.")] string file_path = "",
             [Description("create: report name, also used for the new local file name. Default: file_path file name without extension, or 'Report Template' when using the embedded template.")] string name = "",
             [Description("update: report description.")] string description = "",
@@ -98,15 +106,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("add_dataset/update_dataset: FetchXML or a system view name. A view name also requires entity_name. Required for add_dataset/update_dataset.")] string fetchxml = "",
             [Description("add_dataset/update_dataset: entity display/logical name required when fetchxml is a system view name; optional for direct FetchXML and validated when supplied.")] string entity_name = "",
             [Description("create/download: local folder to save the .rdl into instead of the default folder (.devkit/{envId}/report/ for create, .devkit/{envId}/report/downloads/{languageCode}/ for download). Relative paths resolve against the workspace folder. If the folder contains exactly one .rptproj, the saved .rdl is added to it as a Report item when missing.")] string output_folder = "",
-            [Description("add_dataset/update_dataset: enable the VSIX-style pre-filter for the root entity. Linked entities are never pre-filtered.")] bool prefilter = true)
+            [Description("add_dataset/update_dataset: enable the VSIX-style pre-filter for the root entity. Linked entities are never pre-filtered.")] bool prefilter = true,
+            CancellationToken cancellationToken = default)
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'add_dataset', 'update_dataset'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.");
                 var normalizedAction = action.Trim().ToLowerInvariant();
-                var workspaceFolder = normalizedAction is "create" or "download" or "update" or "add_dataset" or "update_dataset"
-                    ? await WorkspaceFolderHelper.GetAsync(server)
+                var workspaceFolder = normalizedAction is "create" or "download" or "update" or "delete" or "add_dataset" or "update_dataset"
+                    ? (!string.IsNullOrWhiteSpace(_workspaceFolder) ? _workspaceFolder : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false))
                     : "";
                 return normalizedAction switch
                 {
@@ -115,12 +124,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "create" => await HandleCreate(file_path, name, workspaceFolder, output_folder),
                     "download" => await HandleDownload(report_id, workspaceFolder, output_folder),
                     "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder),
+                    "delete" => await HandleDeleteAsync(report_id, workspaceFolder, cancellationToken).ConfigureAwait(false),
                     "add_dataset" or "update_dataset" =>
                         await HandleDatasetLocal(normalizedAction, file_path, dataset_name, fetchxml, entity_name, workspaceFolder, prefilter),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'add_dataset', 'update_dataset'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.")
                 };
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
@@ -190,6 +200,141 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             var countWord = entries.Count == 1 ? "report" : "reports";
             return Success($"{entries.Count} {countWord} found.", structured);
+        }
+
+        private async Task<CallToolResult> HandleDeleteAsync(string reportId, string workspaceFolder, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(reportId))
+                return Error("report_id is required for 'delete'.", DiscoverReportsHint);
+
+            var progress = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(progress, 10, $"Resolving report '{reportId.Trim()}'...", cancellationToken).ConfigureAwait(false);
+
+            var resolved = ResolveReportIdInput(reportId);
+            if (!string.IsNullOrEmpty(resolved.Error))
+                return Error(resolved.Error.Split("\r\n")[0], DiscoverReportsHint);
+
+            var id = resolved.Id.Value;
+            var existing = RetrieveById(id, new ColumnSet(
+                "reportid", "name", "filename", "languagecode", "ismanaged", "iscustomreport",
+                "reporttypecode", "description", "bodytext", "parentreportid", "defaultfilter",
+                "modifiedby", "modifiedon"));
+            if (existing == null)
+                return Error($"Report '{reportId}' not found.", DiscoverReportsHint);
+
+            var entry = MapEntry(existing);
+            var reportName = entry.Name ?? id.ToString("D");
+            var isManaged = existing.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged != false)
+                return Error($"Report '{reportName}' ({id:D}) is managed (or ismanaged could not be verified as unmanaged) and cannot be deleted.");
+
+            var childQuery = new QueryExpression("report")
+            {
+                ColumnSet = new ColumnSet("reportid", "name", "filename"),
+                TopCount = 10
+            };
+            childQuery.Criteria.AddCondition("parentreportid", ConditionOperator.Equal, id);
+            var childReports = _orgServiceAsync.RetrieveMultiple(childQuery)?.Entities?.ToList() ?? [];
+            if (childReports.Count > 0)
+            {
+                var childNames = string.Join(", ", childReports.Take(5).Select(c => c.GetAttributeValue<string>("name") ?? c.Id.ToString("D")));
+                return Error(
+                    $"Report '{reportName}' ({id:D}) cannot be deleted because {childReports.Count} child sub-report(s) still reference it ({childNames}).",
+                    "Delete or reparent the child sub-reports first, then retry report delete.");
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 30, $"Checking deletion dependencies for report '{reportName}'...", cancellationToken).ConfigureAwait(false);
+
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgServiceAsync, 31, id);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError($"Report '{reportName}' ({id:D})", depCheck);
+
+            var bodyText = existing.GetAttributeValue<string>("bodytext") ?? "";
+            entry.Description = NullIfEmpty(existing.GetAttributeValue<string>("description"));
+            entry.BodyTextSize = bodyText.Length;
+
+            if (_options.DryRun || _context.MutationsBlocked)
+            {
+                return DryRun(
+                    $"Would DELETE SSRS report '{reportName}' ({id:D}, file='{entry.FileName ?? "(none)"}', RDL={bodyText.Length:N0} chars). Dependencies: 0 blocker(s).",
+                    new ManageReportResult
+                    {
+                        Action = "delete",
+                        Status = "not_executed",
+                        TotalCount = 1,
+                        Reports = [entry]
+                    });
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 50, $"Requesting confirmation to delete report '{reportName}'...", cancellationToken).ConfigureAwait(false);
+
+            var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                AskUser,
+                _context.BypassElicitation,
+                $"Permanently delete SSRS report '{reportName}' (id: {id:D}, file: '{entry.FileName ?? "(none)"}', language: {entry.LanguageCode?.ToString() ?? "unknown"}) in '{envName}'?\n" +
+                $"Deletion dependencies verified: 0 blocker(s). Child sub-reports: 0.\n" +
+                $"A full backup (.rdl + .meta.json) will be saved before deletion. This action is irreversible.",
+                "confirmDeleteReport",
+                $"Confirm permanent deletion of report '{reportName}'",
+                $"Deleting SSRS report '{reportName}'",
+                cancelledResult: new ManageReportResult
+                {
+                    Action = "delete",
+                    Status = "not_confirmed",
+                    TotalCount = 1,
+                    Reports = [entry]
+                },
+                treatFalseAsDeclined: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup (.rdl + .meta.json) of report '{reportName}'...", cancellationToken).ConfigureAwait(false);
+
+            var (contentPath, metaPath) = McpDeletePipeline.SaveBinaryBackup(
+                workspaceFolder,
+                _envFolder,
+                "report",
+                id,
+                "delete",
+                ".rdl",
+                Encoding.UTF8.GetBytes(bodyText),
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    reportId = id,
+                    name = reportName,
+                    fileName = entry.FileName,
+                    languageCode = entry.LanguageCode,
+                    description = entry.Description,
+                    isManaged,
+                    isCustomReport = existing.GetAttributeValue<bool?>("iscustomreport"),
+                    reportTypeCode = existing.GetAttributeValue<OptionSetValue>("reporttypecode")?.Value,
+                    parentReportId = existing.GetAttributeValue<EntityReference>("parentreportid")?.Id,
+                    defaultFilter = existing.GetAttributeValue<string>("defaultfilter"),
+                    bodyTextLength = bodyText.Length
+                });
+
+            await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting report '{reportName}' from Dataverse...", cancellationToken).ConfigureAwait(false);
+
+            using (progress.StartHeartbeat($"Deleting report '{reportName}'", 85, 100))
+            {
+                DataverseMutationExecutor.Delete(_context, _orgServiceAsync, "report", id);
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted report '{reportName}'.", cancellationToken).ConfigureAwait(false);
+
+            return Success(
+                $"Deleted SSRS report '{reportName}' ({id:D}). Backup: {contentPath} (metadata: {metaPath})",
+                new ManageReportResult
+                {
+                    Action = "delete",
+                    Status = "deleted",
+                    TotalCount = 1,
+                    Reports = [entry],
+                    BackupPath = contentPath
+                });
         }
 
         private CallToolResult HandleDetail(string reportId)

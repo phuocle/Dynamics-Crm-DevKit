@@ -1,12 +1,14 @@
-> **Consolidated MCP Routing:** SSRS report operations use manage_assets(resource='report', action='list'|'detail'|'create'|'download'|'update'|'add_dataset'|'update_dataset', id=..., name=..., solution_name=..., payload={file_path, description, language, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter}).
+> **Consolidated MCP Routing:** SSRS report operations use manage_assets(resource='report', action='list'|'detail'|'create'|'download'|'update'|'delete'|'add_dataset'|'update_dataset', id=..., name=..., solution_name=..., payload={file_path, description, language, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter}).
 
 # manage_assets(resource='report'): SSRS reports and RDL datasets
 
 ## `actions` — Actions, reading Dataverse and deployment
 
-`list`, `detail`, and `download` read Dataverse. `update` writes an existing unmanaged report. `create`, `add_dataset`, and `update_dataset` work on local RDL files only; deploy new reports through VSIX or CLI.
+`list`, `detail`, and `download` read Dataverse. `update` and `delete` mutate an existing unmanaged report. `create`, `add_dataset`, and `update_dataset` work on local RDL files only; deploy new reports through VSIX or CLI.
 
-For `list`, use optional `name` or `payload.name_filter` as a contains filter, top-level `solution_name`, and integer `payload.max_records`. For `detail` and `download`, use top-level `id` (GUID, name, or RDL file name).
+For `list`, use optional `name` or `payload.name_filter` as a contains filter, top-level `solution_name`, and integer `payload.max_records`. For `detail`, `download`, and `delete`, use top-level `id` (GUID, name, or RDL file name).
+
+Live `delete` fast-fails on managed reports, parent reports with child sub-reports (`parentreportid`), and `RetrieveDependenciesForDelete` blockers (component type `31`), follows the MCP Elicitation confirmation policy, saves a fail-closed `.rdl` + `.meta.json` backup (`backupPath`), and emits MCP progress notifications.
 
 ## `local_files` — Local files
 

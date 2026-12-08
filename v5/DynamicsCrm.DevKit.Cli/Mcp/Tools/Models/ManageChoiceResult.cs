@@ -126,5 +126,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("publishError")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string PublishError { get; set; }
+
+        [JsonPropertyName("backupPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string BackupPath { get; set; }
     }
 }

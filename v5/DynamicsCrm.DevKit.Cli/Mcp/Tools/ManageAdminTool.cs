@@ -67,22 +67,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse administration, security, and deployment operations: security roles & privileges, field security, environment variables, environment settings, publishers, solutions, and PublishXml / PublishAll.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'role': list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | restore\n" +
-            "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign\n" +
+            "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign | delete (unmanaged, RoleGate + Elicitation [2FA when assigned] + JSON backup)\n" +
             "- 'env_var': list | detail | create | update | delete | clear\n" +
             "- 'env_setting': list (default) | detail (setting key, 'orgdb_raw', or 'setting:<UniqueName>') | set (typed value) | list_definitions (overridable settingdefinition catalog)\n" +
-            "- 'publisher': list (default) | detail | create | update\n" +
+            "- 'publisher': list (default) | detail | create | update | delete (checks dependent solutions + RoleGate + Elicitation + JSON backup)\n" +
             "- 'solution': list (default) | detail | create | update | export | import (file_path .zip, Elicitation) | clone_patch | clone_solution | delete (unmanaged, Elicitation) | remove_active_layer (component GUID in target, Elicitation)\n" +
-            "- 'connection_ref': list (default, optional solution_name/unbound_only) | detail | bind (payload.connection_id)\n" +
+            "- 'connection_ref': list (default, optional solution_name/unbound_only) | detail | bind (payload.connection_id) | delete (unmanaged, checks flow dependencies + Elicitation + JSON backup)\n" +
             "- 'audit': status (default) | set_org | set_table | set_column (Elicitation when disabling audit)\n" +
             "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; Elicitation when disabling org search)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; env_setting=env_settings; publisher; solution=solution_lifecycle; remove_active_layer, audit, publish\n" +
+            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; env_setting=env_settings; publisher, connection_ref; solution=solution_lifecycle; remove_active_layer, audit, publish\n" +
             "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'search_index', or 'publish'.")] string? resource = null,
-            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; env_setting='list' (default)|'detail'|'set'|'list_definitions'; publisher='list' (default)|'detail'|'create'|'update'; solution='list' (default)|'detail'|'create'|'update'|'export'|'import'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; connection_ref='list' (default)|'detail'|'bind'; audit='status' (default)|'set_org'|'set_table'|'set_column'; search_index='status' (default)|'set_org'|'set_table'|'set_find_columns'; publish='publish' (default).")] string? action = null,
+            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'|'delete'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'restore'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'; env_setting='list' (default)|'detail'|'set'|'list_definitions'; publisher='list' (default)|'detail'|'create'|'update'|'delete'; solution='list' (default)|'detail'|'create'|'update'|'export'|'import'|'clone_patch'|'clone_solution'|'delete'|'remove_active_layer'; connection_ref='list' (default)|'detail'|'bind'|'delete'; audit='status' (default)|'set_org'|'set_table'|'set_column'; search_index='status' (default)|'set_org'|'set_table'|'set_find_columns'; publish='publish' (default).")] string? action = null,
             [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
@@ -131,15 +131,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "field_security")
             {
                 var readAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
-                if (readAction is not ("list" or "detail" or "create" or "update" or "set_permissions" or "assign" or "unassign"))
-                    return Task.FromResult(Error("field_security supports 'list', 'detail', 'create', 'update', 'set_permissions', 'assign', and 'unassign'."));
+                if (readAction is not ("list" or "detail" or "create" or "update" or "set_permissions" or "assign" or "unassign" or "delete"))
+                    return Task.FromResult(Error("field_security supports 'list', 'detail', 'create', 'update', 'set_permissions', 'assign', 'unassign', and 'delete'."));
                 if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
                     return Task.FromResult(Error("Field security inspection uses target only. Omit entity_name and solution_name."));
                 var profileId = Guid.Empty;
-                if (readAction is "detail" or "update" or "set_permissions" or "assign" or "unassign" && (!Guid.TryParse(target?.Trim(), out profileId) || profileId == Guid.Empty))
-                    return Task.FromResult(Error("target must be a non-empty Field Security Profile GUID for detail, update, set_permissions, assign or unassign."));
+                if (readAction is "detail" or "update" or "set_permissions" or "assign" or "unassign" or "delete" && (!Guid.TryParse(target?.Trim(), out profileId) || profileId == Guid.Empty))
+                    return Task.FromResult(Error("target must be a non-empty Field Security Profile GUID for detail, update, set_permissions, assign, unassign, or delete."));
                 if (readAction is "list" or "create" && !string.IsNullOrWhiteSpace(target))
                     return Task.FromResult(Error("Omit target for field_security list or create."));
+                if (readAction == "delete")
+                {
+                    return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                        FieldSecurityDelete.RunAsync(conn, profileId,
+                            InteractiveConfirmation.FormHandler(server),
+                            async () => WorkspaceResolver != null ? await WorkspaceResolver(cancellationToken).ConfigureAwait(false) : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
+                            cancellationToken), cancellationToken);
+                }
                 if (readAction is "assign" or "unassign")
                 {
                     if (p.HasKey("user_id") == p.HasKey("team_id"))
@@ -188,8 +196,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
                     return Task.FromResult(Error("Publisher operations do not accept entity_name or solution_name."));
-                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
-                    PublisherManagement.Run(conn, normalizedAction, target, p, cancellationToken)), cancellationToken);
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    PublisherManagement.RunAsync(conn, normalizedAction, target, p,
+                        InteractiveConfirmation.FormHandler(server),
+                        async () => WorkspaceResolver != null ? await WorkspaceResolver(cancellationToken).ConfigureAwait(false) : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
+                        cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "solution")
@@ -223,8 +234,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 if (!string.IsNullOrWhiteSpace(entity_name))
                     return Task.FromResult(Error("Connection reference operations do not accept entity_name."));
-                return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
-                    ConnectionReferenceOperations.Run(conn, normalizedAction, target, solution_name, p, cancellationToken)), cancellationToken);
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    ConnectionReferenceOperations.RunAsync(conn, normalizedAction, target, solution_name, p,
+                        InteractiveConfirmation.FormHandler(server),
+                        async () => WorkspaceResolver != null ? await WorkspaceResolver(cancellationToken).ConfigureAwait(false) : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
+                        cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "audit")

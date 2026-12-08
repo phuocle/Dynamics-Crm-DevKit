@@ -44,10 +44,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("list" or "detail" or "add_entity" or "remove_entity" or "publish"))
+                if (effectiveAction is not ("list" or "detail" or "add_entity" or "remove_entity" or "publish" or "delete"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_ui(resource='offline_profile').",
-                        "Valid actions: 'list' (default), 'detail', 'add_entity', 'remove_entity', 'publish'.");
+                        "Valid actions: 'list' (default), 'detail', 'add_entity', 'remove_entity', 'publish', 'delete'.");
 
                 return effectiveAction switch
                 {
@@ -56,6 +56,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     "add_entity" => HandleAddEntity(conn, id, name, entityName, payload),
                     "remove_entity" => await HandleRemoveEntityAsync(conn, id, name, entityName, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "publish" => HandlePublish(conn, id, name, payload),
+                    "delete" => await HandleDeleteAsync(conn, id, name, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported offline_profile action '{effectiveAction}'.")
                 };
             }
@@ -306,6 +307,124 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             return McpToolResults.Success(
                 $"Published Mobile Offline Profile '{profileName}' ({profile.Id:D}).",
                 new { action = "publish", status = "published", profileId = profile.Id, name = profileName, published = true });
+        }
+
+        private static async Task<CallToolResult> HandleDeleteAsync(
+            ConnectionBundle conn,
+            string? id,
+            string? name,
+            Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var progress = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(progress, 10, "Resolving Mobile Offline Profile...", cancellationToken).ConfigureAwait(false);
+
+            var (profile, error) = ResolveProfile(conn.OrgService, id, name);
+            if (error != null || profile == null)
+                return error!;
+
+            var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
+            var isManaged = profile.GetAttributeValue<bool?>("ismanaged");
+            if (isManaged != false)
+                return McpToolResults.Error(
+                    $"Mobile Offline Profile '{profileName}' ({profile.Id:D}) is managed (or ismanaged could not be verified as unmanaged) and cannot be deleted.");
+
+            await McpDeletePipeline.ReportStageAsync(progress, 30, $"Checking deletion dependencies for Mobile Offline Profile '{profileName}'...", cancellationToken).ConfigureAwait(false);
+
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(conn.OrgService, 161, profile.Id);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError($"Mobile Offline Profile '{profileName}' ({profile.Id:D})", depCheck);
+
+            var items = RetrieveProfileItems(conn.OrgService, profile.Id);
+            var formattedItems = items.Select(i => new
+            {
+                itemId = i.Id,
+                name = i.GetAttributeValue<string>("name"),
+                entityTypeCode = i.GetAttributeValue<int?>("selectedentitytypecode"),
+                criteria = MapCriteria(i.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
+                isVisibleInGrid = i.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
+                filterXml = i.GetAttributeValue<string>("profileitementityfilter")
+            }).ToArray();
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would DELETE Mobile Offline Profile '{profileName}' ({profile.Id:D}) with {formattedItems.Length} table item(s). Dependencies: 0 blocker(s).",
+                    new
+                    {
+                        action = "delete",
+                        status = "not_executed",
+                        profileId = profile.Id,
+                        name = profileName,
+                        itemCount = formattedItems.Length
+                    });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
+                return gate;
+
+            await McpDeletePipeline.ReportStageAsync(progress, 50, $"Requesting confirmation to delete Mobile Offline Profile '{profileName}'...", cancellationToken).ConfigureAwait(false);
+
+            var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser,
+                conn.Context.BypassElicitation,
+                $"Permanently delete Mobile Offline Profile '{profileName}' ({profile.Id:D}) in '{envName}'?\n" +
+                $"Table items included: {formattedItems.Length}. Deletion dependencies verified: 0 blocker(s).\n" +
+                $"A full JSON backup (profile metadata and all item filters) will be saved before deletion. This action is irreversible.",
+                "confirmDeleteOfflineProfile",
+                $"Confirm permanent deletion of Mobile Offline Profile '{profileName}'",
+                $"Deleting Mobile Offline Profile '{profileName}'",
+                cancelledResult: new
+                {
+                    action = "delete",
+                    status = "not_confirmed",
+                    profileId = profile.Id,
+                    name = profileName,
+                    itemCount = formattedItems.Length
+                },
+                treatFalseAsDeclined: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of Mobile Offline Profile '{profileName}'...", cancellationToken).ConfigureAwait(false);
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                workspace,
+                conn.EnvFolderName,
+                "offline_profile",
+                profile.Id,
+                "delete.offline-profile.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    profile = FormatProfile(profile),
+                    items = formattedItems
+                });
+
+            await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting Mobile Offline Profile '{profileName}' from Dataverse...", cancellationToken).ConfigureAwait(false);
+
+            using (progress.StartHeartbeat($"Deleting Mobile Offline Profile '{profileName}'", 85, 100))
+            {
+                DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, "mobileofflineprofile", profile.Id);
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted Mobile Offline Profile '{profileName}'.", cancellationToken).ConfigureAwait(false);
+
+            return McpToolResults.Success(
+                $"Deleted Mobile Offline Profile '{profileName}' ({profile.Id:D}). Backup: {backupPath}",
+                new
+                {
+                    action = "delete",
+                    status = "deleted",
+                    profileId = profile.Id,
+                    name = profileName,
+                    itemCount = formattedItems.Length,
+                    backupPath
+                });
         }
 
         private static (Entity? Profile, CallToolResult? Error) ResolveProfile(IOrganizationService orgService, string? id, string? name)

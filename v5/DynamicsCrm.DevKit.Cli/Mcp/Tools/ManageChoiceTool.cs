@@ -21,7 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
     public class ManageChoiceTool : McpToolBase
     {
-        private const string OptionSetNameDescription = "Required for detail/update (name or display name, case-insensitive). Optional for create. Sent to Dataverse with the supplied casing after trimming. Auto-derived when omitted.";
+        private const string OptionSetNameDescription = "Required for detail/update/delete (name or display name, case-insensitive). Optional for create. Sent to Dataverse with the supplied casing after trimming. Auto-derived when omitted.";
 
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
@@ -48,7 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(ManageChoiceResult)),
         Description(
-            "Manage GLOBAL option sets (choices). Actions: 'list', 'detail' (read-only) | 'create', 'update' (mutations). For local picklists → manage_schema(resource='column'). solution_name is REQUIRED for create and label-only add_options — ask the user if missing, never guess. If needsWait=true, wait pollAfterSeconds before detail.\n\n" +
+            "Manage GLOBAL option sets (choices). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete' (mutations). For local picklists → manage_schema(resource='column'). solution_name is REQUIRED for create and label-only add_options — ask the user if missing, never guess. If needsWait=true, wait pollAfterSeconds before detail.\n\n" +
             "Dataverse can store a global choice Name in lowercase even if the requested name uses mixed case. Create and detail report the Dataverse Name as schemaName and its lowercase form as logicalName.\n\n" +
             "WHEN TO USE:\n" +
             "- Create a global choice with options, or update options (add/rename/remove/recolor), display name, description\n" +
@@ -58,7 +58,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- inspect_metadata(resource='tables') → see which columns use a choice\n" +
             "- manage_admin(resource='publish') → batch publish after multiple metadata changes")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
-            [Description("'list', 'detail', 'create', 'update'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'update', 'delete'.")] string action = "",
             [Description(OptionSetNameDescription)] string optionset_name = "",
             [Description("Required: create. Optional: update (rename). For list, prefer filter=.")] string display_name = "",
             [Description("'list' only. Contains filter on logical+display name.")] string filter = "",
@@ -80,7 +80,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         public CallToolResult manage_choice(
-            [Description("'list', 'detail', 'create', 'update'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'update', 'delete'.")] string action = "",
             [Description(OptionSetNameDescription)] string optionset_name = "",
             [Description("Required: create. Optional: update (rename). For list, prefer filter=.")] string display_name = "",
             [Description("'list' only. Contains filter on logical+display name.")] string filter = "",
@@ -110,7 +110,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
 
@@ -120,7 +120,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(optionset_name),
                     "create" => HandleCreate(optionset_name, display_name, description, options, solution_name, option_colors),
                     "update" => await HandleUpdateSafeAsync(optionset_name, display_name, description, add_options, update_options, remove_options, solution_name, option_colors, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update'.")
+                    "delete" => await HandleDeleteAsync(optionset_name, cancellationToken).ConfigureAwait(false),
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -468,6 +469,166 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success(summary, BuildChoiceUpdateResult(name, displayName, hasDisplayName,
                 optionsToInsert, optionsAlreadyExisted, parsedUpdateLabels, parsedRemoveLabels, coloredSummary,
                 published, metadataVerified, metadataMutated ? "updated" : "unchanged", null, needsWait: published));
+        }
+
+        private async Task<CallToolResult> HandleDeleteAsync(string optionsetName, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(optionsetName))
+                return Error("optionset_name is required for 'delete'.",
+                    "Use manage_schema(resource='choice', action='list') to see all available global option sets.");
+
+            var progress = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(progress, 10, $"Resolving global choice '{optionsetName.Trim()}'...", cancellationToken).ConfigureAwait(false);
+
+            var resolved = DisplayNameFirstResolver.ResolveGlobalOptionSet(_orgService, optionsetName.Trim(), "manage_schema(resource='choice')");
+            if (!resolved.IsSuccess)
+                return Error(resolved.Error.Split("\r\n")[0], "Use manage_schema(resource='choice', action='list') to see all available global option sets.");
+
+            var name = resolved.Value.Name;
+            OptionSetMetadataBase existingMeta;
+            try
+            {
+                var resp = (RetrieveOptionSetResponse)_orgService.Execute(new RetrieveOptionSetRequest
+                {
+                    Name = name,
+                    RetrieveAsIfPublished = true
+                });
+                existingMeta = resp?.OptionSetMetadata;
+            }
+            catch (Exception ex) when (McpDeletePipeline.IsNotFoundException(ex))
+            {
+                existingMeta = null;
+            }
+
+            if (existingMeta == null)
+                return Error($"Global option set '{name}' not found.",
+                    "Use manage_schema(resource='choice', action='list') to see all available global option sets.");
+
+            if (existingMeta.IsGlobal != true)
+                return Error($"Option set '{name}' is not a global option set (IsGlobal!=true) and cannot be deleted via choice delete.");
+
+            if (existingMeta.IsCustomOptionSet == false)
+                return Error($"Global option set '{name}' is a system option set (IsCustomOptionSet=false) and cannot be deleted.");
+
+            if (existingMeta.IsManaged != false)
+                return Error($"Global option set '{name}' is managed (or IsManaged could not be verified as unmanaged) and cannot be deleted.");
+
+            if (existingMeta.MetadataId is not Guid metadataId || metadataId == Guid.Empty)
+                return Error($"Global option set '{name}' is missing MetadataId and cannot be checked for deletion dependencies.");
+
+            await McpDeletePipeline.ReportStageAsync(progress, 30, $"Checking deletion dependencies for global choice '{name}'...", cancellationToken).ConfigureAwait(false);
+
+            var depCheck = McpDeletePipeline.CheckDependenciesForDelete(_orgService, 9, metadataId);
+            if (depCheck.HasBlockers)
+                return McpDeletePipeline.BuildDependencyBlockedError($"Global choice '{name}'", depCheck);
+
+            var displayName = existingMeta.DisplayName?.UserLocalizedLabel?.Label;
+            var description = existingMeta.Description?.UserLocalizedLabel?.Label;
+            var picklistMeta = existingMeta as OptionSetMetadata;
+            var optionItems = picklistMeta?.Options?
+                .OrderBy(o => o.Value)
+                .Select(o => new
+                {
+                    value = o.Value,
+                    label = o.Label?.UserLocalizedLabel?.Label,
+                    color = o.Color,
+                    description = o.Description?.UserLocalizedLabel?.Label,
+                    externalValue = o.ExternalValue
+                }).ToArray() ?? [];
+            var optionCount = optionItems.Length;
+
+            if (_options.DryRun)
+            {
+                return DryRun(
+                    $"Would DELETE global option set '{name}' ({displayName ?? name}, {optionCount} option(s)). Dependencies: 0 blocker(s).",
+                    new ManageChoiceResult
+                    {
+                        Action = "delete",
+                        OptionSetName = name,
+                        SchemaName = name,
+                        LogicalName = name.ToLowerInvariant(),
+                        DisplayName = displayName,
+                        OptionCount = optionCount,
+                        Status = "not_executed",
+                        Published = false
+                    });
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 50, $"Requesting 2FA confirmation to delete global choice '{name}'...", cancellationToken).ConfigureAwait(false);
+
+            var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                AskUser, _context.BypassElicitation,
+                $"Permanently delete global choice '{name}' (display name: '{displayName ?? name}', {optionCount} option(s)) in '{envName}'?\n" +
+                $"Deletion dependencies verified: 0 blocker(s).\n" +
+                $"A full JSON backup of the global choice definition and its options will be saved before deletion. This action is irreversible.\n" +
+                $"To confirm, check the box and type '{name}' exactly.",
+                "confirmDeleteChoice",
+                $"Confirm permanent deletion of global choice '{name}'",
+                $"Deleting global choice '{name}'",
+                cancelledResult: new ManageChoiceResult
+                {
+                    Action = "delete",
+                    OptionSetName = name,
+                    SchemaName = name,
+                    LogicalName = name.ToLowerInvariant(),
+                    DisplayName = displayName,
+                    OptionCount = optionCount,
+                    Status = "not_confirmed",
+                    Published = false
+                },
+                requiredTextField: "confirmChoiceName",
+                requiredTextTitle: $"Type '{name}' to confirm",
+                expectedTextValue: name,
+                treatFalseAsDeclined: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of global choice '{name}'...", cancellationToken).ConfigureAwait(false);
+
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                WorkspaceFolder,
+                EnvironmentLabel,
+                "choice",
+                metadataId,
+                "delete.choice.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    metadataId,
+                    name,
+                    displayName,
+                    description,
+                    optionSetType = existingMeta.OptionSetType?.ToString(),
+                    isGlobal = existingMeta.IsGlobal,
+                    isCustomOptionSet = existingMeta.IsCustomOptionSet,
+                    isManaged = existingMeta.IsManaged,
+                    options = optionItems
+                });
+
+            await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting global choice '{name}' from Dataverse...", cancellationToken).ConfigureAwait(false);
+
+            using (progress.StartHeartbeat($"Deleting global choice '{name}'", 85, 100))
+            {
+                DataverseMutationExecutor.Execute(_context, _orgService, new DeleteOptionSetRequest { Name = name });
+                MetadataOperationWaitHelper.WaitAfterMutation();
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted global choice '{name}'.", cancellationToken).ConfigureAwait(false);
+
+            return Success($"Deleted global option set '{name}' ({optionCount} option(s)). Backup: {backupPath}", new ManageChoiceResult
+            {
+                Action = "delete",
+                OptionSetName = name,
+                SchemaName = name,
+                LogicalName = name.ToLowerInvariant(),
+                DisplayName = displayName,
+                OptionCount = optionCount,
+                BackupPath = backupPath,
+                Status = "deleted",
+                Published = true
+            });
         }
 
         private CallToolResult HandleDetail(string optionsetName)

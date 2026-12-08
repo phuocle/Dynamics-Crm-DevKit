@@ -1,4 +1,4 @@
-> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'get_roles'|'set_roles'|'get_settings'|'set_setting'|'validate'|'undo', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}). For set_roles use payload={role_ids}. For get_roles omit payload. For get_settings use optional payload={setting_name,max_records}. For set_setting use payload={setting_name,value}.
+> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'get_roles'|'set_roles'|'get_settings'|'set_setting'|'validate'|'undo'|'delete', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}). For set_roles use payload={role_ids}. For get_roles omit payload. For get_settings use optional payload={setting_name,max_records}. For set_setting use payload={setting_name,value}.
 
 
 # Instructions for manage_ui(resource='app')
@@ -47,7 +47,7 @@ Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppVal
 - After saving changes, `create`, `update`, `update_navigation`, `add_components`, `remove_components`, and `undo` attempt to publish the app automatically. `published: true` confirms success. If publishing fails after saving, the result includes `published: false`, a status ending in `_publish_failed`, and a `nextStep` for retrying publish. `no_changes` results skip publish.
 - `list`, `detail`, and `validate` omit `published` because they do not check the app's publication state.
 - `unique_name` on create always gets the solution publisher prefix prepended (e.g. 'MyApp' in a solution with prefix 'all' becomes 'all_MyApp').
-- Do not delete appmodule records.
+- To delete an unmanaged model-driven app, use `manage_ui(resource='app', action='delete', id=... or name=...)`. Live deletion fast-fails on managed apps and `RetrieveDependenciesForDelete` blockers (component type `80`), requires two-factor MCP Elicitation confirmation (`confirmDeleteApp` + typing `uniqueName` into `confirmAppName`), saves a fail-closed `.app.json` backup (including components and SiteMap XML), and does NOT delete the associated SiteMap record.
 - Do not delete sitemap records.
 - `remove_area`, `remove_group`, and `remove_item` only remove navigation nodes from sitemap XML.
 - `add_item` accepts one target per SubArea. Use `entity`, `url`, `dashboard_id` (alias `default_dashboard`), or `webresource`.

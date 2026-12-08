@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Xrm.Sdk;
@@ -8,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
@@ -19,22 +21,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             string? target,
             string? solutionName,
             McpPayload payload,
+            CancellationToken cancellationToken) =>
+            RunAsync(conn, action, target, solutionName, payload, null, null, cancellationToken).GetAwaiter().GetResult();
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle conn,
+            string action,
+            string? target,
+            string? solutionName,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string?>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("list" or "detail" or "bind"))
+                if (effectiveAction is not ("list" or "detail" or "bind" or "delete"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_admin(resource='connection_ref').",
-                        "Valid actions: 'list' (default), 'detail', 'bind'.");
+                        "Valid actions: 'list' (default), 'detail', 'bind', 'delete'.");
 
                 return effectiveAction switch
                 {
                     "list" => HandleList(conn.OrgService, solutionName, payload),
                     "detail" => HandleDetail(conn.OrgService, target),
                     "bind" => HandleBind(conn, target, payload),
+                    "delete" => await HandleDeleteAsync(conn, target, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported connection_ref action '{effectiveAction}'.")
                 };
             }
@@ -151,6 +165,130 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             return McpToolResults.Success(
                 $"Bound connection reference '{logicalName}' to connection_id='{connectionId}'.",
                 new { action = "bind", status = "updated", id = entity.Id, logicalName, previousConnectionId = previous, connectionId });
+        }
+
+        private static async Task<CallToolResult> HandleDeleteAsync(
+            ConnectionBundle conn,
+            string? target,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string?>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(target))
+                return McpToolResults.Error("target (connection reference GUID or logical name) is required for delete.");
+
+            var progress = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(progress, 10, $"Resolving connection reference '{target.Trim()}'...", cancellationToken).ConfigureAwait(false);
+
+            var entity = ResolveConnectionRef(conn.OrgService, target.Trim());
+            if (entity == null)
+                return McpToolResults.Error($"Connection reference '{target.Trim()}' not found.",
+                    "Use manage_admin(resource='connection_ref', action='list') to list available connection references.");
+
+            var logicalName = entity.GetAttributeValue<string>("connectionreferencelogicalname") ?? entity.Id.ToString("D");
+            var displayName = entity.GetAttributeValue<string>("connectionreferencedisplayname");
+            var connectorId = entity.GetAttributeValue<string>("connectorid");
+            var connectionId = entity.GetAttributeValue<string>("connectionid");
+            var isBound = !string.IsNullOrWhiteSpace(connectionId);
+            var isManaged = entity.GetAttributeValue<bool?>("ismanaged");
+
+            if (isManaged != false)
+                return McpToolResults.Error(
+                    $"Connection reference '{logicalName}' ({entity.Id:D}) is managed (or ismanaged could not be verified as unmanaged) and cannot be deleted.");
+
+            await McpDeletePipeline.ReportStageAsync(progress, 30, $"Checking deletion dependencies for connection reference '{logicalName}'...", cancellationToken).ConfigureAwait(false);
+
+            var componentType = McpDeletePipeline.TryResolveDynamicComponentType(conn.OrgService, "connectionreference");
+            if (componentType.HasValue)
+            {
+                var depCheck = McpDeletePipeline.CheckDependenciesForDelete(conn.OrgService, componentType.Value, entity.Id);
+                if (depCheck.HasBlockers)
+                    return McpDeletePipeline.BuildDependencyBlockedError(
+                        $"Connection reference '{logicalName}' ({entity.Id:D})",
+                        depCheck,
+                        extraGuidance: "Update or delete Cloud Flows and components referencing this connection reference first.");
+            }
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would DELETE connection reference '{logicalName}' ({entity.Id:D}, {(isBound ? "bound" : "unbound")}). Dependencies: 0 blocker(s).",
+                    new
+                    {
+                        action = "delete",
+                        status = "not_executed",
+                        id = entity.Id,
+                        logicalName,
+                        displayName,
+                        connectorId,
+                        connectionId,
+                        isBound
+                    });
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 50, $"Requesting confirmation to delete connection reference '{logicalName}'...", cancellationToken).ConfigureAwait(false);
+
+            var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
+            var boundNote = isBound
+                ? $"Currently bound to connection_id='{connectionId}' (the underlying Power Platform connection is NOT deleted, only this Dataverse reference)."
+                : "Currently unbound.";
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser,
+                conn.Context.BypassElicitation,
+                $"Permanently delete connection reference '{logicalName}' (displayName: '{displayName ?? logicalName}', id: {entity.Id:D}) in '{envName}'?\n" +
+                $"{boundNote}\n" +
+                $"Deletion dependencies verified: 0 blocker(s). A JSON backup will be saved before deletion. This action is irreversible.",
+                "confirmDeleteConnectionReference",
+                $"Confirm permanent deletion of connection reference '{logicalName}'",
+                $"Deleting connection reference '{logicalName}'",
+                cancelledResult: new
+                {
+                    action = "delete",
+                    status = "not_confirmed",
+                    id = entity.Id,
+                    logicalName,
+                    displayName
+                },
+                treatFalseAsDeclined: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of connection reference '{logicalName}'...", cancellationToken).ConfigureAwait(false);
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                workspace,
+                conn.EnvFolderName,
+                "connection_ref",
+                entity.Id,
+                "delete.connectionref.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    connectionReference = FormatConnectionRef(entity)
+                });
+
+            await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting connection reference '{logicalName}' from Dataverse...", cancellationToken).ConfigureAwait(false);
+
+            using (progress.StartHeartbeat($"Deleting connection reference '{logicalName}'", 85, 100))
+            {
+                DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, "connectionreference", entity.Id);
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted connection reference '{logicalName}'.", cancellationToken).ConfigureAwait(false);
+
+            return McpToolResults.Success(
+                $"Deleted connection reference '{logicalName}' ({entity.Id:D}). Backup: {backupPath}",
+                new
+                {
+                    action = "delete",
+                    status = "deleted",
+                    id = entity.Id,
+                    logicalName,
+                    displayName,
+                    backupPath
+                });
         }
 
         private static Entity? ResolveConnectionRef(IOrganizationService orgService, string selector)

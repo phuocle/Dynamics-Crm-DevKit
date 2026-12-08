@@ -98,6 +98,14 @@ Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` a
 {"resource":"field_security","action":"unassign","target":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"22222222-2222-2222-2222-222222222222"}}
 ```
 
+Delete an unmanaged profile by GUID (`action='delete'`):
+
+```json
+{"resource":"field_security","action":"delete","target":"11111111-1111-1111-1111-111111111111"}
+```
+
+Live deletion requires System Administrator, fast-fails on the built-in System Administrator profile, managed profiles, and `RetrieveDependenciesForDelete` blockers (component type `70`), follows the MCP Elicitation confirmation policy (two-factor typing of `confirmProfileName` when users or teams are assigned), saves a fail-closed `.fieldsecurity.json` backup (`backupPath`), and emits MCP progress notifications.
+
 ## `env_settings` — Environment settings
 
 Use `resource='env_setting'`. Call `list` without a target to read all curated settings (direct `organization` columns, curated `OrgDBOrgSettings` XML flags, and curated `settingdefinition` catalog entries) plus a read-only map of existing `orgdborgsettings` keys in the environment. Use `detail` with a curated key, `orgdb_raw`, or `setting:<UniqueName>`. Use `list_definitions` (optional `payload.filter`, `payload.max_records`) to discover all environment-overridable `settingdefinition` rows. Use top-level `env` to select the environment.
@@ -185,7 +193,7 @@ Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-
 
 ## `publisher` — Publisher
 
-Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, or `'update'`.
+Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, or `'delete'`.
 
 ```json
 {"resource":"publisher","action":"create",
@@ -194,6 +202,12 @@ Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'
 
 - `prefix` must be 2–8 lowercase ASCII letters/digits starting with a letter and cannot be a reserved prefix (`mscrm`, `crm`, `msdyn`, etc.). `prefix` and `unique_name` are immutable after creation.
 - `option_value_prefix` must be `10000`–`99999` (auto-selected when omitted).
+- `delete` requires System Administrator, fast-fails on read-only/Microsoft/Default publishers and when any `solution` still references the publisher, follows MCP Elicitation confirmation, saves a fail-closed `.publisher.json` backup (`backupPath`), and emits MCP progress notifications.
+
+## `connection_ref` — Connection References
+
+Use `resource='connection_ref'` with `action='list'` (default), `'detail'`, `'bind'`, or `'delete'`.
+- `delete` selects by GUID or logical name in `target`, fast-fails on managed references and dynamic `RetrieveDependenciesForDelete` blockers (such as Cloud Flows referencing the connection reference), follows MCP Elicitation confirmation, saves a fail-closed `.connectionref.json` backup (`backupPath`), and emits MCP progress notifications.
 
 ## `solution_lifecycle` — Solution Lifecycle
 

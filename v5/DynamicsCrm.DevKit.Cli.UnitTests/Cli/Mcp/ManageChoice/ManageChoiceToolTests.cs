@@ -54,11 +54,11 @@ public class ManageChoiceToolTests
     public void ManageChoice_InvalidAction_ReturnsError()
     {
         var tool = CreateTool();
-        var result = tool.manage_choice(action: "delete");
+        var result = tool.manage_choice(action: "bogus");
         Assert.IsTrue(result.IsError, "Should return IsError=true for invalid action");
         var text = GetText(result);
         Assert.IsTrue(text.Contains("Invalid action"), "Error should mention invalid action");
-        Assert.IsTrue(text.Contains("delete"), "Error should echo back the invalid action");
+        Assert.IsTrue(text.Contains("bogus"), "Error should echo back the invalid action");
     }
 
     // ──────────────────────────────────────────────

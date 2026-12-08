@@ -455,4 +455,12 @@ For `list`, pass an optional contains filter in `payload.filter`. For `detail`, 
 
 Use `Label;Label` or `value:label` entries for `options` and `add_options`. Label-only additions require `solution_name`. Use `Old:New;Old:New` for `update_options`, comma-separated labels or numeric values for `remove_options`, and semicolon-separated `label:#RRGGBB` or `value:#RRGGBB` entries for `option_colors`. `remove_options` fast-fails on managed (`IsManaged=true`) options, requires MCP Elicitation confirmation, and saves a fail-closed JSON backup before removing values.
 
+### Delete
+
+```json
+{"resource":"choice","action":"delete","name":"prefix_reviewstate"}
+```
+
+Live `delete` targets unmanaged custom global option sets only (`IsGlobal=true`, `IsCustomOptionSet=true`, `IsManaged=false`), fast-fails on `RetrieveDependenciesForDelete` blockers (component type `9`), requires two-factor MCP Elicitation confirmation (`confirmDeleteChoice` + typing the choice name into `confirmChoiceName`), saves a fail-closed `.choice.json` backup (`backupPath`), and emits MCP progress notifications.
+
 `payload.description` is an optional string on create or update.

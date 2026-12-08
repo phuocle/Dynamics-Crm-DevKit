@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Xrm.Sdk;
@@ -9,6 +10,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
@@ -22,12 +24,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         };
 
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
-            McpPayload payload, CancellationToken cancellationToken)
+            McpPayload payload, CancellationToken cancellationToken) =>
+            RunAsync(connection, action, target, payload, null, null, cancellationToken).GetAwaiter().GetResult();
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle connection,
+            string action,
+            string? target,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string?>>? resolveWorkspace,
+            CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "delete"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'publisher'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'delete'.");
 
             try
             {
@@ -37,6 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "list" => HandleList(connection.OrgService, payload),
                     "detail" => HandleDetail(connection.OrgService, target, payload),
                     "create" => HandleCreate(connection, payload),
+                    "delete" => await HandleDeleteAsync(connection, target, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => HandleUpdate(connection, target, payload)
                 };
             }
@@ -308,6 +321,160 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     uniqueName = publisher.GetAttributeValue<string>("uniquename"),
                     changes
                 });
+        }
+
+        private static async Task<CallToolResult> HandleDeleteAsync(
+            ConnectionBundle connection,
+            string? target,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string?>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var selector = !string.IsNullOrWhiteSpace(target) ? target.Trim() : payload.GetString("unique_name");
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error("target is required for publisher delete.",
+                    "Pass the publisher GUID, unique name, display name, or prefix in target.");
+
+            var progress = McpProgressContext.Current;
+            await McpDeletePipeline.ReportStageAsync(progress, 10, $"Resolving publisher '{selector}'...", cancellationToken).ConfigureAwait(false);
+
+            var (publisher, error) = ResolvePublisher(connection.OrgService, selector);
+            if (error != null)
+                return error;
+
+            var uniqueName = publisher!.GetAttributeValue<string>("uniquename") ?? publisher.Id.ToString("D");
+            var displayName = publisher.GetAttributeValue<string>("friendlyname") ?? uniqueName;
+            var prefix = publisher.GetAttributeValue<string>("customizationprefix") ?? "";
+            var optionValuePrefix = publisher.GetAttributeValue<int>("customizationoptionvalueprefix");
+
+            if (IsProtectedPublisher(publisher))
+                return McpToolResults.Error(
+                    $"Publisher '{displayName}' ({uniqueName}) is read-only or a protected Microsoft/Default publisher and cannot be deleted.");
+
+            await McpDeletePipeline.ReportStageAsync(progress, 30, $"Checking solutions referencing publisher '{uniqueName}'...", cancellationToken).ConfigureAwait(false);
+
+            var solutionQuery = new QueryExpression("solution")
+            {
+                ColumnSet = new ColumnSet("solutionid", "uniquename", "friendlyname", "version", "ismanaged"),
+                TopCount = 20
+            };
+            solutionQuery.Criteria.AddCondition("publisherid", ConditionOperator.Equal, publisher.Id);
+            var dependentSolutions = connection.OrgService.RetrieveMultiple(solutionQuery)?.Entities?.ToList() ?? [];
+            if (dependentSolutions.Count > 0)
+            {
+                var solList = dependentSolutions.Select(s => new
+                {
+                    solutionId = s.Id,
+                    uniqueName = s.GetAttributeValue<string>("uniquename"),
+                    displayName = s.GetAttributeValue<string>("friendlyname"),
+                    version = s.GetAttributeValue<string>("version"),
+                    isManaged = s.GetAttributeValue<bool>("ismanaged")
+                }).ToArray();
+                var names = string.Join(", ", solList.Take(5).Select(s => s.uniqueName ?? s.displayName ?? s.solutionId.ToString("D")));
+                return McpToolResults.Error(
+                    $"Publisher '{displayName}' ({uniqueName}) cannot be deleted because {solList.Length} solution(s) still reference it ({names}).",
+                    "Delete or reassign all solutions owned by this publisher first, then retry publisher delete.",
+                    new
+                    {
+                        action = "delete",
+                        status = "blocked_dependencies",
+                        publisherId = publisher.Id,
+                        uniqueName,
+                        dependentSolutionCount = solList.Length,
+                        solutions = solList
+                    });
+            }
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would DELETE publisher '{displayName}' (uniqueName='{uniqueName}', prefix='{prefix}', optionValuePrefix={optionValuePrefix}). Dependent solutions: 0.",
+                    new
+                    {
+                        action = "delete",
+                        status = "not_executed",
+                        publisherId = publisher.Id,
+                        uniqueName,
+                        displayName,
+                        prefix,
+                        optionValuePrefix,
+                        dependentSolutionCount = 0
+                    });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } roleGateError)
+                return roleGateError;
+
+            await McpDeletePipeline.ReportStageAsync(progress, 50, $"Requesting confirmation to delete publisher '{uniqueName}'...", cancellationToken).ConfigureAwait(false);
+
+            var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser,
+                connection.Context.BypassElicitation,
+                $"Permanently delete publisher '{displayName}' (uniqueName: '{uniqueName}', prefix: '{prefix}', id: {publisher.Id:D}) in '{envName}'?\n" +
+                $"Dependent solutions verified: 0. A JSON backup will be saved before deletion. This action is irreversible.",
+                "confirmDeletePublisher",
+                $"Confirm permanent deletion of publisher '{uniqueName}'",
+                $"Deleting publisher '{uniqueName}'",
+                cancelledResult: new
+                {
+                    action = "delete",
+                    status = "not_confirmed",
+                    publisherId = publisher.Id,
+                    uniqueName,
+                    displayName,
+                    prefix
+                },
+                treatFalseAsDeclined: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of publisher '{uniqueName}'...", cancellationToken).ConfigureAwait(false);
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var backupPath = McpDeletePipeline.SaveJsonBackup(
+                workspace,
+                connection.EnvFolderName,
+                "publisher",
+                publisher.Id,
+                "delete.publisher.json",
+                new
+                {
+                    backedUpAtUtc = DateTime.UtcNow,
+                    publisher = FormatPublisher(publisher)
+                });
+
+            await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting publisher '{uniqueName}' from Dataverse...", cancellationToken).ConfigureAwait(false);
+
+            using (progress.StartHeartbeat($"Deleting publisher '{uniqueName}'", 85, 100))
+            {
+                DataverseMutationExecutor.Delete(connection.Context, connection.OrgService, "publisher", publisher.Id);
+            }
+
+            await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted publisher '{uniqueName}'.", cancellationToken).ConfigureAwait(false);
+
+            return McpToolResults.Success(
+                $"Deleted publisher '{displayName}' (uniqueName='{uniqueName}', prefix='{prefix}'). Backup: {backupPath}",
+                new
+                {
+                    action = "delete",
+                    status = "deleted",
+                    publisherId = publisher.Id,
+                    uniqueName,
+                    displayName,
+                    prefix,
+                    backupPath
+                });
+        }
+
+        private static bool IsProtectedPublisher(Entity row)
+        {
+            if (IsMicrosoftOrReadOnly(row)) return true;
+            var unique = row.GetAttributeValue<string>("uniquename") ?? "";
+            return unique.StartsWith("DefaultPublisher", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(unique, "Cdsonline", StringComparison.OrdinalIgnoreCase);
         }
 
         internal static (Entity? Publisher, CallToolResult? Error) ResolvePublisher(IOrganizationService orgService, string selector)
