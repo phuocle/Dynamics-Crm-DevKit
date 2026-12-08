@@ -286,7 +286,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     $"Deleting column '{columnLabel}'",
                     unavailableDetails: Details("confirmation_unavailable", dependencyCheck: dependencyCheck),
                     cancelledResult: Details("not_confirmed", dependencyCheck: dependencyCheck),
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                    cancellationToken: cancellationToken,
+                    treatFalseAsDeclined: true).ConfigureAwait(false);
                 if (blocked != null)
                     return blocked;
 

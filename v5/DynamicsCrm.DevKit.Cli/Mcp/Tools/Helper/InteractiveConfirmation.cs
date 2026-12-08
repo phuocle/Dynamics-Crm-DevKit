@@ -44,7 +44,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal static async Task<ConfirmationOutcome> RequestAsync(
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, string message, string field,
             string title, CancellationToken cancellationToken, bool bypassWhenUnsupported = false,
-            string? requiredTextField = null, string? requiredTextTitle = null, string? expectedTextValue = null)
+            string? requiredTextField = null, string? requiredTextTitle = null, string? expectedTextValue = null,
+            bool treatFalseAsDeclined = false)
         {
             if (askUser == null)
             {
@@ -118,7 +119,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     });
                 }
 
-                if (string.Equals(action, "decline", StringComparison.OrdinalIgnoreCase))
+                // A client can submit the form with an explicit No for the confirmation field.
+                if (string.Equals(action, "decline", StringComparison.OrdinalIgnoreCase) ||
+                    (treatFalseAsDeclined && string.Equals(action, "accept", StringComparison.OrdinalIgnoreCase) &&
+                     confirmation?.Content?.TryGetValue(field, out var declined) == true && declined.ValueKind == JsonValueKind.False))
                     return new ConfirmationOutcome(ConfirmationDecision.Declined, new
                     {
                         clientCapability = "form_advertised", rawOutcome = action, errorCode = (int?)null
@@ -216,9 +220,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string actionDescription,
             object? unavailableDetails = null,
             object? cancelledResult = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool treatFalseAsDeclined = false)
         {
-            var outcome = await RequestAsync(askUser, message, field, title, cancellationToken, bypassWhenUnsupported).ConfigureAwait(false);
+            var outcome = await RequestAsync(askUser, message, field, title, cancellationToken, bypassWhenUnsupported,
+                treatFalseAsDeclined: treatFalseAsDeclined).ConfigureAwait(false);
             if (outcome.Decision == ConfirmationDecision.Accepted)
                 return null;
             var details = outcome.Decision is ConfirmationDecision.Declined or ConfirmationDecision.Cancelled

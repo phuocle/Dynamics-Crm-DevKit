@@ -554,6 +554,20 @@ public sealed class ColumnDeleteOperationTests
         Assert.AreEqual("confirmation_declined", declined.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.IsFalse(declined.StructuredContent!.Value.GetProperty("executed").GetBoolean());
 
+        var submittedNo = await ColumnDeleteOperation.RunAsync(conn, "account", "dev_legacycode", McpPayload.From(null),
+            (_, _) => Task.FromResult(new ElicitResult
+            {
+                Action = "accept",
+                Content = new Dictionary<string, JsonElement>
+                {
+                    ["confirmDeleteColumn"] = JsonSerializer.SerializeToElement(false)
+                }
+            }),
+            CancellationToken.None);
+        Assert.AreEqual("confirmation_declined", submittedNo.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(submittedNo.StructuredContent!.Value.GetProperty("executed").GetBoolean());
+        Assert.AreEqual("accept", submittedNo.StructuredContent!.Value.GetProperty("elicitation").GetProperty("rawOutcome").GetString());
+
         var cancelled = await ColumnDeleteOperation.RunAsync(conn, "account", "dev_legacycode", McpPayload.From(null), Respond("cancel"), CancellationToken.None);
         Assert.IsFalse(cancelled.IsError == true, Text(cancelled));
         Assert.AreEqual("confirmation_declined", cancelled.StructuredContent!.Value.GetProperty("status").GetString());
