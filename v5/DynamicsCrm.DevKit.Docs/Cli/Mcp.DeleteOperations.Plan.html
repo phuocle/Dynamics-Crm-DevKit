@@ -317,7 +317,7 @@ tr:hover td { background: #f9fcfd; }
     <span>Progress: 36 / 42 (100% metadata/UI/admin/bulk/purge)</span>
     <span>Backup fail-closed: 30 / 42 (+3 sub-delete)</span>
     <span>Lỗ hổng Fast-Fail: 10 / 10 ĐÃ FIX</span>
-    <span>MCP Unit Tests: 5,375 / 5,375 Passed</span>
+    <span>MCP Unit Tests: 5,378 / 5,378 Passed</span>
     <span>Cập nhật: 2026-12-08</span>
   </div>
 </header>
@@ -364,8 +364,8 @@ tr:hover td { background: #f9fcfd; }
         </div>
         <div class="kpi good">
           <div class="label">MCP Unit Tests</div>
-          <div class="val">5,375 / 5,375</div>
-          <div class="sub">0 Failed &bull; Release CLI <code>4.44.44.44 Build: 08.12.2026 11:37:51</code> (0 Warning, 0 Error)</div>
+          <div class="val">5,378 / 5,378</div>
+          <div class="sub">0 Failed &bull; Release CLI <code>4.44.44.44 Build: 08.12.2026 14:17:56</code> (0 Warning, 0 Error)</div>
         </div>
         <div class="kpi mid">
           <div class="label">Còn lại (Tạm gác)</div>
@@ -375,8 +375,8 @@ tr:hover td { background: #f9fcfd; }
       </div>
 
       <div class="callout good">
-        <strong class="title">Trạng thái Chặng 1, Chặng 2A &amp; Chặng 2B: ĐÃ HOÀN THÀNH &amp; KIỂM CHỨNG TOÀN DIỆN</strong>
-        <strong>Chặng 1</strong> vá đủ 10 lỗ hổng &amp; chuẩn hóa 27 actions hiện có. <strong>Chặng 2A</strong> bổ sung đủ 8/8 resource Nhóm A (đã commit &amp; push <code>origin/v5.5</code>). <strong>Chặng 2B</strong> bổ sung trọn vẹn <strong>2B.1 Elastic Tables</strong> (<code>partition_id</code> + <code>DeleteMultiple</code>), <strong>2B.3 Empty Recycle Bin</strong> (<code>EmptyRecycleBin</code> + SysAdmin + 2FA <code>EMPTY_RECYCLE_BIN</code>), và <strong>2B.4 Audit/Logs/Team/Queue</strong> (<code>audit delete_record_history</code>, <code>audit purge_logs</code>, <code>diagnostics cleanup</code>, <code>team remove_members</code>, <code>record remove_from_access_team</code>, <code>record remove_from_queue</code>), chứng minh bằng <strong>5,375 / 5,375 MCP unit tests pass</strong> + CLI Release build. Mục <strong>2B.2 Solution ALM</strong> được đánh dấu <em>aP sẽ review lại và làm sau nữa</em>.
+        <strong class="title">Trạng thái Chặng 1, Chặng 2A &amp; Chặng 2B (gồm Anti-Bypass &amp; Tinh chỉnh Microsoft Learn): ĐÃ HOÀN THÀNH &amp; KIỂM CHỨNG TOÀN DIỆN</strong>
+        <strong>Chặng 1</strong> vá đủ 10 lỗ hổng &amp; chuẩn hóa 27 actions hiện có. <strong>Chặng 2A</strong> bổ sung đủ 8/8 resource Nhóm A (đã commit &amp; push <code>origin/v5.5</code>). <strong>Chặng 2B</strong> bổ sung trọn vẹn <strong>2B.1 Elastic Tables</strong> (<code>partition_id</code> + <code>DeleteMultiple</code>), <strong>2B.3 Empty Recycle Bin</strong> (<code>EmptyRecycleBin</code> + <code>deletedCount</code> + SysAdmin + 2FA <code>EMPTY_RECYCLE_BIN</code>), <strong>2B.4 Audit/Logs/Team/Queue</strong> (<code>audit delete_record_history</code>, <code>audit purge_logs</code> cả <code>mode='bulk_delete'</code> và <code>mode='partitions'</code> dùng <code>DeleteAuditDataRequest</code>, <code>diagnostics cleanup</code>, <code>team remove_members</code>, <code>record remove_from_access_team</code>, <code>record remove_from_queue</code>), <strong><code>bulk delete_job</code> <code>bypass_recycle_bin=true</code></strong> (<code>BulkDeleteOptions.CanRecoverDeletedRecords=false</code> + SysAdmin + 2FA), và <strong>khóa chống bypass toàn bộ POST actions phá hủy</strong> ở <code>ExecuteWebApiTool</code> + <code>sdkmessageprocessingstepimage</code> ở <code>ProtectedSystemTables</code>. Chứng minh bằng <strong>5,378 / 5,378 MCP unit tests pass</strong> + CLI Release build. Mục <strong>2B.2 Solution ALM</strong> được đánh dấu <em>aP sẽ review lại và làm sau nữa</em>.
       </div>
     </section>
 
@@ -930,13 +930,13 @@ tr:hover td { background: #f9fcfd; }
               <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2B.3)</span></td>
               <td><strong>Empty Recycle Bin</strong><br><code>EmptyRecycleBin</code></td>
               <td><code>manage_data(deleted, empty)</code><br><span class="small-note">ManageDeletedRecordsTool.cs</span></td>
-              <td>Đã triển khai: fast-fail nếu Recycle Bin đang OFF hoặc truyền dư <code>entity_name</code>/<code>record_id</code>, DryRun preview, <code>RoleGate(SysAdmin)</code>, <strong>2FA nghiêm ngặt gõ <code>EMPTY_RECYCLE_BIN</code></strong>, Progress + Heartbeat &rarr; gọi <code>EmptyRecycleBin</code>.</td>
+              <td>Đã triển khai: fast-fail nếu Recycle Bin đang OFF hoặc truyền dư <code>entity_name</code>/<code>record_id</code>, DryRun preview, <code>RoleGate(SysAdmin)</code>, <strong>2FA nghiêm ngặt gõ <code>EMPTY_RECYCLE_BIN</code></strong>, Progress + Heartbeat &rarr; gọi <code>EmptyRecycleBin</code> và trả <code>deletedCount</code>. Đã khóa bypass <code>POST EmptyRecycleBin</code> ở <code>ExecuteWebApiTool</code>.</td>
             </tr>
             <tr>
               <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2B.4)</span></td>
-              <td><strong>Audit History Cleanup (GDPR / Storage)</strong><br><code>DeleteRecordChangeHistoryRequest</code> &amp; <code>BulkDeleteRequest</code> trên <code>audit</code></td>
+              <td><strong>Audit History Cleanup (GDPR / Storage)</strong><br><code>DeleteRecordChangeHistoryRequest</code>, <code>BulkDeleteRequest</code> &amp; <code>DeleteAuditDataRequest</code></td>
               <td><code>manage_admin(audit, delete_record_history | purge_logs)</code><br><span class="small-note">Admin/AuditConfigurationOperations.cs</span></td>
-              <td>Đã triển khai đủ 2 actions: <code>delete_record_history</code> (GDPR xóa lịch sử audit 1 bản ghi, SysAdmin + <strong>2FA gõ tên bảng</strong>, trả <code>deletedEntriesCount</code>) và <code>purge_logs</code> (bắt buộc <code>older_than_days</code> hoặc <code>before_date</code>, mặc định <code>preview=true</code>, 0-match fast-fail, SysAdmin + <strong>2FA gõ <code>PURGE_AUDIT_LOGS</code></strong>).</td>
+              <td>Đã triển khai đủ 2 actions: <code>delete_record_history</code> (GDPR xóa lịch sử audit 1 bản ghi, SysAdmin + <strong>2FA gõ tên bảng</strong>, trả <code>deletedEntriesCount</code>) và <code>purge_logs</code> hỗ trợ cả <code>mode='bulk_delete'</code> (mặc định, <code>BulkDeleteRequest</code>) và <code>mode='partitions'</code> (CMK / partition purge qua <code>DeleteAuditDataRequest</code> trả <code>partitionsDeleted</code>), bắt buộc cutoff, <code>preview=true</code>, SysAdmin + <strong>2FA gõ <code>PURGE_AUDIT_LOGS</code></strong>. Đã khóa bypass ở <code>ExecuteWebApiTool</code>.</td>
             </tr>
             <tr>
               <td><span class="badge b-good">ĐÃ BỔ SUNG (Chặng 2B.4)</span></td>
@@ -1264,8 +1264,8 @@ internal static class McpDeletePipeline
                 <ol>
                   <li><strong>2B.1 Elastic Tables Delete (<span class="badge b-good">XONG</span>):</strong> Hỗ trợ <code>payload.partition_id</code> trong <code>manage_data(record, delete)</code> và <code>DeleteMultiple</code> (+ <code>KeyAttributes["partitionid"]</code>) trong <code>manage_data(bulk, delete)</code>.</li>
                   <li><strong>2B.2 Solution Upgrade &amp; Uninstall (<span class="badge b-mid">aP sẽ review lại và làm sau nữa</span>):</strong> <code>manage_admin(solution, apply_upgrade)</code> (<code>DeleteAndPromoteAsync</code>) và <code>manage_admin(solution, uninstall)</code> — <em>tạm hoãn theo chỉ đạo aP</em>.</li>
-                  <li><strong>2B.3 Empty Recycle Bin (<span class="badge b-good">XONG</span>):</strong> <code>manage_data(deleted, empty)</code> gọi <code>EmptyRecycleBin</code> (check bin ON + SysAdmin + 2FA gõ <code>EMPTY_RECYCLE_BIN</code> + Progress).</li>
-                  <li><strong>2B.4 Audit, Operational Logs &amp; Team/Queue Cleanup (<span class="badge b-good">XONG</span>):</strong> <code>manage_admin(audit, delete_record_history | purge_logs)</code>, <code>manage_admin(diagnostics, cleanup)</code>, <code>manage_admin(team, remove_members)</code>, và <code>manage_data(record, remove_from_access_team | remove_from_queue)</code>.</li>
+                  <li><strong>2B.3 Empty Recycle Bin &amp; BulkDelete Bypass Recycle Bin (<span class="badge b-good">XONG</span>):</strong> <code>manage_data(deleted, empty)</code> gọi <code>EmptyRecycleBin</code> (check bin ON + SysAdmin + 2FA <code>EMPTY_RECYCLE_BIN</code> + Progress + <code>deletedCount</code>); <code>manage_data(bulk, delete_job)</code> hỗ trợ <code>payload.bypass_recycle_bin=true</code> (Web API <code>POST BulkDelete</code> với <code>Options.CanRecoverDeletedRecords=false</code> + SysAdmin + 2FA).</li>
+                  <li><strong>2B.4 Audit, Operational Logs, Team/Queue &amp; Anti-Bypass Guards (<span class="badge b-good">XONG</span>):</strong> <code>manage_admin(audit, delete_record_history | purge_logs)</code> (cả <code>bulk_delete</code> &amp; <code>partitions</code>/<code>DeleteAuditDataRequest</code>), <code>manage_admin(diagnostics, cleanup)</code>, <code>manage_admin(team, remove_members)</code>, <code>manage_data(record, remove_from_access_team | remove_from_queue)</code>, và khóa toàn bộ POST bypass endpoints ở <code>ExecuteWebApiTool</code> + <code>sdkmessageprocessingstepimage</code> ở <code>ProtectedSystemTables</code>.</li>
                 </ol>
               </td>
               <td><span class="badge b-good">Chặng 2B (trừ 2B.2) &bull; HOÀN THÀNH &amp; VERIFIED</span><br><span class="badge b-mid">2B.2: aP sẽ review lại và làm sau nữa</span></td>
@@ -1276,11 +1276,11 @@ internal static class McpDeletePipeline
 
       <h3>7.3. Bằng chứng Kiểm chứng (Unit Tests &amp; CLI Release Build)</h3>
       <div class="callout good">
-        <strong class="title">Chặng 2B (2B.1, 2B.3, 2B.4) — 100% Green: 5,375 / 5,375 MCP Unit Tests Passed &amp; Release CLI Verified</strong>
+        <strong class="title">Chặng 2B + Hardening (2B.1, 2B.3, 2B.4, Anti-Bypass, B.1–B.3) — 100% Green: 5,378 / 5,378 MCP Unit Tests Passed &amp; Release CLI Verified</strong>
         <ul>
-          <li><strong>Full MCP Test Suite (<code>--filter "FullyQualifiedName~Mcp"</code>):</strong> <strong>5,375 / 5,375 Passed, 0 Failed, 0 Skipped</strong> (46s) — bao gồm bộ <code>McpDeleteStage2BTests</code> (8/8 tests chứng minh Elastic <code>partition_id</code> &amp; <code>DeleteMultiple</code>, <code>EmptyRecycleBin</code> + RoleGate + 2FA <code>EMPTY_RECYCLE_BIN</code>, <code>DeleteRecordChangeHistoryRequest</code>, <code>audit purge_logs</code>, <code>diagnostics cleanup</code> completed-only, <code>RemoveMembersTeamRequest</code>, <code>RemoveUserFromRecordTeamRequest</code>, và <code>RemoveFromQueueRequest</code>).</li>
-          <li><strong>CLI Release Build (<code>Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release</code>):</strong> Exit code <code>0</code> (<code>0 Warning(s)</code>, <code>0 Error(s)</code>), <code>devkit --version</code> = <code>4.44.44.44 Build: 08.12.2026 11:37:51</code>.</li>
-          <li><strong>Artifact Integrity:</strong> <code>DynamicsCrm.DevKit.Cli.4.44.44.44.nupkg</code> SHA-256 khớp manifest (<code>62EEE2B6...7D9AB02E</code>), installed assembly SHA-256 khớp manifest (<code>37DAA34F...9557A5A5</code>), placeholder <code>xxxx.yy.zz HH.mm.ss</code> trong <code>Const.cs</code> &amp; <code>14.DataverseTestProjectTemplate/README.md</code> đã được khôi phục nguyên vẹn, <code>devkit mcp --tools</code> giữ nguyên đủ 14 tools.</li>
+          <li><strong>Full MCP Test Suite (<code>--filter "FullyQualifiedName~Mcp"</code>):</strong> <strong>5,378 / 5,378 Passed, 0 Failed, 0 Skipped</strong> (1m 20s) — bao gồm bộ <code>McpDeleteStage2BTests</code> (11/11 tests chứng minh Elastic <code>partition_id</code> &amp; <code>DeleteMultiple</code>, <code>EmptyRecycleBin</code> + <code>deletedCount</code> + RoleGate + 2FA, <code>DeleteRecordChangeHistoryRequest</code>, <code>audit purge_logs</code> cả <code>bulk_delete</code> &amp; <code>partitions</code>/<code>DeleteAuditDataRequest</code>, <code>BulkDeleteJob</code> <code>bypass_recycle_bin=true</code> với <code>CanRecoverDeletedRecords=false</code>, <code>diagnostics cleanup</code> completed-only, <code>RemoveMembersTeamRequest</code>, <code>RemoveUserFromRecordTeamRequest</code>, <code>RemoveFromQueueRequest</code>, và chặn anti-bypass trên <code>ExecuteWebApiTool</code>/<code>ProtectedSystemTables</code>), kèm sửa lỗi race condition thứ tự tiến độ trong <code>McpProgressReporter.ReportAsync</code>.</li>
+          <li><strong>CLI Release Build (<code>Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release</code>):</strong> Exit code <code>0</code> (<code>0 Warning(s)</code>, <code>0 Error(s)</code>), <code>devkit --version</code> = <code>4.44.44.44 Build: 08.12.2026 14:17:56</code>.</li>
+          <li><strong>Artifact Integrity:</strong> <code>DynamicsCrm.DevKit.Cli.4.44.44.44.nupkg</code> SHA-256 khớp manifest (<code>3FC98ACF...FC5B43C2</code>), installed assembly SHA-256 khớp manifest (<code>A7823641...B7B2171E</code>), placeholder <code>xxxx.yy.zz HH.mm.ss</code> trong <code>Const.cs</code> &amp; <code>14.DataverseTestProjectTemplate/README.md</code> đã được khôi phục nguyên vẹn, <code>devkit mcp --tools</code> giữ nguyên đủ 14 tools.</li>
         </ul>
       </div>
 
