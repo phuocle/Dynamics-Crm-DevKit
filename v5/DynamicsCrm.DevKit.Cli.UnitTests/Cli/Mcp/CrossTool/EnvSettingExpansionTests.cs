@@ -1,0 +1,351 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
+
+[TestClass]
+public sealed class EnvSettingExpansionTests
+{
+    [TestMethod]
+    public async Task OrgDbSetting_UpdatesSingleXmlKeyPreservesOtherTagsAndCreatesBackup()
+    {
+        using var probe = new Probe();
+        probe.Values["orgdborgsettings"] = "<OrgSettings><IsLinkToFabricEnabled>true</IsLinkToFabricEnabled><TDSListenerInitialized>1</TDSListenerInitialized></OrgSettings>";
+
+        var result = Result(await probe.Set("disable_empty_address_record_creation", "true"), "updated");
+        Assert.AreEqual("orgdborgsettings", result.GetProperty("source").GetString());
+        Assert.AreEqual("CreateOnlyNonEmptyAddressRecordsForEligibleEntities", result.GetProperty("xmlKey").GetString());
+        Assert.IsFalse(result.GetProperty("previousValue").GetBoolean());
+        Assert.IsTrue(result.GetProperty("currentValue").GetBoolean());
+
+        var writtenXml = (string)probe.Updates.Single()["orgdborgsettings"];
+        var doc = XDocument.Parse(writtenXml);
+        Assert.AreEqual("true", doc.Root!.Element("IsLinkToFabricEnabled")!.Value);
+        Assert.AreEqual("1", doc.Root.Element("TDSListenerInitialized")!.Value);
+        Assert.AreEqual("true", doc.Root.Element("CreateOnlyNonEmptyAddressRecordsForEligibleEntities")!.Value);
+
+        var backupPath = result.GetProperty("backupPath").GetString()!;
+        Assert.IsTrue(File.Exists(backupPath));
+        StringAssert.Contains(backupPath, Path.Combine(".devkit", "sandbox", "env_setting"));
+
+        // Second call with same value returns no_changes
+        Result(await probe.Set("disable_empty_address_record_creation", "true"), "no_changes");
+        Assert.HasCount(1, probe.Updates);
+    }
+
+    [TestMethod]
+    [DataRow("disable_empty_address_record_creation", "CreateOnlyNonEmptyAddressRecordsForEligibleEntities", true)]
+    [DataRow("enable_deletion_of_address_records", "EnableDeleteAddressRecords", true)]
+    [DataRow("block_deletion_of_oob_attribute_maps", "BlockDeleteManagedAttributeMap", false)]
+    [DataRow("enable_tds_endpoint", "EnableTDSEndpoint", false)]
+    [DataRow("enable_attachment_security", "EnableAttachmentSecurity", true)]
+    [DataRow("always_move_record_to_owner_business_unit", "AlwaysMoveRecordToOwnerBusinessUnit", false)]
+    public async Task OrgDbCuratedKeys_UpdateAndReadbackSuccessfully(string key, string xmlKey, bool desired)
+    {
+        using var probe = new Probe();
+        var result = Result(await probe.Set(key, desired ? "true" : "false"), "updated");
+        Assert.AreEqual(xmlKey, result.GetProperty("xmlKey").GetString());
+        Assert.AreEqual(desired, result.GetProperty("currentValue").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task OrgDbRaw_AllowsDetailReadOnlyAndBlocksSet()
+    {
+        using var probe = new Probe();
+        probe.Values["orgdborgsettings"] = "<OrgSettings><EnableDeleteAddressRecords>true</EnableDeleteAddressRecords><CustomFlag>1</CustomFlag></OrgSettings>";
+
+        var detail = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: "orgdb_raw"), "success");
+        Assert.IsTrue(detail.GetProperty("readOnly").GetBoolean());
+        Assert.AreEqual(2, detail.GetProperty("count").GetInt32());
+        Assert.AreEqual("true", detail.GetProperty("entries").GetProperty("EnableDeleteAddressRecords").GetString());
+
+        var setResult = await probe.Set("orgdb_raw", "true");
+        Assert.IsTrue(setResult.IsError);
+        Assert.HasCount(0, probe.Updates);
+    }
+
+    [TestMethod]
+    [DataRow("enable_bing_maps", "true", "enablebingmapsintegration", true)]
+    [DataRow("enable_power_bi_embedding", "true", "powerbifeatureenabled", true)]
+    [DataRow("prevent_social_data", "true", "disablesocialcare", true)]
+    [DataRow("country_code_prefixing_enabled", "false", "isdefaultcountrycodecheckenabled", false)]
+    [DataRow("default_country_code", "\"+84\"", "defaultcountrycode", "+84")]
+    [DataRow("enable_pcf_for_canvas_apps", "false", "iscustomcontrolsincanvasappsenabled", false)]
+    [DataRow("enable_async_merge", "true", "enableasyncmergeapiforuci", true)]
+    [DataRow("global_help_url_enabled", "true", "globalhelpurlenabled", true)]
+    [DataRow("global_help_url", "\"https://help.contoso.com/crm\"", "globalhelpurl", "https://help.contoso.com/crm")]
+    [DataRow("enable_custom_help_panes", "true", "iscontextualhelpenabled", true)]
+    [DataRow("use_quick_find_view_for_grid_search", "true", "usequickfindviewforgridsearch", true)]
+    [DataRow("single_table_search_enabled", "true", "tablescopeddvsearchinapps", true)]
+    [DataRow("show_edit_columns_on_views", "false", "advancedcolumneditorenabled", false)]
+    [DataRow("show_edit_filters_on_views", "false", "advancedcolumnfilteringenabled", false)]
+    [DataRow("show_app_activities_only", "true", "activitytypefilter", true)]
+    [DataRow("advanced_settings_redirection", "true", "enableredirectiontomodernsettings", true)]
+    [DataRow("mobile_offline_conflict_detection", "true", "isconflictdetectionenabledformobileclient", true)]
+    [DataRow("create_canvas_apps_in_solutions", "true", "enablecanvasappsinsolutionsbydefault", true)]
+    public async Task NewOrganizationColumns_SetValidValuesIncludingNullableColumns(
+        string key, string jsonValue, string column, object expected)
+    {
+        using var probe = new Probe();
+        var result = Result(await probe.Set(key, jsonValue), "updated");
+        var update = probe.Updates.Single();
+        Assert.AreEqual(expected, update[column]);
+        Assert.IsTrue(File.Exists(result.GetProperty("backupPath").GetString()!));
+    }
+
+    [TestMethod]
+    public async Task GlobalHelpUrl_ValidatesSchemeAndAllowsClearingToEmpty()
+    {
+        using var probe = new Probe();
+        var invalid = await probe.Set("global_help_url", "\"javascript:alert(1)\"");
+        Assert.IsTrue(invalid.IsError);
+        Assert.HasCount(0, probe.Updates);
+
+        probe.Values["globalhelpurl"] = "https://help.contoso.com";
+        var cleared = Result(await probe.Set("global_help_url", "\"\""), "updated");
+        Assert.AreEqual("", cleared.GetProperty("currentValue").GetString());
+    }
+
+    [TestMethod]
+    public async Task ListDefinitions_FiltersAndReturnsEnvironmentOverridableDefinitions()
+    {
+        using var probe = new Probe();
+        var result = Result(await probe.Tool.InvokeAsync(
+            resource: "env_setting",
+            action: "list_definitions",
+            payload: new JsonObject { ["filter"] = "Generative", ["max_records"] = 10 }), "success");
+
+        Assert.AreEqual(1, result.GetProperty("totalCount").GetInt32());
+        var def = result.GetProperty("definitions")[0];
+        Assert.AreEqual("setting:EnableGenerativePages", def.GetProperty("target").GetString());
+        Assert.AreEqual("EnableGenerativePages", def.GetProperty("uniqueName").GetString());
+        Assert.AreEqual("Boolean", def.GetProperty("dataType").GetString());
+        Assert.IsTrue(def.GetProperty("defaultValue").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task CuratedSettingDefinitionAlias_SetsModeChoiceAndVerifiesReadback()
+    {
+        using var probe = new Probe();
+        var result = Result(await probe.Set("natural_language_grid_search", "\"on\""), "updated");
+        Assert.AreEqual("NLGridSearchSetting", result.GetProperty("uniqueName").GetString());
+        Assert.AreEqual("2", result.GetProperty("requestedStoredValue").GetString());
+        Assert.AreEqual("on", result.GetProperty("currentValue").GetString());
+        Assert.HasCount(1, probe.SaveSettingRequests);
+        Assert.IsFalse(probe.SaveSettingRequests[0].Parameters.Contains("AppUniqueName"));
+
+        Result(await probe.Set("natural_language_grid_search", "\"on\""), "no_changes");
+        Assert.HasCount(1, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task GenericSettingDefinitionTarget_DetailAndSetWorkWithTypeValidation()
+    {
+        using var probe = new Probe();
+        var detail = Result(await probe.Tool.InvokeAsync(
+            resource: "env_setting", action: "detail", target: "setting:EnableGenerativePages"), "success");
+        Assert.AreEqual("EnableGenerativePages", detail.GetProperty("uniqueName").GetString());
+        Assert.IsTrue(detail.GetProperty("effectiveValue").GetBoolean());
+
+        var badType = await probe.Set("setting:EnableGenerativePages", "\"not-a-bool\"");
+        Assert.IsTrue(badType.IsError);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+
+        var updated = Result(await probe.Set("setting:EnableGenerativePages", "false"), "updated");
+        Assert.IsFalse(updated.GetProperty("currentValue").GetBoolean());
+        Assert.AreEqual("false", updated.GetProperty("requestedStoredValue").GetString());
+        Assert.IsTrue(File.Exists(updated.GetProperty("backupPath").GetString()!));
+    }
+
+    [TestMethod]
+    public async Task OldOrgSettingResourceName_IsRejected()
+    {
+        using var probe = new Probe();
+        var response = await probe.Tool.InvokeAsync(resource: "org_setting", action: "list");
+        Assert.IsTrue(response.IsError);
+    }
+
+    private static JsonElement Result(CallToolResult result, string status, bool error = false)
+    {
+        Assert.AreEqual(error, result.IsError == true, result.StructuredContent?.GetRawText());
+        var payload = result.StructuredContent!.Value;
+        if (payload.TryGetProperty("details", out var details))
+            payload = details;
+        Assert.AreEqual(status, payload.GetProperty("status").GetString(), payload.GetRawText());
+        return payload;
+    }
+
+    private sealed class Probe : IDisposable
+    {
+        private readonly FakeSdkClient _fake = new();
+        private readonly string _workspaceDir = Path.Combine(Path.GetTempPath(), $"devkit-env-setting-exp-{Guid.NewGuid():N}");
+        private readonly Dictionary<string, (Guid Id, string DisplayName, int DataType, string DefaultValue, int Level)> _defs = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["NLGridSearchSetting"] = (Guid.NewGuid(), "Natural Language grid and view search", 0, "0", 0),
+            ["NLChartDataVisualizationSetting"] = (Guid.NewGuid(), "Allow AI to generate charts", 0, "1", 0),
+            ["EnableGenerativePages"] = (Guid.NewGuid(), "Enable generative pages", 2, "true", 0),
+            ["EnableFormInsights"] = (Guid.NewGuid(), "AI insight cards on forms", 2, "true", 0)
+        };
+        private readonly Dictionary<Guid, string> _overrides = [];
+
+        public Guid OrganizationId { get; } = Guid.NewGuid();
+        public ManageAdminTool Tool { get; }
+        public List<Entity> Updates { get; } = [];
+        public List<OrganizationRequest> SaveSettingRequests { get; } = [];
+        public Dictionary<string, object?> Values { get; } = new()
+        {
+            ["enablebingmapsintegration"] = false,
+            ["powerbifeatureenabled"] = false,
+            ["disablesocialcare"] = false,
+            ["isdefaultcountrycodecheckenabled"] = true,
+            ["defaultcountrycode"] = null,
+            ["iscustomcontrolsincanvasappsenabled"] = true,
+            ["enableasyncmergeapiforuci"] = null,
+            ["globalhelpurlenabled"] = false,
+            ["globalhelpurl"] = "",
+            ["iscontextualhelpenabled"] = false,
+            ["usequickfindviewforgridsearch"] = false,
+            ["tablescopeddvsearchinapps"] = false,
+            ["advancedcolumneditorenabled"] = true,
+            ["advancedcolumnfilteringenabled"] = true,
+            ["activitytypefilter"] = false,
+            ["enableredirectiontomodernsettings"] = false,
+            ["isconflictdetectionenabledformobileclient"] = false,
+            ["enablecanvasappsinsolutionsbydefault"] = false,
+            ["orgdborgsettings"] = "<OrgSettings />"
+        };
+
+        public Probe(bool dryRun = false)
+        {
+            Directory.CreateDirectory(_workspaceDir);
+            var connection = new ConnectionBundle("sandbox", _fake.Client, dryRun, null, _fake.Client, _fake.Client,
+                null!, null!, null!);
+            Tool = new ManageAdminTool(new Resolver(connection))
+            {
+                WorkspaceResolver = _ => Task.FromResult(_workspaceDir)
+            };
+
+            _fake.OnExecute = request =>
+            {
+                if (request is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = { ["OrganizationId"] = OrganizationId, ["UserId"] = Guid.NewGuid() } };
+                if (request.RequestName == "SaveSettingValue")
+                {
+                    SaveSettingRequests.Add(request);
+                    var settingName = (string)request["SettingName"];
+                    var val = (string)request["Value"];
+                    _overrides[_defs[settingName].Id] = val;
+                    return new OrganizationResponse();
+                }
+                throw new NotSupportedException(request.RequestName);
+            };
+
+            _fake.OnRetrieve = (entity, id, columns) =>
+            {
+                Assert.AreEqual("organization", entity);
+                var result = new Entity(entity, id);
+                foreach (var col in columns.Columns)
+                    if (Values.TryGetValue(col, out var val) && val != null)
+                        result[col] = val;
+                return result;
+            };
+
+            _fake.OnUpdate = record =>
+            {
+                Updates.Add(record);
+                foreach (var attr in record.Attributes)
+                    Values[attr.Key] = attr.Value;
+            };
+
+            _fake.OnRetrieveMultiple = query =>
+            {
+                if (query is FetchExpression)
+                    return new EntityCollection([new Entity("role") { ["name"] = "System Administrator" }]);
+
+                var qe = (QueryExpression)query;
+                if (qe.EntityName == "settingdefinition")
+                {
+                    var nameCond = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "uniquename");
+                    IEnumerable<KeyValuePair<string, (Guid Id, string DisplayName, int DataType, string DefaultValue, int Level)>> matches =
+                        nameCond != null
+                            ? _defs.Where(kv => string.Equals(kv.Key, (string)nameCond.Values[0], StringComparison.OrdinalIgnoreCase))
+                            : _defs;
+
+                    return new EntityCollection(matches.Select(kv => new Entity("settingdefinition", kv.Value.Id)
+                    {
+                        ["uniquename"] = kv.Key,
+                        ["displayname"] = kv.Value.DisplayName,
+                        ["datatype"] = new OptionSetValue(kv.Value.DataType),
+                        ["defaultvalue"] = kv.Value.DefaultValue,
+                        ["isoverridable"] = true,
+                        ["overridablelevel"] = new OptionSetValue(kv.Value.Level)
+                    }).ToList());
+                }
+
+                if (qe.EntityName == "organizationsetting")
+                {
+                    var defCond = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "settingdefinitionid");
+                    if (defCond != null)
+                    {
+                        var defId = (Guid)defCond.Values[0];
+                        return _overrides.TryGetValue(defId, out var val)
+                            ? new EntityCollection([new Entity("organizationsetting", Guid.NewGuid())
+                            {
+                                ["settingdefinitionid"] = new EntityReference("settingdefinition", defId),
+                                ["value"] = val
+                            }])
+                            : new EntityCollection();
+                    }
+
+                    return new EntityCollection(_overrides.Select(kv => new Entity("organizationsetting", Guid.NewGuid())
+                    {
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", kv.Key),
+                        ["value"] = kv.Value
+                    }).ToList());
+                }
+
+                throw new NotSupportedException(qe.EntityName);
+            };
+        }
+
+        public Task<CallToolResult> Set(string target, string jsonValue) =>
+            Tool.InvokeAsync(resource: "env_setting", action: "set", target: target,
+                payload: new JsonObject { ["value"] = JsonNode.Parse(jsonValue) });
+
+        public void Dispose()
+        {
+            _fake.Dispose();
+            try
+            {
+                if (Directory.Exists(_workspaceDir))
+                    Directory.Delete(_workspaceDir, recursive: true);
+            }
+            catch { }
+        }
+    }
+
+    private sealed class Resolver(ConnectionBundle connection) : IMcpConnectionResolver
+    {
+        public string StartupEnvId => connection.EnvId;
+        public Task<ConnectionBundle> ResolveAsync(string? env, CancellationToken cancellationToken) => Task.FromResult(connection);
+        public IReadOnlyList<ConnectionGroupInfo> ListGroups() => [];
+        public IDisposable BeginInvocation() => new Lease();
+        private sealed class Lease : IDisposable { public void Dispose() { } }
+    }
+}

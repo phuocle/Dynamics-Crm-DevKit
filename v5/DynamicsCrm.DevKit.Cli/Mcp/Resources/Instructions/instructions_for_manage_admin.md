@@ -98,15 +98,17 @@ Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` a
 {"resource":"field_security","action":"unassign","target":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"22222222-2222-2222-2222-222222222222"}}
 ```
 
-## `org_settings` — Organization settings
+## `env_settings` — Environment settings
 
-Use `resource='org_setting'`. Call `list` without a target to read the supported settings and their current values. Use `detail` with the setting name in `target` to read one. Both actions are read-only and take no payload. Use top-level `env` to select the environment.
+Use `resource='env_setting'`. Call `list` without a target to read all curated settings (direct `organization` columns, curated `OrgDBOrgSettings` XML flags, and curated `settingdefinition` catalog entries) plus a read-only map of existing `orgdborgsettings` keys in the environment. Use `detail` with a curated key, `orgdb_raw`, or `setting:<UniqueName>`. Use `list_definitions` (optional `payload.filter`, `payload.max_records`) to discover all environment-overridable `settingdefinition` rows. Use top-level `env` to select the environment.
 
 ```json
-{"resource":"org_setting","action":"set","target":"is_auto_save_enabled","payload":{"value":true}}
+{"resource":"env_setting","action":"set","target":"is_auto_save_enabled","payload":{"value":true}}
 ```
 
-> Environment-level auditing (`is_audit_enabled`, `is_user_access_audit_enabled`) is managed exclusively via `manage_admin(resource='audit', action='set_org')`.
+> Environment-level auditing (`is_audit_enabled`, `is_user_access_audit_enabled`) is managed exclusively via `manage_admin(resource='audit', action='set_org')`. Dataverse Search indexing is managed via `manage_admin(resource='search_index')`. Deleted records / Recycle Bin is managed via `manage_data(resource='deleted')`.
+
+### Direct `organization` columns
 
 | Setting key | JSON value |
 |---|---|
@@ -127,17 +129,59 @@ Use `resource='org_setting'`. Call `list` without a target to read the supported
 | `full_name_convention` | Integer from `0` to `7` (`0` = Last Name, First Name; `1` = First Name Last Name; `2` = Last Name, First Name Middle Initial; `3` = First Name Middle Initial Last Name; `4` = Last Name, First Name Middle Name; `5` = First Name Middle Name Last Name; `6` = Last Name First Name; `7` = Last NameFirst Name). Applies to newly created or updated records; existing records keep their stored `fullname` until saved. |
 | `currency_display_option` | String. `"currency_symbol"` (`0`) or `"currency_code"` (`1`). |
 | `currency_format_code` | Integer from `0` to `3` (`0` = `$123`, `1` = `123$`, `2` = `$ 123`, `3` = `123 $`). |
-| `form_fill_assistance` | String. `"on"`, `"off"`, or `"default"`. Environment overrides for automatic suggestions, smart paste, file upload and toolbar. |
+| `enable_bing_maps` | Boolean. Bing Maps integration (`enablebingmapsintegration`). |
+| `enable_power_bi_embedding` | Boolean. Power BI visualization embedding (`powerbifeatureenabled`). |
+| `prevent_social_data` | Boolean. Prevent social data in Dynamics (`disablesocialcare`). |
+| `country_code_prefixing_enabled` | Boolean. Country/region code prefixing for numbers (`isdefaultcountrycodecheckenabled`). |
+| `default_country_code` | String (max 10 chars, `""` to clear). Default country/region code (`defaultcountrycode`). |
+| `enable_pcf_for_canvas_apps` | Boolean. Allow publishing of canvas apps with code components (`iscustomcontrolsincanvasappsenabled`). |
+| `enable_async_merge` | Boolean. Allow records to be merged asynchronously in UCI (`enableasyncmergeapiforuci`). |
+| `global_help_url_enabled` | Boolean. Custom help for customizable entities (`globalhelpurlenabled`). |
+| `global_help_url` | String (http/https URL, max 500 chars, `""` to clear). Global custom help URL (`globalhelpurl`). |
+| `enable_custom_help_panes` | Boolean. Enable Custom Help Panes (`iscontextualhelpenabled`). |
+| `use_quick_find_view_for_grid_search` | Boolean. Use Quick Find view for searching on grids and sub-grids (`usequickfindviewforgridsearch`). |
+| `single_table_search_enabled` | Boolean. Single table search option (`tablescopeddvsearchinapps`). |
+| `show_edit_columns_on_views` | Boolean. Show the Edit columns button on views (`advancedcolumneditorenabled`). |
+| `show_edit_filters_on_views` | Boolean. Show the Edit filters button on views (`advancedcolumnfilteringenabled`). |
+| `show_app_activities_only` | Boolean. Show only activities configured in the app on the New activity button (`activitytypefilter`). |
+| `advanced_settings_redirection` | Boolean. Advanced Settings redirection (`enableredirectiontomodernsettings`). |
+| `mobile_offline_conflict_detection` | Boolean. Enable conflict detection for mobile offline synchronization (`isconflictdetectionenabledformobileclient`). |
+| `create_canvas_apps_in_solutions` | Boolean. Create new canvas apps and cloud flows in Dataverse solutions (`enablecanvasappsinsolutionsbydefault`). |
 
-Server-level dry-run previews previous and requested values without writing or creating a backup. Live updates require System Administrator. Setting the same value returns `no_changes` without writing or creating a backup. Before mutating any organization-column setting, a JSON backup is saved to `.devkit/{envId}/org_setting/{yyyyMMddHHmmss}-{settingName}.json` (`backupPath` in `[Detail]`), followed by updating that single column and reading the organization row back to verify. For `date_format_string`, `date_separator`, `time_format_string`, and `locale_id`, individual users' Personal Options (`usersettings`) override org-level defaults if customized.
+### Curated `OrgDBOrgSettings` XML flags
+
+Stored in `organization.orgdborgsettings`. Writes are restricted to curated keys (preserving all other XML elements); use `action='detail', target='orgdb_raw'` for read-only inspection of all XML keys present in the environment.
+
+| Setting key | XML element (`orgdborgsettings`) | JSON value |
+|---|---|---|
+| `disable_empty_address_record_creation` | `CreateOnlyNonEmptyAddressRecordsForEligibleEntities` | Boolean (default `false`). |
+| `enable_deletion_of_address_records` | `EnableDeleteAddressRecords` | Boolean (default `false`). |
+| `block_deletion_of_oob_attribute_maps` | `BlockDeleteManagedAttributeMap` | Boolean (default `true`). |
+| `enable_tds_endpoint` | `EnableTDSEndpoint` | Boolean (default `true`). |
+| `enable_attachment_security` | `EnableAttachmentSecurity` | Boolean (default `false`). |
+| `always_move_record_to_owner_business_unit` | `AlwaysMoveRecordToOwnerBusinessUnit` | Boolean (default `true`). |
+
+### Environment `settingdefinition` overrides (`SaveSettingValue`)
+
+Curated aliases:
+- `form_fill_assistance`: `"on"`, `"off"`, or `"default"` (updates all 4 Form Fill Assistance settings atomically).
+- `natural_language_grid_search` (`NLGridSearchSetting`), `ai_chart_generation` (`NLChartDataVisualizationSetting`): `"on"`, `"off"`, or `"default"`.
+- `ai_chart_styling` (`NLChartConvergeStylingSetting`), `ai_insight_cards_forms` (`EnableFormInsights`), `ai_insight_cards_views` (`EnableGridInsights`), `enable_copilot_answer_control` (`EnableCopilotAnswerControl`), `enable_generative_pages` (`EnableGenerativePages`), `enable_power_bi_quick_report` (`EnablePowerBIQuickReport`): Boolean.
+
+Generic access for any environment-overridable `settingdefinition`:
+- `{"resource":"env_setting","action":"list_definitions","payload":{"filter":"Copilot","max_records":50}}`
+- `{"resource":"env_setting","action":"detail","target":"setting:EnableGenerativePages"}`
+- `{"resource":"env_setting","action":"set","target":"setting:EnableGenerativePages","payload":{"value":false}}`
+
+Server-level dry-run previews previous and requested values without writing or creating a backup. Live updates require System Administrator. Setting the same value returns `no_changes` without writing or creating a backup. Before mutating any environment setting, a JSON backup is saved to `.devkit/{envId}/env_setting/{yyyyMMddHHmmss}-{settingName}.json` (`backupPath` in `[Detail]`), followed by readback verification. For `date_format_string`, `date_separator`, `time_format_string`, and `locale_id`, individual users' Personal Options (`usersettings`) override org-level defaults if customized.
 
 Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), Off (1) and On (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
 
 ```json
-{"resource":"org_setting","action":"set","target":"form_fill_assistance","payload":{"value":"off"}}
+{"resource":"env_setting","action":"set","target":"form_fill_assistance","payload":{"value":"off"}}
 ```
 
-Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Form fill assistance uses the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respects [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
+Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Environment setting overrides use the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respect [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
 
 ## `publisher` — Publisher
 

@@ -665,11 +665,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["role", "field_security", "env_var", "org_setting", "publisher", "solution", "connection_ref", "audit", "search_index", "publish"],
+                    ["resource"] = ["role", "field_security", "env_var", "env_setting", "publisher", "solution", "connection_ref", "audit", "search_index", "publish"],
                     ["action"] =
                     [
                         "list", "detail", "create", "update", "set_permissions", "assign", "unassign", "user",
-                        "effective_privileges", "compare", "delete", "copy", "restore", "clear", "set", "export",
+                        "effective_privileges", "compare", "delete", "copy", "restore", "clear", "set", "list_definitions", "export",
                         "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "status",
                         "set_org", "set_table", "set_column", "set_find_columns", "publish"
                     ]
@@ -677,7 +677,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["value"] = TypedValue("env_var or org_setting. Value matching the variable or setting type."),
+                    ["value"] = TypedValue("env_var or env_setting. Value matching the variable or setting type."),
+                    ["filter"] = Str("env_setting list_definitions. Optional case-insensitive filter on setting definition unique name or display name."),
                     ["privileges"] = ArrayOf("role update. Security privilege changes.",
                         ObjectWith("Security privilege.", new JsonObject
                         {

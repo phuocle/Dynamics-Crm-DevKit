@@ -16,7 +16,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         private static readonly Dictionary<string, Rule> ByLogicalName = new(StringComparer.OrdinalIgnoreCase)
         {
             ["organization"] = new("organization",
-                "manage_admin(resource='org_setting'), manage_admin(resource='audit'), or manage_admin(resource='search_index')",
+                "manage_admin(resource='env_setting'), manage_admin(resource='audit'), or manage_admin(resource='search_index')",
                 "Organization settings control org-wide auditing, Dataverse Search, and platform behavior. Disabling audit or search requires interactive Elicitation."),
             ["solution"] = new("solution",
                 "manage_admin(resource='solution')",

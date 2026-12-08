@@ -1,0 +1,327 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
+{
+    internal static class OrgDbSettings
+    {
+        private const string RawTargetName = "orgdb_raw";
+        internal const string OrgDbColumn = "orgdborgsettings";
+        private static readonly JsonSerializerOptions BackupJsonOptions = new() { WriteIndented = true };
+
+        internal sealed record OrgDbSetting(
+            string Name,
+            string XmlKey,
+            string Label,
+            bool DefaultValue,
+            string? BehaviorHint = null);
+
+        internal static readonly OrgDbSetting[] CuratedSettings =
+        [
+            new("disable_empty_address_record_creation", "CreateOnlyNonEmptyAddressRecordsForEligibleEntities",
+                "Disable empty address record creation (Account, Contact, Lead)", false,
+                "Prevents Dataverse from creating empty customeraddress rows when Account, Contact, or Lead create payloads have no address data."),
+            new("enable_deletion_of_address_records", "EnableDeleteAddressRecords",
+                "Enable deletion of CustomerAddress records", false,
+                "Allows deleting embedded customeraddress records created for Account or Contact via UI, SDK, or Bulk Delete."),
+            new("block_deletion_of_oob_attribute_maps", "BlockDeleteManagedAttributeMap",
+                "Block deletion of out-of-the-box attribute maps", true,
+                "Recommended to keep enabled. Disabling allows deleting Microsoft first-party attribute mappings, which may be reintroduced by solution updates."),
+            new("enable_tds_endpoint", "EnableTDSEndpoint",
+                "Enable Tabular Data Stream (TDS) endpoint", true,
+                "Controls read-only SQL/TDS connectivity for Power BI and SQL clients."),
+            new("enable_attachment_security", "EnableAttachmentSecurity",
+                "Enable security on Attachment entity", false,
+                "Enforces security checks on the Attachment entity."),
+            new("always_move_record_to_owner_business_unit", "AlwaysMoveRecordToOwnerBusinessUnit",
+                "Always move record to owner's Business Unit", true,
+                "Set to false to keep a record's owning Business Unit when record ownership changes across Business Units.")
+        ];
+
+        internal static bool IsRawTarget(string? target) =>
+            string.Equals(target?.Trim(), RawTargetName, StringComparison.OrdinalIgnoreCase);
+
+        internal static OrgDbSetting? FindCurated(string? target)
+        {
+            var trimmed = target?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed)) return null;
+            return CuratedSettings.FirstOrDefault(item => string.Equals(item.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal static Dictionary<string, string> ParseEntries(string? xml)
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(xml))
+                return result;
+
+            var doc = XDocument.Parse(xml, LoadOptions.None);
+            if (doc.Root == null || !string.Equals(doc.Root.Name.LocalName, "OrgSettings", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("organization.orgdborgsettings root element must be <OrgSettings>.");
+
+            foreach (var element in doc.Root.Elements())
+                result[element.Name.LocalName] = element.Value;
+            return result;
+        }
+
+        internal static string UpsertBoolean(string? xml, string xmlKey, bool value)
+        {
+            XDocument doc;
+            if (string.IsNullOrWhiteSpace(xml))
+            {
+                doc = new XDocument(new XElement("OrgSettings"));
+            }
+            else
+            {
+                doc = XDocument.Parse(xml, LoadOptions.None);
+                if (doc.Root == null || !string.Equals(doc.Root.Name.LocalName, "OrgSettings", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("organization.orgdborgsettings root element must be <OrgSettings>.");
+            }
+
+            var wireValue = value ? "true" : "false";
+            var existing = doc.Root!.Elements()
+                .FirstOrDefault(e => string.Equals(e.Name.LocalName, xmlKey, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+                existing.Value = wireValue;
+            else
+                doc.Root.Add(new XElement(xmlKey, wireValue));
+
+            return doc.ToString(SaveOptions.DisableFormatting);
+        }
+
+        internal static bool? TryReadBoolean(IReadOnlyDictionary<string, string> entries, string xmlKey)
+        {
+            if (!entries.TryGetValue(xmlKey, out var raw) || string.IsNullOrWhiteSpace(raw))
+                return null;
+            var trimmed = raw.Trim();
+            if (bool.TryParse(trimmed, out var parsed))
+                return parsed;
+            if (trimmed == "1") return true;
+            if (trimmed == "0") return false;
+            return null;
+        }
+
+        internal static object FormatCatalogEntry(OrgDbSetting item, IReadOnlyDictionary<string, string> entries)
+        {
+            var explicitValue = TryReadBoolean(entries, item.XmlKey);
+            return new
+            {
+                name = item.Name,
+                label = item.Label,
+                type = "boolean",
+                source = "orgdborgsettings",
+                xmlKey = item.XmlKey,
+                value = explicitValue ?? item.DefaultValue,
+                explicitlySet = explicitValue.HasValue,
+                defaultValue = item.DefaultValue
+            };
+        }
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle connection,
+            string action,
+            string? target,
+            JsonElement? value,
+            bool dryRun,
+            Func<Task<string>>? getWorkspace,
+            CancellationToken cancellationToken)
+        {
+            if (IsRawTarget(target))
+            {
+                if (action == "set")
+                    return McpToolResults.Error(
+                        "'orgdb_raw' is read-only. Direct arbitrary XML writes to orgdborgsettings are blocked to prevent invalid tags.",
+                        "Use a curated OrgDB setting key from manage_admin(resource='env_setting', action='list').");
+
+                return ReadRaw(connection, cancellationToken);
+            }
+
+            var setting = FindCurated(target);
+            if (setting == null)
+                return McpToolResults.Error($"Unsupported OrgDB setting '{target?.Trim()}'.");
+
+            bool desired = false;
+            if (action == "set")
+            {
+                if (value is not { ValueKind: JsonValueKind.True or JsonValueKind.False } flag)
+                    return McpToolResults.Error($"payload.value for '{setting.Name}' must be a JSON Boolean (true or false).");
+                desired = flag.GetBoolean();
+            }
+
+            var orgService = connection.OrgService;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var organizationId = ((WhoAmIResponse)orgService.Execute(new WhoAmIRequest())).OrganizationId;
+                if (organizationId == Guid.Empty)
+                    return McpToolResults.Error("Dataverse did not return an organization ID for this connection.");
+
+                var org = orgService.Retrieve("organization", organizationId, new ColumnSet(OrgDbColumn));
+                var rawXml = org.GetAttributeValue<string>(OrgDbColumn);
+                var entries = ParseEntries(rawXml);
+
+                if (action != "set")
+                {
+                    return McpToolResults.Success($"Read OrgDB environment setting '{setting.Name}'.", new
+                    {
+                        action,
+                        status = "success",
+                        organizationId,
+                        env = connection.EnvFolderName,
+                        settings = new[] { FormatCatalogEntry(setting, entries) }
+                    }, setting.BehaviorHint);
+                }
+
+                var explicitBefore = TryReadBoolean(entries, setting.XmlKey);
+                var effectiveBefore = explicitBefore ?? setting.DefaultValue;
+
+                object Details(string status, object? current = null, string? backupPath = null) => new
+                {
+                    action,
+                    status,
+                    organizationId,
+                    env = connection.EnvFolderName,
+                    name = setting.Name,
+                    source = "orgdborgsettings",
+                    xmlKey = setting.XmlKey,
+                    previousValue = effectiveBefore,
+                    wasExplicitlySet = explicitBefore.HasValue,
+                    requestedValue = desired,
+                    currentValue = current,
+                    backupPath
+                };
+
+                if (explicitBefore.HasValue && explicitBefore.Value == desired)
+                    return McpToolResults.Success(
+                        $"Environment setting '{setting.Name}' already has the requested value.",
+                        Details("no_changes", effectiveBefore), setting.BehaviorHint);
+
+                var updatedXml = UpsertBoolean(rawXml, setting.XmlKey, desired);
+
+                if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun(
+                        $"Would change OrgDB setting '{setting.Name}' ({setting.XmlKey}) from {JsonSerializer.Serialize(effectiveBefore)} to {JsonSerializer.Serialize(desired)} on '{connection.EnvFolderName}'.",
+                        Details("not_executed", effectiveBefore));
+
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                    return gate;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var workspace = getWorkspace != null
+                    ? await getWorkspace().ConfigureAwait(false)
+                    : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
+                var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, organizationId,
+                    setting, effectiveBefore, desired, rawXml, updatedXml, cancellationToken).ConfigureAwait(false);
+
+                cancellationToken.ThrowIfCancellationRequested();
+                DataverseMutationExecutor.Update(connection.Context, orgService,
+                    new Entity("organization", organizationId) { [OrgDbColumn] = updatedXml });
+
+                try
+                {
+                    var readbackOrg = orgService.Retrieve("organization", organizationId, new ColumnSet(OrgDbColumn));
+                    var readbackEntries = ParseEntries(readbackOrg.GetAttributeValue<string>(OrgDbColumn));
+                    var current = TryReadBoolean(readbackEntries, setting.XmlKey);
+                    if (current != desired)
+                        return McpToolResults.Partial(
+                            $"Dataverse accepted the update for '{setting.Name}', but the requested XML value could not be verified.",
+                            Details("updated_readback_mismatch", current, backupPath));
+
+                    return McpToolResults.Success(
+                        $"Updated and verified OrgDB environment setting '{setting.Name}'.",
+                        Details("updated", current, backupPath), setting.BehaviorHint);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.Partial(
+                        $"Dataverse accepted the update for '{setting.Name}', but reading it back failed: {ex.Message}",
+                        Details("updated_readback_failed", backupPath: backupPath));
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static CallToolResult ReadRaw(ConnectionBundle connection, CancellationToken cancellationToken)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var organizationId = ((WhoAmIResponse)connection.OrgService.Execute(new WhoAmIRequest())).OrganizationId;
+                if (organizationId == Guid.Empty)
+                    return McpToolResults.Error("Dataverse did not return an organization ID for this connection.");
+
+                var org = connection.OrgService.Retrieve("organization", organizationId, new ColumnSet(OrgDbColumn));
+                var rawXml = org.GetAttributeValue<string>(OrgDbColumn);
+                var entries = ParseEntries(rawXml);
+
+                return McpToolResults.Success($"Read {entries.Count} existing OrgDBOrgSettings key(s) (read-only).", new
+                {
+                    action = "detail",
+                    status = "success",
+                    organizationId,
+                    env = connection.EnvFolderName,
+                    name = RawTargetName,
+                    source = "orgdborgsettings",
+                    readOnly = true,
+                    count = entries.Count,
+                    entries
+                });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static async Task<string> WriteBackupAsync(
+            string workspace,
+            string envFolder,
+            Guid organizationId,
+            OrgDbSetting setting,
+            bool previousValue,
+            bool requestedValue,
+            string? previousXml,
+            string requestedXml,
+            CancellationToken cancellationToken)
+        {
+            var dir = Path.Combine(workspace, ".devkit", envFolder, "env_setting");
+            Directory.CreateDirectory(dir);
+            var timestampUtc = DateTime.UtcNow;
+            var baseName = $"{timestampUtc:yyyyMMddHHmmss}-{setting.Name}";
+            var path = Path.Combine(dir, $"{baseName}.json");
+            for (var suffix = 1; File.Exists(path); suffix++)
+                path = Path.Combine(dir, $"{baseName}-{suffix}.json");
+
+            var backup = new
+            {
+                organizationId,
+                env = envFolder,
+                settingName = setting.Name,
+                source = "orgdborgsettings",
+                xmlKey = setting.XmlKey,
+                previousValue,
+                requestedValue,
+                previousXml,
+                requestedXml,
+                timestampUtc = timestampUtc.ToString("O")
+            };
+            var json = JsonSerializer.Serialize(backup, BackupJsonOptions);
+            await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
+            return path;
+        }
+    }
+}

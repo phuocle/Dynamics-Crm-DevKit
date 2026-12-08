@@ -5,6 +5,7 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -79,7 +80,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     new(1, "123$"),
                     new(2, "$ 123"),
                     new(3, "123 $")
-                ])
+                ]),
+            // PPAC Features — direct organization columns (live-verified)
+            new("enable_bing_maps", "enablebingmapsintegration", "Bing Maps"),
+            new("enable_power_bi_embedding", "powerbifeatureenabled", "Power BI visualization embedding"),
+            new("prevent_social_data", "disablesocialcare", "Prevent social data in Dynamics"),
+            new("country_code_prefixing_enabled", "isdefaultcountrycodecheckenabled", "Country/region code prefixing for numbers"),
+            new("default_country_code", "defaultcountrycode", "Default country/region code", SettingType.FreeString,
+                Max: 10, AllowNull: true, BehaviorHint: "Pass an empty string \"\" to clear the default country/region code."),
+            new("enable_pcf_for_canvas_apps", "iscustomcontrolsincanvasappsenabled", "Power Apps component framework for canvas apps"),
+            new("enable_async_merge", "enableasyncmergeapiforuci", "Allow records to be merged asynchronously (UCI)", AllowNull: true),
+            new("global_help_url_enabled", "globalhelpurlenabled", "Custom help for customizable entities"),
+            new("global_help_url", "globalhelpurl", "Global custom help URL", SettingType.FreeString,
+                Max: 500, AllowNull: true, UrlOnly: true, BehaviorHint: "Use an absolute http(s) URL, or an empty string \"\" to clear."),
+            new("enable_custom_help_panes", "iscontextualhelpenabled", "Enable Custom Help Panes"),
+            new("use_quick_find_view_for_grid_search", "usequickfindviewforgridsearch", "Use Quick Find view for searching on grids and sub-grids"),
+            new("single_table_search_enabled", "tablescopeddvsearchinapps", "Single table search option"),
+            new("show_edit_columns_on_views", "advancedcolumneditorenabled", "Show the Edit columns button on views"),
+            new("show_edit_filters_on_views", "advancedcolumnfilteringenabled", "Show the Edit filters button on views"),
+            new("show_app_activities_only", "activitytypefilter", "Show only activities configured in the app (New activity button)"),
+            new("advanced_settings_redirection", "enableredirectiontomodernsettings", "Advanced Settings redirection"),
+            new("mobile_offline_conflict_detection", "isconflictdetectionenabledformobileclient", "Enable conflict detection for mobile offline synchronization"),
+            new("create_canvas_apps_in_solutions", "enablecanvasappsinsolutionsbydefault", "Create new canvas apps and cloud flows in Dataverse solutions")
         ];
 
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
@@ -87,21 +109,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             RunAsync(connection, action, target, value, dryRun, null, cancellationToken).GetAwaiter().GetResult();
 
         internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, string action, string? target,
-            JsonElement? value, bool dryRun, Func<Task<string>>? getWorkspace, CancellationToken cancellationToken)
+            JsonElement? value, bool dryRun, Func<Task<string>>? getWorkspace, CancellationToken cancellationToken,
+            string? filter = null, int maxRecords = 100)
         {
+            if (action == "list_definitions")
+                return EnvironmentSettingDefinitions.ListDefinitions(connection, filter, maxRecords, cancellationToken);
+
             var trimmedTarget = target?.Trim();
             if (string.Equals(trimmedTarget, "is_audit_enabled", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(trimmedTarget, "is_user_access_audit_enabled", StringComparison.OrdinalIgnoreCase))
                 return McpToolResults.Error(
                     $"Organization audit setting '{trimmedTarget}' moved to manage_admin(resource='audit').",
                     "Use manage_admin(resource='audit', action='status'|'set_org') instead.");
-            if (string.Equals(trimmedTarget, "form_fill_assistance", StringComparison.OrdinalIgnoreCase))
-                return FormFillAssistance.Run(connection, action, value, dryRun, cancellationToken);
+            if (action != "list" && (OrgDbSettings.IsRawTarget(trimmedTarget) || OrgDbSettings.FindCurated(trimmedTarget) != null))
+                return await OrgDbSettings.RunAsync(connection, action, trimmedTarget, value, dryRun, getWorkspace, cancellationToken).ConfigureAwait(false);
+            if (action != "list" && EnvironmentSettingDefinitions.IsSettingTarget(trimmedTarget))
+                return await EnvironmentSettingDefinitions.RunAsync(connection, action, trimmedTarget, value, dryRun, getWorkspace, cancellationToken).ConfigureAwait(false);
+
             var setting = Settings.FirstOrDefault(item => string.Equals(item.Name, trimmedTarget, StringComparison.OrdinalIgnoreCase));
             if (action != "list" && setting == null)
-                return McpToolResults.Error(string.IsNullOrWhiteSpace(target) ? "target is required for org_setting detail or set."
-                        : $"Unsupported organization setting '{target.Trim()}'.",
-                    "Call manage_admin(resource='org_setting', action='list') to discover valid setting names.");
+                return McpToolResults.Error(string.IsNullOrWhiteSpace(target) ? "target is required for env_setting detail or set."
+                        : $"Unsupported environment setting '{target.Trim()}'.",
+                    "Call manage_admin(resource='env_setting', action='list') for curated settings or action='list_definitions' for setting definitions.");
 
             object? desired = null;
             if (action == "set" && !TryReadInput(setting!, value, out desired))
@@ -116,7 +145,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return McpToolResults.Error("Dataverse did not return an organization ID for this connection.");
 
                 var columns = action == "list"
-                    ? new ColumnSet(Settings.Select(item => item.Column).ToArray())
+                    ? new ColumnSet(Settings.Select(item => item.Column).Append(OrgDbSettings.OrgDbColumn).ToArray())
                     : new ColumnSet(setting!.Column);
                 if (action == "set" && setting!.RequiresEnabled is { } required)
                     columns.AddColumn(required.Column);
@@ -124,13 +153,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var organization = orgService.Retrieve("organization", organizationId, columns);
                 if (action != "set")
                 {
-                    var selected = action == "list" ? Settings : [setting!];
-                    return McpToolResults.Success($"Read {selected.Length + (action == "list" ? 1 : 0)} organization setting(s).", new
+                    if (action == "list")
                     {
-                        action, status = "success", organizationId, env = connection.EnvFolderName,
-                        settings = selected.Select(item => FormatSettingEntry(item, organization))
-                            .Concat(action == "list" ? new[] { FormFillAssistance.CatalogEntry } : Array.Empty<object>()).ToArray()
-                    }, action == "detail" ? setting!.BehaviorHint : null);
+                        var orgDbEntries = ParseOrgDbSafe(organization.GetAttributeValue<string>(OrgDbSettings.OrgDbColumn));
+                        var allEntries = Settings.Select(item => FormatSettingEntry(item, organization))
+                            .Concat(OrgDbSettings.CuratedSettings.Select(item => OrgDbSettings.FormatCatalogEntry(item, orgDbEntries)))
+                            .Concat(EnvironmentSettingDefinitions.CatalogEntries)
+                            .ToArray();
+                        return McpToolResults.Success($"Read {allEntries.Length} environment setting(s).", new
+                        {
+                            action,
+                            status = "success",
+                            organizationId,
+                            env = connection.EnvFolderName,
+                            settings = allEntries,
+                            orgDbSettings = orgDbEntries
+                        });
+                    }
+
+                    return McpToolResults.Success("Read 1 environment setting(s).", new
+                    {
+                        action,
+                        status = "success",
+                        organizationId,
+                        env = connection.EnvFolderName,
+                        settings = new[] { FormatSettingEntry(setting!, organization) }
+                    }, setting!.BehaviorHint);
                 }
 
                 var change = setting!;
@@ -140,14 +188,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     action, status, organizationId, env = connection.EnvFolderName, name = change.Name,
                     previousValue = before, requestedValue = desired, currentValue = current, backupPath
                 };
-                if (before == null)
+                if (before == null && !change.AllowNull)
                     return McpToolResults.Error($"Dataverse did not return a recognized value for '{change.Name}'.",
                         details: Details("value_unavailable"));
                 if (desired is true && !PrerequisiteEnabled(change, organization))
                     return McpToolResults.Error($"Enable '{change.RequiresEnabled!.Name}' before enabling '{change.Name}'.",
                         details: Details("prerequisite_disabled", before));
-                if (Equals(before, desired))
-                    return McpToolResults.Success($"Organization setting '{change.Name}' already has the requested value.",
+                if (ValuesEqual(change, before, desired))
+                    return McpToolResults.Success($"Environment setting '{change.Name}' already has the requested value.",
                         Details("no_changes", before), change.BehaviorHint);
                 if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
                     return McpToolResults.DryRun($"Would change '{change.Name}' from {JsonSerializer.Serialize(before)} to {JsonSerializer.Serialize(desired)} on '{connection.EnvFolderName}'.",
@@ -170,10 +218,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 {
                     var readback = orgService.Retrieve("organization", organizationId, columns);
                     var current = ReadValue(change, readback);
-                    if (!Equals(current, desired) || (desired is true && !PrerequisiteEnabled(change, readback)))
+                    if (!ValuesEqual(change, current, desired) || (desired is true && !PrerequisiteEnabled(change, readback)))
                         return McpToolResults.Partial($"Dataverse accepted the update for '{change.Name}', but the requested setting could not be verified.",
                             Details("updated_readback_mismatch", current, backupPath));
-                    return McpToolResults.Success($"Updated and verified organization setting '{change.Name}'.",
+                    return McpToolResults.Success($"Updated and verified environment setting '{change.Name}'.",
                         Details("updated", current, backupPath), change.BehaviorHint);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -186,6 +234,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 return McpToolResults.ThrowExceptionFriendly(ex);
             }
+        }
+
+        private static Dictionary<string, string> ParseOrgDbSafe(string? rawXml)
+        {
+            try { return OrgDbSettings.ParseEntries(rawXml); }
+            catch { return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); }
+        }
+
+        private static bool ValuesEqual(Setting setting, object? current, object? desired)
+        {
+            if (setting.Type == SettingType.FreeString &&
+                string.IsNullOrEmpty(current as string) && string.IsNullOrEmpty(desired as string))
+                return true;
+            return Equals(current, desired);
         }
 
         private static object FormatSettingEntry(Setting item, Entity organization)
@@ -216,9 +278,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             };
 
         private static async Task<string> WriteBackupAsync(string workspace, string envFolder, Guid organizationId,
-            Setting change, object previousValue, object requestedValue, CancellationToken cancellationToken)
+            Setting change, object? previousValue, object requestedValue, CancellationToken cancellationToken)
         {
-            var dir = Path.Combine(workspace, ".devkit", envFolder, "org_setting");
+            var dir = Path.Combine(workspace, ".devkit", envFolder, "env_setting");
             Directory.CreateDirectory(dir);
             var timestampUtc = DateTime.UtcNow;
             var baseName = $"{timestampUtc:yyyyMMddHHmmss}-{change.Name}";
@@ -261,6 +323,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 (SettingType.Integer, int number) => number,
                 (SettingType.LocaleId, int lcid) => lcid,
                 (SettingType.StringChoice, string text) when !string.IsNullOrEmpty(text) => text,
+                (SettingType.FreeString, string text) => text,
                 (SettingType.Choice, OptionSetValue option) => setting.Choices!.FirstOrDefault(choice => choice.Value == option.Value)?.Name,
                 (SettingType.IntegerChoice, OptionSetValue option) => setting.IntegerChoices!.Any(choice => choice.Value == option.Value) ? option.Value : null,
                 (SettingType.IntegerChoice, int number) => setting.IntegerChoices!.Any(choice => choice.Value == number) ? number : null,
@@ -280,11 +343,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     .FirstOrDefault(option => string.Equals(option.Name, choice.GetString()?.Trim(), StringComparison.OrdinalIgnoreCase))?.Name,
                 (SettingType.StringChoice, { ValueKind: JsonValueKind.String } text) => setting.AllowedStrings!
                     .FirstOrDefault(allowed => string.Equals(allowed, text.GetString(), StringComparison.Ordinal)),
+                (SettingType.FreeString, { ValueKind: JsonValueKind.String } text) => ValidateFreeString(setting, text.GetString()),
                 (SettingType.IntegerChoice, { ValueKind: JsonValueKind.Number } number) when number.TryGetInt32(out var integer) &&
                     setting.IntegerChoices!.Any(choice => choice.Value == integer) => integer,
                 _ => null
             };
             return value != null;
+        }
+
+        private static string? ValidateFreeString(Setting setting, string? raw)
+        {
+            if (raw == null) return null;
+            var trimmed = raw.Trim();
+            if (setting.Max.HasValue && trimmed.Length > setting.Max.Value)
+                return null;
+            if (setting.UrlOnly && trimmed.Length > 0 &&
+                (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+                 (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
+                return null;
+            return trimmed;
         }
 
         private static bool TryValidateLocaleId(int lcid, out CultureInfo? culture)
@@ -306,7 +383,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
         }
 
-        private enum SettingType { Boolean, Choice, Integer, StringChoice, LocaleId, IntegerChoice }
+        private enum SettingType { Boolean, Choice, Integer, StringChoice, LocaleId, IntegerChoice, FreeString }
 
         private sealed record Choice(string Name, int Value);
 
@@ -315,13 +392,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         private sealed record Setting(string Name, string Column, string Label, SettingType Type = SettingType.Boolean,
             Choice[]? Choices = null, string[]? AllowedStrings = null, IntegerChoice[]? IntegerChoices = null,
             int? Min = null, int? Max = null, string? Unit = null, Setting? RequiresEnabled = null,
-            string? BehaviorHint = null)
+            string? BehaviorHint = null, bool AllowNull = false, bool UrlOnly = false)
         {
             internal string PublicType => Type switch
             {
                 SettingType.Boolean => "boolean",
                 SettingType.Choice => "choice",
-                SettingType.StringChoice => "string",
+                SettingType.StringChoice or SettingType.FreeString => "string",
                 _ => "integer"
             };
 
@@ -330,6 +407,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 SettingType.Boolean => "a JSON Boolean (true or false)",
                 SettingType.Choice => $"one of {string.Join(", ", Choices!.Select(option => $"'{option.Name}'"))}",
                 SettingType.StringChoice => $"one of {string.Join(", ", AllowedStrings!.Select(option => $"'{option}'"))} (case-sensitive)",
+                SettingType.FreeString when UrlOnly => $"a valid http/https URL (max {Max} chars) or empty string \"\" to clear",
+                SettingType.FreeString => $"a JSON string (max {Max} chars; empty string \"\" to clear)",
                 SettingType.LocaleId => "a valid positive Windows LCID integer (e.g., 1033, 1066, 2057)",
                 SettingType.IntegerChoice => $"an integer from {Min} to {Max} ({string.Join(", ", IntegerChoices!.Select(option => $"{option.Value} = {option.Label}"))})",
                 _ => $"an integer from {Min} to {Max} {Unit}".TrimEnd()

@@ -25,7 +25,7 @@ public sealed class OrganizationSettingsTests
     public async Task ListReadsOnlyKnownColumnsAndReturnsTypedSettings()
     {
         using var probe = new Probe();
-        var list = Result(await probe.Tool.InvokeAsync(resource: "ORG_SETTING"), "success");
+        var list = Result(await probe.Tool.InvokeAsync(resource: "ENV_SETTING"), "success");
         Assert.AreEqual(probe.OrganizationId, list.GetProperty("organizationId").GetGuid());
         Assert.AreEqual("sandbox", list.GetProperty("env").GetString());
         var settings = list.GetProperty("settings").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!);
@@ -60,7 +60,14 @@ public sealed class OrganizationSettingsTests
             "isduplicatedetectionenabledforonlinecreateupdate", "maxrecordsforexporttoexcel",
             "plugintracelogsetting", "maxuploadfilesize",
             "dateformatstring", "dateseparator", "timeformatstring", "localeid",
-            "pricingdecimalprecision", "fullnameconventioncode", "currencydisplayoption", "currencyformatcode" }, probe.ReadColumns.Single());
+            "pricingdecimalprecision", "fullnameconventioncode", "currencydisplayoption", "currencyformatcode",
+            "enablebingmapsintegration", "powerbifeatureenabled", "disablesocialcare",
+            "isdefaultcountrycodecheckenabled", "defaultcountrycode", "iscustomcontrolsincanvasappsenabled",
+            "enableasyncmergeapiforuci", "globalhelpurlenabled", "globalhelpurl", "iscontextualhelpenabled",
+            "usequickfindviewforgridsearch", "tablescopeddvsearchinapps",
+            "advancedcolumneditorenabled", "advancedcolumnfilteringenabled", "activitytypefilter",
+            "enableredirectiontomodernsettings", "isconflictdetectionenabledformobileclient",
+            "enablecanvasappsinsolutionsbydefault", "orgdborgsettings" }, probe.ReadColumns.Single());
         Assert.IsTrue(settings["form_fill_assistance"].GetProperty("detailRequired").GetBoolean());
         Assert.HasCount(0, probe.Updates);
         Assert.AreEqual(0, probe.RoleReads);
@@ -71,7 +78,7 @@ public sealed class OrganizationSettingsTests
     {
         using var probe = new Probe();
         probe.Values["plugintracelogsetting"] = new OptionSetValue(13);
-        var result = Result(await probe.Tool.InvokeAsync(resource: "org_setting", action: "detail", target: " PLUGIN_TRACE_LOG "), "success");
+        var result = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: " PLUGIN_TRACE_LOG "), "success");
         var items = result.GetProperty("settings").EnumerateArray().ToArray();
         Assert.HasCount(1, items);
         Assert.AreEqual("plugin_trace_log", items[0].GetProperty("name").GetString());
@@ -157,7 +164,7 @@ public sealed class OrganizationSettingsTests
 
         var backupPath = result.GetProperty("backupPath").GetString()!;
         Assert.IsTrue(File.Exists(backupPath));
-        StringAssert.Contains(backupPath, Path.Combine(".devkit", "sandbox", "org_setting"));
+        StringAssert.Contains(backupPath, Path.Combine(".devkit", "sandbox", "env_setting"));
         StringAssert.EndsWith(backupPath, $"-{key}.json");
 
         using var backupDoc = JsonDocument.Parse(await File.ReadAllTextAsync(backupPath));
@@ -223,7 +230,7 @@ public sealed class OrganizationSettingsTests
     public async Task DetailForFormattingSettingReturnsLabelOptionsAndHint()
     {
         using var probe = new Probe();
-        var raw = await probe.Tool.InvokeAsync(resource: "org_setting", action: "detail", target: "full_name_convention");
+        var raw = await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: "full_name_convention");
         var data = Result(raw, "success");
         var item = data.GetProperty("settings")[0];
         Assert.AreEqual("full_name_convention", item.GetProperty("name").GetString());
@@ -266,7 +273,7 @@ public sealed class OrganizationSettingsTests
         var setResult = await probe.Set(key, "true", false);
         Assert.IsTrue(setResult.IsError);
         StringAssert.Contains(setResult.Content!.OfType<TextContentBlock>().First().Text, "manage_admin(resource='audit'");
-        var detailResult = await probe.Tool.InvokeAsync(resource: "org_setting", action: "detail", target: key);
+        var detailResult = await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: key);
         Assert.IsTrue(detailResult.IsError);
         StringAssert.Contains(detailResult.Content!.OfType<TextContentBlock>().First().Text, "manage_admin(resource='audit'");
         Assert.HasCount(0, probe.Updates);
@@ -310,12 +317,12 @@ public sealed class OrganizationSettingsTests
     public async Task RouterRejectsUnknownActionAndPayloadWithoutPublishing()
     {
         using var probe = new Probe();
-        var result = await probe.Tool.InvokeAsync(resource: "org_setting", action: "publish");
+        var result = await probe.Tool.InvokeAsync(resource: "env_setting", action: "publish");
         Assert.IsTrue(result.IsError);
-        result = await probe.Tool.InvokeAsync(resource: "org_setting", action: "detail", target: "is_audit_enabled",
+        result = await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: "is_audit_enabled",
             payload: new JsonObject { ["value"] = true });
         Assert.IsTrue(result.IsError);
-        result = await probe.Tool.InvokeAsync(resource: "org_setting", action: "set", target: "is_audit_enabled",
+        result = await probe.Tool.InvokeAsync(resource: "env_setting", action: "set", target: "is_audit_enabled",
             payload: new JsonObject { ["value"] = true, ["dry_run"] = "false" });
         Assert.IsTrue(result.IsError);
         Assert.AreEqual(0, probe.IdentityReads);
@@ -415,12 +422,12 @@ public sealed class OrganizationSettingsTests
         public Task<CallToolResult> Set(string name, string value, bool? dryRun)
         {
             var payload = new JsonObject { ["value"] = JsonNode.Parse(value) };
-            return Tool.InvokeAsync(resource: "org_setting", action: "set", target: name, payload: payload);
+            return Tool.InvokeAsync(resource: "env_setting", action: "set", target: name, payload: payload);
         }
 
         public string[] BackupFiles()
         {
-            var dir = Path.Combine(_workspaceDir, ".devkit", "sandbox", "org_setting");
+            var dir = Path.Combine(_workspaceDir, ".devkit", "sandbox", "env_setting");
             return Directory.Exists(dir) ? Directory.GetFiles(dir, "*.json") : [];
         }
 

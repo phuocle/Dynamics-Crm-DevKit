@@ -1,0 +1,633 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
+{
+    internal static class EnvironmentSettingDefinitions
+    {
+        private const string GenericPrefix = "setting:";
+        private const string FormFillAssistanceTarget = "form_fill_assistance";
+        private static readonly string[] FormFillAssistanceSettingNames =
+        [
+            "FormPredictEnabled", "FormPredictSmartPasteEnabledOnByDefault",
+            "FormFillFileUploadEnabled", "FormFillBarUXEnabled"
+        ];
+        private static readonly JsonSerializerOptions BackupJsonOptions = new() { WriteIndented = true };
+
+        internal enum CuratedKind { ModeChoice012, Boolean }
+
+        internal sealed record CuratedAlias(
+            string Name,
+            string SettingUniqueName,
+            string Label,
+            CuratedKind Kind,
+            string? BehaviorHint = null);
+
+        internal static readonly CuratedAlias[] CuratedAliases =
+        [
+            new("natural_language_grid_search", "NLGridSearchSetting",
+                "Natural language grid and view search", CuratedKind.ModeChoice012,
+                "Stored modes: default (0), off (1), on (2). App-specific overrides may also apply."),
+            new("ai_chart_generation", "NLChartDataVisualizationSetting",
+                "Allow AI to generate charts to visualize data in a view", CuratedKind.ModeChoice012,
+                "Stored modes: default (0), off (1), on (2). App-specific overrides may also apply."),
+            new("ai_chart_styling", "NLChartConvergeStylingSetting",
+                "Apply AI-generated chart styling to all charts", CuratedKind.Boolean),
+            new("ai_insight_cards_forms", "EnableFormInsights",
+                "AI insight cards on main forms", CuratedKind.Boolean),
+            new("ai_insight_cards_views", "EnableGridInsights",
+                "AI insight cards on view pages", CuratedKind.Boolean),
+            new("enable_copilot_answer_control", "EnableCopilotAnswerControl",
+                "Allow canvas editors to insert the Copilot answer component", CuratedKind.Boolean),
+            new("enable_generative_pages", "EnableGenerativePages",
+                "Enable Power Apps Generative Pages", CuratedKind.Boolean),
+            new("enable_power_bi_quick_report", "EnablePowerBIQuickReport",
+                "Enable Power BI quick report visualization on a table", CuratedKind.Boolean)
+        ];
+
+        internal static object[] CatalogEntries =>
+            new object[]
+            {
+                new
+                {
+                    name = FormFillAssistanceTarget, label = "AI Form fill assistance", type = "choice",
+                    allowedValues = new[] { "on", "off", "default" }, scope = "environment",
+                    detailRequired = true, settingNames = FormFillAssistanceSettingNames
+                }
+            }
+            .Concat(CuratedAliases.Select(item => (object)new
+            {
+                name = item.Name,
+                label = item.Label,
+                type = item.Kind == CuratedKind.ModeChoice012 ? "choice" : "boolean",
+                allowedValues = item.Kind == CuratedKind.ModeChoice012 ? new[] { "on", "off", "default" } : null,
+                source = "settingdefinition",
+                settingName = item.SettingUniqueName,
+                scope = "environment",
+                detailRequired = true
+            }))
+            .ToArray();
+
+        internal static CuratedAlias? FindAlias(string? target)
+        {
+            var trimmed = target?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed)) return null;
+            return CuratedAliases.FirstOrDefault(item => string.Equals(item.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal static bool TryParseGenericTarget(string? target, out string uniqueName)
+        {
+            uniqueName = string.Empty;
+            var trimmed = target?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || !trimmed.StartsWith(GenericPrefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+            uniqueName = trimmed[GenericPrefix.Length..].Trim();
+            return uniqueName.Length > 0;
+        }
+
+        internal static bool IsSettingTarget(string? target) =>
+            string.Equals(target?.Trim(), FormFillAssistanceTarget, StringComparison.OrdinalIgnoreCase) ||
+            FindAlias(target) != null ||
+            TryParseGenericTarget(target, out _);
+
+        internal static CallToolResult ListDefinitions(
+            ConnectionBundle connection,
+            string? filter,
+            int maxRecords,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var limit = Math.Clamp(maxRecords <= 0 ? 100 : maxRecords, 1, 500);
+                var trimmedFilter = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
+
+                var defQuery = new QueryExpression("settingdefinition")
+                {
+                    ColumnSet = new ColumnSet("uniquename", "displayname", "datatype", "defaultvalue", "isoverridable", "overridablelevel")
+                };
+                defQuery.Criteria.AddCondition("isoverridable", ConditionOperator.Equal, true);
+                defQuery.Criteria.AddCondition("overridablelevel", ConditionOperator.In, 0, 1);
+                defQuery.Orders.Add(new OrderExpression("uniquename", OrderType.Ascending));
+
+                var definitions = connection.OrgService.RetrieveMultiple(defQuery).Entities;
+
+                var overrideQuery = new QueryExpression("organizationsetting")
+                {
+                    ColumnSet = new ColumnSet("settingdefinitionid", "value")
+                };
+                var overrides = connection.OrgService.RetrieveMultiple(overrideQuery).Entities;
+                var overrideMap = new Dictionary<Guid, string?>();
+                foreach (var row in overrides)
+                {
+                    var defRef = row.GetAttributeValue<EntityReference>("settingdefinitionid");
+                    if (defRef != null && defRef.Id != Guid.Empty)
+                        overrideMap[defRef.Id] = row.GetAttributeValue<string>("value");
+                }
+
+                var items = new List<object>();
+                foreach (var def in definitions)
+                {
+                    var uniqueName = def.GetAttributeValue<string>("uniquename") ?? "";
+                    var displayName = def.GetAttributeValue<string>("displayname") ?? "";
+                    if (trimmedFilter != null &&
+                        uniqueName.IndexOf(trimmedFilter, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        displayName.IndexOf(trimmedFilter, StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+
+                    var dataTypeCode = def.GetAttributeValue<OptionSetValue>("datatype")?.Value;
+                    var dataType = FormatDataType(dataTypeCode);
+                    var defaultRaw = def.GetAttributeValue<string>("defaultvalue");
+                    overrideMap.TryGetValue(def.Id, out var envRaw);
+                    var overridableLevel = FormatOverridableLevel(def.GetAttributeValue<OptionSetValue>("overridablelevel")?.Value);
+
+                    items.Add(new
+                    {
+                        target = $"{GenericPrefix}{uniqueName}",
+                        uniqueName,
+                        displayName,
+                        dataType,
+                        overridableLevel,
+                        defaultValue = ParseWireValue(defaultRaw, dataType),
+                        environmentValue = envRaw == null ? null : ParseWireValue(envRaw, dataType),
+                        effectiveValue = ParseWireValue(envRaw ?? defaultRaw, dataType)
+                    });
+                }
+
+                return McpToolResults.Success(
+                    $"Found {items.Count} environment-overridable setting definition(s).",
+                    new
+                    {
+                        action = "list_definitions",
+                        status = "success",
+                        env = connection.EnvFolderName,
+                        filter = trimmedFilter,
+                        totalCount = items.Count,
+                        truncated = items.Count > limit,
+                        definitions = items.Take(limit).ToArray()
+                    });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        internal static async Task<CallToolResult> RunAsync(
+            ConnectionBundle connection,
+            string action,
+            string? target,
+            JsonElement? value,
+            bool dryRun,
+            Func<Task<string>>? getWorkspace,
+            CancellationToken cancellationToken)
+        {
+            if (string.Equals(target?.Trim(), FormFillAssistanceTarget, StringComparison.OrdinalIgnoreCase))
+                return RunFormFillAssistance(connection, action, value, dryRun, cancellationToken);
+
+            var alias = FindAlias(target);
+            string uniqueName;
+            string displayTarget;
+            if (alias != null)
+            {
+                uniqueName = alias.SettingUniqueName;
+                displayTarget = alias.Name;
+            }
+            else if (TryParseGenericTarget(target, out uniqueName))
+            {
+                displayTarget = $"{GenericPrefix}{uniqueName}";
+            }
+            else
+            {
+                return McpToolResults.Error(
+                    $"Invalid setting definition target '{target?.Trim()}'.",
+                    "Use a curated alias or 'setting:<UniqueName>' from manage_admin(resource='env_setting', action='list_definitions').");
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var state = ReadDefinitionState(connection.OrgService, uniqueName);
+                if (action != "set")
+                {
+                    return McpToolResults.Success(
+                        $"Read environment setting definition '{state.UniqueName}'.",
+                        new
+                        {
+                            resource = "env_setting",
+                            action,
+                            status = "success",
+                            scope = "environment",
+                            source = "settingdefinition",
+                            env = connection.EnvFolderName,
+                            name = displayTarget,
+                            uniqueName = state.UniqueName,
+                            displayName = state.DisplayName,
+                            dataType = state.DataType,
+                            overridableLevel = state.OverridableLevel,
+                            defaultValue = alias?.Kind == CuratedKind.ModeChoice012 ? ToModeLabel(state.DefaultRaw) : ParseWireValue(state.DefaultRaw, state.DataType),
+                            environmentValue = state.EnvironmentRaw == null ? null : (alias?.Kind == CuratedKind.ModeChoice012 ? ToModeLabel(state.EnvironmentRaw) : ParseWireValue(state.EnvironmentRaw, state.DataType)),
+                            effectiveValue = alias?.Kind == CuratedKind.ModeChoice012 ? ToModeLabel(state.EffectiveRaw) : ParseWireValue(state.EffectiveRaw, state.DataType),
+                            rawDefaultValue = state.DefaultRaw,
+                            rawEnvironmentValue = state.EnvironmentRaw,
+                            appOverridesMayApply = state.OverridableLevelCode == 0
+                        }, alias?.BehaviorHint);
+                }
+
+                if (!TryConvertInput(alias, state.DataType, value, out var wireValue, out var displayRequested, out var validationError))
+                    return McpToolResults.Error(validationError!);
+
+                var previousDisplay = alias?.Kind == CuratedKind.ModeChoice012
+                    ? (object?)ToModeLabel(state.EffectiveRaw)
+                    : ParseWireValue(state.EffectiveRaw, state.DataType);
+
+                object Details(string status, object? current = null, string? backupPath = null) => new
+                {
+                    resource = "env_setting",
+                    action,
+                    status,
+                    scope = "environment",
+                    source = "settingdefinition",
+                    env = connection.EnvFolderName,
+                    name = displayTarget,
+                    uniqueName = state.UniqueName,
+                    dataType = state.DataType,
+                    previousValue = previousDisplay,
+                    previousEnvironmentRaw = state.EnvironmentRaw,
+                    requestedValue = displayRequested,
+                    requestedStoredValue = wireValue,
+                    currentValue = current,
+                    backupPath,
+                    appOverridesMayApply = state.OverridableLevelCode == 0
+                };
+
+                if (string.Equals(state.EnvironmentRaw, wireValue, StringComparison.OrdinalIgnoreCase))
+                    return McpToolResults.Success(
+                        $"Environment setting '{displayTarget}' already has the requested override.",
+                        Details("no_changes", previousDisplay), alias?.BehaviorHint);
+
+                if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun(
+                        $"Would save environment override for '{state.UniqueName}' to '{wireValue}' on '{connection.EnvFolderName}'.",
+                        Details("not_executed", previousDisplay));
+
+                if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } gate)
+                    return gate;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var workspace = getWorkspace != null
+                    ? await getWorkspace().ConfigureAwait(false)
+                    : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
+                var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, displayTarget,
+                    state, displayRequested, wireValue!, cancellationToken).ConfigureAwait(false);
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var request = new OrganizationRequest("SaveSettingValue")
+                {
+                    ["SettingName"] = state.UniqueName,
+                    ["Value"] = wireValue
+                };
+                DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, request);
+
+                try
+                {
+                    var after = ReadDefinitionState(connection.OrgService, state.UniqueName);
+                    var currentDisplay = alias?.Kind == CuratedKind.ModeChoice012
+                        ? (object?)ToModeLabel(after.EffectiveRaw)
+                        : ParseWireValue(after.EffectiveRaw, after.DataType);
+                    if (!string.Equals(after.EnvironmentRaw, wireValue, StringComparison.OrdinalIgnoreCase))
+                        return McpToolResults.Partial(
+                            $"Saved environment setting '{displayTarget}', but readback differed.",
+                            Details("updated_readback_mismatch", currentDisplay, backupPath));
+
+                    return McpToolResults.Success(
+                        $"Saved and verified environment setting '{displayTarget}'.",
+                        Details("updated", currentDisplay, backupPath), alias?.BehaviorHint);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.Partial(
+                        $"Saved environment setting '{displayTarget}', but reading it back failed: {ex.Message}",
+                        Details("updated_readback_failed", backupPath: backupPath));
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static DefinitionState ReadDefinitionState(IOrganizationService orgService, string uniqueName)
+        {
+            var query = new QueryExpression("settingdefinition")
+            {
+                ColumnSet = new ColumnSet("uniquename", "displayname", "datatype", "defaultvalue", "isoverridable", "overridablelevel"),
+                TopCount = 2
+            };
+            query.Criteria.AddCondition("uniquename", ConditionOperator.Equal, uniqueName);
+            var defs = orgService.RetrieveMultiple(query).Entities;
+            if (defs.Count == 0)
+                throw new InvalidOperationException($"Setting definition '{uniqueName}' was not found.");
+            if (defs.Count > 1)
+                throw new InvalidOperationException($"Multiple setting definitions matched '{uniqueName}'.");
+
+            var def = defs[0];
+            var isOverridable = def.GetAttributeValue<bool>("isoverridable");
+            var levelCode = def.GetAttributeValue<OptionSetValue>("overridablelevel")?.Value ?? -1;
+            if (!isOverridable || levelCode is not (0 or 1))
+                throw new InvalidOperationException($"Setting definition '{uniqueName}' cannot be overridden at the environment level.");
+
+            var overrideQuery = new QueryExpression("organizationsetting")
+            {
+                ColumnSet = new ColumnSet("value"),
+                TopCount = 2
+            };
+            overrideQuery.Criteria.AddCondition("settingdefinitionid", ConditionOperator.Equal, def.Id);
+            var rows = orgService.RetrieveMultiple(overrideQuery).Entities;
+            if (rows.Count > 1)
+                throw new InvalidOperationException($"Multiple environment overrides exist for '{uniqueName}'.");
+
+            var actualUniqueName = def.GetAttributeValue<string>("uniquename") ?? uniqueName;
+            var displayName = def.GetAttributeValue<string>("displayname") ?? actualUniqueName;
+            var dataType = FormatDataType(def.GetAttributeValue<OptionSetValue>("datatype")?.Value);
+            var defaultRaw = def.GetAttributeValue<string>("defaultvalue");
+            var envRaw = rows.SingleOrDefault()?.GetAttributeValue<string>("value");
+
+            return new DefinitionState(actualUniqueName, displayName, dataType, levelCode, FormatOverridableLevel(levelCode), defaultRaw, envRaw);
+        }
+
+        private static bool TryConvertInput(
+            CuratedAlias? alias,
+            string dataType,
+            JsonElement? input,
+            out string? wireValue,
+            out object? displayRequested,
+            out string? error)
+        {
+            wireValue = null;
+            displayRequested = null;
+            error = null;
+
+            if (alias?.Kind == CuratedKind.ModeChoice012)
+            {
+                var mode = input is { ValueKind: JsonValueKind.String } s ? s.GetString()?.Trim().ToLowerInvariant() : null;
+                wireValue = mode switch
+                {
+                    "default" => "0",
+                    "off" => "1",
+                    "on" => "2",
+                    _ => null
+                };
+                if (wireValue == null)
+                {
+                    error = $"payload.value for '{alias.Name}' must be 'on', 'off', or 'default'.";
+                    return false;
+                }
+                displayRequested = mode;
+                return true;
+            }
+
+            if (input == null)
+            {
+                error = $"payload.value is required and must be a JSON {dataType}.";
+                return false;
+            }
+
+            switch (dataType)
+            {
+                case "Boolean":
+                    if (input.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    {
+                        error = "payload.value must be a JSON Boolean (true or false).";
+                        return false;
+                    }
+                    var flag = input.Value.GetBoolean();
+                    wireValue = flag ? "true" : "false";
+                    displayRequested = flag;
+                    return true;
+
+                case "Number":
+                    if (input.Value.ValueKind != JsonValueKind.Number || !input.Value.TryGetInt32(out var number))
+                    {
+                        error = "payload.value must be a 32-bit JSON integer.";
+                        return false;
+                    }
+                    wireValue = number.ToString(CultureInfo.InvariantCulture);
+                    displayRequested = number;
+                    return true;
+
+                case "String":
+                    if (input.Value.ValueKind != JsonValueKind.String)
+                    {
+                        error = "payload.value must be a JSON string.";
+                        return false;
+                    }
+                    var text = input.Value.GetString()!;
+                    wireValue = text;
+                    displayRequested = text;
+                    return true;
+
+                default:
+                    error = $"Unsupported setting definition data type '{dataType}'.";
+                    return false;
+            }
+        }
+
+        private static string FormatDataType(int? code) => code switch
+        {
+            0 => "Number",
+            1 => "String",
+            2 => "Boolean",
+            _ => "Unknown"
+        };
+
+        private static string FormatOverridableLevel(int? code) => code switch
+        {
+            0 => "App And Organization",
+            1 => "Organization",
+            2 => "App Only",
+            _ => "Unknown"
+        };
+
+        private static object? ParseWireValue(string? raw, string dataType)
+        {
+            if (raw == null) return null;
+            return dataType switch
+            {
+                "Boolean" when bool.TryParse(raw, out var b) => b,
+                "Number" when int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) => n,
+                _ => raw
+            };
+        }
+
+        private static string? ToModeLabel(string? raw) => raw switch
+        {
+            "0" => "default",
+            "1" => "off",
+            "2" => "on",
+            _ => raw
+        };
+
+        private static async Task<string> WriteBackupAsync(
+            string workspace,
+            string envFolder,
+            string displayTarget,
+            DefinitionState state,
+            object? requestedValue,
+            string requestedStoredValue,
+            CancellationToken cancellationToken)
+        {
+            var dir = Path.Combine(workspace, ".devkit", envFolder, "env_setting");
+            Directory.CreateDirectory(dir);
+            var timestampUtc = DateTime.UtcNow;
+            var safeName = string.Concat(displayTarget.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+            var baseName = $"{timestampUtc:yyyyMMddHHmmss}-{safeName}";
+            var path = Path.Combine(dir, $"{baseName}.json");
+            for (var suffix = 1; File.Exists(path); suffix++)
+                path = Path.Combine(dir, $"{baseName}-{suffix}.json");
+
+            var backup = new
+            {
+                env = envFolder,
+                settingName = displayTarget,
+                uniqueName = state.UniqueName,
+                source = "settingdefinition",
+                dataType = state.DataType,
+                previousDefaultRaw = state.DefaultRaw,
+                previousEnvironmentRaw = state.EnvironmentRaw,
+                requestedValue,
+                requestedStoredValue,
+                timestampUtc = timestampUtc.ToString("O")
+            };
+            var json = JsonSerializer.Serialize(backup, BackupJsonOptions);
+            await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
+            return path;
+        }
+
+        private static CallToolResult RunFormFillAssistance(ConnectionBundle connection, string action, JsonElement? value,
+            bool dryRun, CancellationToken cancellationToken)
+        {
+            var mode = value is { ValueKind: JsonValueKind.String } input ? input.GetString()?.Trim().ToLowerInvariant() : null;
+            if (action == "set" && mode is not ("on" or "off" or "default"))
+                return McpToolResults.Error("payload.value for form_fill_assistance must be 'on', 'off', or 'default'.");
+            var applied = false;
+            var before = new List<FormFillSettingState>();
+            object Details(string status, IReadOnlyList<FormFillSettingState>? current = null) => new
+            {
+                resource = "env_setting", name = FormFillAssistanceTarget, action, status, scope = "environment",
+                env = connection.EnvFolderName, requestedValue = mode,
+                requestedStoredValue = ModeToStoredValue(mode),
+                previousSettings = before, currentSettings = current,
+                appOverridesMayApply = true
+            };
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                before = ReadFormFillAssistance(connection.OrgService);
+                if (action == "detail")
+                    return McpToolResults.Success("Read environment AI Form fill assistance settings.", Details("success", before));
+                var desired = ModeToStoredValue(mode)!;
+                var transaction = new ExecuteTransactionRequest { Requests = new OrganizationRequestCollection(), ReturnResponses = false };
+                foreach (var setting in before)
+                {
+                    if (setting.EnvironmentValue == desired) continue;
+                    transaction.Requests.Add(new OrganizationRequest("SaveSettingValue")
+                    {
+                        ["SettingName"] = setting.SettingName, ["Value"] = desired
+                    });
+                }
+                if (transaction.Requests.Count == 0)
+                    return McpToolResults.Success("The environment overrides already match the requested mode.", Details("no_changes", before));
+                if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun("Would change the four environment Form fill assistance settings.",
+                        Details("not_executed", before));
+                if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } gate) return gate;
+                cancellationToken.ThrowIfCancellationRequested();
+                DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, transaction);
+                applied = true;
+                var after = ReadFormFillAssistance(connection.OrgService);
+                if (after.Any(setting => setting.EnvironmentValue != desired))
+                    return McpToolResults.Partial("Saved Form fill assistance settings but readback differed.", Details("updated_readback_mismatch", after));
+                return McpToolResults.Success("Saved and verified environment Form fill assistance settings.", Details("updated", after));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return applied
+                    ? McpToolResults.Partial($"Saved Form fill assistance settings but readback failed: {ex.Message}", Details("updated_readback_failed"))
+                    : McpToolResults.Error($"Could not access Form fill assistance settings: {ex.Message}");
+            }
+        }
+
+        private static string? ModeToStoredValue(string? mode) => mode switch
+        {
+            "default" => "0",
+            "off" => "1",
+            "on" => "2",
+            _ => null
+        };
+
+        private static List<FormFillSettingState> ReadFormFillAssistance(IOrganizationService orgService)
+        {
+            var result = new List<FormFillSettingState>();
+            foreach (var name in FormFillAssistanceSettingNames)
+            {
+                var query = new QueryExpression("settingdefinition")
+                {
+                    ColumnSet = new ColumnSet("uniquename", "datatype", "defaultvalue", "isoverridable", "overridablelevel"),
+                    TopCount = 2
+                };
+                query.Criteria.AddCondition("uniquename", ConditionOperator.Equal, name);
+                var definitions = orgService.RetrieveMultiple(query).Entities;
+                if (definitions.Count != 1)
+                    throw new InvalidOperationException($"Expected one setting definition for '{name}', found {definitions.Count}.");
+                var definition = definitions[0];
+                if (definition.GetAttributeValue<OptionSetValue>("datatype")?.Value != 0 ||
+                    !definition.GetAttributeValue<bool>("isoverridable") ||
+                    definition.GetAttributeValue<OptionSetValue>("overridablelevel")?.Value is not (0 or 1))
+                    throw new InvalidOperationException($"'{name}' does not support a numeric environment override.");
+                var overrides = new QueryExpression("organizationsetting") { ColumnSet = new ColumnSet("value"), TopCount = 2 };
+                overrides.Criteria.AddCondition("settingdefinitionid", ConditionOperator.Equal, definition.Id);
+                var rows = orgService.RetrieveMultiple(overrides).Entities;
+                if (rows.Count > 1)
+                    throw new InvalidOperationException($"Multiple environment overrides exist for '{name}'.");
+                var stored = rows.SingleOrDefault()?.GetAttributeValue<string>("value");
+                var defaultValue = definition.GetAttributeValue<string>("defaultvalue");
+                if (defaultValue is not ("0" or "1" or "2") || stored is not (null or "0" or "1" or "2"))
+                    throw new InvalidOperationException($"'{name}' has an unfamiliar value.");
+                result.Add(new FormFillSettingState(name, defaultValue, stored, stored ?? defaultValue));
+            }
+            return result;
+        }
+
+        private sealed record FormFillSettingState(
+            [property: JsonPropertyName("settingName")] string SettingName,
+            [property: JsonPropertyName("defaultValue")] string DefaultValue,
+            [property: JsonPropertyName("environmentValue")] string? EnvironmentValue,
+            [property: JsonPropertyName("value")] string Value);
+
+        private sealed record DefinitionState(
+            string UniqueName,
+            string DisplayName,
+            string DataType,
+            int OverridableLevelCode,
+            string OverridableLevel,
+            string? DefaultRaw,
+            string? EnvironmentRaw)
+        {
+            internal string? EffectiveRaw => EnvironmentRaw ?? DefaultRaw;
+        }
+    }
+}

@@ -25,7 +25,7 @@ public sealed class FormFillAssistanceTests
     public async Task DetailReportsDefaultEnvironmentAndScope()
     {
         using var probe = new Probe();
-        var data = Result(await probe.Tool.InvokeAsync(resource: "org_setting", action: "detail", target: "form_fill_assistance"), "success");
+        var data = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: "form_fill_assistance"), "success");
         Assert.AreEqual("environment", data.GetProperty("scope").GetString());
         Assert.IsTrue(data.GetProperty("appOverridesMayApply").GetBoolean());
         Assert.AreEqual(4, data.GetProperty("currentSettings").GetArrayLength());
@@ -89,7 +89,7 @@ public sealed class FormFillAssistanceTests
         using var probe = new Probe();
         foreach (var node in new JsonNode?[] { JsonValue.Create(true), JsonValue.Create("enabled"), null })
         {
-            var response = await probe.Tool.InvokeAsync(resource: "org_setting", action: "set", target: "form_fill_assistance",
+            var response = await probe.Tool.InvokeAsync(resource: "env_setting", action: "set", target: "form_fill_assistance",
                 payload: new JsonObject { ["value"] = node?.DeepClone() });
             Assert.IsTrue(response.IsError);
         }
@@ -171,7 +171,7 @@ public sealed class FormFillAssistanceTests
             };
         }
         internal Task<CallToolResult> Set(string mode, bool live) =>
-            Tool.InvokeAsync(resource: "org_setting", action: "set", target: "form_fill_assistance",
+            Tool.InvokeAsync(resource: "env_setting", action: "set", target: "form_fill_assistance",
                 payload: new JsonObject { ["value"] = mode });
         public void Dispose() => _fake.Dispose();
     }
