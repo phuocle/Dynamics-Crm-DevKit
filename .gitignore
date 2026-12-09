@@ -295,3 +295,6 @@ PerfTrx/
 # output; stays on disk, never committed. The compare fixtures are mirrored
 # under DynamicsCrm.DevKit.Tests/TestAllInOneCli/ (NOT covered by this rule).
 /TestAllInOneCli/
+
+# DevKit MCP working directory (runtime and unit-test backups at any depth)
+.devkit/
