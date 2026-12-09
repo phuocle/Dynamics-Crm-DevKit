@@ -61,7 +61,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         }
 
         [TestMethod]
-        public async Task ManageDashboard_StandardInteractiveAndPowerBi_LifecycleWorks()
+        public async Task ManageDashboard_StandardAndInteractive_LifecycleWorks()
         {
             using var fake = new FakeSdkClient();
             var createdId = Guid.NewGuid();
@@ -83,15 +83,6 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
                         ["isdefault"] = false,
                         ["ismanaged"] = false,
                         ["formxml"] = "<form><tabs /></form>"
-                    }]);
-                }
-                if (q is QueryExpression pqe && pqe.EntityName == "powerbidashboard")
-                {
-                    return new EntityCollection([new Entity("powerbidashboard", Guid.NewGuid())
-                    {
-                        ["name"] = "Exec Power BI",
-                        ["groupid"] = "grp-1",
-                        ["dashboardid"] = "dash-1"
                     }]);
                 }
                 return new EntityCollection();
@@ -148,26 +139,88 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             Assert.IsFalse(delDry.IsError == true);
             StringAssert.Contains(GetText(delDry), "Would back up and delete dashboard");
 
-            // 5. Power BI list + create
-            var pbiList = await tool.InvokeAsync(resource: "dashboard", action: "list", payload: new JsonObject { ["kind"] = "powerbi" });
-            Assert.IsFalse(pbiList.IsError == true);
-            Assert.AreEqual(1, pbiList.StructuredContent!.Value.GetProperty("totalCount").GetInt32());
-
-            var pbiCreate = await tool.InvokeAsync(
-                resource: "dashboard",
-                action: "create",
-                name: "Revenue PBI",
-                payload: new JsonObject { ["kind"] = "powerbi", ["powerbi_group_id"] = "grp-2", ["powerbi_dashboard_id"] = "dash-2" });
-            Assert.IsFalse(pbiCreate.IsError == true);
+            // 5. List all supported dashboard kinds
+            var listAll = await tool.InvokeAsync(resource: "dashboard", action: "list", payload: new JsonObject { ["kind"] = "all" });
+            Assert.IsFalse(listAll.IsError == true);
+            Assert.AreEqual(1, listAll.StructuredContent!.Value.GetProperty("totalCount").GetInt32());
         }
 
         [TestMethod]
-        public async Task ManageDashboard_Delete_SystemCanBeDeletedAndPowerBiBackupAnd404FastFail()
+        [DataRow("list")]
+        [DataRow("create")]
+        [DataRow("delete")]
+        public async Task ManageDashboard_KindPowerBi_IsRejectedBeforeDataverseWithoutFallback(string action)
+        {
+            using var fake = new FakeSdkClient();
+            var dataverseTouched = false;
+            fake.OnRetrieveMultiple = _ => { dataverseTouched = true; return new EntityCollection(); };
+            fake.OnCreate = _ => { dataverseTouched = true; return Guid.NewGuid(); };
+            fake.OnDelete = (_, _) => { dataverseTouched = true; };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: action,
+                id: Guid.NewGuid().ToString("D"),
+                name: "Exec Power BI",
+                payload: new JsonObject { ["kind"] = "powerbi" });
+
+            Assert.IsTrue(res.IsError == true, "Expected kind='powerbi' to be rejected.");
+            Assert.IsFalse(dataverseTouched, "Dataverse must not be accessed when kind='powerbi' is supplied.");
+            StringAssert.Contains(GetText(res), "powerbi");
+        }
+
+        [TestMethod]
+        [DataRow("powerbi_group_id")]
+        [DataRow("powerbi_dashboard_id")]
+        [DataRow("embed_url")]
+        public async Task ManageUi_DashboardPayload_RejectsRemovedPowerBiKeys(string removedKey)
+        {
+            using var fake = new FakeSdkClient();
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "create",
+                name: "Sales Overview",
+                payload: new JsonObject { [removedKey] = "value" });
+
+            Assert.IsTrue(res.IsError == true, $"Expected removed key '{removedKey}' to be rejected.");
+            StringAssert.Contains(GetText(res), removedKey);
+        }
+
+        [TestMethod]
+        public void McpInputSchemaEnricher_ManageUi_ExcludesPowerBiDashboardKeysAndKind()
+        {
+            var protocolTool = new Tool
+            {
+                Name = "manage_ui",
+                InputSchema = JsonDocument.Parse("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "resource": { "type": "string" },
+                    "action": { "type": "string" },
+                    "payload": { "type": "object" }
+                  }
+                }
+                """).RootElement
+            };
+
+            McpInputSchemaEnricher.Enrich(protocolTool);
+
+            var payloadProps = protocolTool.InputSchema.GetProperty("properties").GetProperty("payload").GetProperty("properties");
+            Assert.IsFalse(payloadProps.TryGetProperty("powerbi_group_id", out _));
+            Assert.IsFalse(payloadProps.TryGetProperty("powerbi_dashboard_id", out _));
+            Assert.IsFalse(payloadProps.TryGetProperty("embed_url", out _));
+            var kindDesc = payloadProps.GetProperty("kind").GetProperty("description").GetString() ?? "";
+            Assert.IsFalse(kindDesc.Contains("powerbi", StringComparison.OrdinalIgnoreCase), $"Unexpected 'powerbi' in kind description: {kindDesc}");
+        }
+
+        [TestMethod]
+        public async Task ManageDashboard_Delete_SystemCanBeDeletedFastFails()
         {
             using var fake = new FakeSdkClient();
             var sysDashId = Guid.NewGuid();
-            var pbiId = Guid.NewGuid();
-            var missingPbiId = Guid.NewGuid();
             var deleted = new List<(string Entity, Guid Id)>();
 
             fake.OnRetrieveMultiple = q =>
@@ -186,21 +239,6 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
                         ["formxml"] = "<form><tabs /></form>"
                     }]);
                 }
-                if (q is QueryExpression pqe && pqe.EntityName == "powerbidashboard")
-                {
-                    var idCond = pqe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "powerbidashboardid");
-                    if (idCond != null && (Guid)idCond.Values[0] == pbiId)
-                    {
-                        return new EntityCollection([new Entity("powerbidashboard", pbiId)
-                        {
-                            ["name"] = "Exec Power BI",
-                            ["groupid"] = "grp-1",
-                            ["dashboardid"] = "dash-1",
-                            ["embedurl"] = "https://app.powerbi.com/embed"
-                        }]);
-                    }
-                    return new EntityCollection();
-                }
                 return new EntityCollection();
             };
             fake.OnDelete = (entity, id) => deleted.Add((entity, id));
@@ -211,7 +249,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             };
 
             var bundle = CreateBundle(fake);
-            var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"devkit-pbi-del-{Guid.NewGuid():N}");
+            var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"devkit-dash-del-{Guid.NewGuid():N}");
             System.IO.Directory.CreateDirectory(tempDir);
             try
             {
@@ -220,33 +258,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
                     McpPayload.From(null), () => Task.FromResult(tempDir), CancellationToken.None, askUser: null);
                 Assert.IsTrue(blockedSys.IsError == true);
                 StringAssert.Contains(GetText(blockedSys), "canbedeleted=false");
-
-                // Power BI 404 fast-fails BEFORE elicitation
-                var notFoundPbi = await ManageDashboardTool.RunAsync(bundle, "delete", null, missingPbiId.ToString("D"), null, null,
-                    McpPayload.From(new JsonObject { ["kind"] = "powerbi" }), () => Task.FromResult(tempDir), CancellationToken.None, askUser: null);
-                Assert.IsTrue(notFoundPbi.IsError == true);
-                StringAssert.Contains(GetText(notFoundPbi), "not found");
-
-                // Power BI delete saves fail-closed JSON backup and deletes
-                var pbiDel = await ManageDashboardTool.RunAsync(bundle, "delete", null, pbiId.ToString("D"), null, null,
-                    McpPayload.From(new JsonObject { ["kind"] = "powerbi" }), () => Task.FromResult(tempDir), CancellationToken.None,
-                    askUser: (req, _) =>
-                    {
-                        StringAssert.Contains(req.Message, "Exec Power BI");
-                        return Task.FromResult(new ElicitResult
-                        {
-                            Action = "accept",
-                            Content = new Dictionary<string, JsonElement>
-                            {
-                                ["confirmDeletePowerBiDashboard"] = JsonDocument.Parse("true").RootElement
-                            }
-                        });
-                    });
-                Assert.IsFalse(pbiDel.IsError == true, GetText(pbiDel));
-                var backupPath = pbiDel.StructuredContent!.Value.GetProperty("backupPath").GetString();
-                Assert.IsTrue(!string.IsNullOrWhiteSpace(backupPath) && System.IO.File.Exists(backupPath), $"Expected backup file at {backupPath}");
-                Assert.AreEqual(1, deleted.Count);
-                Assert.AreEqual(("powerbidashboard", pbiId), deleted[0]);
+                Assert.AreEqual(0, deleted.Count);
             }
             finally
             {

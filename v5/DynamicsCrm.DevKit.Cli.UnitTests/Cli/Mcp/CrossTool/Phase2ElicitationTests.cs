@@ -266,46 +266,6 @@ public sealed class Phase2ElicitationTests
     }
 
     [TestMethod]
-    public async Task ManageDashboard_PowerBiDelete_RequiresElicitation()
-    {
-        using var fake = new FakeSdkClient();
-        var deleted = false;
-        var pbiGuid = Guid.NewGuid();
-        var id = pbiGuid.ToString("D");
-        fake.OnRetrieveMultiple = _ => new EntityCollection([new Entity("powerbidashboard", pbiGuid)
-        {
-            ["name"] = "Sales Power BI",
-            ["groupid"] = "grp-1",
-            ["dashboardid"] = "dash-1"
-        }]);
-        fake.OnDelete = (_, _) => deleted = true;
-        var conn = MakeBundle(fake);
-        var payload = McpPayload.From(new JsonObject { ["kind"] = "powerbi" });
-        var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"devkit-pbi-elicit-{Guid.NewGuid():N}");
-        System.IO.Directory.CreateDirectory(tempDir);
-        try
-        {
-            var unsupported = await ManageDashboardTool.RunAsync(conn, "delete", null, id, null, null, payload, () => Task.FromResult(tempDir), CancellationToken.None, null);
-            Assert.IsFalse(unsupported.IsError == true, Text(unsupported));
-            StringAssert.StartsWith(Text(unsupported), "[Blocked] ");
-            Assert.IsFalse(unsupported.StructuredContent!.Value.GetProperty("executed").GetBoolean());
-            Assert.IsFalse(deleted);
-
-            var declined = await ManageDashboardTool.RunAsync(conn, "delete", null, id, null, null, payload, () => Task.FromResult(tempDir), CancellationToken.None, Decline());
-            Assert.IsFalse(declined.IsError == true, Text(declined));
-            Assert.IsFalse(deleted);
-
-            var ok = await ManageDashboardTool.RunAsync(conn, "delete", null, id, null, null, payload, () => Task.FromResult(tempDir), CancellationToken.None, Accept("confirmDeletePowerBiDashboard"));
-            Assert.IsFalse(ok.IsError == true, Text(ok));
-            Assert.IsTrue(deleted);
-        }
-        finally
-        {
-            if (System.IO.Directory.Exists(tempDir)) System.IO.Directory.Delete(tempDir, true);
-        }
-    }
-
-    [TestMethod]
     public void ManageEntityKey_Delete_RequiresElicitation()
     {
         using var fake = new FakeSdkClient();
@@ -334,8 +294,6 @@ public sealed class Phase2ElicitationTests
     }
 
     [TestMethod]
-    [DataRow("powerbidashboard", "delete")]
-    [DataRow("powerbidashboard", "update")]
     [DataRow("mobileofflineprofile", "update")]
     [DataRow("mobileofflineprofileitem", "delete")]
     public void ProtectedSystemTables_BlocksPhase2SystemTables(string table, string action)
@@ -350,7 +308,6 @@ public sealed class Phase2ElicitationTests
     [DataRow("role")]
     [DataRow("theme")]
     [DataRow("savedquery")]
-    [DataRow("powerbidashboard")]
     public async Task BulkDelete_And_BulkDeleteJob_BlockProtectedSystemTables(string systemTable)
     {
         using var fake = new FakeSdkClient();

@@ -309,8 +309,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "Modern command bar actions must be managed via manage_commanding(resource='command')."),
             ("appactionrules(", "manage_commanding(resource='command')",
                 "Command bar visibility/enable rules are managed with their parent appaction via manage_commanding(resource='command')."),
-            ("powerbidashboards(", "manage_ui(resource='dashboard', payload={\"kind\":\"powerbi\"})",
-                "Power BI dashboards must be managed via manage_ui(resource='dashboard', payload={\"kind\":\"powerbi\"}) (with Elicitation for delete)."),
             ("mobileofflineprofiles(", "manage_ui(resource='offline_profile')",
                 "Mobile Offline Profiles must be managed via manage_ui(resource='offline_profile')."),
             ("mobileofflineprofileitems(", "manage_ui(resource='offline_profile')",

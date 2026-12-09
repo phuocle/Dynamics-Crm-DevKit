@@ -421,7 +421,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["setting_name"] = Str("app settings. Setting unique name."),
                     ["value"] = SettingValue("app set_setting. JSON value matching the setting type."),
                     ["max_records"] = Int("app or offline_profile. Limit results. Default 100 for apps and 50 for offline profiles."),
-                    ["kind"] = Str("dashboard. standard, interactive_multi, interactive_single, powerbi, or all for list.", "standard"),
+                    ["kind"] = Str("dashboard. standard, interactive_multi, interactive_single, or all for list.", "standard"),
                     ["layout"] = Str("dashboard. Layout preset for the tile builder."),
                     ["tiles"] = ArrayOf("dashboard. Tiles for the dashboard layout.",
                         ObjectWith("Dashboard tile.", new JsonObject
@@ -445,9 +445,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         })),
                     ["filter_by_column"] = Str("dashboard. Logical name of the interactive filter column."),
                     ["timeframe"] = Str("dashboard. Interactive dashboard timeframe."),
-                    ["powerbi_group_id"] = Str("dashboard. Power BI workspace GUID."),
-                    ["powerbi_dashboard_id"] = Str("dashboard. Power BI dashboard GUID."),
-                    ["embed_url"] = Str("dashboard. Power BI embed URL."),
                     ["webresource_name"] = Str("theme apply_modern. Custom theme XML web resource name."),
                     ["base_palette_color"] = Str("theme apply_modern. Base palette color."),
                     ["font"] = Str("theme apply_modern. Font family."),

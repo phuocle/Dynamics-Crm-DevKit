@@ -69,7 +69,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] DashboardKeys =
         [
             "kind", "layout", "tiles", "formxml", "include_formxml",
-            "filter_by_column", "timeframe", "powerbi_group_id", "powerbi_dashboard_id", "embed_url"
+            "filter_by_column", "timeframe"
         ];
 
         private static readonly string[] ThemeKeys =

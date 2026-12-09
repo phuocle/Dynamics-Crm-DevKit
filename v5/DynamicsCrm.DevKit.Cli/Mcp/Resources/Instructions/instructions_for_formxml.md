@@ -88,7 +88,7 @@ Supply `solution_name` to add the form to an unmanaged solution. Check `formId`,
 
 ## `dashboards` — System Dashboards
 
-System Dashboards moved to `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo')`. Do not use `resource='form'` with `form_type=0`. System Dashboard `delete` checks `ismanaged`, `isdefault`, `canbedeleted`, and dependencies (`component_type=60`), saves a backup, publishes, and emits MCP progress; Power BI dashboard `delete` (`payload.kind='powerbi'`) verifies existence (404 fast-fail), saves a fail-closed JSON backup (`backupPath`), and emits MCP progress.
+System Dashboards moved to `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo')`. Do not use `resource='form'` with `form_type=0`. System Dashboard `delete` checks `ismanaged`, `isdefault`, `canbedeleted`, and dependencies (`component_type=60`), saves a backup, publishes, and emits MCP progress.
 
 ## `operation_contract` — Operation JSON Contract
 Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the JSON array in `payload.operations`. Each operation object uses:
