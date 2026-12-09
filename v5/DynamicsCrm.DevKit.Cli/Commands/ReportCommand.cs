@@ -39,7 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         {
             var type = NormalizeType(settings?.Type, validate: false);
             if (type == "dataset") return false;
-            if (type == "upload") return string.IsNullOrEmpty(settings.File);
+            if (type == "upload") return string.IsNullOrEmpty(settings.File) && string.IsNullOrEmpty(settings.ReportId);
             if (type == "download") return true;
             return false; // unknown/missing type is reported by the pre-connection check below
         }
@@ -66,8 +66,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 if (!string.IsNullOrEmpty(settings.ReportId))
                     throw new DevKitValidationException("--create: cannot be combined with --reportid (use --reportid only to update an existing report).");
             }
-            if (!string.IsNullOrEmpty(settings.Solution) && !settings.Create)
-                throw new DevKitValidationException("--solution: requires --create (used to add a newly created report to an unmanaged solution).");
+            if (!string.IsNullOrEmpty(settings.Solution) && !settings.Create && string.IsNullOrEmpty(settings.ReportId))
+                throw new DevKitValidationException("--solution: requires --create or --reportid (used to register a report in an unmanaged solution).");
         }
 
         /// <summary>
@@ -81,8 +81,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 throw new DevKitValidationException("--reportid: not valid for --type download (valid: --json, --profile).");
             if (!Guid.TryParse(settings.ReportId.Trim(), out _))
                 throw new DevKitValidationException($"--reportid '{settings.ReportId}': not a valid GUID.");
-            if (string.IsNullOrEmpty(settings.File))
-                throw new DevKitValidationException("--reportid: requires --file (deploy that single file straight to the report id).");
+            if (string.IsNullOrEmpty(settings.File) && string.IsNullOrEmpty(settings.Solution))
+                throw new DevKitValidationException("--reportid: requires --file (deploy that single file straight to the report id) or --solution (register the existing report in an unmanaged solution).");
             if (!string.IsNullOrEmpty(settings.Report))
                 throw new DevKitValidationException("use only one: pass either --report or --reportid, not both.");
         }
@@ -203,18 +203,19 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private async Task RunUploadAsync(ReportCommandArgs settings)
         {
             JsonUploadReport profile = null;
+            var isDirectUpload = !string.IsNullOrEmpty(settings.File) || !string.IsNullOrEmpty(settings.ReportId);
             if (System.IO.File.Exists(settings.JsonFile))
             {
                 var json = JsonHelper.Deserialize<Json>(await FileHelper.ReadAllTextAsync(settings.JsonFile));
-                if (json?.uploadreports == null && string.IsNullOrEmpty(settings.File))
+                if (json?.uploadreports == null && !isDirectUpload)
                     throw new DevKitConfigurationException("'uploadreports' section not found in json file");
                 profile = json?.uploadreports?.FirstOrDefault(x => x.profile == settings.Profile);
             }
             if (profile == null)
             {
-                if (string.IsNullOrEmpty(settings.File))
+                if (!isDirectUpload)
                     throw new DevKitConfigurationException($"Profile '{settings.Profile}' not found in 'uploadreports' section");
-                profile = new JsonUploadReport(); // dummy profile for single file fast deploy
+                profile = new JsonUploadReport(); // dummy profile for single file / reportid deploy
             }
             var args = new CommandLineArgs
             {

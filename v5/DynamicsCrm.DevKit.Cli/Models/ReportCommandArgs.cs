@@ -51,7 +51,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string Report { get; set; }
 
         [CommandOption("--reportid")]
-        [Description("upload: existing report GUID to deploy --file directly without any lookup (exclusive with --report and --create); '-rid' is accepted as a shorthand")]
+        [Description("upload: existing report GUID to deploy --file directly or register in --solution without name lookup (exclusive with --report and --create); '-rid' is accepted as a shorthand")]
         public string ReportId { get; set; }
 
         [CommandOption("--language|-l")]
@@ -59,11 +59,11 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string Language { get; set; }
 
         [CommandOption("--create")]
-        [Description("upload: opt-in to create a new unmanaged SSRS report from --file (requires --file; exclusive with --reportid)")]
+        [Description("upload: opt-in to create a new organization-owned unmanaged SSRS report from --file (requires --file; exclusive with --reportid)")]
         public bool Create { get; set; }
 
         [CommandOption("--solution|-s")]
-        [Description("upload --create: target unmanaged solution unique or display name to add the newly created report to")]
+        [Description("upload --create or --reportid: target unmanaged solution unique or display name to register the report in")]
         public string Solution { get; set; }
     }
 }

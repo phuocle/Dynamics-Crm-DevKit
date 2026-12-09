@@ -62,8 +62,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
         public async Task<bool> IsValidAsync()
         {
-            if (!string.IsNullOrEmpty(Arg.File))
-                return true; // Bypass profile validation for single file fast deploy
+            if (!string.IsNullOrEmpty(Arg.File) || Arg.ReportId.HasValue)
+                return true; // Bypass profile validation for single file / reportid deploy
             if (Json == null)
             {
                 Fail($"{TaskType} 'profile' not found: '{Arg.Profile}'. Please check DynamicsCrm.DevKit.Cli.json file.");
@@ -106,12 +106,13 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             SpectreLog.ActionWithLevel0("START");
             SpectreLog.WriteLine();
 
-            if (!string.IsNullOrEmpty(Arg.File))
+            if (Arg.CreateReport)
             {
-                if (Arg.CreateReport)
-                    await RunCreateReportAsync();
-                else
-                    await RunFastDeployAsync();
+                await RunCreateReportAsync();
+            }
+            else if (!string.IsNullOrEmpty(Arg.File) || Arg.ReportId.HasValue)
+            {
+                await RunFastDeployAsync();
             }
             else if (await IsValidAsync())
             {
@@ -237,28 +238,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 return;
             }
 
-            var createdId = await Deployment.CreateReportAsync(reportName, fileName, bodyText, languageCode.Value);
+            var createdId = await Deployment.CreateReportAsync(reportName, fileName, bodyText, languageCode.Value, targetSolutionUniqueName);
             CreatedReportId = createdId;
             SpectreLog.ActionWithLevel1(CliAction.CREATED, $"report '{reportName}'", $" ({createdId:D})", $"from {GetDisplayFile(file)}", $"language {languageCode.Value}");
 
             if (!string.IsNullOrEmpty(targetSolutionUniqueName))
             {
-                try
-                {
-                    await Deployment.AddReportToSolutionAsync(createdId, targetSolutionUniqueName);
-                }
-                catch (Exception ex)
-                {
-                    Fail($"Created report '{reportName}' ({createdId:D}), but adding to solution '{targetSolutionUniqueName}' failed: {ex.Message}. Use --reportid {createdId:D} for future updates or add component type 31 to '{targetSolutionUniqueName}' manually.");
+                if (!await EnsureReportInSolutionAsync(createdId, reportName, targetSolutionUniqueName))
                     return;
-                }
-                var inSolution = await Deployment.IsReportInSolutionAsync(createdId, targetSolutionUniqueName);
-                if (!inSolution)
-                {
-                    Fail($"Created report '{reportName}' ({createdId:D}), but membership in solution '{targetSolutionUniqueName}' could not be verified. Use --reportid {createdId:D} for future updates or add component type 31 to '{targetSolutionUniqueName}' manually.");
-                    return;
-                }
-                SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"solution '{targetSolutionUniqueName}'", $"verified report {createdId:D} membership");
             }
 
             var createdReport = new DeployReport
@@ -274,26 +261,75 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             IsOk = true;
         }
 
+        private async Task<bool> EnsureReportInSolutionAsync(Guid reportId, string reportName, string targetSolutionUniqueName)
+        {
+            var inSolution = await Deployment.IsReportInSolutionAsync(reportId, targetSolutionUniqueName);
+            if (!inSolution)
+            {
+                try
+                {
+                    await Deployment.AddReportToSolutionAsync(reportId, targetSolutionUniqueName);
+                }
+                catch (Exception ex)
+                {
+                    Fail($"Report '{reportName}' ({reportId:D}) exists, but adding to solution '{targetSolutionUniqueName}' failed: {ex.Message}. To complete registration without creating a duplicate, run: devkit report --type upload --reportid {reportId:D} --solution \"{targetSolutionUniqueName}\".");
+                    return false;
+                }
+                inSolution = await Deployment.IsReportInSolutionAsync(reportId, targetSolutionUniqueName);
+            }
+            if (!inSolution)
+            {
+                Fail($"Report '{reportName}' ({reportId:D}) exists, but membership in solution '{targetSolutionUniqueName}' could not be verified. To complete registration without creating a duplicate, run: devkit report --type upload --reportid {reportId:D} --solution \"{targetSolutionUniqueName}\".");
+                return false;
+            }
+            SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"solution '{targetSolutionUniqueName}'", $"verified report {reportId:D} membership");
+            return true;
+        }
+
         private async Task RunFastDeployAsync()
         {
-            var file = Path.GetFullPath(Arg.File);
-            if (!File.Exists(file))
+            var hasFile = !string.IsNullOrWhiteSpace(Arg.File);
+            string file = null;
+            string bodyText = null;
+            if (hasFile)
             {
-                Fail($"File does not exist: {file}");
-                return;
+                file = Path.GetFullPath(Arg.File);
+                if (!File.Exists(file))
+                {
+                    Fail($"File does not exist: {file}");
+                    return;
+                }
+                if (!".rdl".Equals(Path.GetExtension(file), StringComparison.OrdinalIgnoreCase))
+                {
+                    Fail($"File is not a .rdl report file: {file}");
+                    return;
+                }
+                bodyText = await FileHelper.ReadAllTextAsync(file);
+                var (isValidRdl, rdlError) = ValidateRdlContent(bodyText, requireReportRoot: false);
+                if (!isValidRdl)
+                {
+                    Fail($"Invalid RDL file '{file}': {rdlError}. Fix the RDL XML and retry.");
+                    return;
+                }
             }
-            if (!".rdl".Equals(Path.GetExtension(file), StringComparison.OrdinalIgnoreCase))
+
+            string targetSolutionUniqueName = null;
+            if (!string.IsNullOrWhiteSpace(Arg.Solution))
             {
-                Fail($"File is not a .rdl report file: {file}");
-                return;
+                var sol = await Deployment.GetSolutionAsync(Arg.Solution.Trim());
+                if (!sol.Exists)
+                {
+                    Fail($"Solution '{Arg.Solution}' was not found. Specify an existing unmanaged solution and retry.");
+                    return;
+                }
+                if (sol.IsManaged)
+                {
+                    Fail($"Solution '{sol.UniqueName}' is managed. Specify an unmanaged solution and retry.");
+                    return;
+                }
+                targetSolutionUniqueName = sol.UniqueName;
             }
-            var bodyText = await FileHelper.ReadAllTextAsync(file);
-            var (isValidRdl, rdlError) = ValidateRdlContent(bodyText, requireReportRoot: false);
-            if (!isValidRdl)
-            {
-                Fail($"Invalid RDL file '{file}': {rdlError}. Fix the RDL XML and retry.");
-                return;
-            }
+
             DeployReport report;
             if (Arg.ReportId.HasValue)
             {
@@ -318,7 +354,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 return;
             }
             XrmHelper.COUNT_RetrieveAsync++;
-            var existing = await OrgServiceAsync.RetrieveAsync("report", report.ReportId, new ColumnSet("bodytext", "iscustomizable"));
+            var existing = await OrgServiceAsync.RetrieveAsync("report", report.ReportId, new ColumnSet("bodytext", "iscustomizable", "ispersonal"));
             if (existing == null)
             {
                 Fail($"Report not found: {report.DisplayReportName}");
@@ -330,16 +366,32 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 Fail($"Report is not customizable, cannot deploy: {report.DisplayReportName}");
                 return;
             }
-            if (Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), bodyText))
+            if (hasFile)
             {
-                SpectreLog.ActionWithLevel0(CliAction.DO_NOTHING, $"{report.Language} report", $" {GetDisplayFile(file)}", "to", report.ReportFileName, " report file name");
+                if (Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), bodyText))
+                {
+                    SpectreLog.ActionWithLevel0(CliAction.DO_NOTHING, $"{report.Language} report", $" {GetDisplayFile(file)}", "to", report.ReportFileName, " report file name");
+                }
+                else
+                {
+                    await Deployment.DeployReportAsync(report.ReportId, file);
+                    SpectreLog.ActionWithLevel1(CliAction.DEPLOYED, $"{report.Language} report", $" {GetDisplayFile(file)}", $"to {report.ReportFileName} report file name");
+                }
             }
-            else
+            if (!string.IsNullOrEmpty(targetSolutionUniqueName))
             {
-                await Deployment.DeployReportAsync(report.ReportId, file);
-                SpectreLog.ActionWithLevel1(CliAction.DEPLOYED, $"{report.Language} report", $" {GetDisplayFile(file)}", $"to {report.ReportFileName} report file name");
+                if (existing.GetAttributeValue<bool?>("ispersonal") == true)
+                {
+                    await Deployment.SetReportOrganizationOwnedAsync(report.ReportId);
+                    SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"report '{report.ReportName}'", $" ({report.ReportId:D})", "set ispersonal=false (organization-owned)");
+                }
+                if (!await EnsureReportInSolutionAsync(report.ReportId, report.ReportName, targetSolutionUniqueName))
+                    return;
             }
-            await SaveReportMappingAsync(file, report);
+            if (hasFile)
+            {
+                await SaveReportMappingAsync(file, report);
+            }
             IsOk = true;
         }
 

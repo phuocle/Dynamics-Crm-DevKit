@@ -179,7 +179,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
             await _orgServiceAsync.UpdateAsync(update);
         }
 
-        public async Task<Guid> CreateReportAsync(string name, string fileName, string bodyText, int languageCode)
+        public async Task<Guid> CreateReportAsync(string name, string fileName, string bodyText, int languageCode, string solutionUniqueName = null)
         {
             var entity = new Entity("report")
             {
@@ -187,10 +187,33 @@ namespace DynamicsCrm.DevKit.Shared.Services
                 ["filename"] = fileName,
                 ["bodytext"] = bodyText,
                 ["reporttypecode"] = new OptionSetValue(1),
-                ["languagecode"] = languageCode
+                ["languagecode"] = languageCode,
+                ["ispersonal"] = false
             };
+            if (!string.IsNullOrWhiteSpace(solutionUniqueName))
+            {
+                var request = new CreateRequest { Target = entity };
+                request.Parameters["SolutionUniqueName"] = solutionUniqueName;
+                XrmHelper.COUNT_CreateAsync++;
+                var response = await _orgServiceAsync.ExecuteAsync(request);
+                if (response is CreateResponse createResponse && createResponse.id != Guid.Empty)
+                    return createResponse.id;
+                if (response?.Results != null && response.Results.TryGetValue("id", out var rawId) && rawId is Guid id && id != Guid.Empty)
+                    return id;
+                throw new InvalidOperationException("Dataverse CreateRequest for report did not return a report ID.");
+            }
             XrmHelper.COUNT_CreateAsync++;
             return await _orgServiceAsync.CreateAsync(entity);
+        }
+
+        public async Task SetReportOrganizationOwnedAsync(Guid reportId)
+        {
+            var update = new Entity("report", reportId)
+            {
+                ["ispersonal"] = false
+            };
+            XrmHelper.COUNT_UpdateAsync++;
+            await _orgServiceAsync.UpdateAsync(update);
         }
 
         public async Task AddReportToSolutionAsync(Guid reportId, string solutionUniqueName)
@@ -198,6 +221,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
             var request = new AddSolutionComponentRequest
             {
                 AddRequiredComponents = false,
+                DoNotIncludeSubcomponents = false,
                 ComponentType = 31,
                 ComponentId = reportId,
                 SolutionUniqueName = solutionUniqueName
