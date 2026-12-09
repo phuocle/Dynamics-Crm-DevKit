@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using FakeXrmEasy.Middleware;
 using FakeXrmEasy.Middleware.Crud;
 using FakeXrmEasy.Middleware.Messages;
@@ -111,28 +112,28 @@ public sealed class ManageFormRareBranchWave3CoverageTests
             entity_name: "contact", form_id: _entityFormId.ToString(), formxml: ValidFormXml);
         StringAssert.Contains(Text(mismatchedEntity), "belongs to 'account', not 'contact'");
 
-        var validBackup = Path.Combine(_tempDir, "undo-" + Guid.NewGuid().ToString("N") + ".json");
-        File.WriteAllText(validBackup, JsonSerializer.Serialize(new Dictionary<string, string>
+        var validBackup = Path.Combine(_tempDir, "undo-" + Guid.NewGuid().ToString("N") + ".formxml.json");
+        File.WriteAllText(validBackup, TestBackupEnvelopeHelper.Wrap("form", new Dictionary<string, string>
         {
             ["entity"] = "account",
-            ["formId"] = Guid.Empty.ToString(),
+            ["formId"] = _dashboardFormId.ToString(),
             ["formName"] = "Backup",
             ["timestamp"] = "2026-11-22T00:00:00",
             ["formxml"] = ValidFormXml
         }));
         var undoTypeMismatch = await tool.manage_form(null!, "undo", entity_name: "account",
-            form_id: _dashboardFormId.ToString(), formxml: validBackup);
-        StringAssert.Contains(Text(undoTypeMismatch), "does not match the requested form type");
+            form_id: _dashboardFormId.ToString(), backup_path: validBackup);
+        StringAssert.Contains(Text(undoTypeMismatch), "is a system dashboard");
     }
 
     [TestMethod]
-    public async Task Undo_InvalidBackupJson_Falls_Back_To_Raw_Read()
+    public async Task Undo_InvalidBackupJson_ReturnsError()
     {
         var tool = NewTool(canCreateForms: true);
-        var badBackup = Path.Combine(_tempDir, "bad-" + Guid.NewGuid().ToString("N") + ".json");
+        var badBackup = Path.Combine(_tempDir, "bad-" + Guid.NewGuid().ToString("N") + ".formxml.json");
         File.WriteAllText(badBackup, "<form>this is not json</form>");
         var result = await tool.manage_form(null!, "undo", entity_name: "account",
-            form_id: _entityFormId.ToString(), operations: badBackup);
+            form_id: _entityFormId.ToString(), backup_path: badBackup);
         Assert.IsTrue(result.IsError);
     }
 

@@ -228,7 +228,7 @@ public class McpProgressPhase2Tests
         {
             var tool = new ManageDeletedRecordsTool(fake.Client, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false), null);
             var res = tool.manage_deleted_records(
-                action: "restore",
+                action: "undo",
                 entity_name: "account",
                 record_ids: [Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")],
                 name_prefix: "");

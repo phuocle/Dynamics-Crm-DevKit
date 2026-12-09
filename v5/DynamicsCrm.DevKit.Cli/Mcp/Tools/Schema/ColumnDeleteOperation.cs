@@ -300,30 +300,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                     workspace,
                     envName,
-                    "column",
-                    metadataId.Value,
-                    "delete.column.json",
-                    new
-                    {
-                        action = "delete",
-                        savedAtUtc = DateTimeOffset.UtcNow,
-                        environment = envName,
-                        environmentHost = envHost,
-                        entityName = entityLogical,
-                        logicalName = attributeLogical,
-                        schemaName,
-                        displayName,
-                        description = attribute.Description?.UserLocalizedLabel?.Label,
-                        attributeType,
-                        metadataId = metadataId.Value,
-                        requiredLevel = attribute.RequiredLevel?.Value.ToString(),
-                        isAuditEnabled = attribute.IsAuditEnabled?.Value,
-                        isSecured = attribute.IsSecured,
-                        associatedRelationships = backingRelNames
-                    },
+                    McpUndoPipeline.ResolveHost(orgService, envHost),
+                    tool: "manage_schema",
+                    resource: "column",
+                    action: "delete",
+                    objectId: metadataId.Value,
+                    objectName: columnLabel,
+                    undoSupported: false,
+                    suffixWithExt: "delete.column.json",
+                    data: BuildEnrichedColumnSnapshot(envName, envHost, entityLogical, attribute, backingRelNames),
                     entityLogical);
 
                 var reporter = McpProgressContext.Current;
@@ -394,6 +382,144 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (code is int typeCode)
                 return SolutionComponentDefinitions.FixedTypeNames.GetValueOrDefault(typeCode) ?? $"Type {typeCode}";
             return "Unknown";
+        }
+
+        private static object BuildEnrichedColumnSnapshot(
+            string envName,
+            string? envHost,
+            string entityLogical,
+            AttributeMetadata attribute,
+            string[] backingRelNames)
+        {
+            int? maxLength = null;
+            int? precision = null;
+            int? precisionSource = null;
+            object? minValue = null;
+            object? maxValue = null;
+            string? format = null;
+            string? dateTimeBehavior = null;
+            string? autoNumberFormat = null;
+            object? defaultFormValue = null;
+            string? formulaDefinition = null;
+            int? sourceType = attribute.SourceType;
+            string[]? lookupTargets = null;
+            bool? isGlobalOptionSet = null;
+            string? globalOptionSetName = null;
+            object[]? options = null;
+
+            switch (attribute)
+            {
+                case StringAttributeMetadata s:
+                    maxLength = s.MaxLength;
+                    format = s.FormatName?.Value ?? s.Format?.ToString();
+                    autoNumberFormat = s.AutoNumberFormat;
+                    formulaDefinition = s.FormulaDefinition;
+                    break;
+                case MemoAttributeMetadata m:
+                    maxLength = m.MaxLength;
+                    format = m.FormatName?.Value ?? m.Format?.ToString();
+                    break;
+                case IntegerAttributeMetadata i:
+                    minValue = i.MinValue;
+                    maxValue = i.MaxValue;
+                    format = i.Format?.ToString();
+                    formulaDefinition = i.FormulaDefinition;
+                    break;
+                case BigIntAttributeMetadata bi:
+                    minValue = bi.MinValue;
+                    maxValue = bi.MaxValue;
+                    break;
+                case DecimalAttributeMetadata dec:
+                    minValue = dec.MinValue;
+                    maxValue = dec.MaxValue;
+                    precision = dec.Precision;
+                    formulaDefinition = dec.FormulaDefinition;
+                    break;
+                case DoubleAttributeMetadata dbl:
+                    minValue = dbl.MinValue;
+                    maxValue = dbl.MaxValue;
+                    precision = dbl.Precision;
+                    break;
+                case MoneyAttributeMetadata mon:
+                    minValue = mon.MinValue;
+                    maxValue = mon.MaxValue;
+                    precision = mon.Precision;
+                    precisionSource = mon.PrecisionSource;
+                    formulaDefinition = mon.FormulaDefinition;
+                    break;
+                case DateTimeAttributeMetadata dt:
+                    format = dt.Format?.ToString();
+                    dateTimeBehavior = dt.DateTimeBehavior?.Value;
+                    formulaDefinition = dt.FormulaDefinition;
+                    break;
+                case LookupAttributeMetadata lkp:
+                    lookupTargets = lkp.Targets;
+                    break;
+                case BooleanAttributeMetadata b:
+                    defaultFormValue = b.DefaultValue;
+                    formulaDefinition = b.FormulaDefinition;
+                    if (b.OptionSet != null)
+                    {
+                        options =
+                        [
+                            new { value = b.OptionSet.TrueOption?.Value ?? 1, label = b.OptionSet.TrueOption?.Label?.UserLocalizedLabel?.Label, color = b.OptionSet.TrueOption?.Color },
+                            new { value = b.OptionSet.FalseOption?.Value ?? 0, label = b.OptionSet.FalseOption?.Label?.UserLocalizedLabel?.Label, color = b.OptionSet.FalseOption?.Color }
+                        ];
+                    }
+                    break;
+                case EnumAttributeMetadata en:
+                    defaultFormValue = en.DefaultFormValue;
+                    if (en is PicklistAttributeMetadata pl) formulaDefinition = pl.FormulaDefinition;
+                    if (en.OptionSet != null)
+                    {
+                        isGlobalOptionSet = en.OptionSet.IsGlobal;
+                        globalOptionSetName = en.OptionSet.IsGlobal == true ? en.OptionSet.Name : null;
+                        options = en.OptionSet.Options?
+                            .Select(o => (object)new
+                            {
+                                value = o.Value,
+                                label = o.Label?.UserLocalizedLabel?.Label,
+                                description = o.Description?.UserLocalizedLabel?.Label,
+                                color = o.Color
+                            }).ToArray();
+                    }
+                    break;
+            }
+
+            return new
+            {
+                action = "delete",
+                savedAtUtc = DateTimeOffset.UtcNow,
+                environment = envName,
+                environmentHost = envHost,
+                entityName = entityLogical,
+                logicalName = attribute.LogicalName,
+                schemaName = attribute.SchemaName,
+                displayName = attribute.DisplayName?.UserLocalizedLabel?.Label,
+                description = attribute.Description?.UserLocalizedLabel?.Label,
+                attributeType = attribute.AttributeTypeName?.Value ?? attribute.AttributeType?.ToString() ?? "Unknown",
+                metadataId = attribute.MetadataId,
+                requiredLevel = attribute.RequiredLevel?.Value.ToString(),
+                isAuditEnabled = attribute.IsAuditEnabled?.Value,
+                isValidForAdvancedFind = attribute.IsValidForAdvancedFind?.Value,
+                isSecured = attribute.IsSecured,
+                maxLength,
+                precision,
+                precisionSource,
+                minValue,
+                maxValue,
+                format,
+                dateTimeBehavior,
+                autoNumberFormat,
+                defaultFormValue,
+                formulaDefinition,
+                sourceType,
+                lookupTargets,
+                isGlobalOptionSet,
+                globalOptionSetName,
+                options,
+                associatedRelationships = backingRelNames
+            };
         }
     }
 }

@@ -27,8 +27,8 @@ public sealed class ManageViewActionValidationCoverageTests
         StringAssert.Contains(Text(Invoke(tool, "HandleRename", "account", "bad", "", null)), "not a valid GUID");
         StringAssert.Contains(Text(Invoke(tool, "HandleSetDefault", "account", "", "", null)), "view_id or view_name is required");
         StringAssert.Contains(Text(Invoke(tool, "HandleSetDefault", "account", "bad", "", null)), "not a valid GUID");
-        StringAssert.Contains(Text(Invoke(tool, "HandleUndo", "account", "", "", "")), "view_id is required");
-        StringAssert.Contains(Text(Invoke(tool, "HandleUndo", "account", "bad", "", "")), "not a valid GUID");
+        StringAssert.Contains(Text(Invoke(tool, "HandleUndo", "account", "", "a.fetchxml.xml", "a.layoutxml.xml", null)), "view_id is required");
+        StringAssert.Contains(Text(Invoke(tool, "HandleUndo", "account", "bad", "", "", null)), "not a valid GUID");
     }
 
     [TestMethod]

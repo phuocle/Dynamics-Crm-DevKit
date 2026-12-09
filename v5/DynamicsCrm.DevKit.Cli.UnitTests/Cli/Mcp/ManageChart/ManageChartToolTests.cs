@@ -171,7 +171,7 @@ public class ManageChartToolTests
     public async Task ManageChart_UndoAction_MissingBackupFile_ReturnsErrorResult()
     {
         var tool = new ManageChartTool(null!, new McpDryRunOptions(), DryRunTestHelpers.BlockedContext());
-        var result = await tool.manage_chart(null!, action: "undo", chart_id: Guid.NewGuid().ToString(), presentationdescription: "non_existent_file.chart.json");
+        var result = await tool.manage_chart(null!, action: "undo", chart_id: Guid.NewGuid().ToString(), backup_path: "non_existent_file.chart.json");
         Assert.IsTrue(result.IsError);
         var text = ((TextContentBlock)result.Content[0]).Text;
         StringAssert.Contains(text, "Backup file not found");

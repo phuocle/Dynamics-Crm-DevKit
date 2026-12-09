@@ -60,9 +60,10 @@ public sealed class ManageDeletedRecordsCoverageTests
         Assert.IsTrue(tool.manage_deleted_records("detail").Contains("entity_name is required"));
         Assert.IsTrue(tool.manage_deleted_records("detail", "account").Contains("record_id is required"));
         Assert.IsTrue(tool.manage_deleted_records("detail", "account", "bad-id").Contains("not a valid GUID"));
-        Assert.IsTrue(tool.manage_deleted_records("restore").Contains("record_id or record_ids is required"));
-        Assert.IsTrue(tool.manage_deleted_records("restore", "account", record_ids: new[] { "bad-id" }).Contains("record_ids[0]"));
-        Assert.IsTrue(tool.manage_deleted_records("restore", record_ids: new[] { "55555555-5555-5555-5555-555555555555" }).Contains("entity_name is required"));
+        Assert.IsTrue(tool.manage_deleted_records("restore").Contains("Invalid action"));
+        Assert.IsTrue(tool.manage_deleted_records("undo").Contains("record_id or record_ids is required"));
+        Assert.IsTrue(tool.manage_deleted_records("undo", "account", record_ids: new[] { "bad-id" }).Contains("record_ids[0]"));
+        Assert.IsTrue(tool.manage_deleted_records("undo", record_ids: new[] { "55555555-5555-5555-5555-555555555555" }).Contains("entity_name is required"));
         Assert.IsTrue(tool.manage_deleted_records("turn").Contains("turn='' is not valid"));
     }
 
@@ -70,8 +71,8 @@ public sealed class ManageDeletedRecordsCoverageTests
     public void ExecuteRestore_AndTurn_ValidateBeforeDataverse()
     {
         var tool = CreateTool();
-        var restoreMissing = (CallToolResult)Invoke(tool, "ExecuteRestore", "account", null!, null!, "[RESTORE] ");
-        var restoreInvalid = (CallToolResult)Invoke(tool, "ExecuteRestore", "account", null!, new[] { "bad-id" }, "[RESTORE] ");
+        var restoreMissing = (CallToolResult)Invoke(tool, "ExecuteUndo", "account", null!, null!, "[RESTORE] ");
+        var restoreInvalid = (CallToolResult)Invoke(tool, "ExecuteUndo", "account", null!, new[] { "bad-id" }, "[RESTORE] ");
         var turnOn = (CallToolResult)Invoke(tool, "ExecuteTurn", "on", 14);
         var turnOff = (CallToolResult)Invoke(tool, "ExecuteTurn", "off", 99);
 

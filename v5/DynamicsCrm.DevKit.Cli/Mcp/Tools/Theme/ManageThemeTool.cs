@@ -80,8 +80,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                     "update" => HandleUpdate(connection, id, name, payload),
                     "publish" => HandlePublish(connection, id, name, payload),
                     "delete" => await HandleDeleteAsync(connection, id, name, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "undo" => await HandleUndoAsync(connection, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Invalid theme action '{action}'.",
-                        "Valid actions: list, detail, apply_modern, clone, update, publish, delete.")
+                        "Valid actions: list, detail, apply_modern, clone, update, publish, delete, undo.")
                 };
             }
             catch (InvalidOperationException ex)
@@ -441,13 +442,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 if (theme.Contains(attr))
                     colors[key] = theme.GetAttributeValue<string>(attr);
             }
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 workspace,
                 connection.EnvFolderName,
-                "theme",
-                theme.Id,
-                "delete.theme.json",
-                new
+                McpUndoPipeline.ResolveHost(orgService, envHost),
+                tool: "manage_ui",
+                resource: "theme",
+                action: "delete",
+                objectId: theme.Id,
+                objectName: themeName,
+                undoSupported: true,
+                suffixWithExt: "delete.theme.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     themeId = theme.Id,
@@ -462,6 +468,98 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             DataverseMutationExecutor.Delete(connection.Context, orgService, "theme", theme.Id);
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted custom theme '{themeName}'.", cancellationToken).ConfigureAwait(false);
             return McpToolResults.Success($"Deleted custom theme '{themeName}' ({theme.Id:D}). Backup saved to '{backupPath}'.", Details("deleted", backupPath));
+        }
+
+        private static async Task<CallToolResult> HandleUndoAsync(
+            ConnectionBundle connection,
+            McpPayload payload,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            var backupPathInput = payload.GetNullableString("backup_path");
+            if (string.IsNullOrWhiteSpace(backupPathInput))
+                return McpToolResults.Error("payload.backup_path is required for theme undo.",
+                    "Pass the .theme.json backup path returned by a previous delete.");
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var currentHost = McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspace,
+                expectedResource: "theme",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".theme.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var backupThemeId = McpUndoPipeline.GetGuid(data, "themeId") ?? Guid.Empty;
+            var themeName = McpUndoPipeline.GetString(data, "name") ?? "Restored Theme";
+            var logoId = McpUndoPipeline.GetGuid(data, "logoId");
+            var logoToolTip = McpUndoPipeline.GetString(data, "logoToolTip");
+
+            var colorPairs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "colors", out var colorsEl) &&
+                colorsEl.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                foreach (var prop in colorsEl.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        var val = prop.Value.GetString();
+                        if (!string.IsNullOrWhiteSpace(val))
+                            colorPairs[prop.Name] = val;
+                    }
+                }
+            }
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO delete (re-create) custom theme '{themeName}' ({backupThemeId:D}) with {colorPairs.Count} color setting(s) from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", themeId = backupThemeId, name = themeName, colorCount = colorPairs.Count, restoredFromBackup = loaded.ResolvedPath });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var createEntity = new Entity("theme")
+            {
+                ["name"] = themeName,
+                ["type"] = true
+            };
+            if (logoId.HasValue && logoId.Value != Guid.Empty)
+                createEntity["logoid"] = new EntityReference("webresource", logoId.Value);
+            if (!string.IsNullOrEmpty(logoToolTip))
+                createEntity["logotooltip"] = logoToolTip;
+
+            foreach (var (key, attr) in ClassicColorFields)
+            {
+                if (colorPairs.TryGetValue(key, out var hex) && !string.IsNullOrWhiteSpace(hex))
+                    createEntity[attr] = hex;
+            }
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                connection.Context, orgService, createEntity, backupThemeId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {backupThemeId:D} fallback)";
+            return McpToolResults.Success(
+                $"Undid delete — re-created custom theme '{themeName}' ({guidSummary}) from '{loaded.ResolvedPath}'. Run action='publish' if you want to make it the active theme.",
+                new
+                {
+                    action = "undo",
+                    status = "undone",
+                    themeId = createdId,
+                    originalThemeId = backupThemeId,
+                    reusedOriginalGuid,
+                    fallbackWarning,
+                    name = themeName,
+                    colorCount = colorPairs.Count,
+                    restoredFromBackup = loaded.ResolvedPath
+                });
         }
 
         private static Entity? ResolveTheme(IOrganizationService orgService, string? id, string? name, bool fullColumns)

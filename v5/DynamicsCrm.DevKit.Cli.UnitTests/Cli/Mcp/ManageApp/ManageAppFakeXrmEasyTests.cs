@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using FakeXrmEasy.Abstractions;
 using FakeXrmEasy.Middleware;
@@ -998,8 +999,9 @@ public sealed class ManageAppFakeXrmEasyTests
         var path = detail.GetProperty("backupPath").GetString()!;
         var original = File.ReadAllText(path);
         using var snapshot = JsonDocument.Parse(original);
-        Assert.AreEqual(expectedChanges.Count, snapshot.RootElement.GetProperty("componentScope").GetArrayLength());
-        Assert.AreEqual((tableInApp ? 1 : 0) + (add ? 0 : 5), snapshot.RootElement.GetProperty("appComponents").GetArrayLength());
+        var snapshotData = snapshot.RootElement.GetProperty("data");
+        Assert.AreEqual(expectedChanges.Count, snapshotData.GetProperty("componentScope").GetArrayLength());
+        Assert.AreEqual((tableInApp ? 1 : 0) + (add ? 0 : 5), snapshotData.GetProperty("appComponents").GetArrayLength());
         StringAssert.Contains(_publishExecutor.Requests.Single().ParameterXml, $"<appmodules><appmodule>{appId}</appmodule></appmodules>");
 
         var repeated = Invoke(tool, "HandleAppComponents", action, "Sales Hub", "Account", viewSelectors, formSelectors, dashboardSelectors, chartSelectors);
@@ -1007,7 +1009,7 @@ public sealed class ManageAppFakeXrmEasyTests
         Assert.HasCount(1, _publishExecutor.Requests);
 
         SeedPageComponent(appUniqueId, 60, unrelated);
-        var undo = Invoke(tool, "HandleUndo", "Sales Hub", path);
+        var undo = Invoke(tool, "HandleUndo", "Sales Hub", path, "");
         Assert.IsFalse(undo.IsError == true, undo.GetText());
         var restored = undo.StructuredContent!.Value;
         Assert.AreEqual("restored", restored.GetProperty("status").GetString());
@@ -1094,7 +1096,7 @@ public sealed class ManageAppFakeXrmEasyTests
         Assert.HasCount(1, _publishExecutor.Requests);
 
         var backupPath = detail.GetProperty("backupPath").GetString();
-        var undo = Invoke(tool, "HandleUndo", "Sales Hub", backupPath!);
+        var undo = Invoke(tool, "HandleUndo", "Sales Hub", backupPath!, "");
         Assert.IsFalse(undo.IsError == true, undo.GetText());
         Assert.AreEqual("restored", undo.StructuredContent!.Value.GetProperty("status").GetString());
         Assert.HasCount(2, _publishExecutor.Requests);
@@ -1264,48 +1266,39 @@ public sealed class ManageAppFakeXrmEasyTests
         SeedApp("Other App", "devkit_other", withSiteMap: true);
         var tool = NewTool();
 
-        var noApp = await tool.manage_app(null!, action: "undo", operations: "backup.json");
-        Assert.IsTrue(noApp.IsError == true);
-        StringAssert.Contains(noApp.GetText(), "app is required");
-
-        var noOps = await tool.manage_app(null!, action: "undo", app: "Sales Hub");
-        Assert.IsTrue(noOps.IsError == true);
-        StringAssert.Contains(noOps.GetText(), "operations is required");
-
-        var arrayInput = await tool.manage_app(null!, action: "undo", app: "Sales Hub",
-            operations: "[{\"action\":\"add_area\"}]");
-        Assert.IsTrue(arrayInput.IsError == true);
-        StringAssert.Contains(arrayInput.GetText(), "backup file path, not a navigation operations JSON array");
+        var noPath = await tool.manage_app(null!, action: "undo", app: "Sales Hub");
+        Assert.IsTrue(noPath.IsError == true);
+        StringAssert.Contains(noPath.GetText(), "backup_path is required");
 
         var missingFile = await tool.manage_app(null!, action: "undo", app: "Sales Hub",
-            operations: Path.Combine(_workspace, "missing.app.json"));
+            backup_path: Path.Combine(_workspace, "missing.app.json"));
         Assert.IsTrue(missingFile.IsError == true);
-        StringAssert.Contains(missingFile.GetText(), "was not found");
+        StringAssert.Contains(missingFile.GetText(), "Backup file not found");
 
         var wrongKindPath = Path.Combine(_workspace, "wrong.app.json");
-        File.WriteAllText(wrongKindPath, "{\"kind\":\"other.snapshot\"}");
-        var wrongKind = await tool.manage_app(null!, action: "undo", app: "Sales Hub", operations: wrongKindPath);
+        File.WriteAllText(wrongKindPath, TestBackupEnvelopeHelper.WrapRawJson("app", "{\"kind\":\"other.snapshot\"}"));
+        var wrongKind = await tool.manage_app(null!, action: "undo", app: "Sales Hub", backup_path: wrongKindPath);
         Assert.IsTrue(wrongKind.IsError == true);
         StringAssert.Contains(wrongKind.GetText(), "not a manage_ui(resource='app') snapshot");
 
         var mismatchPath = Path.Combine(_workspace, "mismatch.app.json");
-        File.WriteAllText(mismatchPath, JsonSerializer.Serialize(new
+        File.WriteAllText(mismatchPath, TestBackupEnvelopeHelper.Wrap("app", new
         {
             kind = "manage_app.snapshot",
             appModuleId = Guid.NewGuid().ToString(),
             sitemapxml = StarterXml
         }));
-        var mismatch = await tool.manage_app(null!, action: "undo", app: "Sales Hub", operations: mismatchPath);
+        var mismatch = await tool.manage_app(null!, action: "undo", app: "Sales Hub", backup_path: mismatchPath);
         Assert.IsTrue(mismatch.IsError == true);
         StringAssert.Contains(mismatch.GetText(), "does not match current app");
 
         var noSitemapXmlPath = Path.Combine(_workspace, "emptyxml.app.json");
-        File.WriteAllText(noSitemapXmlPath, JsonSerializer.Serialize(new
+        File.WriteAllText(noSitemapXmlPath, TestBackupEnvelopeHelper.Wrap("app", new
         {
             kind = "manage_app.snapshot",
             appModuleId = appId.ToString()
         }));
-        var noSitemapXml = await tool.manage_app(null!, action: "undo", app: "Sales Hub", operations: noSitemapXmlPath);
+        var noSitemapXml = await tool.manage_app(null!, action: "undo", app: "Sales Hub", backup_path: noSitemapXmlPath);
         Assert.IsTrue(noSitemapXml.IsError == true);
         StringAssert.Contains(noSitemapXml.GetText(), "does not contain sitemapxml");
     }
@@ -1325,11 +1318,11 @@ public sealed class ManageAppFakeXrmEasyTests
             _context.GetOrganizationService().Retrieve("sitemap", siteMapId, new ColumnSet("sitemapxml"))
                 .GetAttributeValue<string>("sitemapxml"), "Entity=\"contact\"");
 
-        var restored = Invoke(tool, "HandleUndo", "Sales Hub", backupPath);
-        Assert.IsFalse(restored.IsError == true);
+        var restored = Invoke(tool, "HandleUndo", "Sales Hub", backupPath, "");
+        Assert.IsFalse(restored.IsError == true, restored.GetText());
         var structured = restored.StructuredContent!.Value;
         Assert.AreEqual("undo", structured.GetProperty("action").GetString());
-        Assert.AreEqual("restored", structured.GetProperty("status").GetString());
+        Assert.AreEqual("undone", structured.GetProperty("status").GetString());
         Assert.AreEqual(backupPath, structured.GetProperty("restoredFromBackup").GetString());
         Assert.IsTrue(structured.GetProperty("published").GetBoolean());
         Assert.IsTrue(File.Exists(structured.GetProperty("backupPath").GetString()));

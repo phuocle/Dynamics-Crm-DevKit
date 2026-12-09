@@ -132,7 +132,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var workspaceFolder = await resolveWorkspace().ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 var backupPath = ManageFormTool.WriteBackup(workspaceFolder, connection.EnvFolderName, entity,
-                    formId, formName, currentXml, "set_roles");
+                    formId, formName, currentXml, "set_roles", environmentHost: connection.EnvironmentHost);
                 var update = new Entity("systemform", formId) { RowVersion = version, ["formxml"] = updatedXml };
                 DataverseMutationExecutor.Execute(connection.Context, orgService, new UpdateRequest
                 {

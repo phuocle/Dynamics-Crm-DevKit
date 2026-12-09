@@ -109,13 +109,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             cancellationToken.ThrowIfCancellationRequested();
             var reporter = McpProgressContext.Current;
             await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up command '{commandDisplay}' ({commands.Count} action(s), {ruleCount} rule(s))...", cancellationToken).ConfigureAwait(false);
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 WorkspaceFolder,
                 EnvironmentLabel,
-                "command",
-                command.Id,
-                "delete.command.json",
-                new
+                McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                tool: "manage_commanding",
+                resource: "command",
+                action: "delete",
+                objectId: command.Id,
+                objectName: commandDisplay,
+                undoSupported: true,
+                suffixWithExt: "delete.command.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     rootCommandId = command.Id,
@@ -158,6 +163,209 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Message = message,
                 BackupPath = backupPath
             });
+        }
+
+        private CallToolResult HandleUndo(string backupPathInput)
+        {
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                WorkspaceFolder,
+                expectedResource: "command",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".command.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var commandElements = new List<System.Text.Json.JsonElement>();
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "commands", out var cmdsEl) &&
+                cmdsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var c in cmdsEl.EnumerateArray())
+                    commandElements.Add(c);
+            }
+            else if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "item", out var itemEl) &&
+                     itemEl.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                commandElements.Add(itemEl);
+            }
+
+            if (commandElements.Count == 0)
+                return Error($"Command backup '{loaded.ResolvedPath}' contains no commands to restore.");
+
+            var ruleElements = new List<System.Text.Json.JsonElement>();
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "exclusiveRules", out var rulesEl) &&
+                rulesEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var r in rulesEl.EnumerateArray())
+                    ruleElements.Add(r);
+            }
+
+            // Order parents before children (delete stores children before root)
+            var orderedCommands = OrderCommandsParentFirst(commandElements);
+            var rootEl = orderedCommands[0];
+            var rootId = McpUndoPipeline.GetGuid(rootEl, "id") ?? Guid.Empty;
+            var rootLabel = McpUndoPipeline.GetString(rootEl, "buttonLabelText", "name") ?? rootId.ToString("D");
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun(
+                    $"Would UNDO delete (re-create) {orderedCommands.Count} appaction(s) starting with '{rootLabel}' ({rootId:D}) and {ruleElements.Count} exclusive rule(s) from '{loaded.ResolvedPath}'.",
+                    new ManageCommandResult
+                    {
+                        Action = "undo",
+                        Status = "not_executed",
+                        CommandId = rootId.ToString(),
+                        BackupPath = loaded.ResolvedPath,
+                        Message = $"Would re-create {orderedCommands.Count} appaction(s) and {ruleElements.Count} rule(s)."
+                    });
+
+            var idMap = new Dictionary<Guid, Guid>();
+            string publishEntity = null;
+            Guid? effectiveRootId = null;
+
+            foreach (var cmdEl in orderedCommands)
+            {
+                var origId = McpUndoPipeline.GetGuid(cmdEl, "id") ?? Guid.Empty;
+                var entity = BuildAppActionFromBackup(cmdEl, idMap);
+                var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                    _context, _orgService, entity, origId, out _, out _);
+                if (origId != Guid.Empty) idMap[origId] = createdId;
+                effectiveRootId ??= createdId;
+                if (publishEntity == null)
+                {
+                    var ctxVal = McpUndoPipeline.GetString(cmdEl, "contextValue");
+                    if (!string.IsNullOrWhiteSpace(ctxVal))
+                        publishEntity = ctxVal;
+                }
+            }
+
+            var restoredRules = 0;
+            if (ruleElements.Count > 0 && effectiveRootId.HasValue)
+            {
+                var createdRuleRefs = new EntityReferenceCollection();
+                foreach (var ruleEl in ruleElements)
+                {
+                    var origRuleId = McpUndoPipeline.GetGuid(ruleEl, "id") ?? Guid.Empty;
+                    var ruleEntity = new Entity("appactionrule");
+                    var rName = McpUndoPipeline.GetString(ruleEl, "name");
+                    var rUnique = McpUndoPipeline.GetString(ruleEl, "uniqueName");
+                    var rType = McpUndoPipeline.GetInt(ruleEl, "type");
+                    var rBody = McpUndoPipeline.GetString(ruleEl, "rule");
+                    if (!string.IsNullOrWhiteSpace(rName)) ruleEntity["name"] = rName;
+                    if (!string.IsNullOrWhiteSpace(rUnique)) ruleEntity["uniquename"] = rUnique;
+                    if (rType.HasValue) ruleEntity["type"] = new OptionSetValue(rType.Value);
+                    if (!string.IsNullOrWhiteSpace(rBody)) ruleEntity["rule"] = rBody;
+
+                    var createdRuleId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                        _context, _orgService, ruleEntity, origRuleId, out _, out _);
+                    createdRuleRefs.Add(new EntityReference("appactionrule", createdRuleId));
+                    restoredRules++;
+                }
+                if (createdRuleRefs.Count > 0)
+                {
+                    try
+                    {
+                        DataverseMutationExecutor.Associate(_context, _orgService, "appaction", effectiveRootId.Value,
+                            new Relationship(ClassicRulesRelationship), createdRuleRefs);
+                    }
+                    catch { /* best-effort rule association */ }
+                }
+            }
+
+            var msg = $"Undid command deletion — re-created {orderedCommands.Count} appaction(s) (root '{rootLabel}', {effectiveRootId:D}) and {restoredRules} exclusive rule(s) from '{loaded.ResolvedPath}'.";
+            if (!string.IsNullOrWhiteSpace(publishEntity))
+            {
+                msg += PublishHelper.PublishEntity(_context, _orgService, publishEntity)
+                    ? $" Table '{publishEntity}' published."
+                    : $" Publishing table '{publishEntity}' failed.";
+            }
+
+            return Success(msg, new ManageCommandResult
+            {
+                Action = "undo",
+                Status = "undone",
+                CommandId = effectiveRootId?.ToString(),
+                BackupPath = loaded.ResolvedPath,
+                Message = msg
+            });
+        }
+
+        private static List<System.Text.Json.JsonElement> OrderCommandsParentFirst(List<System.Text.Json.JsonElement> items)
+        {
+            var idSet = items
+                .Select(c => McpUndoPipeline.GetGuid(c, "id") ?? Guid.Empty)
+                .Where(g => g != Guid.Empty)
+                .ToHashSet();
+
+            var ordered = new List<System.Text.Json.JsonElement>(items.Count);
+            var placed = new HashSet<Guid>();
+            var remaining = new List<System.Text.Json.JsonElement>(items);
+
+            while (remaining.Count > 0)
+            {
+                var progress = false;
+                for (var i = remaining.Count - 1; i >= 0; i--)
+                {
+                    var el = remaining[i];
+                    var parentId = McpUndoPipeline.GetGuid(el, "parentAppActionId") ?? Guid.Empty;
+                    if (parentId == Guid.Empty || !idSet.Contains(parentId) || placed.Contains(parentId))
+                    {
+                        ordered.Add(el);
+                        var id = McpUndoPipeline.GetGuid(el, "id") ?? Guid.Empty;
+                        if (id != Guid.Empty) placed.Add(id);
+                        remaining.RemoveAt(i);
+                        progress = true;
+                    }
+                }
+                if (!progress)
+                {
+                    ordered.AddRange(remaining);
+                    break;
+                }
+            }
+            return ordered;
+        }
+
+        private static Entity BuildAppActionFromBackup(System.Text.Json.JsonElement cmdEl, Dictionary<Guid, Guid> idMap)
+        {
+            var entity = new Entity("appaction");
+            var name = McpUndoPipeline.GetString(cmdEl, "name");
+            var uniqueName = McpUndoPipeline.GetString(cmdEl, "uniqueName");
+            var label = McpUndoPipeline.GetString(cmdEl, "buttonLabelText");
+            var location = McpUndoPipeline.GetInt(cmdEl, "location");
+            var type = McpUndoPipeline.GetInt(cmdEl, "type");
+            var contextValue = McpUndoPipeline.GetString(cmdEl, "contextValue");
+            var contextEntityId = McpUndoPipeline.GetGuid(cmdEl, "contextEntityId");
+            var parentId = McpUndoPipeline.GetGuid(cmdEl, "parentAppActionId");
+            var appModuleId = McpUndoPipeline.GetGuid(cmdEl, "appModuleId");
+            var onclickType = McpUndoPipeline.GetInt(cmdEl, "onclickEventType");
+            var jsFn = McpUndoPipeline.GetString(cmdEl, "onclickJavaScriptFunction");
+            var formula = McpUndoPipeline.GetString(cmdEl, "onclickFormula");
+
+            if (!string.IsNullOrWhiteSpace(name)) entity["name"] = name;
+            if (!string.IsNullOrWhiteSpace(uniqueName)) entity["uniquename"] = uniqueName;
+            if (!string.IsNullOrWhiteSpace(label)) entity["buttonlabeltext"] = label;
+            if (location.HasValue) entity["location"] = new OptionSetValue(location.Value);
+            if (type.HasValue) entity["type"] = new OptionSetValue(type.Value);
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(cmdEl, "sequence", out var seqEl) && seqEl.ValueKind == System.Text.Json.JsonValueKind.Number)
+            {
+                if (seqEl.TryGetDecimal(out var decSeq)) entity["sequence"] = decSeq;
+            }
+            if (!string.IsNullOrWhiteSpace(contextValue)) entity["contextvalue"] = contextValue;
+            if (contextEntityId.HasValue && contextEntityId.Value != Guid.Empty)
+                entity["contextentity"] = new EntityReference("entity", contextEntityId.Value);
+            if (parentId.HasValue && parentId.Value != Guid.Empty)
+            {
+                var mappedParent = idMap.TryGetValue(parentId.Value, out var mp) ? mp : parentId.Value;
+                entity["parentappactionid"] = new EntityReference("appaction", mappedParent);
+            }
+            if (appModuleId.HasValue && appModuleId.Value != Guid.Empty)
+                entity["appmoduleid"] = new EntityReference("appmodule", appModuleId.Value);
+            if (onclickType.HasValue) entity["onclickeventtype"] = new OptionSetValue(onclickType.Value);
+            if (!string.IsNullOrWhiteSpace(jsFn)) entity["onclickeventjavascriptfunctionname"] = jsFn;
+            if (!string.IsNullOrWhiteSpace(formula)) entity["onclickeventformula"] = formula;
+            return entity;
         }
 
         private static object SerializeCommandForBackup(Entity item) => new

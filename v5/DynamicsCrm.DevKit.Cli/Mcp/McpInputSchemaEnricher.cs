@@ -251,7 +251,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["resource"] = ["table", "column", "relationship", "key", "choice"],
                     ["action"] =
                     [
-                        "upsert", "create", "update", "enable_capabilities", "create_1n", "create_nn", "delete",                        "add_target", "remove_target", "list", "detail", "reactivate"
+                        "upsert", "create", "update", "enable_capabilities", "create_1n", "create_nn", "delete", "undo", "add_target", "remove_target", "list", "detail", "reactivate"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -346,6 +346,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_queues_enabled"] = Bool("table enable_capabilities. Enable queues."),
                     ["is_sending_email_enabled"] = Bool("table enable_capabilities. Enable email."),
                     ["key_attributes"] = StrArray("key. Column logical names in the alternate key."),
+                    ["backup_path"] = Str("key, choice, or column undo. Path to the Envelope v2 backup file."),
                 }),
 
             ["manage_ui"] = new(
@@ -367,7 +368,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 {
                     ["form_type"] = Int("form. 2 Main, 6 Quick View, 7 Quick Create, or 11 Card. Use dashboard for dashboards."),
                     ["include_formxml"] = Bool("form or dashboard. Include raw FormXML. Typically true for detail and false for list."),
-                    ["formxml"] = Str("form or dashboard. Inline FormXML or a backup file path where supported."),
+                    ["formxml"] = Str("form or dashboard. Inline FormXML."),
+                    ["backup_path"] = Str("undo. Path to the Envelope v2 backup file (or .fetchxml.xml for view update pair)."),
+                    ["backup_path2"] = Str("view undo (update pair only). Path to the paired .layoutxml.xml backup file."),
                     ["operations"] = Operations("form or app. Structured edit operations. See the corresponding instructions."),
                     ["role_ids"] = StrArray("form or app set_roles. Desired role GUIDs. An empty form array selects Everyone."),
                     ["is_fallback"] = Bool("form set_roles. Set whether the form is available as a fallback."),
@@ -377,7 +380,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["description"] = Str("Description of the UI artifact."),
                     ["is_personal_view"] = Bool("view. Use a personal view instead of a system view.", false),
                     ["fetchxml"] = Str("view. FetchXML defining the data query."),
-                    ["layoutxml"] = Str("view undo. LayoutXML backup file path."),
+                    ["layoutxml"] = Str("view. LayoutXML (read/update). For undo, use backup_path + backup_path2."),
                     ["cell_updates_json"] = CellUpdates(),
                     ["include_layoutjson"] = Bool("view. Include the layout as JSON.", false),
                     ["user_id"] = Str("view share or unshare. User GUID. Provide one principal."),
@@ -406,7 +409,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["aggregate_type"] = Str("chart. Aggregation such as count, sum, avg, min, or max."),
                     ["measures"] = Str("chart. Semicolon-separated column:aggregate_type[:label] definitions."),
                     ["filter"] = Str("chart. FetchXML filter."),
-                    ["presentationdescription"] = Str("chart. Presentation XML or backup path where supported."),
+                    ["presentationdescription"] = Str("chart. Presentation XML override (create/update). For undo, use backup_path."),
                     ["validate"] = Bool("chart. Validate the chart before writing.", true),
                     ["confirmed"] = Bool("chart create. Confirm the planned write.", false),
                     ["app_name"] = Str("app list. Legacy app name filter. Use top-level name."),
@@ -495,7 +498,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectProperties: new()
                 {
                     ["operations"] = Operations("ribbon update. RibbonDiffXml operations (optional guide: docs://instructions_for_manage_ribbon section 'operation_contract')."),
-                    ["ribbonxml"] = Str("ribbon undo. RibbonDiffXml backup."),
+                    ["ribbonxml"] = Str("ribbon update. Inline RibbonDiffXml or file path."),
+                    ["backup_path"] = Str("ribbon or command undo. Path to the Envelope v2 backup file."),
                     ["location"] = Str("command. Command bar location such as Form, MainGrid, or SubGrid."),
                     ["app_id"] = Str("command. Model-driven app GUID."),
                     ["label"] = Str("command. Button label."),
@@ -533,7 +537,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Enums: new(StringComparer.Ordinal)
                 {
                     ["resource"] = ["custom_api", "function", "flow", "workflow", "business_rule", "bpf"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "validate", "invoke", "activate", "deactivate"]
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "validate", "invoke", "activate", "deactivate"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()
@@ -566,6 +570,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["record_id"] = Str("function invoke. Bound record GUID for an entity-bound function."),
                     ["max_records"] = Int("custom_api or function list. Limit results. Defaults to 100 and 50, respectively."),
                     ["include_managed"] = Bool("function list. Include managed functions.", false),
+                    ["backup_path"] = Str("custom_api, flow, workflow, or business_rule undo. Path to the Envelope v2 backup file."),
                 }),
 
             ["manage_assets"] = new(
@@ -573,7 +578,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Enums: new(StringComparer.Ordinal)
                 {
                     ["resource"] = ["webresource", "report"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "download", "add_dataset", "update_dataset"]
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "download", "add_dataset", "update_dataset"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()
@@ -592,6 +597,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["entity_name"] = Str("report. Table logical name for the dataset."),
                     ["output_folder"] = Str("report. Local output folder."),
                     ["prefilter"] = Bool("report. Enable Dataverse prefiltering for the dataset.", true),
+                    ["backup_path"] = Str("webresource or report undo. Path to the Envelope v2 .meta.json (or companion content) backup file."),
                 }),
 
             ["manage_data"] = new(
@@ -605,7 +611,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "remove_from_solution", "list_solutions", "add_solution_component", "share", "unshare",
                         "set_state", "remove_from_access_team", "remove_from_queue", "upsert", "delete_job",
                         "async_delete", "delete_job_status", "info", "upload", "download", "list", "detail",
-                        "restore", "status", "turn", "empty", "generate"
+                        "undo", "status", "turn", "empty", "generate"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -629,7 +635,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["state"] = StringOrInt("record set_state. Desired Dataverse state label or integer code."),
                     ["status"] = StringOrInt("record set_state. Desired status reason label or integer code."),
                     ["key_fields"] = StrArray("bulk upsert. Logical names of alternate-key columns."),
-                    ["record_ids"] = StrArray("bulk delete or deleted restore. Record GUIDs."),
+                    ["record_ids"] = StrArray("bulk delete or deleted undo. Record GUIDs."),
                     ["preview"] = Bool("bulk delete or delete_job. Preview without deleting.", true),
                     ["fetchxml"] = Str("bulk delete_job. FetchXML selecting the matching rows."),
                     ["job_name"] = Str("bulk delete_job. Asynchronous bulk delete job name."),
@@ -647,7 +653,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["max_records"] = Int("deleted list. Limit results.", 100),
                     ["turn"] = Str("deleted turn. Use on or off."),
                     ["retention_days"] = Int("deleted turn. Retention in days.", 30),
-                    ["name_prefix"] = Str("deleted restore. Prefix for restored record names.", "[RESTORE] "),
+                    ["name_prefix"] = Str("deleted undo. Prefix for restored record names.", "[RESTORE] "),
                     ["from_date"] = Str("demo. ISO 8601 start date."),
                     ["to_date"] = Str("demo. ISO 8601 end date."),
                     ["count"] = Int("demo. Number of rows to generate.", 10),
@@ -670,7 +676,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["action"] =
                     [
                         "list", "detail", "create", "update", "set_permissions", "assign", "unassign", "user",
-                        "effective_privileges", "compare", "delete", "copy", "restore", "clear", "set", "list_definitions", "export",
+                        "effective_privileges", "compare", "delete", "copy", "undo", "clear", "set", "list_definitions", "export",
                         "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "status",
                         "set_org", "set_table", "set_column", "delete_record_history", "purge_logs", "cleanup",
                         "remove_members", "set_find_columns", "publish"
@@ -693,7 +699,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["role_id"] = Str("role. Legacy security role GUID selector. Use top-level target."),
                     ["role_name"] = Str("role. Name for a new or renamed role, or a name filter. Use top-level target to select an existing role when supported."),
                     ["business_unit_id"] = Str("role. Business unit GUID."),
-                    ["backup_path"] = Str("role restore. Local role backup path."),
+                    ["backup_path"] = Str("undo. Path to the Envelope v2 backup file."),
                     ["compare_role"] = Str("role compare. Second role GUID or name."),
                     ["only_differences"] = Bool("role compare. Return only differences.", true),
                     ["variable_name"] = Str("env_var. Legacy environment variable schema name. Use top-level target."),

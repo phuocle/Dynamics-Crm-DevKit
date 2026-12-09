@@ -434,7 +434,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ("restore", "manage_data(resource='deleted')",
                 "Web API 'Restore' action works (returns 200 with restored id), " +
                 "but requires complex body with @odata.id/@odata.type. " +
-                "Use manage_data(resource='deleted', action='restore', entity_name='<entity>', record_id='<guid>') " +
+                "Use manage_data(resource='deleted', action='undo', entity_name='<entity>', record_id='<guid>') " +
                 "which uses the SDK OrganizationRequest('Restore') late-bound with a simple Entity param " +
                 "and returns full per-record status (success/failed with reason). " +
                 "Also supports batch via record_ids[].")
@@ -516,7 +516,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             ("restore", "manage_data(resource='deleted')",
                 "Web API 'Restore' action works (returns 200 with restored id) but requires complex body with @odata.id/@odata.type. " +
-                "Use manage_data(resource='deleted', action='restore', entity_name='<entity>', record_id='<guid>') " +
+                "Use manage_data(resource='deleted', action='undo', entity_name='<entity>', record_id='<guid>') " +
                 "which uses the SDK OrganizationRequest('Restore') late-bound with a simple Entity param " +
                 "and returns full per-record status (success/failed with reason). " +
                 "Also supports batch via record_ids[].")

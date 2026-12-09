@@ -13,6 +13,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -93,7 +94,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public async Task<CallToolResult> manage_report(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'add_dataset', 'update_dataset'.")] string action = "",
             [Description("Report identifier: GUID, report name, or .rdl file name. Required for detail/download/update/delete.")] string report_id = "",
             [Description("create/update: local .rdl file path. Relative paths resolve against the workspace folder (auto-resolved from MCP roots or server cwd). create: content source for the new local file — omit to use the embedded ReportTemplate.rdl.")] string file_path = "",
             [Description("create: report name, also used for the new local file name. Default: file_path file name without extension, or 'Report Template' when using the embedded template.")] string name = "",
@@ -107,14 +108,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("add_dataset/update_dataset: entity display/logical name required when fetchxml is a system view name; optional for direct FetchXML and validated when supplied.")] string entity_name = "",
             [Description("create/download: local folder to save the .rdl into instead of the default folder (.devkit/{envId}/report/ for create, .devkit/{envId}/report/downloads/{languageCode}/ for download). Relative paths resolve against the workspace folder. If the folder contains exactly one .rptproj, the saved .rdl is added to it as a Report item when missing.")] string output_folder = "",
             [Description("add_dataset/update_dataset: enable the VSIX-style pre-filter for the root entity. Linked entities are never pre-filtered.")] bool prefilter = true,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string backup_path = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'add_dataset', 'update_dataset'.");
                 var normalizedAction = action.Trim().ToLowerInvariant();
-                var workspaceFolder = normalizedAction is "create" or "download" or "update" or "delete" or "add_dataset" or "update_dataset"
+                var workspaceFolder = normalizedAction is "create" or "download" or "update" or "delete" or "undo" or "add_dataset" or "update_dataset"
                     ? (!string.IsNullOrWhiteSpace(_workspaceFolder) ? _workspaceFolder : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false))
                     : "";
                 return normalizedAction switch
@@ -125,9 +127,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "download" => await HandleDownload(report_id, workspaceFolder, output_folder),
                     "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder),
                     "delete" => await HandleDeleteAsync(report_id, workspaceFolder, cancellationToken).ConfigureAwait(false),
+                    "undo" => HandleUndo(backup_path, solution_name, workspaceFolder),
                     "add_dataset" or "update_dataset" =>
                         await HandleDatasetLocal(normalizedAction, file_path, dataset_name, fetchxml, entity_name, workspaceFolder, prefilter),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'add_dataset', 'update_dataset'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -292,15 +295,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup (.rdl + .meta.json) of report '{reportName}'...", cancellationToken).ConfigureAwait(false);
 
+            var reportEntities = TryReadReportChildStrings("reportentity", "objecttypecode", id);
+            var reportCategories = TryReadReportChildInts("reportcategory", "categorycode", id);
+            var reportVisibilities = TryReadReportChildInts("reportvisibility", "visibilitycode", id);
+            var currentHost = McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host);
+
             var (contentPath, metaPath) = McpDeletePipeline.SaveBinaryBackup(
                 workspaceFolder,
                 _envFolder,
-                "report",
-                id,
-                "delete",
-                ".rdl",
-                Encoding.UTF8.GetBytes(bodyText),
-                new
+                currentHost,
+                tool: "manage_assets",
+                resourceFolder: "report",
+                action: "delete",
+                objectId: id,
+                objectName: reportName,
+                undoSupported: true,
+                contentExtension: ".rdl",
+                contentBytes: Encoding.UTF8.GetBytes(bodyText),
+                metadata: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     reportId = id,
@@ -313,7 +325,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     reportTypeCode = existing.GetAttributeValue<OptionSetValue>("reporttypecode")?.Value,
                     parentReportId = existing.GetAttributeValue<EntityReference>("parentreportid")?.Id,
                     defaultFilter = existing.GetAttributeValue<string>("defaultfilter"),
-                    bodyTextLength = bodyText.Length
+                    bodyTextLength = bodyText.Length,
+                    reportEntities,
+                    reportCategories,
+                    reportVisibilities
                 });
 
             await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting report '{reportName}' from Dataverse...", cancellationToken).ConfigureAwait(false);
@@ -333,8 +348,162 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Status = "deleted",
                     TotalCount = 1,
                     Reports = [entry],
-                    BackupPath = contentPath
+                    BackupPath = contentPath,
+                    MetaBackupPath = metaPath
                 });
+        }
+
+        private CallToolResult HandleUndo(string backupPathInput, string solutionName, string workspaceFolder)
+        {
+            var currentHost = McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host);
+            var (loaded, loadError) = McpUndoPipeline.LoadBinaryEnvelope(
+                backupPathInput,
+                workspaceFolder,
+                expectedResource: "report",
+                currentEnvironmentHost: currentHost,
+                defaultContentExtension: ".rdl");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var backupId = McpUndoPipeline.GetGuid(data, "reportId") ?? Guid.Empty;
+            var reportName = McpUndoPipeline.GetString(data, "name") ?? "Restored Report";
+            var fileName = McpUndoPipeline.GetString(data, "fileName") ?? (FileColumnTransferHelper.SanitizeFolderName(reportName) + ".rdl");
+            var languageCode = McpUndoPipeline.GetInt(data, "languageCode") ?? 1033;
+            var description = McpUndoPipeline.GetString(data, "description");
+            var reportTypeCode = McpUndoPipeline.GetInt(data, "reportTypeCode") ?? 1;
+            var parentReportId = McpUndoPipeline.GetGuid(data, "parentReportId");
+            var defaultFilter = McpUndoPipeline.GetString(data, "defaultFilter");
+            var bodyText = Encoding.UTF8.GetString(loaded.ContentBytes);
+
+            string resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(_orgServiceAsync, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return Error(sol.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid unmanaged solution names.");
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun(
+                    $"Would UNDO delete (re-create) SSRS report '{reportName}' ({backupId:D}, file='{fileName}', RDL={bodyText.Length:N0} chars) from '{loaded.ResolvedMetaPath}'.",
+                    new ManageReportResult
+                    {
+                        Action = "undo",
+                        Status = "not_executed",
+                        TotalCount = 1,
+                        BackupPath = loaded.ResolvedContentPath,
+                        MetaBackupPath = loaded.ResolvedMetaPath,
+                        SolutionName = resolvedSolution,
+                        Reports = [new ReportEntry { ReportId = backupId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText.Length }]
+                    });
+
+            var entity = new Entity("report")
+            {
+                ["name"] = reportName,
+                ["filename"] = fileName,
+                ["languagecode"] = languageCode,
+                ["reporttypecode"] = new OptionSetValue(reportTypeCode),
+                ["bodytext"] = bodyText
+            };
+            if (!string.IsNullOrEmpty(description)) entity["description"] = description;
+            if (!string.IsNullOrEmpty(defaultFilter)) entity["defaultfilter"] = defaultFilter;
+            if (parentReportId.HasValue && parentReportId.Value != Guid.Empty)
+                entity["parentreportid"] = new EntityReference("report", parentReportId.Value);
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                _context, _orgServiceAsync, entity, backupId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            var reportRef = new EntityReference("report", createdId);
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "reportEntities", out var reEl) && reEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in reEl.EnumerateArray())
+                {
+                    var otc = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(otc)) continue;
+                    try { DataverseMutationExecutor.Create(_context, _orgServiceAsync, new Entity("reportentity") { ["reportid"] = reportRef, ["objecttypecode"] = otc }); } catch { }
+                }
+            }
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "reportCategories", out var rcEl) && rcEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in rcEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out var cat)) continue;
+                    try { DataverseMutationExecutor.Create(_context, _orgServiceAsync, new Entity("reportcategory") { ["reportid"] = reportRef, ["categorycode"] = new OptionSetValue(cat) }); } catch { }
+                }
+            }
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "reportVisibilities", out var rvEl) && rvEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in rvEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out var vis)) continue;
+                    try { DataverseMutationExecutor.Create(_context, _orgServiceAsync, new Entity("reportvisibility") { ["reportid"] = reportRef, ["visibilitycode"] = new OptionSetValue(vis) }); } catch { }
+                }
+            }
+
+            bool? addedToSolution = null;
+            string addMethod = null;
+            string addWarning = null;
+            if (!string.IsNullOrWhiteSpace(resolvedSolution))
+            {
+                var assoc = SolutionComponentCreateHelper.AddExistingComponent(_context, _orgServiceAsync, createdId, 31, resolvedSolution);
+                addedToSolution = assoc.IsAddToSolution;
+                addMethod = assoc.AddToSolutionMethod;
+                addWarning = assoc.AddToSolutionWarning;
+            }
+
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {backupId:D} fallback)";
+            return Success(
+                $"Undid delete — re-created SSRS report '{reportName}' ({guidSummary}, file='{fileName}') from '{loaded.ResolvedMetaPath}'." +
+                (!string.IsNullOrWhiteSpace(fallbackWarning) ? $" {fallbackWarning}" : ""),
+                new ManageReportResult
+                {
+                    Action = "undo",
+                    Status = "undone",
+                    TotalCount = 1,
+                    BackupPath = loaded.ResolvedContentPath,
+                    MetaBackupPath = loaded.ResolvedMetaPath,
+                    SolutionName = resolvedSolution,
+                    IsAddToSolution = addedToSolution,
+                    AddToSolutionMethod = addMethod,
+                    AddToSolutionWarning = addWarning,
+                    Reports = [new ReportEntry { ReportId = createdId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText.Length }]
+                });
+        }
+
+        private string[] TryReadReportChildStrings(string entityName, string attributeName, Guid reportId)
+        {
+            try
+            {
+                var q = new QueryExpression(entityName) { ColumnSet = new ColumnSet(attributeName) };
+                q.Criteria.AddCondition("reportid", ConditionOperator.Equal, reportId);
+                return _orgServiceAsync.RetrieveMultiple(q)?.Entities?
+                    .Select(e => e.GetAttributeValue<string>(attributeName))
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray() ?? [];
+            }
+            catch { return []; }
+        }
+
+        private int[] TryReadReportChildInts(string entityName, string attributeName, Guid reportId)
+        {
+            try
+            {
+                var q = new QueryExpression(entityName) { ColumnSet = new ColumnSet(attributeName) };
+                q.Criteria.AddCondition("reportid", ConditionOperator.Equal, reportId);
+                return _orgServiceAsync.RetrieveMultiple(q)?.Entities?
+                    .Select(e => e.GetAttributeValue<OptionSetValue>(attributeName)?.Value)
+                    .Where(v => v.HasValue)
+                    .Select(v => v!.Value)
+                    .Distinct()
+                    .ToArray() ?? [];
+            }
+            catch { return []; }
         }
 
         private CallToolResult HandleDetail(string reportId)

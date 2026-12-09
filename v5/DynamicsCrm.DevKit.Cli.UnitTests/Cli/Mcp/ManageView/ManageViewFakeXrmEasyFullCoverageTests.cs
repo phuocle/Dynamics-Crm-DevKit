@@ -640,7 +640,8 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         StringAssert.EndsWith(backupPath, ".view.json");
         Assert.AreEqual(backupAtDelete, File.ReadAllText(backupPath));
         using var backup = JsonDocument.Parse(backupAtDelete!);
-        var snapshot = backup.RootElement;
+        Assert.AreEqual(2, backup.RootElement.GetProperty("schemaVersion").GetInt32());
+        var snapshot = backup.RootElement.GetProperty("data");
         Assert.AreEqual(id, snapshot.GetProperty("viewId").GetGuid());
         Assert.AreEqual("account", snapshot.GetProperty("entity").GetString());
         Assert.AreEqual("Backup View", snapshot.GetProperty("viewName").GetString());
@@ -1727,7 +1728,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
     [TestMethod]
     public async Task Undo_MissingId_ReturnsError()
     {
-        var result = await NewTool().manage_view(null!, "undo", "account", fetchxml: "a.fetchxml.xml", layoutxml: "a.layoutxml.xml");
+        var result = await NewTool().manage_view(null!, "undo", "account", backup_path: "a.fetchxml.xml", backup_path2: "a.layoutxml.xml");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "view_id is required when action='undo'");
     }
@@ -1738,41 +1739,41 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var id = SeedView("Undo No Fetch");
         var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString());
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "fetchxml (.fetchxml.xml backup file path) is required");
+        StringAssert.Contains(Text(result), "payload.backup_path is required");
     }
 
     [TestMethod]
     public async Task Undo_MissingLayoutPath_ReturnsError()
     {
         var id = SeedView("Undo No Layout");
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: "x.fetchxml.xml");
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: "x.fetchxml.xml");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "layoutxml (.layoutxml.xml backup file path) is required");
+        StringAssert.Contains(Text(result), "payload.backup_path2 (.layoutxml.xml backup file path) is required");
     }
 
     [TestMethod]
     public async Task Undo_BadFetchExtension_ReturnsError()
     {
         var id = SeedView("Undo Bad Ext");
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: "x.xml", layoutxml: "y.layoutxml.xml");
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: "x.xml", backup_path2: "y.layoutxml.xml");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "fetchxml must be a .fetchxml.xml backup file");
+        StringAssert.Contains(Text(result), "payload.backup_path must be a .fetchxml.xml");
     }
 
     [TestMethod]
     public async Task Undo_BadLayoutExtension_ReturnsError()
     {
         var id = SeedView("Undo Bad Ext2");
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: "x.fetchxml.xml", layoutxml: "y.xml");
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: "x.fetchxml.xml", backup_path2: "y.xml");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "layoutxml must be a .layoutxml.xml backup file");
+        StringAssert.Contains(Text(result), "payload.backup_path2 must be a .layoutxml.xml backup file");
     }
 
     [TestMethod]
     public async Task Undo_StemsDiffer_ReturnsError()
     {
         var id = SeedView("Undo Stems");
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: "aaa.fetchxml.xml", layoutxml: "bbb.layoutxml.xml");
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: "aaa.fetchxml.xml", backup_path2: "bbb.layoutxml.xml");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "not one backup pair");
     }
@@ -1783,7 +1784,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var id = SeedView("Undo Missing File");
         var layoutPath = Path.Combine(_tempDir, "v1.layoutxml.xml");
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: Path.Combine(_tempDir, "v1.fetchxml.xml"), layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: Path.Combine(_tempDir, "v1.fetchxml.xml"), backup_path2: layoutPath);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Fetch backup file not found");
     }
@@ -1794,7 +1795,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var id = SeedView("Undo Missing Layout");
         var fetchPath = Path.Combine(_tempDir, "v2.fetchxml.xml");
         await File.WriteAllTextAsync(fetchPath, SimpleFetch);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: Path.Combine(_tempDir, "v2.layoutxml.xml"));
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: Path.Combine(_tempDir, "v2.layoutxml.xml"));
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Layout backup file not found");
     }
@@ -1807,7 +1808,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var layoutPath = Path.Combine(_tempDir, "v3.layoutxml.xml");
         await File.WriteAllTextAsync(fetchPath, "<!-- only a comment -->");
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "no FetchXML content");
     }
@@ -1820,7 +1821,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var layoutPath = Path.Combine(_tempDir, "v4.layoutxml.xml");
         await File.WriteAllTextAsync(fetchPath, SimpleFetch);
         await File.WriteAllTextAsync(layoutPath, "<!-- nothing -->");
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "no LayoutXML content");
     }
@@ -1833,7 +1834,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var layoutPath = Path.Combine(_tempDir, "v5.layoutxml.xml");
         await File.WriteAllTextAsync(fetchPath, "<<<not xml");
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsTrue(result.IsError == true);
     }
 
@@ -1844,7 +1845,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var layoutPath = Path.Combine(_tempDir, "v6.layoutxml.xml");
         await File.WriteAllTextAsync(fetchPath, SimpleFetch);
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: Guid.NewGuid().ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: Guid.NewGuid().ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "View not found");
     }
@@ -1858,7 +1859,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         await File.WriteAllTextAsync(fetchPath, SimpleFetch);
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
         _webApi.Responder = () => new HttpResponseMessage(HttpStatusCode.BadRequest);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "server-side validation");
     }
@@ -1872,7 +1873,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         await File.WriteAllTextAsync(fetchPath, SimpleFetch);
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
         var before = _service.Updates;
-        var result = await NewTool(dryRun: true).manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool(dryRun: true).manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "[DryRun]");
         Assert.AreEqual(before, _service.Updates);
@@ -1887,10 +1888,10 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var backupFetch = SimpleFetch.Replace("<fetch>", $"<fetch version='1.0' mapping='logical' distinct='false' savedqueryid='{id:D}'>");
         await File.WriteAllTextAsync(fetchPath, backupFetch);
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsFalse(result.IsError == true);
-        StringAssert.Contains(Text(result), "Restored view 'Undo Real'");
-        StringAssert.Contains(Text(result), "Pre-restore state backed up");
+        StringAssert.Contains(Text(result), "Undid view 'Undo Real'");
+        StringAssert.Contains(Text(result), "Pre-undo state backed up");
         Assert.IsFalse(result.StructuredContent!.Value.TryGetProperty("validationWarnings", out _), Text(result));
         var restoredFetch = _service.LastUpdatedEntity!.GetAttributeValue<string>("fetchxml");
         Assert.IsTrue(XNode.DeepEquals(XDocument.Parse(backupFetch), XDocument.Parse(restoredFetch)));
@@ -1906,7 +1907,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var layoutPath = Path.Combine(_tempDir, "v10.layoutxml.xml");
         await File.WriteAllTextAsync(fetchPath, SimpleFetch);
         await File.WriteAllTextAsync(layoutPath, SimpleLayout);
-        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+        var result = await NewTool().manage_view(null!, "undo", "account", view_id: id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
         Assert.IsFalse(result.IsError == true);
         Assert.AreEqual("userquery", _service.LastUpdatedEntity!.LogicalName);
     }

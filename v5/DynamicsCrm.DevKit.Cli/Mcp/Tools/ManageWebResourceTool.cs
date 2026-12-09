@@ -28,6 +28,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal string _workspaceFolder;
         internal string _envId = "default";
+        internal string EnvironmentHost { get; set; }
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -151,12 +152,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string type_filter = "",
             int max_records = 50,
             bool include_content = false,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string backup_path = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.");
                 var normalizedAction = action.Trim().ToLowerInvariant();
                 return normalizedAction switch
                 {
@@ -165,7 +167,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "create" => HandleCreate(name, display_name, description, file_path, type, solution_name),
                     "update" => HandleUpdate(web_resource_id, display_name, description, file_path),
                     "delete" => await HandleDeleteAsync(web_resource_id, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.")
+                    "undo" => HandleUndo(backup_path, solution_name),
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -663,15 +666,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? Array.Empty<byte>()
                 : Convert.FromBase64String(rawBase64);
             var ext = ResolveBackupExtension(typeValue, existingName);
-            var (contentBackupPath, _) = McpDeletePipeline.SaveBinaryBackup(
+            var (contentBackupPath, metaBackupPath) = McpDeletePipeline.SaveBinaryBackup(
                 _workspaceFolder,
                 envName,
-                "webresource",
-                id,
-                "delete",
-                ext,
-                contentBytes,
-                new
+                McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                tool: "manage_assets",
+                resourceFolder: "webresource",
+                action: "delete",
+                objectId: id,
+                objectName: existingName,
+                undoSupported: true,
+                contentExtension: ext,
+                contentBytes: contentBytes,
+                metadata: new
                 {
                     action = "delete",
                     savedAtUtc = DateTimeOffset.UtcNow,
@@ -682,6 +689,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     description = existingDescription,
                     type = typeLabel,
                     typeCode = typeValue,
+                    contentExtension = ext,
                     byteLength = contentBytes.Length
                 });
 
@@ -693,11 +701,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted web resource '{existingName}'.", cancellationToken).ConfigureAwait(false);
 
-            return Success($"Deleted web resource '{existingName}' ({id}). Backup saved to '{contentBackupPath}'.", new ManageWebResourceResult
+            return Success($"Deleted web resource '{existingName}' ({id}). Backup saved to '{contentBackupPath}' (metadata: '{metaBackupPath}').", new ManageWebResourceResult
             {
                 Action = "deleted",
                 TotalCount = 1,
                 BackupPath = contentBackupPath,
+                MetaBackupPath = metaBackupPath,
                 WebResources =
                 [
                     new WebResourceEntry
@@ -708,6 +717,100 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         TypeCode = typeValue
                     }
                 ]
+            });
+        }
+
+        private CallToolResult HandleUndo(string backupPathInput, string solutionName)
+        {
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadBinaryEnvelope(
+                backupPathInput,
+                _workspaceFolder,
+                expectedResource: "webresource",
+                currentEnvironmentHost: currentHost);
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var backupId = McpUndoPipeline.GetGuid(data, "webResourceId") ?? Guid.Empty;
+            var wrName = McpUndoPipeline.GetString(data, "name");
+            var displayName = McpUndoPipeline.GetString(data, "displayName");
+            var description = McpUndoPipeline.GetString(data, "description");
+            var typeCode = McpUndoPipeline.GetInt(data, "typeCode") ?? 0;
+            var typeLabel = TypeCodeMap.TryGetValue(typeCode, out var mapped) ? mapped : (McpUndoPipeline.GetString(data, "type") ?? "Unknown");
+
+            if (string.IsNullOrWhiteSpace(wrName) || typeCode <= 0)
+                return Error($"Backup metadata '{loaded.ResolvedMetaPath}' is missing required 'name' or 'typeCode'.");
+
+            string resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return Error(sol.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid unmanaged solution names.");
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun(
+                    $"Would UNDO delete (re-create) web resource '{wrName}' ({backupId:D}, type={typeLabel}, {loaded.ContentBytes.Length:N0} bytes) from '{loaded.ResolvedMetaPath}'.",
+                    new ManageWebResourceResult
+                    {
+                        Action = "undo",
+                        Status = "not_executed",
+                        TotalCount = 1,
+                        BackupPath = loaded.ResolvedContentPath,
+                        MetaBackupPath = loaded.ResolvedMetaPath,
+                        SolutionName = resolvedSolution,
+                        Published = false,
+                        WebResources = [new WebResourceEntry { WebResourceId = backupId.ToString(), Name = wrName, DisplayName = displayName, Type = typeLabel, TypeCode = typeCode }]
+                    });
+
+            var entity = new Entity("webresource")
+            {
+                ["name"] = wrName,
+                ["webresourcetype"] = new OptionSetValue(typeCode),
+                ["content"] = Convert.ToBase64String(loaded.ContentBytes)
+            };
+            if (!string.IsNullOrEmpty(displayName)) entity["displayname"] = displayName;
+            if (!string.IsNullOrEmpty(description)) entity["description"] = description;
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                _context, _orgService, entity, backupId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            bool? addedToSolution = null;
+            string addMethod = null;
+            string addWarning = null;
+            if (!string.IsNullOrWhiteSpace(resolvedSolution))
+            {
+                var assoc = SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, createdId, WebResourceComponentType, resolvedSolution);
+                addedToSolution = assoc.IsAddToSolution;
+                addMethod = assoc.AddToSolutionMethod;
+                addWarning = assoc.AddToSolutionWarning;
+            }
+
+            var published = PublishHelper.PublishWebResource(_context, _orgService, createdId);
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {backupId:D} fallback)";
+            var msg = $"Undid delete — re-created web resource '{wrName}' ({guidSummary}, type={typeLabel}, {loaded.ContentBytes.Length:N0} bytes)" +
+                      (published ? " and published." : " (publish failed).") +
+                      (!string.IsNullOrWhiteSpace(fallbackWarning) ? $" {fallbackWarning}" : "");
+
+            return Success(msg, new ManageWebResourceResult
+            {
+                Action = "undo",
+                Status = published ? "undone" : "undone_publish_failed",
+                TotalCount = 1,
+                BackupPath = loaded.ResolvedContentPath,
+                MetaBackupPath = loaded.ResolvedMetaPath,
+                SolutionName = resolvedSolution,
+                IsAddToSolution = addedToSolution,
+                AddToSolutionMethod = addMethod,
+                AddToSolutionWarning = addWarning,
+                Published = published,
+                WebResources = [new WebResourceEntry { WebResourceId = createdId.ToString(), Name = wrName, DisplayName = displayName, Type = typeLabel, TypeCode = typeCode }]
             });
         }
 

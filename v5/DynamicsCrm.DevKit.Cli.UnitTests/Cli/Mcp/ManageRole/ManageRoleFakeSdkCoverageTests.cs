@@ -4,6 +4,7 @@ using Microsoft.Crm.Sdk.Messages;
 using System.Text.Json;
 using Microsoft.Xrm.Sdk.Metadata;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -167,15 +168,19 @@ public sealed class ManageRoleFakeSdkCoverageTests
     {
         var tool = NewTool();
 
-        var noPath = await tool.manage_role(null!, action: "restore");
+        var legacyAction = await tool.manage_role(null!, action: "restore");
+        Assert.IsTrue(legacyAction.IsError == true);
+        StringAssert.Contains(legacyAction.GetText(), "Invalid action");
+
+        var noPath = await tool.manage_role(null!, action: "undo");
         Assert.IsTrue(noPath.IsError == true);
         StringAssert.Contains(noPath.GetText(), "backup_path is required");
 
-        var badExt = await tool.manage_role(null!, action: "restore", backup_path: "C:\\tmp\\backup.bak");
+        var badExt = await tool.manage_role(null!, action: "undo", backup_path: "C:\\tmp\\backup.bak");
         Assert.IsTrue(badExt.IsError == true);
         StringAssert.Contains(badExt.GetText(), ".role.json");
 
-        var missing = await tool.manage_role(null!, action: "restore",
+        var missing = await tool.manage_role(null!, action: "undo",
             backup_path: Path.Combine(Path.GetTempPath(), "missing-" + Guid.NewGuid().ToString("N") + ".role.json"));
         Assert.IsTrue(missing.IsError == true);
         StringAssert.Contains(missing.GetText(), "not found");
@@ -197,7 +202,7 @@ public sealed class ManageRoleFakeSdkCoverageTests
         var backupPath = Path.Combine(Path.GetTempPath(), $"devkit-{Guid.NewGuid():N}.role.json");
         var snapshotPrivilege = Guid.NewGuid();
         await File.WriteAllTextAsync(backupPath,
-            $$"""
+            TestBackupEnvelopeHelper.WrapRawJson("role", $$"""
             {
               "roleId": "{{roleId}}",
               "roleName": "Restored Name",
@@ -205,16 +210,16 @@ public sealed class ManageRoleFakeSdkCoverageTests
                 { "privilegeId": "{{snapshotPrivilege}}", "name": "prvReadAccount", "depth": "Organization" }
               ]
             }
-            """);
+            """, tool: "manage_admin"));
         try
         {
-            var result = await NewTool().manage_role(null!, action: "restore", backup_path: backupPath);
+            var result = await NewTool().manage_role(null!, action: "undo", backup_path: backupPath);
 
             Assert.IsFalse(result.IsError == true, result.GetText());
             Assert.IsNotNull(_capturedReplace, "ReplacePrivilegesRoleRequest sent.");
             Assert.AreEqual(roleId, _capturedReplace!.RoleId);
             Assert.HasCount(1, _capturedReplace.Privileges);
-            StringAssert.Contains(result.GetText(), "Restored role");
+            StringAssert.Contains(result.GetText(), "Undid role");
         }
         finally { File.Delete(backupPath); }
     }
@@ -234,7 +239,7 @@ public sealed class ManageRoleFakeSdkCoverageTests
 
         try
         {
-            var result = await NewTool().manage_role(null!, action: "restore", backup_path: backupPath);
+            var result = await NewTool().manage_role(null!, action: "undo", backup_path: backupPath);
             Assert.IsTrue(result.IsError == true);
             StringAssert.Contains(result.GetText(), "not valid JSON");
         }

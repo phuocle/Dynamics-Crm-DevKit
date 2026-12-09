@@ -16,6 +16,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
@@ -52,6 +53,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
         internal string _envFolder = "default";
+        internal string _environmentHost;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
@@ -106,7 +108,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageChartTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
+                var worker = new ManageChartTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName, _environmentHost = conn.EnvironmentHost };
                 return worker.manage_chart(server, action, entity_name, chart_id, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, confirmed);
             }, cancellationToken);
         }
@@ -128,7 +130,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Optional solution unique/display name. When provided and non-empty, chart is added to the solution after create/update.")] string solution_name = "",
             [Description("Validate XML syntax and chart types before saving.")] bool validate = true,
             [Description("Publish entity after create/update/rename/set_default/delete/undo so changes become visible. Default: true. Set false to batch-publish later via manage_admin(resource='publish').")] bool publish = true,
-            [Description("create: Pie charts and charts with measures or filter return needs_confirmation when false. Set true after the user approves the returned plan, with the same inputs.")] bool confirmed = false)
+            [Description("create: Pie charts and charts with measures or filter return needs_confirmation when false. Set true after the user approves the returned plan, with the same inputs.")] bool confirmed = false,
+            [Description("undo only: .chart.json backup file path returned by a previous update/rename/delete.")] string backup_path = "")
         {
             try
             {
@@ -153,7 +156,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "update" => HandleUpdate(entity_name, chart_id, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish),
                     "rename" => HandleRename(entity_name, chart_id, chart_name, solution_name, publish),
                     "set_default" => HandleSetDefault(entity_name, chart_id, chart_name, publish),
-                    "undo" => HandleUndo(chart_id, presentationdescription, solution_name, publish),
+                    "undo" => HandleUndo(chart_id, backup_path, solution_name, publish),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'delete', 'undo'.")
                 };
             }
@@ -921,15 +924,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleUndo(string chartIdInput, string backupPathInput, string solutionName, bool publish)
         {
             if (string.IsNullOrWhiteSpace(backupPathInput))
-                return Error("backup path is required when action='undo'.", "Pass the .chart.json backup path via presentationdescription.");
+                return Error("payload.backup_path is required when action='undo'.", "Pass the .chart.json backup path via payload.backup_path.");
 
-            var resolvedBackupPath = DevKitWorkspaceHelper.ResolveBackupPath(backupPathInput, _workspaceFolder);
-            if (!File.Exists(resolvedBackupPath))
-                return Error($"Backup file not found at '{resolvedBackupPath}'.", "Pass the backupPath returned by a previous manage_ui(resource='chart') mutation.");
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                _workspaceFolder,
+                expectedResource: "chart",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".chart.json");
+            if (loadError != null)
+                return loadError;
 
-            // Malformed backup JSON bubbles to the entry-point catch (single-try rule).
-            var json = File.ReadAllText(resolvedBackupPath, Encoding.UTF8);
-            var backupData = JsonSerializer.Deserialize<ChartBackup>(json);
+            var resolvedBackupPath = loaded.ResolvedPath;
+            var backupData = loaded.Envelope.Data.Deserialize<ChartBackup>(McpUndoPipeline.EnvelopeJsonOptions);
 
             if (backupData == null || !Guid.TryParse(backupData.ChartId, out var chartId) || chartId == Guid.Empty)
                 return Error("Backup file does not contain valid chart data.", "Use a .chart.json backup file written by manage_ui(resource='chart').");
@@ -1615,13 +1623,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IntroducedVersion = chartForDeletion?.GetAttributeValue<string>("introducedversion")
             };
 
-            var json = JsonSerializer.Serialize(backupData, new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            });
-
-            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, chartId, $"{safeAction}.chart.json", json);
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                _workspaceFolder,
+                _envFolder,
+                McpUndoPipeline.ResolveHost(_orgService, _environmentHost),
+                tool: "manage_ui",
+                resource: "chart",
+                action: safeAction,
+                objectId: chartId,
+                objectName: chartName,
+                undoSupported: true,
+                suffixWithExt: $"{safeAction}.chart.json",
+                data: backupData,
+                subSegments: entityName);
         }
 
         private static (List<string> Errors, List<string> Warnings) ValidateChartXmls(string dataXml, string presXml)

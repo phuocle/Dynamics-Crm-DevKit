@@ -19,6 +19,7 @@ using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Form;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
@@ -42,6 +43,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
         internal string _envFolder = "default";
+        internal string _environmentHost;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -106,7 +108,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Raw FormXML or a file path for create/update. Required for dashboards. For undo, use the backupPath from update.")] string formxml = "",
             [Description("Entity-form update only: serialized JSON operation array. Each object uses action for the family and manage_action for its verb. See docs://instructions_for_formxml.")] string operations = "",
             [Description("Optional unmanaged solution unique or display name. Entity forms: create/update/rename/undo. System dashboards: create/update.")] string solution_name = "",
-            [Description("Create only. Defaults to true for Main, Quick View, and Card. Server dry-run still applies.")] bool? dry_run = null)
+            [Description("Create only. Defaults to true for Main, Quick View, and Card. Server dry-run still applies.")] bool? dry_run = null,
+            [Description("Undo only: .formxml.json backup file path returned by a previous update/rename/delete.")] string backup_path = "")
         {
             try
             {
@@ -116,14 +119,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var normalizedAction = action.Trim().ToLowerInvariant();
                 var includeFormXml = include_formxml ?? (normalizedAction == "detail");
                 var dashboard = string.IsNullOrWhiteSpace(entity_name) && form_type == DashboardFormType &&
-                    normalizedAction is "list" or "detail" or "create" or "update" or "undo";
+                    normalizedAction is "list" or "detail" or "create" or "update";
                 if (dashboard)
                     return Error(
                         "System Dashboards moved to manage_ui(resource='dashboard').",
                         "Use manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo') instead.");
                 EntityMetadata entity = null;
                 EntityMetadata[] entityCatalog = [];
-                if (!dashboard)
+                if (!dashboard && !(normalizedAction == "undo" && string.IsNullOrWhiteSpace(entity_name)))
                 {
                     if (string.IsNullOrWhiteSpace(entity_name))
                         return Error("entity_name is required.", "Use inspect_metadata(resource='tables') to find the entity logical name.");
@@ -164,7 +167,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "create" => HandleCreate(entity, form_id, form_name, form_type, formxml, operations, solution, dry_run),
                     "update" => HandleUpdate(entityName, form_id, formxml, operations, solution, entityCatalog),
                     "rename" => HandleRename(entityName, form_id, form_name, solution),
-                    "undo" => HandleUndo(entityName, form_id, formxml, solution),
+                    "undo" => HandleUndo(entityName, form_id, backup_path, solution),
                     _ => Error($"'{action}' is not a valid action.", "Valid actions: list, detail, create, update, rename, undo, navigation_list.")
                 };
             }
@@ -858,75 +861,67 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleUndo(string entityName, string formId,
             string backupFilePath, string solution)
         {
-            var dashboard = entityName == null;
-            if (string.IsNullOrWhiteSpace(formId))
-                return Error("form_id is required when action='undo'.",
-                    $"Pass the target form GUID. Use manage_ui(resource='form') with action='list' and entity_name='{entityName}' to find valid form IDs.");
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
+            Guid requestedId = Guid.Empty;
+            if (!string.IsNullOrWhiteSpace(formId))
+            {
+                if (!Guid.TryParse(formId.Trim(), out requestedId) || requestedId == Guid.Empty)
+                    return Error($"'{formId}' is not a valid GUID.",
+                        $"Pass a form GUID (e.g. from manage_ui(resource='form', action='list', entity_name='{entityName}')).");
+            }
 
-            if (!Guid.TryParse(formId.Trim(), out var id))
-                return Error($"'{formId}' is not a valid GUID.",
-                    $"Pass a form GUID (e.g. from manage_ui(resource='form', action='list', entity_name='{entityName}')).");
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupFilePath,
+                _workspaceFolder,
+                expectedResource: "form",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".formxml.json");
+            if (loadError != null)
+                return loadError;
 
-            if (string.IsNullOrWhiteSpace(backupFilePath))
-                return Error("formxml (backup file path) is required when action='undo'.",
-                    "Pass the backupPath returned by a previous update/rename as formxml. Backup files live at .devkit/{envId}/form/{entity}/.");
-
-            backupFilePath = DevKitWorkspaceHelper.ResolveBackupPath(backupFilePath, _workspaceFolder);
-
-            // Step 1: Read backup file (JSON parse errors bubble to entry catch)
-            if (!File.Exists(backupFilePath))
-                return Error(
-                    $"Backup file not found at '{backupFilePath}'.",
-                    "Backup files are saved at .devkit/{envId}/form/{entity}/.");
-
-            var json = File.ReadAllText(backupFilePath, Encoding.UTF8);
-            var backupData = JsonSerializer.Deserialize<FormBackup>(json);
+            backupFilePath = loaded.ResolvedPath;
+            var backupData = loaded.Envelope.Data.Deserialize<FormBackup>(McpUndoPipeline.EnvelopeJsonOptions);
             if (backupData == null || string.IsNullOrWhiteSpace(backupData.FormXml))
                 return Error(
                     $"Backup file '{backupFilePath}' is empty or invalid.",
-                    "The backup file must be a JSON file with a 'formxml' field.");
+                    "The backup file must be an Envelope v2 .formxml.json file with a 'formxml' field.");
 
+            Guid id = requestedId;
             if (!string.IsNullOrWhiteSpace(backupData.FormId))
             {
-                if (!Guid.TryParse(backupData.FormId, out var backupFormId))
+                if (!Guid.TryParse(backupData.FormId, out var backupFormId) || backupFormId == Guid.Empty)
                     return Error(
                         $"Backup file has invalid formId '{backupData.FormId}'.",
                         "Pass the backupPath created for the target form_id.");
-                if (backupFormId != Guid.Empty && backupFormId != id)
+                if (requestedId != Guid.Empty && backupFormId != requestedId)
                     return Error(
-                        $"Backup file belongs to form '{backupData.FormId}', not '{id}'.",
+                        $"Backup file belongs to form '{backupData.FormId}', not '{requestedId}'.",
                         "Pass the backupPath created for the target form_id.");
+                if (id == Guid.Empty)
+                    id = backupFormId;
             }
+            if (id == Guid.Empty)
+                return Error("form_id is required when backup file has no formId.",
+                    "Pass id or use a backup file containing formId.");
 
-            if (!dashboard && !string.IsNullOrWhiteSpace(backupData.Entity) &&
+            var effectiveEntity = !string.IsNullOrWhiteSpace(entityName) ? entityName : backupData.Entity;
+            if (!string.IsNullOrWhiteSpace(entityName) && !string.IsNullOrWhiteSpace(backupData.Entity) &&
                 !string.Equals(backupData.Entity, entityName, StringComparison.OrdinalIgnoreCase))
                 return Error(
                     $"Backup file belongs to entity '{backupData.Entity}', not '{entityName}'.",
                     "Pass a backup file created for the target entity.");
+            if (string.IsNullOrWhiteSpace(effectiveEntity))
+                return Error("entity_name is required when backup file has no entity.",
+                    "Pass entity_name or use a backup file containing entity.");
 
             var restoredFormXml = StripXmlDeclaration(backupData.FormXml.Trim());
 
-            // Step 2: Verify the form exists
-            var currentForm = RetrieveForm(id, dashboard);
-            if (currentForm == null)
-                return Error(
-                    $"Form '{id}' not found.",
-                    $"Use manage_ui(resource='form') with action='list' and entity_name='{entityName}' to find valid form IDs.");
-
-            var formName = currentForm.GetAttributeValue<string>("name") ?? "";
-            var objectTypeCode = currentForm.GetAttributeValue<string>("objecttypecode") ?? entityName;
-            var currentFormXml = currentForm.GetAttributeValue<string>("formxml") ?? "";
-
-            if (dashboard != IsSystemDashboard(currentForm))
-                return Error($"Form '{id}' does not match the requested form type.", "Omit entity_name for a system dashboard.");
-            if (!dashboard && !string.Equals(entityName, objectTypeCode, StringComparison.OrdinalIgnoreCase))
-                return Error(
-                    $"Form '{id}' belongs to '{objectTypeCode}', not '{entityName}'.",
-                    $"Use action='list' entity_name='{entityName}' to find forms for that entity.");
-
-            // Step 3: Validate restored FormXML against XSD (always — no backup, but still validate!)
-            var (errors, warnings) = ValidateFormXml(restoredFormXml, requireFormRoot: dashboard, dashboard: dashboard);
+            // Step 2: Validate restored FormXML against XSD before touching Dataverse
+            var (errors, warnings) = ValidateFormXml(restoredFormXml, requireFormRoot: false, dashboard: false);
             List<string> validationWarnings = warnings.Count > 0 ? warnings : null;
+
+            var currentForm = RetrieveForm(id, dashboard: false);
+            var formName = currentForm?.GetAttributeValue<string>("name") ?? backupData.FormName ?? "Restored Form";
 
             if (errors.Count > 0)
             {
@@ -935,30 +930,82 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(
                     $"Backup file failed FormXML validation for form '{formName}' ({id}) — {errors.Count} error(s). First: {errors[0]}",
                     "The backup file may be corrupted. Re-run update/rename to create a fresh backup, or fix the FormXML in the file. Read schema://formxml for valid structure.",
-                        new UpsertFormResult
-                        {
-                            Action = "undo",
-                            Entity = entityName,
-                            FormId = id.ToString(),
-                            FormName = formName,
-                            Status = "blocked_validation",
-                            Validated = true,
-                            ValidationErrors = allIssues,
-                            ValidationWarnings = validationWarnings,
-                            RestoredFromBackup = backupFilePath,
-                            Published = false
-                        });
+                    new UpsertFormResult
+                    {
+                        Action = "undo",
+                        Entity = effectiveEntity,
+                        FormId = id.ToString(),
+                        FormName = formName,
+                        Status = "blocked_validation",
+                        Validated = true,
+                        ValidationErrors = allIssues,
+                        ValidationWarnings = validationWarnings,
+                        RestoredFromBackup = backupFilePath,
+                        Published = false
+                    });
             }
 
-            // Step 4: Update form with restored FormXML (save pre-undo backup first)
-            var update = new Entity("systemform", id);
-            update["formxml"] = restoredFormXml;
-            if (_options.DryRun)
-                return DryRun(dashboard ? $"Would RESTORE dashboard '{formName}' ({id}) from backup." :
-                    $"Would RESTORE form '{formName}' ({id}) from backup on entity '{entityName}'.", new UpsertFormResult
+            // Branch A: Existing form -> Update + pre_undo backup
+            if (currentForm != null)
+            {
+                var objectTypeCode = currentForm.GetAttributeValue<string>("objecttypecode") ?? effectiveEntity;
+                var currentFormXml = currentForm.GetAttributeValue<string>("formxml") ?? "";
+
+                if (IsSystemDashboard(currentForm))
+                    return Error($"Form '{id}' is a system dashboard. Use manage_ui(resource='dashboard', action='undo').");
+                if (!string.Equals(effectiveEntity, objectTypeCode, StringComparison.OrdinalIgnoreCase))
+                    return Error(
+                        $"Form '{id}' belongs to '{objectTypeCode}', not '{effectiveEntity}'.",
+                        $"Use action='list' entity_name='{effectiveEntity}' to find forms for that entity.");
+
+                var update = new Entity("systemform", id);
+                update["formxml"] = restoredFormXml;
+                if (_options.DryRun)
+                    return DryRun($"Would UNDO form '{formName}' ({id}) from backup on entity '{effectiveEntity}'.", new UpsertFormResult
+                    {
+                        Action = "undo",
+                        Entity = effectiveEntity,
+                        FormId = id.ToString(),
+                        FormName = formName,
+                        Status = "not_executed",
+                        Validated = true,
+                        RestoredFromBackup = backupFilePath,
+                        SolutionName = solution,
+                        Published = false
+                    });
+                var preUndoBackupPath = SaveBackup(effectiveEntity, id, formName, currentFormXml, "pre_undo");
+                DataverseMutationExecutor.Update(_context, _orgService, update);
+
+                var target = $"form '{formName}' ({id}) on '{effectiveEntity}'";
+                var result = new UpsertFormResult
                 {
                     Action = "undo",
-                    Entity = entityName,
+                    Entity = effectiveEntity,
+                    FormId = id.ToString(),
+                    FormName = formName,
+                    Validated = true,
+                    ValidationWarnings = validationWarnings,
+                    BackupPath = preUndoBackupPath,
+                    RestoredFromBackup = backupFilePath,
+                    SolutionName = solution
+                };
+                AddFormToSolution(id, solution, result);
+                result.Published = PublishForm(objectTypeCode, id);
+                result.Status = result.Published ? "undone" : "undone_publish_failed";
+                var summary = result.Published
+                    ? $"Undid {target} from '{backupFilePath}', validated, published." +
+                        (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "")
+                    : $"Undid {target} from '{backupFilePath}' but publish failed — Dataverse rejected the publish.";
+                return ReportFormMutation(summary, result);
+            }
+
+            // Branch B: Deleted form -> Re-create via TryCreateWithOriginalGuid
+            var formType = backupData.FormType is > 0 ? backupData.FormType.Value : MainFormType;
+            if (_options.DryRun)
+                return DryRun($"Would UNDO delete (re-create) form '{formName}' ({id}) on entity '{effectiveEntity}' from backup '{backupFilePath}'.", new UpsertFormResult
+                {
+                    Action = "undo",
+                    Entity = effectiveEntity,
                     FormId = id.ToString(),
                     FormName = formName,
                     Status = "not_executed",
@@ -967,30 +1014,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     SolutionName = solution,
                     Published = false
                 });
-            var preUndoBackupPath = SaveBackup(entityName, id, formName, currentFormXml, "pre_undo");
-            DataverseMutationExecutor.Update(_context, _orgService, update);
 
-            var target = dashboard ? $"dashboard '{formName}' ({id})" : $"form '{formName}' ({id}) on '{entityName}'";
-            var result = new UpsertFormResult
+            var createEntity = new Entity("systemform")
+            {
+                ["name"] = formName,
+                ["objecttypecode"] = effectiveEntity,
+                ["type"] = new OptionSetValue(formType),
+                ["formxml"] = restoredFormXml
+            };
+            if (!string.IsNullOrEmpty(backupData.Description))
+                createEntity["description"] = backupData.Description;
+            if (backupData.FormActivationState.HasValue)
+                createEntity["formactivationstate"] = new OptionSetValue(backupData.FormActivationState.Value);
+            if (backupData.IsDesktopEnabled.HasValue)
+                createEntity["isdesktopenabled"] = backupData.IsDesktopEnabled.Value;
+            if (backupData.IsTabletEnabled.HasValue)
+                createEntity["istabletenabled"] = backupData.IsTabletEnabled.Value;
+            if (!string.IsNullOrWhiteSpace(backupData.FormJson))
+                createEntity["formjson"] = backupData.FormJson;
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                _context, _orgService, createEntity, id,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            if (fallbackWarning != null)
+            {
+                validationWarnings ??= new List<string>();
+                validationWarnings.Add(fallbackWarning);
+            }
+
+            var recreateResult = new UpsertFormResult
             {
                 Action = "undo",
-                Entity = entityName,
-                FormId = id.ToString(),
+                Entity = effectiveEntity,
+                FormId = createdId.ToString(),
                 FormName = formName,
                 Validated = true,
                 ValidationWarnings = validationWarnings,
-                BackupPath = preUndoBackupPath,
                 RestoredFromBackup = backupFilePath,
                 SolutionName = solution
             };
-            AddFormToSolution(id, solution, result);
-            result.Published = PublishForm(dashboard ? null : objectTypeCode, id);
-            result.Status = result.Published ? "restored" : "restored_publish_failed";
-            var summary = result.Published
-                ? $"Restored {target} from '{backupFilePath}', validated, published" +
-                    (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "")
-                : $"Restored {target} from '{backupFilePath}' but publish failed — Dataverse rejected the publish.";
-            return ReportFormMutation(summary, result);
+            AddFormToSolution(createdId, solution, recreateResult);
+            recreateResult.Published = PublishForm(effectiveEntity, createdId);
+            recreateResult.Status = recreateResult.Published ? "undone" : "undone_publish_failed";
+            var guidSummary = reusedOriginalGuid
+                ? $"original form ID ({createdId}) preserved"
+                : $"assigned NEW form ID ({createdId}; original {id} fallback)";
+            var recreateSummary = recreateResult.Published
+                ? $"Undid delete — re-created form '{formName}' ({guidSummary}) on '{effectiveEntity}' from '{backupFilePath}', validated, published."
+                : $"Undid delete — re-created form '{formName}' ({guidSummary}) on '{effectiveEntity}' from '{backupFilePath}' but publish failed.";
+            return ReportFormMutation(recreateSummary, recreateResult);
         }
 
         // ── List/Detail Helpers ───────────────────────────────────────────
@@ -1183,9 +1256,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 try
                 {
                     var jsonText = File.ReadAllText(formxml, Encoding.UTF8);
-                    var backupData = JsonSerializer.Deserialize<FormBackup>(jsonText);
-                    if (backupData != null && !string.IsNullOrWhiteSpace(backupData.FormXml))
-                        return backupData.FormXml.Trim();
+                    using var doc = JsonDocument.Parse(jsonText);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        if (doc.RootElement.TryGetProperty("data", out var dataEl) &&
+                            dataEl.ValueKind == JsonValueKind.Object)
+                        {
+                            var envelopeBackup = dataEl.Deserialize<FormBackup>(McpUndoPipeline.EnvelopeJsonOptions);
+                            if (envelopeBackup != null && !string.IsNullOrWhiteSpace(envelopeBackup.FormXml))
+                                return envelopeBackup.FormXml.Trim();
+                        }
+                        var backupData = doc.RootElement.Deserialize<FormBackup>(McpUndoPipeline.EnvelopeJsonOptions);
+                        if (backupData != null && !string.IsNullOrWhiteSpace(backupData.FormXml))
+                            return backupData.FormXml.Trim();
+                    }
                     // If FormXml field is missing/empty, fall through to raw read below.
                 }
                 catch (JsonException)
@@ -1240,31 +1324,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var singleLineXml = prettyXml
                 .Replace("\r\n", "").Replace("\n", "").Replace("\r", "");
             singleLineXml = System.Text.RegularExpressions.Regex.Replace(singleLineXml, @">\s+<", "><");
-            return WriteBackup(_workspaceFolder, _envFolder, entityName, formId, formName, singleLineXml, action);
+            return WriteBackup(_workspaceFolder, _envFolder, entityName, formId, formName, singleLineXml, action,
+                environmentHost: McpUndoPipeline.ResolveHost(_orgService, _environmentHost));
         }
 
         internal static string WriteBackup(string workspaceFolder, string envFolder, string entityName,
-            Guid formId, string formName, string formXml, string action)
+            Guid formId, string formName, string formXml, string action,
+            string environmentHost = null,
+            int? formType = null,
+            string description = null,
+            int? formActivationState = null,
+            bool? isDesktopEnabled = null,
+            bool? isTabletEnabled = null,
+            string formJson = null)
         {
-            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "form", entityName ?? "dashboard");
             var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
             var backupData = new FormBackup
             {
                 Entity = entityName,
                 FormId = formId.ToString(),
                 FormName = formName,
+                FormType = formType,
+                Description = description,
+                FormActivationState = formActivationState,
+                IsDesktopEnabled = isDesktopEnabled,
+                IsTabletEnabled = isTabletEnabled,
+                FormJson = formJson,
                 Timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
                 TimestampUtc = DateTime.UtcNow.ToString("O"),
                 FormXml = formXml
             };
 
-            var json = JsonSerializer.Serialize(backupData, new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            });
-
-            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, formId, $"{safeAction}.formxml.json", json);
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder,
+                envFolder,
+                environmentHost,
+                tool: "manage_ui",
+                resource: "form",
+                action: safeAction,
+                objectId: formId,
+                objectName: formName,
+                undoSupported: true,
+                suffixWithExt: $"{safeAction}.formxml.json",
+                data: backupData,
+                subSegments: entityName ?? "dashboard");
         }
 
         internal static (List<string> Errors, List<string> Warnings) ValidateFormXml(string formXml, bool requireFormRoot = false,
@@ -1400,6 +1503,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             [JsonPropertyName("formName")]
             public string FormName { get; set; }
+
+            [JsonPropertyName("formType")]
+            public int? FormType { get; set; }
+
+            [JsonPropertyName("description")]
+            public string Description { get; set; }
+
+            [JsonPropertyName("formActivationState")]
+            public int? FormActivationState { get; set; }
+
+            [JsonPropertyName("isDesktopEnabled")]
+            public bool? IsDesktopEnabled { get; set; }
+
+            [JsonPropertyName("isTabletEnabled")]
+            public bool? IsTabletEnabled { get; set; }
+
+            [JsonPropertyName("formJson")]
+            public string FormJson { get; set; }
 
             [JsonPropertyName("timestamp")]
             public string Timestamp { get; set; }

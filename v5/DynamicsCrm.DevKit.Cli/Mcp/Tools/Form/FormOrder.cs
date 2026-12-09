@@ -103,7 +103,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var form = forms[target.formId];
-                    var path = ManageFormTool.WriteBackup(workspace, connection.EnvFolderName, entity, form.Id, form.Name, form.Xml, "set_order");
+                    var path = ManageFormTool.WriteBackup(workspace, connection.EnvFolderName, entity, form.Id, form.Name, form.Xml, "set_order",
+                        environmentHost: connection.EnvironmentHost);
                     backups.Add(new { formId = form.Id, backupPath = path });
                 }
 

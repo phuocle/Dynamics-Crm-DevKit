@@ -310,7 +310,7 @@ Manage Dataverse System Charts (`savedqueryvisualization`).
 
 Live deletion follows the MCP Elicitation confirmation policy. Use the System Chart GUID in `id`. Optional `entity_name` must match the chart's table. Managed charts are rejected first, followed by default or protected charts. The `for_delete` dependency check for component type `59` must succeed and find no blockers. A dry-run performs those checks and returns `not_executed` before any file or Dataverse writes.
 
-The tool writes a `.chart.json` backup before deleting and returns `backupPath`. `undo` can restore the definition of an existing chart only. The tool publishes the table by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry the publish using `manage_admin(resource='publish')`.
+The tool writes an Envelope v2 `.chart.json` backup before deleting and returns `backupPath`. Pass `backupPath` in `payload.backup_path` to `action='undo'` to restore an existing chart or recreate a deleted chart (cross-environment backups are hard-blocked). The tool publishes the table by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry the publish using `manage_admin(resource='publish')`.
 
 ### Overview
 Charts are **not** bound to a View. FetchXML (`datadescription`) is built from the resolved entity logical name. No `view_name` parameter.
@@ -353,7 +353,7 @@ Workflow:
 - `rename`: Pass the chart GUID in `id` and its new display name in `name`.
 - `set_default`: Pass the chart GUID in `id` or use `entity_name` and the chart's `name`.
 - `delete`: Pass the System Chart GUID in `id`. See the checks and backup behavior above.
-- `undo`: Pass the `.chart.json` backup path as `payload.presentationdescription`. If you supply `id`, it must match the ID in the backup. Undo restores both XML definitions and the saved description. Older backups without a description field leave the current description intact.
+- `undo`: Pass the Envelope v2 `.chart.json` backup path as `payload.backup_path`. If you supply `id`, it must match the ID in the backup. Undo restores existing charts (XML + description) or recreates deleted charts with original GUID preservation. Cross-environment backups are hard-blocked.
 
 ---
 

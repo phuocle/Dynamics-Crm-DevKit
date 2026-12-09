@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
@@ -457,38 +458,53 @@ public sealed class ManageAppErrorPathCoverageTests
     [TestMethod]
     public async Task Undo_AppNotFound_ReturnsResolveError()
     {
-        var result = await NewTool().manage_app(null!, action: "undo", app: "missing", operations: "backup.app.json");
+        var path = WriteBackupFile($$"""{ "kind": "manage_app.snapshot", "appModuleId": "{{Guid.NewGuid()}}", "sitemapxml": "<SiteMap />" }""");
+        try
+        {
+            var result = await NewTool().manage_app(null!, action: "undo", app: "missing", backup_path: path);
 
-        Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(result.GetText(), "No model-driven app found matching 'missing'");
+            Assert.IsTrue(result.IsError == true);
+            StringAssert.Contains(result.GetText(), "No model-driven app found matching 'missing'");
+        }
+        finally { File.Delete(path); }
     }
 
     [TestMethod]
     public async Task Undo_AppWithoutAppModuleIdUnique_ReturnsError()
     {
-        _appModules.Add(MakeApp("Test App", null));
+        var app = MakeApp("Test App", null);
+        _appModules.Add(app);
+        var path = WriteBackupFile($$"""{ "kind": "manage_app.snapshot", "appModuleId": "{{app.Id}}", "sitemapxml": "<SiteMap />" }""");
+        try
+        {
+            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", backup_path: path);
 
-        var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", operations: "backup.app.json");
-
-        Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(result.GetText(), "has no appmoduleidunique");
+            Assert.IsTrue(result.IsError == true);
+            StringAssert.Contains(result.GetText(), "has no appmoduleidunique");
+        }
+        finally { File.Delete(path); }
     }
 
     [TestMethod]
     public async Task Undo_AppWithoutSitemap_ReturnsError()
     {
         SeedResolvableApp(Guid.NewGuid());
+        var app = _appModules[0];
+        var path = WriteBackupFile($$"""{ "kind": "manage_app.snapshot", "appModuleId": "{{app.Id}}", "sitemapxml": "<SiteMap />" }""");
+        try
+        {
+            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", backup_path: path);
 
-        var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", operations: "backup.app.json");
-
-        Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(result.GetText(), "has no sitemap component");
+            Assert.IsTrue(result.IsError == true);
+            StringAssert.Contains(result.GetText(), "has no sitemap component");
+        }
+        finally { File.Delete(path); }
     }
 
     private static string WriteBackupFile(string json)
     {
         var path = Path.Combine(Path.GetTempPath(), $"devkit-{Guid.NewGuid():N}.app.json");
-        File.WriteAllText(path, json);
+        File.WriteAllText(path, TestBackupEnvelopeHelper.WrapRawJson("app", json));
         return path;
     }
 
@@ -504,7 +520,7 @@ public sealed class ManageAppErrorPathCoverageTests
             """);
         try
         {
-            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", operations: path);
+            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", backup_path: path);
 
             Assert.IsTrue(result.IsError == true, result.GetText());
             StringAssert.Contains(result.GetText(), "failed XSD validation");
@@ -525,10 +541,10 @@ public sealed class ManageAppErrorPathCoverageTests
             """);
         try
         {
-            var result = await NewDryRunTool().manage_app(null!, action: "undo", app: "Test App", operations: path);
+            var result = await NewDryRunTool().manage_app(null!, action: "undo", app: "Test App", backup_path: path);
 
             Assert.IsFalse(result.IsError == true, result.GetText());
-            StringAssert.Contains(result.GetText(), "Would restore app 'Test App' navigation from backup");
+            StringAssert.Contains(result.GetText(), "Would undo app 'Test App' navigation from backup");
             var json = JsonDocument.Parse(result.StructuredContent!.Value.GetRawText()).RootElement;
             Assert.AreEqual("not_executed", json.GetProperty("status").GetString());
             Assert.IsNotNull(json.GetProperty("restoredFromBackup").GetString());
@@ -546,7 +562,7 @@ public sealed class ManageAppErrorPathCoverageTests
             """);
         try
         {
-            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", operations: path);
+            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", backup_path: path);
 
             Assert.IsTrue(result.IsError == true);
             StringAssert.Contains(result.GetText(), "backup app ID does not match current app");
@@ -565,7 +581,7 @@ public sealed class ManageAppErrorPathCoverageTests
             """);
         try
         {
-            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", operations: path);
+            var result = await NewTool().manage_app(null!, action: "undo", app: "Test App", backup_path: path);
 
             Assert.IsTrue(result.IsError == true);
             StringAssert.Contains(result.GetText(), "backup does not contain sitemapxml");

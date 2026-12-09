@@ -167,13 +167,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of {target}...", cancellationToken).ConfigureAwait(false);
 
                 var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                     workspace,
                     connection.EnvFolderName,
-                    resource,
-                    id,
-                    $"delete.{resource}.json",
-                    new
+                    McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost),
+                    tool: "manage_logic",
+                    resource: resource,
+                    action: "delete",
+                    objectId: id,
+                    objectName: name,
+                    undoSupported: !isBpf,
+                    suffixWithExt: $"delete.{resource}.json",
+                    data: new
                     {
                         backedUpAtUtc = DateTime.UtcNow,
                         resource,
@@ -224,6 +229,127 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 return McpToolResults.Error(
                     $"Could not delete {resource} '{id:D}': {ex.Message}",
                     "Inspect the process and rerun a dry-run before retrying.");
+            }
+        }
+
+        internal static async Task<CallToolResult> UndoAsync(
+            ConnectionBundle connection,
+            string resource,
+            string? backupPathInput,
+            Func<Task<string?>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            if (string.Equals(resource, "bpf", StringComparison.OrdinalIgnoreCase))
+            {
+                return McpToolResults.Error(
+                    "Undo is intentionally NOT supported for Business Process Flows (resource='bpf').",
+                    "Deleting a BPF also deletes its backing BPF tracking entity and process instance data, which cannot be safely recreated via workflow entity Create alone. Re-import the BPF from a solution ZIP or recreate it in Power Apps Maker Portal using the saved JSON backup as reference.");
+            }
+
+            var expectedCategory = resource switch
+            {
+                "workflow" => 0,
+                "business_rule" => 2,
+                "flow" => 5,
+                _ => -1
+            };
+            if (expectedCategory < 0)
+                return McpToolResults.Error($"Unsupported automation resource '{resource}' for undo.");
+
+            var orgService = connection.OrgService;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+                var currentHost = McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost);
+                var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                    backupPathInput,
+                    workspace,
+                    expectedResource: resource,
+                    currentEnvironmentHost: currentHost,
+                    requiredExtension: $".{resource}.json");
+                if (loadError != null || loaded == null)
+                    return loadError!;
+
+                var data = loaded.Envelope.Data;
+                var backupId = McpUndoPipeline.GetGuid(data, "workflowId") ?? Guid.Empty;
+                var name = McpUndoPipeline.GetString(data, "name") ?? $"Restored {resource}";
+                var uniqueName = McpUndoPipeline.GetString(data, "uniqueName");
+                var category = McpUndoPipeline.GetInt(data, "category") ?? expectedCategory;
+                if (category != expectedCategory)
+                    return McpToolResults.Error($"Backup category ({category}) does not match resource '{resource}' (expected {expectedCategory}).");
+
+                var primaryEntity = McpUndoPipeline.GetString(data, "primaryEntity") ?? "none";
+                var description = McpUndoPipeline.GetString(data, "description");
+                var mode = McpUndoPipeline.GetInt(data, "mode");
+                var scope = McpUndoPipeline.GetInt(data, "scope");
+                var subprocess = McpUndoPipeline.GetBool(data, "subprocess");
+                var onDemand = McpUndoPipeline.GetBool(data, "onDemand");
+                var clientData = McpUndoPipeline.GetString(data, "clientData");
+                var xaml = McpUndoPipeline.GetString(data, "xaml");
+
+                if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun(
+                        $"Would UNDO delete (re-create in Draft state) {resource} '{name}' ({backupId:D}, primaryEntity='{primaryEntity}') from '{loaded.ResolvedPath}'.",
+                        new
+                        {
+                            resource,
+                            action = "undo",
+                            status = "not_executed",
+                            id = backupId,
+                            name,
+                            uniqueName,
+                            primaryEntity,
+                            state = "draft",
+                            restoredFromBackup = loaded.ResolvedPath
+                        });
+
+                var entity = new Entity("workflow")
+                {
+                    ["name"] = name,
+                    ["category"] = new OptionSetValue(expectedCategory),
+                    ["type"] = new OptionSetValue(DefinitionType),
+                    ["primaryentity"] = primaryEntity,
+                    ["statecode"] = new OptionSetValue(DraftState),
+                    ["statuscode"] = new OptionSetValue(1)
+                };
+                if (!string.IsNullOrWhiteSpace(uniqueName)) entity["uniquename"] = uniqueName;
+                if (!string.IsNullOrEmpty(description)) entity["description"] = description;
+                if (mode.HasValue) entity["mode"] = new OptionSetValue(mode.Value);
+                if (scope.HasValue) entity["scope"] = new OptionSetValue(scope.Value);
+                if (subprocess.HasValue) entity["subprocess"] = subprocess.Value;
+                if (onDemand.HasValue) entity["ondemand"] = onDemand.Value;
+                if (!string.IsNullOrEmpty(clientData)) entity["clientdata"] = clientData;
+                if (!string.IsNullOrEmpty(xaml)) entity["xaml"] = xaml;
+
+                var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                    connection.Context, orgService, entity, backupId,
+                    out var reusedOriginalGuid, out var fallbackWarning);
+
+                var guidSummary = reusedOriginalGuid
+                    ? $"original ID ({createdId:D}) preserved"
+                    : $"assigned NEW ID ({createdId:D}; original {backupId:D} fallback)";
+                return McpToolResults.Success(
+                    $"Undid delete — re-created {resource} '{name}' in Draft state ({guidSummary}) from '{loaded.ResolvedPath}'. Run manage_logic(resource='{resource}', action='activate', id='{createdId:D}') after verifying connections/references.",
+                    new
+                    {
+                        resource,
+                        action = "undo",
+                        status = "undone",
+                        id = createdId,
+                        originalId = backupId,
+                        reusedOriginalGuid,
+                        fallbackWarning,
+                        name,
+                        uniqueName,
+                        primaryEntity,
+                        state = "draft",
+                        restoredFromBackup = loaded.ResolvedPath
+                    });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Could not undo {resource} backup: {ex.Message}");
             }
         }
 

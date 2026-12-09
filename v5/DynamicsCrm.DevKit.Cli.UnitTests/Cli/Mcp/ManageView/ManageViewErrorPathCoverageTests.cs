@@ -567,7 +567,7 @@ public sealed class ManageViewErrorPathCoverageTests
         try
         {
             var result = await NewTool().manage_view(null!, action: "undo", entity_name: EntityName,
-                view_id: _savedQueries[0].Id.ToString(), fetchxml: fetchPath, layoutxml: layoutPath);
+                view_id: _savedQueries[0].Id.ToString(), backup_path: fetchPath, backup_path2: layoutPath);
 
             Assert.IsTrue(result.IsError == true, result.GetText());
             StringAssert.Contains(result.GetText(), "backup file(s) failed validation");

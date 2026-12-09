@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using FakeXrmEasy.Middleware;
 using FakeXrmEasy.Middleware.Crud;
 using FakeXrmEasy.Middleware.Messages;
@@ -103,7 +104,7 @@ public sealed class ManageAppRareBranchWave3CoverageTests
             componentScope = new[] { new { componentType = 999, objectId = "not-a-guid" } }
         });
         var tool = NewTool(script => { });
-        var result = await tool.manage_app(null!, action: "undo", app: "Sales", operations: path);
+        var result = await tool.manage_app(null!, action: "undo", app: "Sales", backup_path: path);
         StringAssert.Contains(Text(result), "Backup contains an invalid app component scope");
     }
 
@@ -112,7 +113,7 @@ public sealed class ManageAppRareBranchWave3CoverageTests
     {
         var path = WriteBackup(new { kind = "manage_app.snapshot", appModuleId = _appId.ToString() });
         var tool = NewTool(script => { });
-        var result = await tool.manage_app(null!, action: "undo", app: "Sales", operations: path);
+        var result = await tool.manage_app(null!, action: "undo", app: "Sales", backup_path: path);
         StringAssert.Contains(Text(result), "has no sitemap component");
     }
 
@@ -165,7 +166,7 @@ public sealed class ManageAppRareBranchWave3CoverageTests
     private string WriteBackup(object snapshot)
     {
         var path = Path.Combine(_tempDir, "backup-" + Guid.NewGuid().ToString("N") + ".app.json");
-        File.WriteAllText(path, JsonSerializer.Serialize(snapshot));
+        File.WriteAllText(path, TestBackupEnvelopeHelper.Wrap("app", snapshot));
         return path;
     }
 

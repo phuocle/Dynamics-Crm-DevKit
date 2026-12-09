@@ -156,7 +156,7 @@ public class ManageRoleInternalsCoverageTests
         var invalid = tool.manage_role(null!, action: "not-real").GetAwaiter().GetResult();
         StringAssert.Contains(invalid.GetText(), "Invalid action");
 
-        foreach (var action in new[] { "assign", "unassign", "create", "update", "delete", "copy", "restore" })
+        foreach (var action in new[] { "assign", "unassign", "create", "update", "delete", "copy", "undo" })
         {
             var result = tool.manage_role(null!, action: action).GetAwaiter().GetResult();
             Assert.IsTrue(result.IsError);

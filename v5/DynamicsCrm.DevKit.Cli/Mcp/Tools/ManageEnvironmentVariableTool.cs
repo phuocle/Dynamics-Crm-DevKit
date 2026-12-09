@@ -28,6 +28,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string EnvironmentHost { get; set; }
         internal string WorkspaceFolder { get; set; }
 
         public ManageEnvironmentVariableTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
@@ -46,7 +47,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(ManageEnvironmentVariableResult)),
         Description(
-            "Manage Dataverse environment variables (definition + current value). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete', 'clear' (mutations — confirm first). CREATE uses the publisher prefix from solution_name directly. 'create' REQUIRES solution_name+display_name+type. The schema name uses variable_name when supplied and derives the suffix from display_name otherwise. Create blocks reserved prefix 'new' and rejects duplicate display/schema names. Type immutable after create — delete+recreate to change. 'update' with empty value leaves the current value untouched — use 'clear' to remove it. 'clear' removes current value only (definition+default remain). 'delete' is irreversible (no backup). Secret-type values are masked as '(secret)' in all outputs.\n\n" +
+            "Manage Dataverse environment variables (definition + current value). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete', 'clear', 'undo' (mutations). CREATE uses the publisher prefix from solution_name directly. 'create' REQUIRES solution_name+display_name+type. The schema name uses variable_name when supplied and derives the suffix from display_name otherwise. Create blocks reserved prefix 'new' and rejects duplicate display/schema names. Type immutable after create — delete+recreate to change. 'update' with empty value leaves the current value untouched — use 'clear' to remove it. 'clear' removes current value only (definition+default remain). Both 'delete' and 'clear' save a pre-change JSON backup (Secret-type values are masked as '(secret)' in all outputs and backups).\n\n" +
             "WHEN TO USE:\n" +
             "- Create or update env vars used by apps, flows, or integrations\n" +
             "- Inspect default/current values; move config between environments via solutions\n\n" +
@@ -96,12 +97,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string default_value = "",
             string value = "",
             string description = "",
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string backup_path = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'clear'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'clear', 'undo'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
             
@@ -113,7 +115,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "update" => HandleUpdateAction(variable_name, display_name, default_value, value, description),
                     "delete" => await HandleDeleteAsync(variable_name, cancellationToken).ConfigureAwait(false),
                     "clear" => await HandleClearAsync(variable_name, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'clear'.")
+                    "undo" => HandleUndo(backup_path, solution_name),
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'clear', 'undo'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -531,13 +534,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             cancellationToken.ThrowIfCancellationRequested();
             var existingCurrentVal = existingValueRow.GetAttributeValue<string>("value") ?? "";
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 WorkspaceFolder,
                 envNameClear,
-                "env_var",
-                defId,
-                "clear.envvar.json",
-                new
+                McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                tool: "manage_admin",
+                resource: "env_var",
+                action: "clear",
+                objectId: defId,
+                objectName: variableName,
+                undoSupported: true,
+                suffixWithExt: "clear.envvar.json",
+                data: new
                 {
                     action = "clear",
                     savedAtUtc = DateTimeOffset.UtcNow,
@@ -633,13 +641,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             cancellationToken.ThrowIfCancellationRequested();
             var existingCurrentVal = existingValueRow?.GetAttributeValue<string>("value") ?? "";
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 WorkspaceFolder,
                 envNameDel,
-                "env_var",
-                defId,
-                "delete.envvar.json",
-                new
+                McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                tool: "manage_admin",
+                resource: "env_var",
+                action: "delete",
+                objectId: defId,
+                objectName: variableName,
+                undoSupported: true,
+                suffixWithExt: "delete.envvar.json",
+                data: new
                 {
                     action = "delete",
                     savedAtUtc = DateTimeOffset.UtcNow,
@@ -672,6 +685,147 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             return Success($"Deleted environment variable '{variableName}'. Backup saved to '{backupPath}'.", structured);
         }
+
+        private CallToolResult HandleUndo(string backupPathInput, string solutionName)
+        {
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                WorkspaceFolder,
+                expectedResource: "env_var",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".envvar.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var backupAction = (loaded.Envelope.Action ?? McpUndoPipeline.GetString(data, "action") ?? "delete").Trim().ToLowerInvariant();
+            var defId = McpUndoPipeline.GetGuid(data, "definitionId") ?? Guid.Empty;
+            var valueId = McpUndoPipeline.GetGuid(data, "valueId") ?? Guid.Empty;
+            var schemaName = McpUndoPipeline.GetString(data, "schemaName");
+            var displayName = McpUndoPipeline.GetString(data, "displayName");
+            var description = McpUndoPipeline.GetString(data, "description");
+            var typeLabel = McpUndoPipeline.GetString(data, "type") ?? "String";
+            var defaultValue = McpUndoPipeline.GetString(data, "defaultValue");
+            var currentValue = McpUndoPipeline.GetString(data, "currentValue");
+            var isSecret = string.Equals(typeLabel, "Secret", StringComparison.OrdinalIgnoreCase);
+
+            if (string.IsNullOrWhiteSpace(schemaName))
+                return Error($"Backup file '{loaded.ResolvedPath}' is missing 'schemaName'.");
+
+            if (backupAction == "clear")
+            {
+                if (isSecret)
+                    return Error($"Cannot undo 'clear' for Secret environment variable '{schemaName}' from backup because secret values are masked in backups.",
+                        "Re-set the secret reference manually via manage_admin(resource='env_var', action='update').");
+
+                var existingDef = RetrieveDefinition(schemaName);
+                var targetDefId = existingDef?.Id ?? defId;
+                if (targetDefId == Guid.Empty)
+                    return Error($"Environment variable definition '{schemaName}' was not found.",
+                        "Re-create the definition first before restoring its override value.");
+
+                if (_options.DryRun || _context.MutationsBlocked)
+                    return DryRun($"Would UNDO clear — re-create override value for environment variable '{schemaName}' from '{loaded.ResolvedPath}'.",
+                        new ManageEnvironmentVariableResult { Action = "undo", Status = "not_executed", VariableName = schemaName, DisplayName = displayName, Type = typeLabel, BackupPath = loaded.ResolvedPath });
+
+                var valEntity = new Entity("environmentvariablevalue")
+                {
+                    ["environmentvariabledefinitionid"] = new EntityReference("environmentvariabledefinition", targetDefId),
+                    ["value"] = currentValue ?? ""
+                };
+                DevKitWorkspaceHelper.TryCreateWithOriginalGuid(_context, _orgService, valEntity, valueId, out _, out _);
+
+                return Success($"Undid clear — restored current value of environment variable '{schemaName}' from '{loaded.ResolvedPath}'.",
+                    new ManageEnvironmentVariableResult
+                    {
+                        Action = "undo",
+                        Status = "undone",
+                        VariableName = schemaName,
+                        DisplayName = string.IsNullOrEmpty(displayName) ? null : displayName,
+                        Type = typeLabel,
+                        DefaultValue = string.IsNullOrEmpty(defaultValue) ? null : defaultValue,
+                        CurrentValue = currentValue,
+                        BackupPath = loaded.ResolvedPath
+                    });
+            }
+
+            // Undo delete -> recreate definition + optional value
+            var typeCode = ParseVariableTypeCode(typeLabel);
+            string resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return Error(sol.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid unmanaged solution names.");
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun($"Would UNDO delete (re-create) environment variable '{schemaName}' ({defId:D}, type={typeLabel}) from '{loaded.ResolvedPath}'." +
+                    (isSecret ? " NOTE: Secret values were masked in backup and must be re-entered manually." : ""),
+                    new ManageEnvironmentVariableResult { Action = "undo", Status = "not_executed", VariableName = schemaName, DisplayName = displayName, Type = typeLabel, BackupPath = loaded.ResolvedPath });
+
+            var defEntity = new Entity("environmentvariabledefinition")
+            {
+                ["schemaname"] = schemaName,
+                ["displayname"] = string.IsNullOrWhiteSpace(displayName) ? schemaName : displayName,
+                ["type"] = new OptionSetValue(typeCode)
+            };
+            if (!string.IsNullOrEmpty(description)) defEntity["description"] = description;
+            if (!isSecret && !string.IsNullOrEmpty(defaultValue)) defEntity["defaultvalue"] = defaultValue;
+
+            var createdDefId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                _context, _orgService, defEntity, defId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            if (!string.IsNullOrWhiteSpace(resolvedSolution))
+                SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, createdDefId, EnvVarDefinitionComponentType, resolvedSolution);
+
+            var restoredValue = false;
+            if (!isSecret && !string.IsNullOrEmpty(currentValue))
+            {
+                var valEntity = new Entity("environmentvariablevalue")
+                {
+                    ["environmentvariabledefinitionid"] = new EntityReference("environmentvariabledefinition", createdDefId),
+                    ["value"] = currentValue
+                };
+                DevKitWorkspaceHelper.TryCreateWithOriginalGuid(_context, _orgService, valEntity, valueId, out _, out _);
+                restoredValue = true;
+            }
+
+            var secretNote = isSecret
+                ? " WARNING: Secret type — definition recreated without secret values (masked in backup); re-bind Azure Key Vault secret via action='update'."
+                : "";
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdDefId:D}) preserved"
+                : $"assigned NEW ID ({createdDefId:D}; original {defId:D} fallback)";
+            return Success(
+                $"Undid delete — re-created environment variable '{schemaName}' ({guidSummary}) from '{loaded.ResolvedPath}'{(restoredValue ? " with current value" : "")}.{secretNote}" +
+                (!string.IsNullOrWhiteSpace(fallbackWarning) ? $" {fallbackWarning}" : ""),
+                new ManageEnvironmentVariableResult
+                {
+                    Action = "undo",
+                    Status = "undone",
+                    VariableName = schemaName,
+                    DisplayName = string.IsNullOrEmpty(displayName) ? null : displayName,
+                    Type = typeLabel,
+                    DefaultValue = isSecret ? null : (string.IsNullOrEmpty(defaultValue) ? null : defaultValue),
+                    CurrentValue = restoredValue ? currentValue : null,
+                    BackupPath = loaded.ResolvedPath
+                });
+        }
+
+        private static int ParseVariableTypeCode(string typeLabel) => (typeLabel ?? "").Trim().ToLowerInvariant() switch
+        {
+            "string" => 100000000,
+            "number" => 100000001,
+            "boolean" => 100000002,
+            "json" => 100000003,
+            "datasource" or "data source" => 100000004,
+            "secret" => 100000005,
+            _ => 100000000
+        };
 
         #region Dataverse Operations
 

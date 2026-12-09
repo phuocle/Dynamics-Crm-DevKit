@@ -15,7 +15,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] RibbonKeys =
         [
-            "operations", "ribbonxml"
+            "operations", "ribbonxml", "backup_path"
         ];
 
         private static readonly string[] CommandKeys =
@@ -24,7 +24,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "javascript_function", "font_icon", "icon_webresource", "tooltip_title",
             "tooltip_description", "sequence", "hidden", "app_name", "origin",
             "action_type", "name_filter", "include_rules", "include_children",
-            "max_records", "items", "flyout_command_id", "scope", "uniquename"
+            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path"
         ];
 
         [McpServerTool(
@@ -42,14 +42,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- Use resource='command' (modern appaction) ONLY when the user EXPLICITLY asks for modern command bar, Power Fx command, appaction, or Command Designer. When in doubt, use 'ribbon'.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'ribbon': list | buttons | detail | update | undo\n" +
-            "- 'command': list | detail | create | update | delete | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n\n" +
+            "- 'command': list | detail | create | update | delete | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_ribbon | sections: update=operation_contract\n" +
             "- docs://instructions_for_manage_command | sections: create, update, delete, dependencies_publishing, visibility, flyout_split")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'ribbon' (classic RibbonDiffXml — DEFAULT for buttons) or 'command' (modern Power Fx appaction ONLY when explicitly requested).")] string? resource = null,
-            [Description("Action for the selected resource (ribbon: list|buttons|detail|update|undo; command: list|detail|create|update|delete|hide|show|add_flyout|update_flyout|add_flyout_item|remove_flyout_item|add_split_button|update_split_button).")] string? action = null,
+            [Description("Action for the selected resource (ribbon: list|buttons|detail|update|undo; command: list|detail|create|update|delete|undo|hide|show|add_flyout|update_flyout|add_flyout_item|remove_flyout_item|add_split_button|update_split_button).")] string? action = null,
             [Description("Entity Display or logical name (e.g. 'account').")] string? entity_name = null,
             [Description("command only: appaction GUID (command_id).")] string? id = null,
             [Description("command only: unmanaged solution Display or unique name.")] string? solution_name = null,
@@ -78,18 +78,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     if (normalizedResource == "ribbon")
                     {
-                        return await new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_ribbon(
+                        return await new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context)
+                        {
+                            _envFolder = conn.EnvFolderName,
+                            _environmentHost = conn.EnvironmentHost
+                        }.manage_ribbon(
                             server,
                             action ?? "",
                             entity_name ?? "",
                             p.GetJsonString("operations"),
-                            p.GetString("ribbonxml")).ConfigureAwait(false);
+                            p.GetString("ribbonxml"),
+                            p.GetString("backup_path")).ConfigureAwait(false);
                     }
 
                     return await new ManageCommandTool(conn.OrgService, conn.Options, conn.Context)
                     {
                         AskUser = Helper.InteractiveConfirmation.FormHandler(server),
                         EnvironmentLabel = conn.EnvFolderName,
+                        EnvironmentHost = conn.EnvironmentHost,
                         WorkspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)
                     }.manage_command_async(
                         action ?? "",
@@ -119,7 +125,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         p.GetString("scope"),
                         solution_name ?? "",
                         p.GetString("uniquename"),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        backup_path: p.GetString("backup_path")).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {

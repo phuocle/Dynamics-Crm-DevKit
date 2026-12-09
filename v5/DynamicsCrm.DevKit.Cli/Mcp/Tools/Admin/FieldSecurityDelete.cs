@@ -137,13 +137,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of Field Security Profile '{name}'...", cancellationToken).ConfigureAwait(false);
 
                 var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                     workspace,
                     connection.EnvFolderName,
-                    "field_security",
-                    profileId,
-                    "delete.fieldsecurity.json",
-                    new
+                    McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost),
+                    tool: "manage_admin",
+                    resource: "field_security",
+                    action: "delete",
+                    objectId: profileId,
+                    objectName: name,
+                    undoSupported: true,
+                    suffixWithExt: "delete.fieldsecurity.json",
+                    data: new
                     {
                         backedUpAtUtc = DateTime.UtcNow,
                         profileId,
@@ -184,6 +189,143 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 return McpToolResults.Error(
                     $"Could not delete Field Security Profile '{profileId:D}': {ex.Message}");
+            }
+        }
+
+        internal static async Task<CallToolResult> UndoAsync(
+            ConnectionBundle connection,
+            string? backupPathInput,
+            Func<Task<string?>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+                var currentHost = McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost);
+                var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                    backupPathInput,
+                    workspace,
+                    expectedResource: "field_security",
+                    currentEnvironmentHost: currentHost,
+                    requiredExtension: ".fieldsecurity.json");
+                if (loadError != null || loaded == null)
+                    return loadError!;
+
+                var data = loaded.Envelope.Data;
+                var backupProfileId = McpUndoPipeline.GetGuid(data, "profileId") ?? Guid.Empty;
+                var name = McpUndoPipeline.GetString(data, "name") ?? "Restored Field Security Profile";
+                var description = McpUndoPipeline.GetString(data, "description");
+
+                var permItems = new List<System.Text.Json.JsonElement>();
+                if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "permissions", out var permsEl) &&
+                    permsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var p in permsEl.EnumerateArray())
+                        permItems.Add(p);
+                }
+
+                var userCount = McpUndoPipeline.TryGetPropertyIgnoreCase(data, "users", out var usersEl) &&
+                                usersEl.ValueKind == System.Text.Json.JsonValueKind.Array ? usersEl.GetArrayLength() : 0;
+                var teamCount = McpUndoPipeline.TryGetPropertyIgnoreCase(data, "teams", out var teamsEl) &&
+                                teamsEl.ValueKind == System.Text.Json.JsonValueKind.Array ? teamsEl.GetArrayLength() : 0;
+
+                if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                {
+                    return McpToolResults.DryRun(
+                        $"Would UNDO delete (re-create) Field Security Profile '{name}' ({backupProfileId:D}) with {permItems.Count} column permission(s) from '{loaded.ResolvedPath}'. " +
+                        $"Users ({userCount}) and teams ({teamCount}) will NOT be auto-reassigned.",
+                        new
+                        {
+                            resource = "field_security",
+                            action = "undo",
+                            status = "not_executed",
+                            profileId = backupProfileId,
+                            name,
+                            permissionCount = permItems.Count,
+                            backedUpUserCount = userCount,
+                            backedUpTeamCount = teamCount,
+                            restoredFromBackup = loaded.ResolvedPath
+                        });
+                }
+
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } roleGateError)
+                    return roleGateError;
+
+                var profileEntity = new Entity("fieldsecurityprofile") { ["name"] = name };
+                if (!string.IsNullOrEmpty(description))
+                    profileEntity["description"] = description;
+
+                var createdProfileId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                    connection.Context, orgService, profileEntity, backupProfileId,
+                    out var reusedOriginalGuid, out var fallbackWarning);
+
+                var warnings = new List<string>();
+                if (!string.IsNullOrWhiteSpace(fallbackWarning))
+                    warnings.Add(fallbackWarning);
+
+                var restoredPermissions = 0;
+                foreach (var perm in permItems)
+                {
+                    var entityName = McpUndoPipeline.GetString(perm, "entityName");
+                    var attrName = McpUndoPipeline.GetString(perm, "attributeLogicalName");
+                    if (string.IsNullOrWhiteSpace(entityName) || string.IsNullOrWhiteSpace(attrName))
+                        continue;
+
+                    var permId = McpUndoPipeline.GetGuid(perm, "id") ?? Guid.Empty;
+                    var canRead = McpUndoPipeline.GetInt(perm, "canRead") ?? 0;
+                    var canCreate = McpUndoPipeline.GetInt(perm, "canCreate") ?? 0;
+                    var canUpdate = McpUndoPipeline.GetInt(perm, "canUpdate") ?? 0;
+
+                    try
+                    {
+                        var permEntity = new Entity("fieldpermission")
+                        {
+                            ["fieldsecurityprofileid"] = new EntityReference("fieldsecurityprofile", createdProfileId),
+                            ["entityname"] = entityName,
+                            ["attributelogicalname"] = attrName,
+                            ["canread"] = new OptionSetValue(canRead),
+                            ["cancreate"] = new OptionSetValue(canCreate),
+                            ["canupdate"] = new OptionSetValue(canUpdate)
+                        };
+                        DevKitWorkspaceHelper.TryCreateWithOriginalGuid(connection.Context, orgService, permEntity, permId, out _, out _);
+                        restoredPermissions++;
+                    }
+                    catch (Exception ex)
+                    {
+                        warnings.Add($"Failed to restore field permission {entityName}.{attrName}: {ex.Message}");
+                    }
+                }
+
+                var guidSummary = reusedOriginalGuid
+                    ? $"original ID ({createdProfileId:D}) preserved"
+                    : $"assigned NEW ID ({createdProfileId:D}; original {backupProfileId:D} fallback)";
+                var membershipNote = (userCount > 0 || teamCount > 0)
+                    ? $" Backup listed {userCount} user(s) and {teamCount} team(s) — NOT auto-reassigned for security; re-assign manually via action='assign'."
+                    : "";
+
+                return McpToolResults.Success(
+                    $"Undid delete — re-created Field Security Profile '{name}' ({guidSummary}) with {restoredPermissions}/{permItems.Count} permission(s) from '{loaded.ResolvedPath}'.{membershipNote}",
+                    new
+                    {
+                        resource = "field_security",
+                        action = "undo",
+                        status = "undone",
+                        profileId = createdProfileId,
+                        originalProfileId = backupProfileId,
+                        reusedOriginalGuid,
+                        name,
+                        permissionsRestored = restoredPermissions,
+                        backedUpUserCount = userCount,
+                        backedUpTeamCount = teamCount,
+                        warnings = warnings.Count > 0 ? warnings : null,
+                        restoredFromBackup = loaded.ResolvedPath
+                    });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Could not undo Field Security Profile backup: {ex.Message}");
             }
         }
 

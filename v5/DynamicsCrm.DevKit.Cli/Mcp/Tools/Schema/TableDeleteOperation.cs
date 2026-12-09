@@ -224,27 +224,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                     workspace,
                     envName,
-                    "table",
-                    metadataId.Value,
-                    "delete.table.json",
-                    new
-                    {
-                        action = "delete",
-                        savedAtUtc = DateTimeOffset.UtcNow,
-                        environment = envName,
-                        environmentHost = envHost,
-                        logicalName = entityLogical,
-                        schemaName,
-                        displayName,
-                        metadataId = metadataId.Value,
-                        ownershipType = entityMeta.OwnershipType?.ToString(),
-                        primaryIdAttribute = entityMeta.PrimaryIdAttribute,
-                        primaryNameAttribute = entityMeta.PrimaryNameAttribute,
-                        estimatedRecordCount
-                    });
+                    McpUndoPipeline.ResolveHost(orgService, envHost),
+                    tool: "manage_schema",
+                    resource: "table",
+                    action: "delete",
+                    objectId: metadataId.Value,
+                    objectName: entityLogical,
+                    undoSupported: false,
+                    suffixWithExt: "delete.table.json",
+                    data: BuildEnrichedTableSnapshot(envName, envHost, entityLogical, schemaName, displayName, entityMeta, estimatedRecordCount));
 
                 var reporter = McpProgressContext.Current;
                 await reporter.ReportAsync(10, 100, $"Deleting table '{entityLogical}'...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -337,6 +328,74 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (code is int typeCode)
                 return SolutionComponentDefinitions.FixedTypeNames.GetValueOrDefault(typeCode) ?? $"Type {typeCode}";
             return "Unknown";
+        }
+
+        private static object BuildEnrichedTableSnapshot(
+            string envName,
+            string? envHost,
+            string entityLogical,
+            string? schemaName,
+            string? displayName,
+            EntityMetadata entityMeta,
+            long? estimatedRecordCount)
+        {
+            var customColumns = (entityMeta.Attributes ?? Array.Empty<AttributeMetadata>())
+                .Where(a => a.IsCustomAttribute == true && string.IsNullOrWhiteSpace(a.AttributeOf))
+                .OrderBy(a => a.LogicalName, StringComparer.OrdinalIgnoreCase)
+                .Select(a => new
+                {
+                    logicalName = a.LogicalName,
+                    schemaName = a.SchemaName,
+                    displayName = a.DisplayName?.UserLocalizedLabel?.Label,
+                    attributeType = a.AttributeTypeName?.Value ?? a.AttributeType?.ToString() ?? "Unknown",
+                    requiredLevel = a.RequiredLevel?.Value.ToString()
+                })
+                .ToArray();
+
+            var alternateKeys = (entityMeta.Keys ?? Array.Empty<EntityKeyMetadata>())
+                .OrderBy(k => k.LogicalName, StringComparer.OrdinalIgnoreCase)
+                .Select(k => new
+                {
+                    logicalName = k.LogicalName,
+                    schemaName = k.SchemaName,
+                    displayName = k.DisplayName?.UserLocalizedLabel?.Label,
+                    keyAttributes = k.KeyAttributes
+                })
+                .ToArray();
+
+            var customRelationships = new List<object>();
+            foreach (var r in (entityMeta.OneToManyRelationships ?? Array.Empty<OneToManyRelationshipMetadata>()).Where(x => x.IsCustomRelationship == true))
+            {
+                customRelationships.Add(new { schemaName = r.SchemaName, relationshipType = "1:N", referencedEntity = r.ReferencedEntity, referencingEntity = r.ReferencingEntity, referencingAttribute = r.ReferencingAttribute });
+            }
+            foreach (var r in (entityMeta.ManyToOneRelationships ?? Array.Empty<OneToManyRelationshipMetadata>()).Where(x => x.IsCustomRelationship == true))
+            {
+                customRelationships.Add(new { schemaName = r.SchemaName, relationshipType = "N:1", referencedEntity = r.ReferencedEntity, referencingEntity = r.ReferencingEntity, referencingAttribute = r.ReferencingAttribute });
+            }
+            foreach (var r in (entityMeta.ManyToManyRelationships ?? Array.Empty<ManyToManyRelationshipMetadata>()).Where(x => x.IsCustomRelationship == true))
+            {
+                customRelationships.Add(new { schemaName = r.SchemaName, relationshipType = "N:N", entity1 = r.Entity1LogicalName, entity2 = r.Entity2LogicalName, intersectEntityName = r.IntersectEntityName });
+            }
+
+            return new
+            {
+                action = "delete",
+                savedAtUtc = DateTimeOffset.UtcNow,
+                environment = envName,
+                environmentHost = envHost,
+                logicalName = entityLogical,
+                schemaName,
+                displayName,
+                description = entityMeta.Description?.UserLocalizedLabel?.Label,
+                metadataId = entityMeta.MetadataId,
+                ownershipType = entityMeta.OwnershipType?.ToString(),
+                primaryIdAttribute = entityMeta.PrimaryIdAttribute,
+                primaryNameAttribute = entityMeta.PrimaryNameAttribute,
+                estimatedRecordCount,
+                customColumns,
+                alternateKeys,
+                customRelationships
+            };
         }
     }
 }

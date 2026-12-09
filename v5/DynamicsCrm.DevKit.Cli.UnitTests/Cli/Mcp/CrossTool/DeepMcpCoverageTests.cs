@@ -45,12 +45,12 @@ public sealed class DeepMcpCoverageTests
         Call(tool, "HandleRename", "account", Guid.NewGuid().ToString(), "", null);
         Call(tool, "HandleSetDefault", "account", "", "", null);
         Call(tool, "HandleSetDefault", "account", "bad", "", null);
-        Call(tool, "HandleUndo", "account", "", "", "");
-        Call(tool, "HandleUndo", "account", "bad", "a.fetchxml.xml", "a.layoutxml.xml");
-        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "", "a.layoutxml.xml");
-        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "a.fetchxml.xml", "");
-        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "a.txt", "a.layoutxml.xml");
-        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "a.fetchxml.xml", "b.layoutxml.xml");
+        Call(tool, "HandleUndo", "account", "", "", "", null);
+        Call(tool, "HandleUndo", "account", "bad", "a.fetchxml.xml", "a.layoutxml.xml", null);
+        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "", "a.layoutxml.xml", null);
+        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "a.fetchxml.xml", "", null);
+        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "a.txt", "a.layoutxml.xml", null);
+        Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), "a.fetchxml.xml", "b.layoutxml.xml", null);
 
         var temp = Path.Combine(Path.GetTempPath(), "devkit-view-" + Guid.NewGuid().ToString("N"));
         var fetch = temp + ".fetchxml.xml";
@@ -59,9 +59,9 @@ public sealed class DeepMcpCoverageTests
         {
             File.WriteAllText(fetch, "<fetch><entity name='account'><attribute name='name' /></entity></fetch>");
             File.WriteAllText(layout, "<grid><row name='result' id='accountid'><cell name='name' width='150' /></row></grid>");
-            Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), fetch, layout);
+            Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), fetch, layout, null);
             File.WriteAllText(fetch, "<!-- only comment -->");
-            Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), fetch, layout);
+            Call(tool, "HandleUndo", "account", Guid.NewGuid().ToString(), fetch, layout, null);
         }
         finally
         {
@@ -256,8 +256,8 @@ public sealed class DeepMcpCoverageTests
         Call(tool, "HandleUpdate", "bad", "Role", "", null);
         Call(tool, "HandleDelete", "");
         Call(tool, "HandleCopy", "", "", null);
-        Call(tool, "HandleRestore", "");
-        Call(tool, "HandleRestore", "bad.json");
+        Call(tool, "HandleUndo", "", null);
+        Call(tool, "HandleUndo", "bad.json", null);
 
         foreach (var right in new[] { "", "Read", "write", "NotRight" })
             Invoke(typeof(ManageRoleTool), null, "ValidateRight", right);

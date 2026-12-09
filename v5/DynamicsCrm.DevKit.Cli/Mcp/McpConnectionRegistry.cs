@@ -26,6 +26,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         public string EnvFolderName => !string.IsNullOrWhiteSpace(EnvAlias)
             ? EnvAlias.Trim()
             : (!string.IsNullOrWhiteSpace(EnvId) ? EnvId.Trim() : "default");
+        public string EnvironmentHost => ConnectionInfo?.ConnectedOrgUri?.Host;
         public ServiceClient Client { get; }
         public IOrganizationService OrgService { get; }
         public IOrganizationServiceAsync2 OrgServiceAsync { get; }

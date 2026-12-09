@@ -26,7 +26,7 @@ public class ViewBackupHelperTests
     private static (string FetchPath, string LayoutPath) InvokeSaveBackup(
         string entity, Guid viewId, string viewName, string fetchXml, string layoutXml, string workspaceFolder)
     {
-        var result = SaveBackupMethod.Invoke(null, [entity, viewId, viewName, fetchXml, layoutXml, workspaceFolder, "default", "update"]);
+        var result = SaveBackupMethod.Invoke(null, [entity, viewId, viewName, fetchXml, layoutXml, workspaceFolder, "default", "update", null]);
         var tuple = ((string FetchBackupPath, string LayoutBackupPath))result!;
         return (tuple.FetchBackupPath, tuple.LayoutBackupPath);
     }

@@ -20,6 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
         internal string _envFolder = "default";
+        internal string _environmentHost;
         private const string SOLUTION_NAME = "devkit_ribbon";
         private const string SOLUTION_DISPLAY_NAME = "DEVKIT_RIBBON";
         private static readonly List<int> PublishPollScheduleSeconds = new() { 30, 60, 120 };
@@ -82,7 +83,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName };
+                var worker = new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName, _environmentHost = conn.EnvironmentHost };
                 return worker.manage_ribbon(server, action, entity_name, operations, ribbonxml);
             }, cancellationToken);
         }
@@ -92,7 +93,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'list', 'buttons', 'detail', 'update', or 'undo'.")] string action = "",
             [Description("Entity Display Name or logical name. Required: detail/update/undo/buttons.")] string entity_name = "",
             [Description(OperationsDescription)] string operations = "",
-            [Description("undo: backup file path from result.backupPath. update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "")
+            [Description("update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
+            [Description("undo only: .ribbon.json backup file path returned by a previous update.")] string backup_path = "")
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
 
@@ -167,24 +169,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         if (string.IsNullOrWhiteSpace(entity_name))
                             return Error("entity_name is required for action='undo'.",
                                 "Provide entity_name, e.g. entity_name='account'. Use inspect_metadata(resource='tables') to find valid entity names.");
-                        if (string.IsNullOrWhiteSpace(ribbonxml))
+                        if (string.IsNullOrWhiteSpace(backup_path))
                             return Error(
-                                "ribbonxml is required for action='undo'.",
-                                "Provide backup file path from {workspace}/.devkit/{envId}/ribbon/{entity}/.");
+                                "payload.backup_path is required for action='undo'.",
+                                "Provide the .ribbon.json backup file path from {workspace}/.devkit/{envId}/ribbon/{entity}/.");
                         _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
                         {
                             var (entityName, entityError) = ResolveEntityLogicalName(entity_name);
                             if (entityError != null) return entityError;
                             var undoBusy = TryBlockRibbonActionWhenBusy("undo", entityName, isReadback: false);
 
-                            // Gate destructive ribbon restore behind System Administrator role.
+                            // Gate destructive ribbon undo behind System Administrator role.
                             if (RoleGateHelper.EnsureSystemAdministrator(_orgService) is { } undoGate)
                                 return undoGate;
 
-                            if (_options.DryRun)
-                                return DryRun($"Would RESTORE ribbon for entity '{entityName}' from backup.",
-                                    new ManageRibbonResult { Action = "undo", EntityName = entityName, Status = "not_executed", Published = false });
-                            return undoBusy ?? UndoRibbon(entityName, ribbonxml.Trim());
+                            return undoBusy ?? UndoRibbon(entityName, backup_path.Trim());
                         }
 
                     default:

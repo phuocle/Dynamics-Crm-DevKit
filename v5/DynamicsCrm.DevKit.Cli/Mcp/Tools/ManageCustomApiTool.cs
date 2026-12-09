@@ -26,6 +26,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string EnvironmentHost { get; set; }
         internal string WorkspaceFolder { get; set; }
 
         public ManageCustomApiTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context)
@@ -194,12 +195,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool include_microsoft = false,
             string status = "active",
             int max_records = 100,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string backup_path = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
                 return normalizedAction switch
@@ -216,7 +218,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         allowed_custom_processing_step_type, workflow_sdk_step_enabled,
                         execute_privilege_name, request_parameters, response_properties, solution_name, cancellationToken).ConfigureAwait(false),
                     "delete" => await HandleDeleteAsync(api_name, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action.Trim()}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.")
+                    "undo" => HandleUndo(backup_path, solution_name),
+                    _ => Error($"Invalid action '{action.Trim()}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -616,13 +619,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (updBlocked != null) return updBlocked;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                updateBackupPath = McpDeletePipeline.SaveJsonBackup(
+                updateBackupPath = McpUndoPipeline.SaveEnvelopeBackup(
                     WorkspaceFolder,
                     EnvironmentLabel,
-                    "custom_api",
-                    existing.Id,
-                    "remove-members.customapi.json",
-                    new
+                    McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                    tool: "manage_logic",
+                    resource: "custom_api",
+                    action: "remove_members",
+                    objectId: existing.Id,
+                    objectName: uniqueName,
+                    undoSupported: true,
+                    suffixWithExt: "remove-members.customapi.json",
+                    data: new
                     {
                         backedUpAtUtc = DateTime.UtcNow,
                         customApiId = existing.Id,
@@ -783,13 +791,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             try { reqParams = FetchChildRecords("customapirequestparameter", existing.Id); } catch { /* best-effort child read */ }
             try { respProps = FetchChildRecords("customapiresponseproperty", existing.Id); } catch { /* best-effort child read */ }
 
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 WorkspaceFolder,
                 EnvironmentLabel,
-                "custom_api",
-                existing.Id,
-                "delete.customapi.json",
-                new
+                McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                tool: "manage_logic",
+                resource: "custom_api",
+                action: "delete",
+                objectId: existing.Id,
+                objectName: uniqueName,
+                undoSupported: true,
+                suffixWithExt: "delete.customapi.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     customApiId = existing.Id,
@@ -826,6 +839,177 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     DisplayName = existingDisplayName,
                     BackupPath = backupPath
                 });
+        }
+
+        private CallToolResult HandleUndo(string backupPathInput, string solutionName)
+        {
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                WorkspaceFolder,
+                expectedResource: "custom_api",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".customapi.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var backupApiId = McpUndoPipeline.GetGuid(data, "customApiId") ?? Guid.Empty;
+            var uniqueName = McpUndoPipeline.GetString(data, "uniqueName");
+            var isRemoveMembers = loaded.ResolvedPath.EndsWith("remove-members.customapi.json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(loaded.Envelope.Action, "remove_members", StringComparison.OrdinalIgnoreCase);
+
+            string resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return Error(sol.Error.Split("\r\n")[0]);
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (isRemoveMembers)
+            {
+                if (backupApiId == Guid.Empty)
+                    return Error($"Backup '{loaded.ResolvedPath}' is missing customApiId.");
+
+                var reqItems = ReadJsonArray(data, "removedRequestParameters");
+                var respItems = ReadJsonArray(data, "removedResponseProperties");
+                if (_options.DryRun || _context.MutationsBlocked)
+                    return DryRun($"Would UNDO member removal on Custom API '{uniqueName}' ({backupApiId:D}): re-create {reqItems.Count} request parameter(s) and {respItems.Count} response property(ies).",
+                        new ManageCustomApiResult { Action = "undo", Status = "not_executed", CustomApiId = backupApiId.ToString(), UniqueName = uniqueName, BackupPath = loaded.ResolvedPath });
+
+                var reqRestored = RestoreCustomApiChildren(backupApiId, "customapirequestparameter", true, reqItems, resolvedSolution);
+                var respRestored = RestoreCustomApiChildren(backupApiId, "customapiresponseproperty", false, respItems, resolvedSolution);
+                return Success(
+                    $"Undid member removal on Custom API '{uniqueName}' ({backupApiId:D}) — re-created {reqRestored.Count} request parameter(s) and {respRestored.Count} response property(ies) from '{loaded.ResolvedPath}'.",
+                    new ManageCustomApiResult
+                    {
+                        Action = "undo",
+                        Status = "undone",
+                        CustomApiId = backupApiId.ToString(),
+                        UniqueName = uniqueName,
+                        SolutionName = resolvedSolution,
+                        RequestParametersAdded = reqRestored.Count > 0 ? reqRestored : null,
+                        ResponsePropertiesAdded = respRestored.Count > 0 ? respRestored : null,
+                        BackupPath = loaded.ResolvedPath
+                    });
+            }
+
+            var displayName = McpUndoPipeline.GetString(data, "displayName") ?? uniqueName;
+            var name = McpUndoPipeline.GetString(data, "name") ?? displayName ?? uniqueName;
+            var description = McpUndoPipeline.GetString(data, "description");
+            var bindingType = McpUndoPipeline.GetInt(data, "bindingType") ?? 0;
+            var boundEntity = McpUndoPipeline.GetString(data, "boundEntityLogicalName");
+            var isFunction = McpUndoPipeline.GetBool(data, "isFunction") ?? false;
+            var isPrivate = McpUndoPipeline.GetBool(data, "isPrivate") ?? false;
+            var allowedStepType = McpUndoPipeline.GetInt(data, "allowedCustomProcessingStepType") ?? 0;
+            var wfEnabled = McpUndoPipeline.GetBool(data, "workflowSdkStepEnabled") ?? false;
+            var execPriv = McpUndoPipeline.GetString(data, "executePrivilegeName");
+            var pluginTypeId = McpUndoPipeline.GetGuid(data, "pluginTypeId");
+            var allReqs = ReadJsonArray(data, "requestParameters");
+            var allResps = ReadJsonArray(data, "responseProperties");
+
+            if (string.IsNullOrWhiteSpace(uniqueName))
+                return Error($"Backup '{loaded.ResolvedPath}' is missing uniqueName.");
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun($"Would UNDO delete (re-create) Custom API '{uniqueName}' ({backupApiId:D}) with {allReqs.Count} request parameter(s) and {allResps.Count} response property(ies) from '{loaded.ResolvedPath}'.",
+                    new ManageCustomApiResult { Action = "undo", Status = "not_executed", CustomApiId = backupApiId.ToString(), UniqueName = uniqueName, DisplayName = displayName, BackupPath = loaded.ResolvedPath });
+
+            var apiEntity = new Entity("customapi")
+            {
+                ["uniquename"] = uniqueName,
+                ["name"] = name ?? uniqueName,
+                ["displayname"] = displayName ?? uniqueName,
+                ["bindingtype"] = new OptionSetValue(bindingType),
+                ["isfunction"] = isFunction,
+                ["isprivate"] = isPrivate,
+                ["allowedcustomprocessingsteptype"] = new OptionSetValue(allowedStepType),
+                ["workflowsdkstepenabled"] = wfEnabled
+            };
+            if (!string.IsNullOrEmpty(description)) apiEntity["description"] = description;
+            if (!string.IsNullOrWhiteSpace(boundEntity)) apiEntity["boundentitylogicalname"] = boundEntity;
+            if (!string.IsNullOrWhiteSpace(execPriv)) apiEntity["executeprivilegename"] = execPriv;
+            if (pluginTypeId.HasValue && pluginTypeId.Value != Guid.Empty)
+                apiEntity["plugintypeid"] = new EntityReference("plugintype", pluginTypeId.Value);
+
+            var createdApiId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                _context, _orgService, apiEntity, backupApiId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            if (!string.IsNullOrWhiteSpace(resolvedSolution))
+            {
+                var compType = McpDeletePipeline.TryResolveDynamicComponentType(_orgService, "customapi");
+                if (compType.HasValue)
+                    SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, createdApiId, compType.Value, resolvedSolution);
+            }
+
+            var reqAdded = RestoreCustomApiChildren(createdApiId, "customapirequestparameter", true, allReqs, resolvedSolution);
+            var respAdded = RestoreCustomApiChildren(createdApiId, "customapiresponseproperty", false, allResps, resolvedSolution);
+
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdApiId:D}) preserved"
+                : $"assigned NEW ID ({createdApiId:D}; original {backupApiId:D} fallback)";
+            return Success(
+                $"Undid delete — re-created Custom API '{uniqueName}' ({guidSummary}) with {reqAdded.Count} request parameter(s) and {respAdded.Count} response property(ies) from '{loaded.ResolvedPath}'." +
+                (!string.IsNullOrWhiteSpace(fallbackWarning) ? $" {fallbackWarning}" : ""),
+                new ManageCustomApiResult
+                {
+                    Action = "undo",
+                    Status = "undone",
+                    CustomApiId = createdApiId.ToString(),
+                    UniqueName = uniqueName,
+                    DisplayName = displayName,
+                    SolutionName = resolvedSolution,
+                    RequestParametersAdded = reqAdded.Count > 0 ? reqAdded : null,
+                    ResponsePropertiesAdded = respAdded.Count > 0 ? respAdded : null,
+                    BackupPath = loaded.ResolvedPath
+                });
+        }
+
+        private static List<JsonElement> ReadJsonArray(JsonElement root, string propName)
+        {
+            var list = new List<JsonElement>();
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(root, propName, out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                    list.Add(item);
+            }
+            return list;
+        }
+
+        private List<string> RestoreCustomApiChildren(Guid apiId, string entityLogicalName, bool isRequest, List<JsonElement> items, string resolvedSolution)
+        {
+            var restored = new List<string>();
+            foreach (var item in items)
+            {
+                var childId = McpUndoPipeline.GetGuid(item, "id") ?? Guid.Empty;
+                var cUnique = McpUndoPipeline.GetString(item, "uniqueName");
+                var cName = McpUndoPipeline.GetString(item, "name") ?? cUnique;
+                var cDisplay = McpUndoPipeline.GetString(item, "displayName") ?? cName;
+                var cDesc = McpUndoPipeline.GetString(item, "description");
+                var cType = McpUndoPipeline.GetInt(item, "type") ?? 10;
+                var cLogicalEntity = McpUndoPipeline.GetString(item, "logicalEntityName");
+                var cIsOptional = McpUndoPipeline.GetBool(item, "isOptional");
+                if (string.IsNullOrWhiteSpace(cUnique) && string.IsNullOrWhiteSpace(cName)) continue;
+
+                var child = new Entity(entityLogicalName)
+                {
+                    ["customapiid"] = new EntityReference("customapi", apiId),
+                    ["uniquename"] = cUnique ?? cName,
+                    ["name"] = cName ?? cUnique,
+                    ["displayname"] = cDisplay ?? cName ?? cUnique,
+                    ["type"] = new OptionSetValue(cType)
+                };
+                if (!string.IsNullOrEmpty(cDesc)) child["description"] = cDesc;
+                if (!string.IsNullOrWhiteSpace(cLogicalEntity)) child["logicalentityname"] = cLogicalEntity;
+                if (isRequest && cIsOptional.HasValue) child["isoptional"] = cIsOptional.Value;
+
+                DevKitWorkspaceHelper.TryCreateWithOriginalGuid(_context, _orgService, child, childId, out _, out _);
+                restored.Add(cUnique ?? cName);
+            }
+            return restored;
         }
 
         private static object SerializeChildForBackup(Entity e, bool isRequest) => new

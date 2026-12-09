@@ -56,7 +56,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                     "rename" => HandleRename(connection, id, name, payload),
                     "set_default" => HandleSetDefault(connection, id, payload),
                     "delete" => await HandleDeleteAsync(connection, id, payload, resolveWorkspace, askUser, cancellationToken).ConfigureAwait(false),
-                    "undo" => await HandleUndoAsync(connection, id, payload, cancellationToken).ConfigureAwait(false),
+                    "undo" => await HandleUndoAsync(connection, id, solutionName, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Invalid dashboard action '{action}'.",
                         "Valid actions: list, detail, create, update, rename, set_default, delete, undo.")
                 };
@@ -223,7 +223,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
             var workspace = await resolveWorkspace().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, dashboardId, existingName, existingXml, cancellationToken).ConfigureAwait(false);
+            var backupPath = WriteDashboardEnvelopeBackup(workspace, connection, existing, "update");
 
             DataverseMutationExecutor.Update(connection.Context, orgService, new Entity("systemform", dashboardId) { ["formxml"] = newXml });
 
@@ -345,7 +345,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             await McpDeletePipeline.ReportStageAsync(reporter, 15, $"Backing up dashboard '{existingName}'...", cancellationToken).ConfigureAwait(false);
             var workspace = await resolveWorkspace().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, dashboardId, existingName, existing.GetAttributeValue<string>("formxml") ?? "", cancellationToken).ConfigureAwait(false);
+            var backupPath = WriteDashboardEnvelopeBackup(workspace, connection, existing, "delete");
 
             await McpDeletePipeline.ReportStageAsync(reporter, 45, $"Deleting dashboard '{existingName}'...", cancellationToken).ConfigureAwait(false);
             using (reporter.StartHeartbeat($"Deleting dashboard '{existingName}'", 55, 100))
@@ -360,27 +360,125 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 new { action = "delete", status = "deleted", dashboardId, name = existingName, published, backupPath });
         }
 
-        private static async Task<CallToolResult> HandleUndoAsync(ConnectionBundle connection, string? id, McpPayload payload, CancellationToken cancellationToken)
+        private static async Task<CallToolResult> HandleUndoAsync(
+            ConnectionBundle connection,
+            string? id,
+            string? solutionName,
+            McpPayload payload,
+            Func<Task<string>> resolveWorkspace,
+            CancellationToken cancellationToken)
         {
             var orgService = connection.OrgService;
-            if (!Guid.TryParse(id, out var dashboardId) || dashboardId == Guid.Empty)
-                return McpToolResults.Error("id (non-empty dashboard GUID) is required for dashboard undo.");
-            var backupPath = payload.GetNullableString("formxml");
-            if (string.IsNullOrWhiteSpace(backupPath) || !File.Exists(backupPath))
-                return McpToolResults.Error("payload.formxml must be an existing .dashboard.xml backup file path.");
+            Guid requestedId = Guid.Empty;
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                if (!Guid.TryParse(id.Trim(), out requestedId) || requestedId == Guid.Empty)
+                    return McpToolResults.Error("id must be a non-empty dashboard GUID when provided for dashboard undo.");
+            }
 
-            var xml = await File.ReadAllTextAsync(backupPath, cancellationToken).ConfigureAwait(false);
+            var backupPathInput = payload.GetNullableString("backup_path");
+            var workspace = await resolveWorkspace().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspace,
+                expectedResource: "dashboard",
+                currentEnvironmentHost: connection.EnvironmentHost);
+            if (loadError != null)
+                return loadError;
+
+            var data = loaded!.Envelope.Data;
+            var kind = McpUndoPipeline.GetString(data, "kind");
+            if (string.Equals(kind, "powerbi", StringComparison.OrdinalIgnoreCase))
+                return McpToolResults.Error("Power BI dashboards (kind='powerbi') are not supported by DevKit MCP.");
+
+            var backupDashboardId = McpUndoPipeline.GetGuid(data, "dashboardId") ?? Guid.Empty;
+            if (requestedId != Guid.Empty && backupDashboardId != Guid.Empty && requestedId != backupDashboardId)
+                return McpToolResults.Error($"Backup file belongs to dashboard '{backupDashboardId:D}', not '{requestedId:D}'.",
+                    "Pass the backup_path created for the target dashboard.");
+
+            var dashboardId = requestedId != Guid.Empty ? requestedId : backupDashboardId;
+            if (dashboardId == Guid.Empty)
+                return McpToolResults.Error("Dashboard GUID could not be resolved from id or backup file.");
+
+            var xml = McpUndoPipeline.GetString(data, "formxml", "formXml");
+            if (string.IsNullOrWhiteSpace(xml))
+                return McpToolResults.Error($"Dashboard backup '{loaded.ResolvedPath}' does not contain formxml.");
+
+            var backupName = McpUndoPipeline.GetString(data, "name") ?? "Restored Dashboard";
+            var backupDescription = McpUndoPipeline.GetString(data, "description");
+            var backupType = McpUndoPipeline.GetInt(data, "type") ?? StandardDashboardType;
+            var backupEntity = McpUndoPipeline.GetString(data, "objecttypecode", "objectTypeCode");
+            var backupActivation = McpUndoPipeline.GetInt(data, "formactivationstate", "formActivationState");
+
+            var existing = RetrieveDashboardById(orgService, dashboardId);
+            if (existing != null)
+            {
+                if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun($"Would UNDO dashboard '{backupName}' ({dashboardId:D}) from '{loaded.ResolvedPath}'.",
+                        new { action = "undo", status = "not_executed", dashboardId, name = backupName, backupPath = loaded.ResolvedPath });
+
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                    return gate;
+
+                var preUndoBackup = WriteDashboardEnvelopeBackup(workspace, connection, existing, "pre_undo");
+                DataverseMutationExecutor.Update(connection.Context, orgService, new Entity("systemform", dashboardId) { ["formxml"] = xml });
+                var addedToSolution = false;
+                if (!string.IsNullOrWhiteSpace(solutionName))
+                    addedToSolution = SolutionComponentCreateHelper.AddExistingComponent(connection.Context, orgService, dashboardId, SystemFormComponentType, solutionName.Trim()).IsAddToSolution;
+                var published = PublishDashboard(connection, dashboardId, existing.GetAttributeValue<string>("objecttypecode"));
+                return McpToolResults.Success($"Undid dashboard '{backupName}' ({dashboardId:D}) from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = published ? "undone" : "undone_publish_failed", dashboardId, name = backupName, published, isAddToSolution = addedToSolution, backupPath = preUndoBackup, restoredFromBackup = loaded.ResolvedPath });
+            }
+
+            // Deleted system dashboard -> re-create via TryCreateWithOriginalGuid
             if (connection.Options.DryRun || connection.Context.MutationsBlocked)
-                return McpToolResults.DryRun($"Would restore dashboard '{dashboardId:D}' from '{backupPath}'.",
-                    new { action = "undo", status = "not_executed", dashboardId, backupPath });
+                return McpToolResults.DryRun($"Would UNDO delete (re-create) dashboard '{backupName}' ({dashboardId:D}) from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", dashboardId, name = backupName, backupPath = loaded.ResolvedPath });
 
-            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
-                return gate;
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } recreateGate)
+                return recreateGate;
 
-            DataverseMutationExecutor.Update(connection.Context, orgService, new Entity("systemform", dashboardId) { ["formxml"] = xml });
-            var published = PublishDashboard(connection, dashboardId, null);
-            return McpToolResults.Success($"Restored dashboard '{dashboardId:D}' from '{backupPath}'.",
-                new { action = "undo", status = published ? "restored" : "restored_publish_failed", dashboardId, published });
+            var createEntity = new Entity("systemform")
+            {
+                ["name"] = backupName,
+                ["type"] = new OptionSetValue(backupType),
+                ["objecttypecode"] = string.IsNullOrWhiteSpace(backupEntity) ? "none" : backupEntity,
+                ["formxml"] = xml
+            };
+            if (backupDescription != null)
+                createEntity["description"] = backupDescription;
+            if (backupActivation.HasValue)
+                createEntity["formactivationstate"] = new OptionSetValue(backupActivation.Value);
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                connection.Context, orgService, createEntity, dashboardId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            var addedNewToSolution = false;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+                addedNewToSolution = SolutionComponentCreateHelper.AddExistingComponent(connection.Context, orgService, createdId, SystemFormComponentType, solutionName.Trim()).IsAddToSolution;
+
+            var publishedNew = PublishDashboard(connection, createdId, backupEntity);
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {dashboardId:D} fallback)";
+            return McpToolResults.Success(
+                $"Undid delete — re-created dashboard '{backupName}' ({guidSummary}) from '{loaded.ResolvedPath}'.",
+                new
+                {
+                    action = "undo",
+                    status = publishedNew ? "undone" : "undone_publish_failed",
+                    dashboardId = createdId,
+                    originalDashboardId = dashboardId,
+                    reusedOriginalGuid,
+                    fallbackWarning,
+                    name = backupName,
+                    published = publishedNew,
+                    isAddToSolution = addedNewToSolution,
+                    restoredFromBackup = loaded.ResolvedPath
+                });
         }
 
         private static Entity? RetrieveDashboardById(IOrganizationService orgService, Guid id)
@@ -423,14 +521,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             return trimmed;
         }
 
-        private static async Task<string> WriteBackupAsync(string workspace, string envFolder, Guid id, string name, string xml, CancellationToken ct)
+        private static string WriteDashboardEnvelopeBackup(string workspace, ConnectionBundle connection, Entity dashboard, string action)
         {
-            var dir = Path.Combine(workspace, ".devkit", envFolder, "dashboard");
-            Directory.CreateDirectory(dir);
-            var safe = string.Concat(name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
-            var path = Path.Combine(dir, $"{safe}_{id:N}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.dashboard.xml");
-            await File.WriteAllTextAsync(path, xml, ct).ConfigureAwait(false);
-            return path;
+            var dashboardId = dashboard.Id;
+            var name = dashboard.GetAttributeValue<string>("name") ?? dashboardId.ToString("D");
+            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspace,
+                connection.EnvFolderName,
+                connection.EnvironmentHost,
+                tool: "manage_ui",
+                resource: "dashboard",
+                action: safeAction,
+                objectId: dashboardId,
+                objectName: name,
+                undoSupported: true,
+                suffixWithExt: $"{safeAction}.dashboard.json",
+                data: new
+                {
+                    dashboardId,
+                    name,
+                    description = dashboard.GetAttributeValue<string>("description"),
+                    type = dashboard.GetAttributeValue<OptionSetValue>("type")?.Value ?? StandardDashboardType,
+                    objecttypecode = dashboard.GetAttributeValue<string>("objecttypecode") ?? "none",
+                    formactivationstate = dashboard.GetAttributeValue<OptionSetValue>("formactivationstate")?.Value,
+                    isDefault = dashboard.GetAttributeValue<bool?>("isdefault"),
+                    formxml = dashboard.GetAttributeValue<string>("formxml") ?? ""
+                });
         }
 
         private static bool PublishDashboard(ConnectionBundle connection, Guid dashboardId, string? entity)

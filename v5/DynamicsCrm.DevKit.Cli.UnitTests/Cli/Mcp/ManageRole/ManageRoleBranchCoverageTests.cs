@@ -51,9 +51,9 @@ public sealed class ManageRoleBranchCoverageTests
         Assert.Contains("role_name is required", Text(Invoke(tool, "HandleCopy", Guid.NewGuid().ToString(), null, null)));
         Assert.Contains("not a valid GUID", Text(Invoke(tool, "HandleCopy", "bad", "New role", null)));
 
-        Assert.Contains("backup_path is required", Text(Invoke(tool, "HandleRestore", (object?)null)));
-        Assert.Contains("must be a .role.json", Text(Invoke(tool, "HandleRestore", "backup.json")));
-        Assert.Contains("Backup file not found", Text(Invoke(tool, "HandleRestore", "missing.role.json")));
+        Assert.Contains("backup_path is required", Text(Invoke(tool, "HandleUndo", null, null)));
+        Assert.Contains("must be a '.role.json'", Text(Invoke(tool, "HandleUndo", "backup.json", null)));
+        Assert.Contains("Backup file not found", Text(Invoke(tool, "HandleUndo", "missing.role.json", null)));
 
         await Task.CompletedTask;
     }

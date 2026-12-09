@@ -58,5 +58,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("backupPath")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string BackupPath { get; set; }
+
+        [JsonPropertyName("metaBackupPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string MetaBackupPath { get; set; }
     }
 }

@@ -18,6 +18,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
@@ -37,6 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private string _workspaceFolder;
         private bool _publishOnUpdate = true;
         internal string _envFolder = "default";
+        internal string _environmentHost;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
@@ -93,7 +95,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi) { _envFolder = conn.EnvFolderName };
+                var worker = new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi) { _envFolder = conn.EnvFolderName, _environmentHost = conn.EnvironmentHost };
                 return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name, state, publish, user_id, team_id);
             }, cancellationToken);
         }
@@ -114,7 +116,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string state = null,
             bool publish = true,
             string user_id = null,
-            string team_id = null)
+            string team_id = null,
+            string backup_path = null,
+            string backup_path2 = null)
         {
             try
             {
@@ -135,8 +139,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (normalizedAction is "share" or "unshare")
                 {
                     if (!string.IsNullOrWhiteSpace(solution_name))
-                        return Error("solution_name is supported for system view create, update, rename, set_default and set_state.");
+                        return Error("solution_name is supported for system view create, update, rename, set_default, set_state and undo.");
                     return HandlePersonalViewSharing(normalizedAction, entity_name, view_id, user_id, team_id);
+                }
+                if (normalizedAction == "undo" && string.IsNullOrWhiteSpace(entity_name))
+                {
+                    string undoSolUniqueName = null;
+                    if (!string.IsNullOrWhiteSpace(solution_name))
+                    {
+                        var sol = SolutionResolverHelper.Resolve(_orgService, solution_name.Trim(), requireUnmanaged: true);
+                        if (!sol.IsSuccess || string.IsNullOrWhiteSpace(sol.UniqueName))
+                            return Error(sol.Error ?? $"Solution '{solution_name.Trim()}' has no unique name.", "Pass an unmanaged solution with a unique name.");
+                        undoSolUniqueName = sol.UniqueName;
+                    }
+                    _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
+                    _publishOnUpdate = publish;
+                    return HandleUndo(null, view_id, backup_path, backup_path2, undoSolUniqueName);
                 }
 
                 if (string.IsNullOrWhiteSpace(entity_name))
@@ -195,8 +213,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 string solutionUniqueName = null;
                 if (!string.IsNullOrWhiteSpace(solution_name))
                 {
-                    if (normalizedAction is not ("create" or "update" or "rename" or "set_default" or "set_state"))
-                        return Error("solution_name is supported for system view create, update, rename, set_default and set_state.");
+                    if (normalizedAction is not ("create" or "update" or "rename" or "set_default" or "set_state" or "undo"))
+                        return Error("solution_name is supported for system view create, update, rename, set_default, set_state and undo.");
 
                     var solution = DisplayNameFirstResolver.ResolveDataverseRecord(
                         _orgService, solution_name.Trim(), entityName: "solution", idColumn: "solutionid",
@@ -228,7 +246,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "rename" => HandleRename(entityName, view_id, view_name, solutionUniqueName),
                     "set_default" => HandleSetDefault(entityName, view_id, view_name, solutionUniqueName),
                     "set_state" => HandleSetState(entityName, stateViewId, requestedState, solutionUniqueName),
-                    "undo" => HandleUndo(entityName, view_id, fetchxml, layoutxml),
+                    "undo" => HandleUndo(entityName, view_id, backup_path, backup_path2, solutionUniqueName),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'undo'.")
                 };
             }
@@ -642,7 +660,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false
                 }, solutionUniqueName);
 
-            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, updateId, currentViewName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "update");
+            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, updateId, currentViewName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "update", McpUndoPipeline.ResolveHost(_orgService, _environmentHost));
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             var published = _publishOnUpdate && PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
@@ -755,7 +773,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }, solutionUniqueName);
 
             // Backup only when actually mutating
-            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, renameId, oldName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "rename");
+            var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, renameId, oldName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "rename", McpUndoPipeline.ResolveHost(_orgService, _environmentHost));
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
             var published = PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
@@ -1002,7 +1020,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var reporter = McpProgressContext.Current;
             await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up {label}...").ConfigureAwait(false);
             var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
-            result.BackupPath = ViewBackupHelper.SaveDeleteBackup(workspaceFolder, entityName, view, _envFolder);
+            result.BackupPath = ViewBackupHelper.SaveDeleteBackup(workspaceFolder, entityName, view, _envFolder, McpUndoPipeline.ResolveHost(_orgService, _environmentHost));
 
             await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 50, $"Deleting {label}...").ConfigureAwait(false);
             try
@@ -1140,39 +1158,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
 
         private CallToolResult HandleUndo(string entityName, string viewId,
-            string backupPathArg, string layoutBackupPathArg)
+            string backupPathArg, string layoutBackupPathArg, string solutionUniqueName = null)
         {
-            if (string.IsNullOrWhiteSpace(viewId))
-                return Error("view_id is required when action='undo'.",
-                    "Use manage_ui(resource='view') action='list' to find views, then pass view_id.");
-            if (!Guid.TryParse(viewId.Trim(), out var undoId))
-                return Error($"'{viewId}' is not a valid GUID.",
-                    "Use manage_ui(resource='view') action='list' to find views, then pass a valid view_id GUID.");
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
+            Guid requestedId = Guid.Empty;
+            if (!string.IsNullOrWhiteSpace(viewId))
+            {
+                if (!Guid.TryParse(viewId.Trim(), out requestedId) || requestedId == Guid.Empty)
+                    return Error($"'{viewId}' is not a valid GUID.",
+                        "Use manage_ui(resource='view') action='list' to find views, then pass a valid view_id GUID.");
+            }
             if (string.IsNullOrWhiteSpace(backupPathArg))
-                return Error("fetchxml (.fetchxml.xml backup file path) is required when action='undo'.",
-                    "Pass BOTH backup files of one pair: fetchxml=<.fetchxml.xml path> and layoutxml=<.layoutxml.xml path> (or a .view.json delete backup in fetchxml). Backups are at: .devkit/{envId}/view/{entity}/");
+                return Error("payload.backup_path is required when action='undo'.",
+                    "Pass payload.backup_path=<.view.json or .personal-view.json> (for delete undo) OR payload.backup_path=<.fetchxml.xml> + payload.backup_path2=<.layoutxml.xml> (for update undo). Backups are at: .devkit/{envId}/view/{entity}/");
 
             var resolvedPrimaryPath = DevKitWorkspaceHelper.ResolveBackupPath(backupPathArg, _workspaceFolder);
             if (string.IsNullOrWhiteSpace(layoutBackupPathArg) &&
-                resolvedPrimaryPath.EndsWith(".view.json", StringComparison.OrdinalIgnoreCase))
+                (resolvedPrimaryPath.EndsWith(".view.json", StringComparison.OrdinalIgnoreCase) ||
+                 resolvedPrimaryPath.EndsWith(".personal-view.json", StringComparison.OrdinalIgnoreCase)))
             {
-                return RestoreDeletedViewFromBackup(entityName, undoId, resolvedPrimaryPath);
+                return RestoreDeletedViewFromBackup(entityName, requestedId, resolvedPrimaryPath, solutionUniqueName, currentHost);
             }
 
+            if (requestedId == Guid.Empty)
+                return Error("view_id is required when action='undo' with a .fetchxml.xml/.layoutxml.xml pair.",
+                    "Use manage_ui(resource='view') action='list' to find views, then pass id.");
+            var undoId = requestedId;
+            if (string.IsNullOrWhiteSpace(entityName))
+                return Error("entity_name is required when action='undo' with a .fetchxml.xml/.layoutxml.xml pair.");
+
             if (string.IsNullOrWhiteSpace(layoutBackupPathArg))
-                return Error("layoutxml (.layoutxml.xml backup file path) is required when action='undo'.",
-                    "Pass BOTH backup files of one pair: fetchxml=<.fetchxml.xml path> and layoutxml=<.layoutxml.xml path>. Backup pairs are at: .devkit/{envId}/view/{entity}/");
+                return Error("payload.backup_path2 (.layoutxml.xml backup file path) is required when undoing a view update pair.",
+                    "Pass BOTH backup files of one pair: payload.backup_path=<.fetchxml.xml path> and payload.backup_path2=<.layoutxml.xml path>. Backup pairs are at: .devkit/{envId}/view/{entity}/");
 
             var fetchBackupPath = resolvedPrimaryPath;
             if (!fetchBackupPath.EndsWith(".fetchxml.xml", StringComparison.OrdinalIgnoreCase))
                 return Error(
-                    $"fetchxml must be a .fetchxml.xml backup file: '{fetchBackupPath}'.",
-                    "A backup pair is {viewId:N}-{timestamp}-{action}.fetchxml.xml + .layoutxml.xml at: .devkit/{envId}/view/{entity}/ — pass the .fetchxml.xml file as fetchxml and the .layoutxml.xml file as layoutxml.");
+                    $"payload.backup_path must be a .fetchxml.xml, .view.json, or .personal-view.json backup file: '{fetchBackupPath}'.",
+                    "Pass payload.backup_path=<.fetchxml.xml> and payload.backup_path2=<.layoutxml.xml> for update undo, or payload.backup_path=<.view.json> for delete undo.");
             var layoutBackupPath = DevKitWorkspaceHelper.ResolveBackupPath(layoutBackupPathArg, _workspaceFolder);
             if (!layoutBackupPath.EndsWith(".layoutxml.xml", StringComparison.OrdinalIgnoreCase))
                 return Error(
-                    $"layoutxml must be a .layoutxml.xml backup file: '{layoutBackupPath}'.",
-                    "A backup pair is {viewId:N}-{timestamp}-{action}.fetchxml.xml + .layoutxml.xml at: .devkit/{envId}/view/{entity}/ — pass the .fetchxml.xml file as fetchxml and the .layoutxml.xml file as layoutxml.");
+                    $"payload.backup_path2 must be a .layoutxml.xml backup file: '{layoutBackupPath}'.",
+                    "A backup pair is {viewId:N}-{timestamp}-{action}.fetchxml.xml + .layoutxml.xml at: .devkit/{envId}/view/{entity}/ — pass the .fetchxml.xml file as payload.backup_path and the .layoutxml.xml file as payload.backup_path2.");
 
             var fetchStem = Path.GetFileName(fetchBackupPath);
             fetchStem = fetchStem.Substring(0, fetchStem.Length - ".fetchxml.xml".Length);
@@ -1180,7 +1208,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             layoutStem = layoutStem.Substring(0, layoutStem.Length - ".layoutxml.xml".Length);
             if (!string.Equals(fetchStem, layoutStem, StringComparison.OrdinalIgnoreCase))
                 return Error(
-                    $"fetchxml and layoutxml are not one backup pair — stems differ: '{fetchStem}' vs '{layoutStem}'.",
+                    $"backup_path and backup_path2 are not one backup pair — stems differ: '{fetchStem}' vs '{layoutStem}'.",
                     "Pass BOTH files of ONE pair (same {viewId}-{timestamp}-{action} stem) from a single update/rename/undo result — mixing files from different backups restores a hybrid state.");
 
             if (!File.Exists(fetchBackupPath))
@@ -1190,9 +1218,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!File.Exists(layoutBackupPath))
                 return Error(
                     $"Layout backup file not found: '{layoutBackupPath}'.",
-                    "Check the file path. Backup pairs are at: .devkit/{envId}/view/{entity}/ — single-file .fetchxml.xml backups written before the pair convention cannot restore LayoutXML; pick a pair with the same timestamp.");
+                    "Check the file path. Backup pairs are at: .devkit/{envId}/view/{entity}/.");
 
             var fetchContent = File.ReadAllText(fetchBackupPath, Encoding.UTF8);
+            var layoutContent = File.ReadAllText(layoutBackupPath, Encoding.UTF8);
+
+            var backupHost = ViewBackupHelper.ExtractEnvironmentHostFromXmlComment(fetchContent)
+                ?? ViewBackupHelper.ExtractEnvironmentHostFromXmlComment(layoutContent);
+            var envError = McpUndoPipeline.ValidateEnvironmentHost(backupHost, currentHost, fetchBackupPath);
+            if (envError != null)
+                return envError;
+
             if (TryExtractViewIdFromBackup(fetchBackupPath, fetchContent, out var backupViewId) && backupViewId != undoId)
                 return Error(
                     $"Backup file belongs to view '{backupViewId:D}', not '{undoId:D}'.",
@@ -1201,16 +1237,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(strippedFetch))
                 return Error(
                     $"Fetch backup file is empty (no FetchXML content): '{fetchBackupPath}'.",
-                    "This backup has no FetchXML to restore. Try an earlier backup.");
+                    "This backup has no FetchXML to undo. Try an earlier backup.");
             var fetchDoc = XDocument.Parse(strippedFetch);
             var restoredFetchXml = ViewXmlHelper.StripXmlDeclaration(fetchDoc.ToString());
 
-            var layoutContent = File.ReadAllText(layoutBackupPath, Encoding.UTF8);
             var strippedLayout = ViewXmlHelper.StripXmlComments(layoutContent);
             if (string.IsNullOrWhiteSpace(strippedLayout))
                 return Error(
                     $"Layout backup file is empty (no LayoutXML content): '{layoutBackupPath}'.",
-                    "This backup has no LayoutXML to restore. Try an earlier backup pair.");
+                    "This backup has no LayoutXML to undo. Try an earlier backup pair.");
             var layoutDoc = XDocument.Parse(strippedLayout);
             var restoredLayoutXml = ViewXmlHelper.StripXmlDeclaration(layoutDoc.ToString());
 
@@ -1272,7 +1307,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!isPersonalView)
                 update["returnedtypecode"] = returnedTypeCode;
             if (_options.DryRun)
-                return DryRun($"Would RESTORE view '{viewName}' ({undoId}) from backup.", new UpsertViewResult
+                return DryRun($"Would UNDO view '{viewName}' ({undoId}) from backup.", new UpsertViewResult
                 {
                     Action = "undo",
                     Entity = entityName,
@@ -1282,26 +1317,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false
                 });
 
-            // Backup pre-restore state only when actually mutating
-            var (preFetchBackupPath, preLayoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, undoId, viewName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "pre_undo");
+            var (preFetchBackupPath, preLayoutBackupPath) = ViewBackupHelper.SaveBackup(entityName, undoId, viewName, currentFetchXml, currentLayoutXml, _workspaceFolder, _envFolder, "pre_undo", currentHost);
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
-            var published = PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
-
-            var text = $"Restored view '{viewName}' ({undoId}) on '{entityName}' from backup pair" +
-                ", validated, published." +
-                " Pre-restore state backed up." +
-                (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "");
-
-            return Success(text, new UpsertViewResult
+            var published = !isPersonalView && PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
+            var undoResult = new UpsertViewResult
             {
                 Action = "undo",
                 Entity = entityName, ViewId = undoId.ToString(), ViewName = viewName,
-                Status = "restored", Validated = true,
+                Status = "undone", Validated = true,
                 ValidationWarnings = validationWarnings,
                 FetchXmlBackupPath = preFetchBackupPath, LayoutXmlBackupPath = preLayoutBackupPath,
                 Published = published
-            });
+            };
+            if (!isPersonalView && !string.IsNullOrWhiteSpace(solutionUniqueName))
+            {
+                var assoc = SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, undoId, SavedQueryComponentType, solutionUniqueName);
+                undoResult.SolutionName = assoc.SolutionUniqueName;
+                undoResult.IsAddToSolution = assoc.IsAddToSolution;
+                undoResult.AddToSolutionMethod = assoc.AddToSolutionMethod;
+                undoResult.AddToSolutionWarning = assoc.AddToSolutionWarning;
+            }
+
+            var text = $"Undid view '{viewName}' ({undoId}) on '{entityName}' from backup pair" +
+                ", validated" + (published ? ", published." : ".") +
+                " Pre-undo state backed up." +
+                (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "");
+
+            return Success(text, undoResult);
         }
 
         private static bool TryExtractViewIdFromBackup(string path, string content, out Guid viewId)
@@ -1318,58 +1361,105 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return false;
         }
 
-        private CallToolResult RestoreDeletedViewFromBackup(string entityName, Guid undoId, string deleteBackupPath)
+        private CallToolResult RestoreDeletedViewFromBackup(string entityName, Guid requestedId, string deleteBackupPath, string solutionUniqueName, string currentHost)
         {
-            if (!File.Exists(deleteBackupPath))
-                return Error($"Delete backup file not found: '{deleteBackupPath}'.",
-                    "Check the file path. Delete backups are at: .devkit/{envId}/view/{entity}/");
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                deleteBackupPath,
+                _workspaceFolder,
+                expectedResource: "view",
+                currentEnvironmentHost: currentHost);
+            if (loadError != null)
+                return loadError;
 
-            System.Text.Json.Nodes.JsonObject root;
-            try
-            {
-                root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(deleteBackupPath, Encoding.UTF8))?.AsObject();
-            }
-            catch (JsonException ex)
-            {
-                return Error($"Delete backup file is not valid JSON: '{deleteBackupPath}'. {ex.Message}");
-            }
-            if (root == null)
-                return Error($"Delete backup file is empty: '{deleteBackupPath}'.");
-
-            var backupViewIdStr = root["viewId"]?.GetValue<string>();
-            if (!Guid.TryParse(backupViewIdStr, out var backupViewId) || backupViewId == Guid.Empty)
-                return Error($"Delete backup file has no valid viewId: '{deleteBackupPath}'.");
-            if (backupViewId != undoId)
-                return Error($"Backup file belongs to view '{backupViewId:D}', not '{undoId:D}'.",
+            var data = loaded.Envelope.Data;
+            var backupViewId = McpUndoPipeline.GetGuid(data, "viewId") ?? Guid.Empty;
+            if (backupViewId == Guid.Empty)
+                return Error($"Delete backup file has no valid viewId: '{loaded.ResolvedPath}'.");
+            if (requestedId != Guid.Empty && backupViewId != requestedId)
+                return Error($"Backup file belongs to view '{backupViewId:D}', not '{requestedId:D}'.",
                     "Pass the delete backup file created for the target view_id.");
+            var undoId = requestedId != Guid.Empty ? requestedId : backupViewId;
 
-            var backupEntity = root["entity"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(backupEntity) &&
+            var backupEntity = McpUndoPipeline.GetString(data, "entity");
+            if (!string.IsNullOrWhiteSpace(entityName) && !string.IsNullOrWhiteSpace(backupEntity) &&
                 !string.Equals(backupEntity, entityName, StringComparison.OrdinalIgnoreCase))
                 return Error($"Backup file belongs to entity '{backupEntity}', not '{entityName}'.",
                     "Pass the delete backup file created for the target entity.");
 
+            var isPersonalView = McpUndoPipeline.GetBool(data, "isPersonalView") == true
+                || loaded.ResolvedPath.EndsWith(".personal-view.json", StringComparison.OrdinalIgnoreCase);
+
             var existing = RetrieveView(undoId);
             if (existing != null)
                 return Error($"View '{undoId:D}' already exists.",
-                    "To restore an existing view's XML, pass the .fetchxml.xml and .layoutxml.xml backup pair.");
+                    "To undo an existing view's XML, pass the .fetchxml.xml and .layoutxml.xml backup pair in backup_path and backup_path2.");
 
-            var viewName = root["viewName"]?.GetValue<string>() ?? "Restored View";
-            var fetchXml = root["fetchXml"]?.GetValue<string>();
-            var layoutXml = root["layoutXml"]?.GetValue<string>();
-            var queryType = root["queryType"]?.GetValue<int?>() ?? 0;
-            var description = root["description"]?.GetValue<string>();
-            var layoutJson = root["layoutJson"]?.GetValue<string>();
-            var columnSetXml = root["columnSetXml"]?.GetValue<string>();
-            var conditionalFormatting = root["conditionalFormatting"]?.GetValue<string>();
-            var roleDisplayConditionsXml = root["roleDisplayConditionsXml"]?.GetValue<string>();
-            var advancedGroupBy = root["advancedGroupBy"]?.GetValue<string>();
-            var offlineSqlQuery = root["offlineSqlQuery"]?.GetValue<string>();
-            var enableCrossPartition = root["enableCrossPartition"]?.GetValue<bool?>();
+            var viewName = McpUndoPipeline.GetString(data, "viewName", "name") ?? "Restored View";
+            var fetchXml = McpUndoPipeline.GetString(data, "fetchXml");
+            var layoutXml = McpUndoPipeline.GetString(data, "layoutXml");
+            var queryType = McpUndoPipeline.GetInt(data, "queryType") ?? 0;
+            var description = McpUndoPipeline.GetString(data, "description");
             var targetEntity = string.IsNullOrWhiteSpace(backupEntity) ? entityName : backupEntity;
 
+            if (isPersonalView)
+            {
+                if (_options.DryRun)
+                    return DryRun($"Would UNDO delete (re-create) Personal View '{viewName}' ({undoId}) on '{targetEntity}' from '{loaded.ResolvedPath}'.",
+                        new UpsertViewResult
+                        {
+                            Action = "undo",
+                            Entity = targetEntity,
+                            ViewId = undoId.ToString(),
+                            ViewName = viewName,
+                            Status = "not_executed",
+                            Published = false
+                        });
+
+                var createPersonal = new Entity("userquery")
+                {
+                    ["name"] = viewName,
+                    ["returnedtypecode"] = targetEntity,
+                    ["querytype"] = queryType
+                };
+                if (!string.IsNullOrWhiteSpace(fetchXml)) createPersonal["fetchxml"] = fetchXml;
+                if (!string.IsNullOrWhiteSpace(layoutXml)) createPersonal["layoutxml"] = layoutXml;
+                if (description != null) createPersonal["description"] = description;
+
+                var createdPersonalId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                    _context, _orgService, createPersonal, undoId,
+                    out var reusedPersonalGuid, out var personalFallbackWarning);
+                var sharedCount = McpUndoPipeline.GetInt(data, "sharedPrincipalCount") ?? 0;
+                var shareNote = sharedCount > 0
+                    ? $" Backup recorded {sharedCount} previously shared user/team principal(s) for reference only — re-share manually via action='share'."
+                    : "";
+                var personalGuidSummary = reusedPersonalGuid
+                    ? $"original view ID ({createdPersonalId}) preserved"
+                    : $"assigned NEW view ID ({createdPersonalId}; original {undoId} fallback)";
+
+                return Success($"Undid delete — re-created Personal View '{viewName}' ({personalGuidSummary}) on '{targetEntity}' from '{loaded.ResolvedPath}'.{shareNote}",
+                    new UpsertViewResult
+                    {
+                        Action = "undo",
+                        Entity = targetEntity,
+                        ViewId = createdPersonalId.ToString(),
+                        ViewName = viewName,
+                        Status = "undone",
+                        BackupPath = loaded.ResolvedPath,
+                        ValidationWarnings = personalFallbackWarning != null ? new List<string> { personalFallbackWarning } : null,
+                        Published = false
+                    });
+            }
+
+            var layoutJson = McpUndoPipeline.GetString(data, "layoutJson");
+            var columnSetXml = McpUndoPipeline.GetString(data, "columnSetXml");
+            var conditionalFormatting = McpUndoPipeline.GetString(data, "conditionalFormatting");
+            var roleDisplayConditionsXml = McpUndoPipeline.GetString(data, "roleDisplayConditionsXml");
+            var advancedGroupBy = McpUndoPipeline.GetString(data, "advancedGroupBy");
+            var offlineSqlQuery = McpUndoPipeline.GetString(data, "offlineSqlQuery");
+            var enableCrossPartition = McpUndoPipeline.GetBool(data, "enableCrossPartition");
+
             if (_options.DryRun)
-                return DryRun($"Would RESTORE deleted view '{viewName}' ({undoId}) on '{targetEntity}' from '{deleteBackupPath}'.",
+                return DryRun($"Would UNDO delete (re-create) view '{viewName}' ({undoId}) on '{targetEntity}' from '{loaded.ResolvedPath}'.",
                     new UpsertViewResult
                     {
                         Action = "undo",
@@ -1405,18 +1495,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"original view ID ({createdId}) preserved"
                 : $"assigned NEW view ID ({createdId}; original {undoId} fallback)";
 
-            return Success($"Re-created deleted view '{viewName}' ({guidSummary}) on '{targetEntity}' from '{deleteBackupPath}'.",
-                new UpsertViewResult
-                {
-                    Action = "undo",
-                    Entity = targetEntity,
-                    ViewId = createdId.ToString(),
-                    ViewName = viewName,
-                    Status = "restored",
-                    BackupPath = deleteBackupPath,
-                    ValidationWarnings = fallbackWarning != null ? new List<string> { fallbackWarning } : null,
-                    Published = published
-                });
+            var result = new UpsertViewResult
+            {
+                Action = "undo",
+                Entity = targetEntity,
+                ViewId = createdId.ToString(),
+                ViewName = viewName,
+                Status = "undone",
+                BackupPath = loaded.ResolvedPath,
+                ValidationWarnings = fallbackWarning != null ? new List<string> { fallbackWarning } : null,
+                Published = published
+            };
+            var summaryText = $"Undid delete — re-created view '{viewName}' ({guidSummary}) on '{targetEntity}' from '{loaded.ResolvedPath}'.";
+            if (!string.IsNullOrWhiteSpace(solutionUniqueName))
+            {
+                var assoc = SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, createdId, SavedQueryComponentType, solutionUniqueName);
+                result.SolutionName = assoc.SolutionUniqueName;
+                result.IsAddToSolution = assoc.IsAddToSolution;
+                result.AddToSolutionMethod = assoc.AddToSolutionMethod;
+                result.AddToSolutionWarning = assoc.AddToSolutionWarning;
+                if (assoc.IsAddToSolution) summaryText += $" Added to solution '{assoc.SolutionUniqueName}'.";
+            }
+
+            return Success(summaryText, result);
         }
 
 

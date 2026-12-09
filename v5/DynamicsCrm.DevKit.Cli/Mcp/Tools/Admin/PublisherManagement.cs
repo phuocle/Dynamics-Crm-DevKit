@@ -37,9 +37,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "delete"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "delete" or "undo"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'publisher'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'delete'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'delete', 'undo'.");
 
             try
             {
@@ -50,6 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "detail" => HandleDetail(connection.OrgService, target, payload),
                     "create" => HandleCreate(connection, payload),
                     "delete" => await HandleDeleteAsync(connection, target, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "undo" => await HandleUndoAsync(connection, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => HandleUpdate(connection, target, payload)
                 };
             }
@@ -434,13 +435,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of publisher '{uniqueName}'...", cancellationToken).ConfigureAwait(false);
 
             var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 workspace,
                 connection.EnvFolderName,
-                "publisher",
-                publisher.Id,
-                "delete.publisher.json",
-                new
+                McpUndoPipeline.ResolveHost(connection.OrgService, connection.EnvironmentHost),
+                tool: "manage_admin",
+                resource: "publisher",
+                action: "delete",
+                objectId: publisher.Id,
+                objectName: uniqueName,
+                undoSupported: true,
+                suffixWithExt: "delete.publisher.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     publisher = FormatPublisher(publisher)
@@ -466,6 +472,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     displayName,
                     prefix,
                     backupPath
+                });
+        }
+
+        private static async Task<CallToolResult> HandleUndoAsync(
+            ConnectionBundle connection,
+            McpPayload payload,
+            Func<Task<string?>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var backupPathInput = payload.GetNullableString("backup_path");
+            if (string.IsNullOrWhiteSpace(backupPathInput))
+                return McpToolResults.Error("payload.backup_path is required for publisher undo.",
+                    "Pass the .publisher.json backup path returned by a previous delete.");
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var currentHost = McpUndoPipeline.ResolveHost(connection.OrgService, connection.EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspace,
+                expectedResource: "publisher",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".publisher.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            if (!McpUndoPipeline.TryGetPropertyIgnoreCase(data, "publisher", out var pubEl) ||
+                pubEl.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing 'publisher' object.");
+
+            var backupId = McpUndoPipeline.GetGuid(pubEl, "publisherId") ?? Guid.Empty;
+            var uniqueName = McpUndoPipeline.GetString(pubEl, "uniqueName");
+            var displayName = McpUndoPipeline.GetString(pubEl, "displayName") ?? uniqueName;
+            var description = McpUndoPipeline.GetString(pubEl, "description");
+            var prefix = McpUndoPipeline.GetString(pubEl, "prefix");
+            var optionValuePrefix = McpUndoPipeline.GetInt(pubEl, "optionValuePrefix") ?? 10000;
+
+            if (string.IsNullOrWhiteSpace(uniqueName) || string.IsNullOrWhiteSpace(prefix))
+                return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing required uniqueName or prefix.");
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO delete (re-create) publisher '{displayName}' (uniqueName='{uniqueName}', prefix='{prefix}', optionValuePrefix={optionValuePrefix}) from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", publisherId = backupId, uniqueName, displayName, prefix, optionValuePrefix, restoredFromBackup = loaded.ResolvedPath });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } roleError)
+                return roleError;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var pubEntity = new Entity("publisher")
+            {
+                ["uniquename"] = uniqueName,
+                ["friendlyname"] = displayName ?? uniqueName,
+                ["customizationprefix"] = prefix,
+                ["customizationoptionvalueprefix"] = optionValuePrefix
+            };
+            if (!string.IsNullOrEmpty(description))
+                pubEntity["description"] = description;
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                connection.Context, connection.OrgService, pubEntity, backupId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {backupId:D} fallback)";
+            return McpToolResults.Success(
+                $"Undid delete — re-created publisher '{displayName}' (uniqueName='{uniqueName}', prefix='{prefix}', {guidSummary}) from '{loaded.ResolvedPath}'.",
+                new
+                {
+                    action = "undo",
+                    status = "undone",
+                    publisherId = createdId,
+                    originalPublisherId = backupId,
+                    reusedOriginalGuid,
+                    fallbackWarning,
+                    uniqueName,
+                    displayName,
+                    prefix,
+                    optionValuePrefix,
+                    restoredFromBackup = loaded.ResolvedPath
                 });
         }
 

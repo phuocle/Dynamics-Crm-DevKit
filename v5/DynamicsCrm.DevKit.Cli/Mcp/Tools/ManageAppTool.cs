@@ -52,6 +52,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
         internal string _workspaceFolder;
         internal string _envFolder = "default";
+        internal string _environmentHost;
         internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> AskUser { get; set; }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
@@ -110,6 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var worker = new ManageAppTool(conn.OrgService, conn.Options, conn.Context)
                 {
                     _envFolder = conn.EnvFolderName,
+                    _environmentHost = conn.EnvironmentHost,
                     AskUser = InteractiveConfirmation.FormHandler(server)
                 };
                 return worker.manage_app(server, action, app, app_name, solution_name, display_name, unique_name, description, icon_webresource, operations, max_records,
@@ -139,7 +141,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             JsonElement? value = null,
             string[] page_ids = null,
             string[] bpf_ids = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string backup_path = "")
         {
             try
             {
@@ -161,7 +164,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "add_components" or "remove_components" => HandleAppComponentsCore(
                         normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? []),
                     "validate" => HandleValidate(app),
-                    "undo" => HandleUndo(app, operations),
+                    "undo" => HandleUndo(app, backup_path, solution_name),
                     "delete" => await HandleDeleteAsync(app, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo', 'delete'.")
                 };
@@ -327,13 +330,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of model-driven app '{confirmToken}'...", cancellationToken).ConfigureAwait(false);
 
+            var appRoleIds = TryReadAppModuleRoleIds(appModule.Id);
+            var appSettingRows = TryReadAppSettings(appModule.Id);
+
             var backupPath = McpDeletePipeline.SaveJsonBackup(
                 _workspaceFolder,
                 _envFolder,
-                "app",
-                appModule.Id,
-                "delete.app.json",
-                new
+                McpUndoPipeline.ResolveHost(_orgService, _environmentHost),
+                tool: "manage_ui",
+                resourceFolder: "app",
+                action: "delete",
+                objectId: appModule.Id,
+                objectName: appName,
+                undoSupported: true,
+                suffixWithExt: "delete.app.json",
+                snapshot: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     appModuleId = appModule.Id,
@@ -349,6 +360,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     siteMapId,
                     siteMapShared,
                     siteMapXml,
+                    roleIds = appRoleIds,
+                    appSettings = appSettingRows,
                     components = appComponents.Select(c => new
                     {
                         componentType = c.GetAttributeValue<OptionSetValue>("componenttype")?.Value,
@@ -1233,22 +1246,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 new ManageAppResult { Action = "undo", RestoredFromBackup = path });
         }
 
-        private CallToolResult HandleUndo(string app, string operations)
+        private CallToolResult HandleUndo(string app, string backupFile, string solutionName = "")
         {
-            if (string.IsNullOrWhiteSpace(app))
-                return Error("app is required for action='undo'. Provide an app display name, unique name, or GUID.",
-                    DiscoverAppsHint);
-            if (string.IsNullOrWhiteSpace(operations))
-                return Error("operations is required for action='undo'.",
-                    "Provide the .app.json backup file path from the backupPath of a previous manage_ui(resource='app') mutation.");
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupFile,
+                _workspaceFolder,
+                expectedResource: "app",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".app.json");
+            if (loadError != null)
+                return loadError;
 
-            var backupFile = operations.Trim();
-            if (backupFile.StartsWith("<", StringComparison.Ordinal))
-                return Error("Raw sitemap XML is not supported by manage_ui(resource='app') v1. Use operations or read schema://sitemapxml for reference.",
-                    "Pass the .app.json backup file path from the backupPath of a previous manage_ui(resource='app') mutation.");
-            if (backupFile.StartsWith("[", StringComparison.Ordinal))
-                return Error("undo expects a .app.json backup file path, not a navigation operations JSON array.",
-                    "Pass the .app.json backup file path from the backupPath of a previous manage_ui(resource='app') mutation.");
+            var backupFullPath = loaded.ResolvedPath;
+            if (string.Equals(loaded.Envelope.Action, "delete", StringComparison.OrdinalIgnoreCase))
+                return HandleUndoDeleteApp(app, loaded, solutionName);
+
+            if (string.IsNullOrWhiteSpace(app))
+            {
+                var inferredId = McpUndoPipeline.GetString(loaded.Envelope.Data, "appModuleId");
+                if (!string.IsNullOrWhiteSpace(inferredId))
+                    app = inferredId;
+                else
+                    return Error("app is required for action='undo'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
+            }
 
             var (appModule, resolveError) = ResolveApp(app.Trim());
             if (resolveError != null)
@@ -1259,24 +1280,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"App '{appModule.GetAttributeValue<string>("name")}' has no appmoduleidunique.",
                     "The app record is incomplete; re-create it with manage_ui(resource='app', action='create') or fix it in the app designer.");
 
-            var backupFullPath = DevKitWorkspaceHelper.ResolveBackupPath(backupFile, _workspaceFolder);
-            var backupExists = File.Exists(backupFullPath);
             var siteMapId = ResolveSiteMapId(appModuleIdUnique.Value, appModule.GetAttributeValue<string>("uniquename"));
             CallToolResult MissingSiteMap() => Error($"App '{appModule.GetAttributeValue<string>("name")}' has no sitemap component.",
                 "Create the app with manage_ui(resource='app', action='create') so a starter sitemap is generated.");
-            if (!backupExists && !siteMapId.HasValue)
-                return MissingSiteMap();
-            if (!backupExists)
-                return Error($"backup file '{backupFile}' was not found.",
-                    "Check the backupPath value returned by the manage_ui(resource='app') call that created the backup.");
 
-            var snapshot = JsonSerializer.Deserialize<ManageAppSnapshot>(
-                File.ReadAllText(backupFullPath, Encoding.UTF8),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-
+            var snapshot = loaded.Envelope.Data.Deserialize<ManageAppSnapshot>(McpUndoPipeline.EnvelopeJsonOptions);
             if (snapshot == null || !string.Equals(snapshot.Kind, "manage_app.snapshot", StringComparison.Ordinal))
                 return Error("backup file is not a manage_ui(resource='app') snapshot.",
-                    "Use a .app.json file written by manage_ui(resource='app') (Kind='manage_app.snapshot').");
+                    "Use a .app.json file written by manage_ui(resource='app').");
             if (!Guid.TryParse(snapshot.AppModuleId, out var backupAppModuleId) || backupAppModuleId != appModule.Id)
                 return Error(
                     $"backup app ID does not match current app. BackupAppModuleId: {snapshot.AppModuleId}. CurrentAppModuleId: {appModule.Id}.",
@@ -1348,7 +1359,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var previewTarget = restoredAppFields.Count > 0 && hasSiteMapXml
                     ? "metadata and navigation"
                     : (restoredAppFields.Count > 0 ? $"metadata ({string.Join(", ", restoredAppFields)})" : "navigation");
-                var previewText = $"Would restore app '{currentName}' {previewTarget} from backup '{backupFullPath}'.";
+                var previewText = $"Would undo app '{currentName}' {previewTarget} from backup '{backupFullPath}'.";
                 return DryRun(previewText, new ManageAppResult
                 {
                     Action = "undo",
@@ -1363,7 +1374,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
             }
 
-            // Snapshot current state only when actually restoring
             var currentBackupPath = SaveAppSnapshot(appModule, action: "pre_undo");
 
             if (restoredAppFields.Count > 0)
@@ -1384,17 +1394,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var restoredScopeLabel = restoredAppFields.Count > 0 && hasSiteMapXml
                 ? $"metadata ({string.Join(", ", restoredAppFields)}) and navigation"
                 : (restoredAppFields.Count > 0 ? $"metadata ({string.Join(", ", restoredAppFields)})" : "navigation");
-            var text = $"Restored app '{effectiveAppName}' {restoredScopeLabel} from backup '{backupFullPath}'{(published ? " and published." : ". Publishing failed.")}" +
+            var text = $"Undid app '{effectiveAppName}' {restoredScopeLabel} from backup '{backupFullPath}'{(published ? " and published." : ". Publishing failed.")}" +
                 (validation.Errors?.Count > 0 ? " Validation failed." : "") +
                 (MergeWarnings(validation.Warnings, xsdWarnings)?.Count > 0 ? $" {MergeWarnings(validation.Warnings, xsdWarnings).Count} validation warning(s)." : "");
 
             var summaries = new List<string>();
             if (restoredAppFields.Count > 0)
-                summaries.Add($"Restored app metadata ({string.Join(", ", restoredAppFields)}) from manage_ui(resource='app') snapshot");
+                summaries.Add($"Undid app metadata ({string.Join(", ", restoredAppFields)}) from manage_ui(resource='app') snapshot");
             if (hasSiteMapXml)
-                summaries.Add("Restored sitemap XML from manage_ui(resource='app') snapshot");
+                summaries.Add("Undid sitemap XML from manage_ui(resource='app') snapshot");
 
-            return CompleteMutation(text, "restored", published, validation, new ManageAppResult
+            return CompleteMutation(text, "undone", published, validation, new ManageAppResult
             {
                 Action = "undo",
                 AppModuleId = appModule.Id.ToString(),
@@ -1409,6 +1419,247 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 RestoredFromBackup = backupFullPath,
                 OperationSummaries = summaries
             });
+        }
+
+        private CallToolResult HandleUndoDeleteApp(string appSelector, LoadedBackupEnvelope loaded, string solutionName)
+        {
+            var data = loaded.Envelope.Data;
+            var backupAppId = McpUndoPipeline.GetGuid(data, "appModuleId") ?? Guid.Empty;
+            var name = McpUndoPipeline.GetString(data, "name") ?? "Restored App";
+            var uniqueName = McpUndoPipeline.GetString(data, "uniqueName") ?? "";
+            var description = McpUndoPipeline.GetString(data, "description");
+            var clientType = McpUndoPipeline.GetInt(data, "clientType") ?? 4;
+            var navigationType = McpUndoPipeline.GetInt(data, "navigationType") ?? 0;
+            var formFactor = McpUndoPipeline.GetInt(data, "formFactor") ?? 1;
+            var webResourceId = McpUndoPipeline.GetGuid(data, "webResourceId") ?? DefaultAppIconWebResourceId;
+            var backupSiteMapId = McpUndoPipeline.GetGuid(data, "siteMapId");
+            var siteMapXml = McpUndoPipeline.GetString(data, "siteMapXml", "sitemapxml");
+
+            if (!string.IsNullOrWhiteSpace(appSelector) &&
+                Guid.TryParse(appSelector.Trim(), out var requestedAppId) &&
+                backupAppId != Guid.Empty && requestedAppId != backupAppId)
+            {
+                return Error($"Backup file belongs to app '{backupAppId:D}', not '{requestedAppId:D}'.");
+            }
+
+            if (_options.DryRun)
+                return DryRun($"Would UNDO delete (re-create) model-driven app '{name}' ({uniqueName}, {backupAppId:D}) from '{loaded.ResolvedPath}'.",
+                    new ManageAppResult
+                    {
+                        Action = "undo",
+                        Status = "not_executed",
+                        AppModuleId = backupAppId == Guid.Empty ? null : backupAppId.ToString(),
+                        AppName = name,
+                        UniqueName = uniqueName,
+                        SiteMapId = backupSiteMapId?.ToString(),
+                        RestoredFromBackup = loaded.ResolvedPath,
+                        Published = false
+                    });
+
+            var appEntity = new Entity("appmodule")
+            {
+                ["name"] = name,
+                ["uniquename"] = uniqueName,
+                ["webresourceid"] = webResourceId,
+                ["clienttype"] = clientType,
+                ["formfactor"] = formFactor,
+                ["navigationtype"] = new OptionSetValue(navigationType)
+            };
+            if (description != null) appEntity["description"] = description;
+
+            var warnings = new List<string>();
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                _context, _orgService, appEntity, backupAppId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+            if (!string.IsNullOrWhiteSpace(fallbackWarning))
+                warnings.Add(fallbackWarning);
+
+            Guid? effectiveSiteMapId = null;
+            var componentsToAdd = new EntityReferenceCollection();
+
+            if (backupSiteMapId.HasValue && TryEntityExists("sitemap", "sitemapid", backupSiteMapId.Value))
+            {
+                effectiveSiteMapId = backupSiteMapId.Value;
+                componentsToAdd.Add(new EntityReference("sitemap", backupSiteMapId.Value));
+            }
+            else if (!string.IsNullOrWhiteSpace(siteMapXml))
+            {
+                var smEntity = new Entity("sitemap")
+                {
+                    ["sitemapname"] = name,
+                    ["sitemapnameunique"] = string.IsNullOrWhiteSpace(uniqueName) ? name : uniqueName,
+                    ["sitemapxml"] = siteMapXml
+                };
+                effectiveSiteMapId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                    _context, _orgService, smEntity, backupSiteMapId ?? Guid.Empty, out _, out var smWarn);
+                if (!string.IsNullOrWhiteSpace(smWarn)) warnings.Add(smWarn);
+                componentsToAdd.Add(new EntityReference("sitemap", effectiveSiteMapId.Value));
+            }
+
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "components", out var compsEl) &&
+                compsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in compsEl.EnumerateArray())
+                {
+                    var ct = McpUndoPipeline.GetInt(item, "componentType");
+                    var oid = McpUndoPipeline.GetGuid(item, "objectId");
+                    if (!ct.HasValue || !oid.HasValue) continue;
+                    var logical = ct.Value switch
+                    {
+                        EntityComponentType => "entity",
+                        ViewComponentType => "savedquery",
+                        ChartComponentType => "savedqueryvisualization",
+                        SystemFormComponentType => "systemform",
+                        WorkflowComponentType => "workflow",
+                        CanvasAppComponentType => "canvasapp",
+                        62 => "sitemap",
+                        _ => null
+                    };
+                    if (logical == null || logical == "sitemap") continue;
+                    componentsToAdd.Add(new EntityReference(logical, oid.Value));
+                }
+            }
+
+            if (componentsToAdd.Count > 0)
+            {
+                try
+                {
+                    DataverseMutationExecutor.Execute(_context, _orgService, new AddAppComponentsRequest
+                    {
+                        AppId = createdId,
+                        Components = componentsToAdd
+                    });
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add($"AddAppComponents warning: {ex.Message}");
+                }
+            }
+
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "roleIds", out var rolesEl) &&
+                rolesEl.ValueKind == JsonValueKind.Array)
+            {
+                var roleRefs = new EntityReferenceCollection();
+                foreach (var r in rolesEl.EnumerateArray())
+                {
+                    if (r.ValueKind == JsonValueKind.String && Guid.TryParse(r.GetString(), out var rid) && rid != Guid.Empty)
+                        roleRefs.Add(new EntityReference("role", rid));
+                }
+                if (roleRefs.Count > 0)
+                {
+                    try
+                    {
+                        DataverseMutationExecutor.Associate(_context, _orgService, "appmodule", createdId,
+                            new Relationship("appmoduleroles_association"), roleRefs);
+                    }
+                    catch (Exception ex)
+                    {
+                        warnings.Add($"Could not restore app security roles: {ex.Message}");
+                    }
+                }
+            }
+
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "appSettings", out var settingsEl) &&
+                settingsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var s in settingsEl.EnumerateArray())
+                {
+                    var defId = McpUndoPipeline.GetGuid(s, "settingDefinitionId");
+                    var val = McpUndoPipeline.GetString(s, "value");
+                    if (!defId.HasValue) continue;
+                    try
+                    {
+                        DataverseMutationExecutor.Create(_context, _orgService, new Entity("appsetting")
+                        {
+                            ["parentappmoduleid"] = new EntityReference("appmodule", createdId),
+                            ["settingdefinitionid"] = new EntityReference("settingdefinition", defId.Value),
+                            ["value"] = val ?? ""
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        warnings.Add($"Could not restore app setting '{defId.Value:D}': {ex.Message}");
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var resolvedSol = SolutionResolverHelper.Resolve(_orgService, solutionName, requireUnmanaged: true);
+                if (resolvedSol.IsSuccess && !string.IsNullOrWhiteSpace(resolvedSol.UniqueName))
+                    SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, createdId, 80, resolvedSol.UniqueName);
+            }
+
+            var published = PublishAppModule(createdId);
+            var validation = ValidateApp(createdId);
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {backupAppId:D} fallback)";
+            var text = $"Undid delete — re-created model-driven app '{name}' ({guidSummary}) from '{loaded.ResolvedPath}'{(published ? " and published." : ". Publishing failed.")}";
+
+            return CompleteMutation(text, "undone", published, validation, new ManageAppResult
+            {
+                Action = "undo",
+                AppModuleId = createdId.ToString(),
+                AppName = name,
+                UniqueName = uniqueName,
+                SiteMapId = effectiveSiteMapId?.ToString(),
+                Validated = true,
+                ValidationErrors = validation.Errors,
+                ValidationWarnings = MergeWarnings(validation.Warnings, warnings),
+                RestoredFromBackup = loaded.ResolvedPath
+            });
+        }
+
+        private bool TryEntityExists(string logicalName, string idColumn, Guid id)
+        {
+            try
+            {
+                var q = new QueryExpression(logicalName) { ColumnSet = new ColumnSet(idColumn), TopCount = 1 };
+                q.Criteria.AddCondition(idColumn, ConditionOperator.Equal, id);
+                return _orgService.RetrieveMultiple(q).Entities.Count > 0;
+            }
+            catch { return false; }
+        }
+
+        private Guid[] TryReadAppModuleRoleIds(Guid appModuleId)
+        {
+            try
+            {
+                var q = new QueryExpression("appmoduleroles") { ColumnSet = new ColumnSet("roleid") };
+                q.Criteria.AddCondition("appmoduleid", ConditionOperator.Equal, appModuleId);
+                var rows = _orgService.RetrieveMultiple(q)?.Entities;
+                return (rows == null ? Enumerable.Empty<Entity>() : rows)
+                    .Select(e => GetGuidAttribute(e, "roleid"))
+                    .Where(g => g.HasValue && g.Value != Guid.Empty)
+                    .Select(g => g!.Value)
+                    .Distinct()
+                    .ToArray();
+            }
+            catch { return []; }
+        }
+
+        private object[] TryReadAppSettings(Guid appModuleId)
+        {
+            try
+            {
+                var q = new QueryExpression("appsetting")
+                {
+                    ColumnSet = new ColumnSet("appsettingid", "settingdefinitionid", "value", "uniquename")
+                };
+                q.Criteria.AddCondition("parentappmoduleid", ConditionOperator.Equal, appModuleId);
+                var rows = _orgService.RetrieveMultiple(q)?.Entities;
+                return (rows == null ? Enumerable.Empty<Entity>() : rows)
+                    .Select(e => (object)new
+                    {
+                        id = e.Id,
+                        settingDefinitionId = e.GetAttributeValue<EntityReference>("settingdefinitionid")?.Id,
+                        uniqueName = e.GetAttributeValue<string>("uniquename"),
+                        value = e.GetAttributeValue<string>("value")
+                    })
+                    .ToArray();
+            }
+            catch { return []; }
         }
 
         private const string DiscoverAppsHint = "Use manage_ui(resource='app', action='list') to discover apps.";
@@ -2110,12 +2361,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     objectId = component.Id
                 }));
 
-            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            });
-            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, appModule.Id, $"{safeAction}.app.json", json);
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                _workspaceFolder,
+                _envFolder,
+                McpUndoPipeline.ResolveHost(_orgService, _environmentHost),
+                tool: "manage_ui",
+                resource: "app",
+                action: safeAction,
+                objectId: appModule.Id,
+                objectName: appModule.GetAttributeValue<string>("name"),
+                undoSupported: true,
+                suffixWithExt: $"{safeAction}.app.json",
+                data: snapshot,
+                subSegments: safeScope);
         }
 
         private static Guid? GetGuidAttribute(Entity entity, string attributeName)

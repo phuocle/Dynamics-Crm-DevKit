@@ -47,6 +47,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string BackupPath { get; set; }
 
+        [JsonPropertyName("metaBackupPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string MetaBackupPath { get; set; }
+
         [JsonPropertyName("sha256")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Sha256 { get; set; }

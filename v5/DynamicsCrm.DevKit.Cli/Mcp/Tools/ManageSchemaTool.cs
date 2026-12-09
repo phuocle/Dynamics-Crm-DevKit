@@ -53,13 +53,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ChoiceKeys =
         [
             "optionset_name", "display_name", "filter", "description", "options",
-            "add_options", "update_options", "remove_options", "option_colors"
+            "add_options", "update_options", "remove_options", "option_colors", "backup_path"
         ];
 
         private static readonly string[] ChoiceDeleteKeys =
         [
             "optionset_name"
         ];
+
+        private static readonly string[] ChoiceUndoKeys = ["backup_path"];
+        private static readonly string[] ColumnUndoKeys = ["backup_path"];
 
         private static readonly string[] TableCapabilityKeys =
         [
@@ -79,7 +82,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] KeyPayloadKeys =
         [
-            "display_name", "schema_name", "logical_name", "key_attributes"
+            "display_name", "schema_name", "logical_name", "key_attributes", "backup_path"
         ];
 
         [McpServerTool(
@@ -94,17 +97,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Create or update Dataverse schema metadata: tables, columns (including lookups, choices, autonumbers, alternate keys, Power Fx/Calculated/Rollup formulas), 1:N/N:N/polymorphic relationships, composite alternate keys, and global choices.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, delete (unmanaged custom tables; checks deletion dependencies + two-factor MCP Elicitation), or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; MCP Elicitation)\n" +
-            "- 'column': upsert (default — auto-detects create vs update), create, update, or delete (unmanaged custom columns including lookup/customer; checks deletion dependencies + MCP Elicitation)\n" +
+            "- 'column': upsert (default — auto-detects create vs update), create, update, delete (unmanaged custom columns including lookup/customer; checks deletion dependencies + MCP Elicitation + enriched schema snapshot), or undo (restore deleted local choice options from delete-options.column.json)\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
-            "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | reactivate\n" +
-            "- 'choice': list | detail | create | update | delete (unmanaged custom global choices; checks deletion dependencies + two-factor MCP Elicitation + JSON backup)\n\n" +
+            "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | undo | reactivate\n" +
+            "- 'choice': list | detail | create | update | delete | undo (unmanaged custom global choices or removed options)\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: table, column; autonumber=column_autonumber; relationship, key, choice\n" +
             "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
-            [Description("Action: table='upsert' (default)|'create'|'update'|'delete'|'enable_capabilities'; column='upsert' (default)|'create'|'update'|'delete'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'reactivate'; choice='list'|'detail'|'create'|'update'|'delete'.")] string? action = null,
+            [Description("Action: table='upsert' (default)|'create'|'update'|'delete'|'enable_capabilities'; column='upsert' (default)|'create'|'update'|'delete'|'undo'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'undo'|'reactivate'; choice='list'|'detail'|'create'|'update'|'delete'|'undo'.")] string? action = null,
             [Description("Table Display or logical name (required for column and key; optional for table/relationship polymorphic).")] string? entity_name = null,
             [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
@@ -127,10 +130,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "table" when normalizedAction == "delete" => TableDeleteKeys,
                 "table" => TableKeys,
                 "column" when normalizedAction == "delete" => ColumnDeleteKeys,
+                "column" when normalizedAction == "undo" => ColumnUndoKeys,
                 "column" => ColumnKeys,
                 "relationship" => RelationshipKeys,
                 "key" => KeyPayloadKeys,
                 "choice" when normalizedAction == "delete" => ChoiceDeleteKeys,
+                "choice" when normalizedAction == "undo" => ChoiceUndoKeys,
                 _ => ChoiceKeys
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide");
@@ -156,6 +161,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return McpToolInvocation.InvokeAsync(connections, env, conn => ColumnDeleteOperation.RunAsync(
                     conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken,
                     () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
+            }
+
+            if (normalizedResource == "column" && normalizedAction == "undo")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                {
+                    var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections)
+                    {
+                        _envFolder = conn.EnvFolderName,
+                        _environmentHost = conn.EnvironmentHost,
+                        _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
+                        AskUser = InteractiveConfirmation.FormHandler(server)
+                    };
+                    return worker.HandleUndoOptions(p.GetString("backup_path"), solution_name ?? "");
+                }, cancellationToken);
             }
 
             if (normalizedResource == "key")
@@ -226,6 +246,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections)
                             {
                                 _envFolder = conn.EnvFolderName,
+                                _environmentHost = conn.EnvironmentHost,
                                 _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
                                 AskUser = InteractiveConfirmation.FormHandler(server)
                             };
@@ -313,9 +334,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             var choiceWorker = new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),
-                                EnvironmentLabel = conn.EnvFolderName
+                                EnvironmentLabel = conn.EnvFolderName,
+                                EnvironmentHost = conn.EnvironmentHost
                             };
-                            if (normalizedAction == "delete" || (normalizedAction == "update" && p.HasKey("remove_options")))
+                            if (normalizedAction is "delete" or "undo" || (normalizedAction == "update" && p.HasKey("remove_options")))
                                 choiceWorker.WorkspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
                             return await choiceWorker.manage_choice_async(
                                 action ?? "",
@@ -329,7 +351,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetJsonString("remove_options"),
                                 solution_name ?? "",
                                 p.GetJsonString("option_colors"),
-                                cancellationToken).ConfigureAwait(false);
+                                cancellationToken,
+                                backup_path: p.GetString("backup_path")).ConfigureAwait(false);
                         }
                     }
                 }

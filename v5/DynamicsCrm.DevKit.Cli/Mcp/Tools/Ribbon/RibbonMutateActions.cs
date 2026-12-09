@@ -12,6 +12,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Xml.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
@@ -247,14 +248,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult UndoRibbon(string entityName, string backupFilePath)
         {
-            var resolvedBackupPath = DevKitWorkspaceHelper.ResolveBackupPath(backupFilePath, _workspaceFolder);
-            if (!File.Exists(resolvedBackupPath))
-                return Error(
-                    "Backup file not found.",
-                    $"Path: {resolvedBackupPath}. Backups are at: .devkit/{{envId}}/ribbon/{{entity}}/");
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupFilePath,
+                _workspaceFolder,
+                expectedResource: "ribbon",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".ribbon.json");
+            if (loadError != null)
+                return loadError;
 
-            var json = File.ReadAllText(resolvedBackupPath, Encoding.UTF8);
-            var backupData = JsonSerializer.Deserialize<RibbonBackup>(json);
+            var resolvedBackupPath = loaded.ResolvedPath;
+            var backupData = loaded.Envelope.Data.Deserialize<RibbonBackup>(McpUndoPipeline.EnvelopeJsonOptions);
             if (backupData == null || string.IsNullOrWhiteSpace(backupData.RibbonDiffXml))
                 return Error(
                     "Backup file is empty or invalid.",
@@ -473,13 +478,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 RibbonDiffXml = currentXml
             };
 
-            var json = JsonSerializer.Serialize(backupData, new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            });
-
-            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, backupId, $"{safeAction}.ribbon.json", json);
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                _workspaceFolder,
+                _envFolder,
+                McpUndoPipeline.ResolveHost(_orgService, _environmentHost),
+                tool: "manage_commanding",
+                resource: "ribbon",
+                action: safeAction,
+                objectId: backupId,
+                objectName: entityName,
+                undoSupported: true,
+                suffixWithExt: $"{safeAction}.ribbon.json",
+                data: backupData,
+                subSegments: entityName);
         }
 
         // ── Solution lookup ──────────────────────────────────────────────

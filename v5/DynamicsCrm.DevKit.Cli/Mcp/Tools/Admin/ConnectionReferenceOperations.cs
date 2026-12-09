@@ -38,10 +38,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("list" or "detail" or "bind" or "delete"))
+                if (effectiveAction is not ("list" or "detail" or "bind" or "delete" or "undo"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_admin(resource='connection_ref').",
-                        "Valid actions: 'list' (default), 'detail', 'bind', 'delete'.");
+                        "Valid actions: 'list' (default), 'detail', 'bind', 'delete', 'undo'.");
 
                 return effectiveAction switch
                 {
@@ -49,6 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "detail" => HandleDetail(conn.OrgService, target),
                     "bind" => HandleBind(conn, target, payload),
                     "delete" => await HandleDeleteAsync(conn, target, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "undo" => await HandleUndoAsync(conn, solutionName, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported connection_ref action '{effectiveAction}'.")
                 };
             }
@@ -257,13 +258,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of connection reference '{logicalName}'...", cancellationToken).ConfigureAwait(false);
 
             var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 workspace,
                 conn.EnvFolderName,
-                "connection_ref",
-                entity.Id,
-                "delete.connectionref.json",
-                new
+                McpUndoPipeline.ResolveHost(conn.OrgService, conn.EnvironmentHost),
+                tool: "manage_admin",
+                resource: "connection_ref",
+                action: "delete",
+                objectId: entity.Id,
+                objectName: logicalName,
+                undoSupported: true,
+                suffixWithExt: "delete.connectionref.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     connectionReference = FormatConnectionRef(entity)
@@ -288,6 +294,102 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     logicalName,
                     displayName,
                     backupPath
+                });
+        }
+
+        private static async Task<CallToolResult> HandleUndoAsync(
+            ConnectionBundle conn,
+            string? solutionName,
+            McpPayload payload,
+            Func<Task<string?>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var backupPathInput = payload.GetNullableString("backup_path");
+            if (string.IsNullOrWhiteSpace(backupPathInput))
+                return McpToolResults.Error("payload.backup_path is required for connection_ref undo.",
+                    "Pass the .connectionref.json backup path returned by a previous delete.");
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var currentHost = McpUndoPipeline.ResolveHost(conn.OrgService, conn.EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspace,
+                expectedResource: "connection_ref",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".connectionref.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            if (!McpUndoPipeline.TryGetPropertyIgnoreCase(data, "connectionReference", out var crEl) ||
+                crEl.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing 'connectionReference' object.");
+
+            var backupId = McpUndoPipeline.GetGuid(crEl, "id") ?? Guid.Empty;
+            var logicalName = McpUndoPipeline.GetString(crEl, "logicalName");
+            var displayName = McpUndoPipeline.GetString(crEl, "displayName") ?? logicalName;
+            var connectorId = McpUndoPipeline.GetString(crEl, "connectorId");
+            var connectionId = McpUndoPipeline.GetString(crEl, "connectionId");
+            var description = McpUndoPipeline.GetString(crEl, "description");
+
+            if (string.IsNullOrWhiteSpace(logicalName) || string.IsNullOrWhiteSpace(connectorId))
+                return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing required logicalName or connectorId.");
+
+            string? resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(conn.OrgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return McpToolResults.Error(sol.Error.Split("\r\n")[0]);
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO delete (re-create) connection reference '{logicalName}' ({backupId:D}, connector='{connectorId}') from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", id = backupId, logicalName, displayName, connectorId, connectionId, restoredFromBackup = loaded.ResolvedPath });
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var crEntity = new Entity("connectionreference")
+            {
+                ["connectionreferencelogicalname"] = logicalName,
+                ["connectionreferencedisplayname"] = displayName ?? logicalName,
+                ["connectorid"] = connectorId
+            };
+            if (!string.IsNullOrWhiteSpace(connectionId)) crEntity["connectionid"] = connectionId;
+            if (!string.IsNullOrEmpty(description)) crEntity["description"] = description;
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                conn.Context, conn.OrgService, crEntity, backupId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            bool? addedToSolution = null;
+            if (!string.IsNullOrWhiteSpace(resolvedSolution))
+            {
+                var compType = McpDeletePipeline.TryResolveDynamicComponentType(conn.OrgService, "connectionreference");
+                if (compType.HasValue)
+                    addedToSolution = SolutionComponentCreateHelper.AddExistingComponent(conn.Context, conn.OrgService, createdId, compType.Value, resolvedSolution).IsAddToSolution;
+            }
+
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {backupId:D} fallback)";
+            return McpToolResults.Success(
+                $"Undid delete — re-created connection reference '{logicalName}' ({guidSummary}) from '{loaded.ResolvedPath}'.",
+                new
+                {
+                    action = "undo",
+                    status = "undone",
+                    id = createdId,
+                    originalId = backupId,
+                    reusedOriginalGuid,
+                    fallbackWarning,
+                    logicalName,
+                    displayName,
+                    connectorId,
+                    connectionId,
+                    isAddToSolution = addedToSolution,
+                    restoredFromBackup = loaded.ResolvedPath
                 });
         }
 

@@ -1,7 +1,6 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -9,24 +8,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
     internal static class RoleBackupHelper
     {
-        private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-        };
-
         public static string SaveBackup(Guid roleId, string roleName, Guid businessUnitId,
             List<RoleBackupPrivilege> privileges, string workspaceFolder,
             string envFolder = "default", string action = "update",
             List<RoleBackupPrincipal> assignedUsers = null,
-            List<RoleBackupPrincipal> assignedTeams = null)
+            List<RoleBackupPrincipal> assignedTeams = null,
+            string environmentHost = null)
         {
-            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "role", roleId.ToString("N"));
             var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
 
             var snapshot = new RoleBackupSnapshot
             {
-                Note = "Backup of security role privileges. To restore: call manage_admin(resource='role') with action='restore' and backup_path=<this file>. If the role was deleted, restore attempts to re-create it with the original role ID (falling back to a new role ID if Dataverse rejects the original ID).",
+                Note = "Backup of security role privileges. To undo: call manage_admin(resource='role', action='undo', payload={\"backup_path\":\"<this file>\"}). If the role was deleted, undo attempts to re-create it with the original role ID (falling back to a new role ID if Dataverse rejects the original ID). Assigned users/teams are recorded for reference only and are never auto-reassigned.",
                 RoleId = roleId.ToString(),
                 RoleName = roleName,
                 BusinessUnitId = businessUnitId.ToString(),
@@ -37,18 +30,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 AssignedTeams = assignedTeams is { Count: > 0 } ? assignedTeams : null
             };
 
-            return DevKitWorkspaceHelper.WriteUniqueBackupText(
-                backupDir,
-                roleId,
-                $"{safeAction}.role.json",
-                JsonSerializer.Serialize(snapshot, JsonOptions));
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder,
+                envFolder,
+                environmentHost,
+                tool: "manage_admin",
+                resource: "role",
+                action: safeAction,
+                objectId: roleId,
+                objectName: roleName,
+                undoSupported: true,
+                suffixWithExt: $"{safeAction}.role.json",
+                data: snapshot,
+                subSegments: roleId.ToString("N"));
         }
+
+        public static RoleBackupSnapshot DeserializeSnapshot(JsonElement data) =>
+            data.Deserialize<RoleBackupSnapshot>(McpUndoPipeline.EnvelopeJsonOptions);
 
         public static RoleBackupSnapshot LoadBackup(string backupPath)
         {
-            var json = File.ReadAllText(backupPath, Encoding.UTF8);
-            return JsonSerializer.Deserialize<RoleBackupSnapshot>(json,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var json = System.IO.File.ReadAllText(backupPath, System.Text.Encoding.UTF8);
+            var envelope = JsonSerializer.Deserialize<BackupEnvelope>(json, McpUndoPipeline.EnvelopeJsonOptions);
+            return envelope != null && envelope.SchemaVersion == BackupEnvelope.CurrentSchemaVersion && envelope.Data.ValueKind == JsonValueKind.Object
+                ? DeserializeSnapshot(envelope.Data)
+                : null;
         }
     }
 

@@ -35,8 +35,8 @@ public class ManageAppEntryCoverageTests
 
         var updateNavigation = tool.manage_app(null!, action: "update_navigation", app: "", operations: "").GetAwaiter().GetResult();
         StringAssert.Contains(updateNavigation.GetText(), "app is required");
-        var undo = tool.manage_app(null!, action: "undo", app: "", operations: "").GetAwaiter().GetResult();
-        StringAssert.Contains(undo.GetText(), "app is required");
+        var undo = tool.manage_app(null!, action: "undo", app: "", backup_path: "").GetAwaiter().GetResult();
+        StringAssert.Contains(undo.GetText(), "backup_path is required");
     }
 
     [TestMethod]
@@ -47,12 +47,10 @@ public class ManageAppEntryCoverageTests
         StringAssert.Contains(missingNavigationOps.GetText(), "operations is required");
         var rawNavigation = tool.manage_app(null!, action: "update_navigation", app: "missing", operations: "<SiteMap />").GetAwaiter().GetResult();
         StringAssert.Contains(rawNavigation.GetText(), "only accepts operation JSON arrays");
-        var missingUndoOps = tool.manage_app(null!, action: "undo", app: "missing", operations: "").GetAwaiter().GetResult();
-        StringAssert.Contains(missingUndoOps.GetText(), "operations is required");
-        var xmlUndo = tool.manage_app(null!, action: "undo", app: "missing", operations: "<SiteMap />").GetAwaiter().GetResult();
-        StringAssert.Contains(xmlUndo.GetText(), "Raw sitemap XML is not supported");
-        var arrayUndo = tool.manage_app(null!, action: "undo", app: "missing", operations: "[]").GetAwaiter().GetResult();
-        StringAssert.Contains(arrayUndo.GetText(), "not a navigation operations JSON array");
+        var missingUndoPath = tool.manage_app(null!, action: "undo", app: "missing", backup_path: "").GetAwaiter().GetResult();
+        StringAssert.Contains(missingUndoPath.GetText(), "backup_path is required");
+        var badExtUndo = tool.manage_app(null!, action: "undo", app: "missing", backup_path: "backup.xml").GetAwaiter().GetResult();
+        StringAssert.Contains(badExtUndo.GetText(), ".app.json");
     }
 
     [TestMethod]

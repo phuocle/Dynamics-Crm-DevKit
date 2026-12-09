@@ -390,7 +390,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
     [TestMethod]
     public void Restore_UnknownEntity_ReturnsResolveError()
     {
-        var result = NewTool().manage_deleted_records("restore", "nosuchentity",
+        var result = NewTool().manage_deleted_records("undo", "nosuchentity",
             record_ids: new[] { Guid.NewGuid().ToString() });
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "'nosuchentity' was not found by Display Name or Logical/Unique/Schema Name.");
@@ -402,12 +402,12 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
         var idA = Guid.NewGuid();
         var idB = Guid.NewGuid();
 
-        var result = NewTool(dryRun: true).manage_deleted_records("restore", "account",
+        var result = NewTool(dryRun: true).manage_deleted_records("undo", "account",
             record_ids: new[] { idA.ToString(), idB.ToString() });
 
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "[DryRun]");
-        StringAssert.Contains(Text(result), "Would restore 2 record(s) of account.");
+        StringAssert.Contains(Text(result), "Would undo deletion of 2 record(s) of account.");
         Assert.AreEqual(0, _service.Restores);
         Assert.AreEqual(0, _service.BinFetches.Count);
         var structured = Structured(result);
@@ -429,7 +429,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
             return ec;
         };
 
-        var result = NewTool().manage_deleted_records("restore", "account",
+        var result = NewTool().manage_deleted_records("undo", "account",
             record_ids: new[] { idA.ToString(), idB.ToString() });
 
         Assert.IsFalse(result.IsError == true);
@@ -460,7 +460,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
         var idA = Guid.NewGuid();
         var idB = Guid.NewGuid();
 
-        var result = NewTool().manage_deleted_records("restore", "account",
+        var result = NewTool().manage_deleted_records("undo", "account",
             record_ids: new[] { idA.ToString(), idB.ToString() }, name_prefix: "");
 
         Assert.IsFalse(result.IsError == true);
@@ -476,7 +476,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
     public void Restore_SingleRecordId_RestoresOne()
     {
         var idA = Guid.NewGuid();
-        var result = NewTool().manage_deleted_records("restore", "account", record_id: idA.ToString());
+        var result = NewTool().manage_deleted_records("undo", "account", record_id: idA.ToString());
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "Restored 1/1 record(s)");
         Assert.AreEqual(1, _service.RestoreRequests.Count);
@@ -486,7 +486,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
     public void Restore_BlankRecordIds_FallBackToRecordId()
     {
         var idA = Guid.NewGuid();
-        var result = NewTool().manage_deleted_records("restore", "account",
+        var result = NewTool().manage_deleted_records("undo", "account",
             record_id: idA.ToString(), record_ids: new[] { " ", "" });
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "Restored 1/1 record(s)");
@@ -502,7 +502,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
             ? new InvalidOperationException("restore denied by test")
             : null;
 
-        var result = NewTool().manage_deleted_records("restore", "account",
+        var result = NewTool().manage_deleted_records("undo", "account",
             record_ids: new[] { idA.ToString(), idB.ToString() }, name_prefix: "");
 
         Assert.IsTrue(result.IsError == true);
@@ -522,7 +522,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
         var idB = Guid.NewGuid();
         _service.RestoreFault = _ => new InvalidOperationException("restore denied by test");
 
-        var result = NewTool().manage_deleted_records("restore", "account",
+        var result = NewTool().manage_deleted_records("undo", "account",
             record_ids: new[] { idA.ToString(), idB.ToString() }, name_prefix: "");
 
         Assert.IsTrue(result.IsError == true);
@@ -536,7 +536,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
     {
         var idA = Guid.NewGuid();
         var result = NewTool(dryRun: false, mutationsBlocked: true)
-            .manage_deleted_records("restore", "account", record_id: idA.ToString());
+            .manage_deleted_records("undo", "account", record_id: idA.ToString());
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Mutation blocked");
         Assert.AreEqual(0, _service.Restores);

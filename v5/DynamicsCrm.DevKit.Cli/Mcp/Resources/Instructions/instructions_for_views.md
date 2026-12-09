@@ -8,7 +8,7 @@
 - A broken FetchXML hides ALL data from users. A broken LayoutXML crashes the grid — without backup you may need to restore the entire environment.
 
 ## `rollback` — Rollback (If View Breaks)
-1. Call `manage_ui(resource='view', action='undo', id=...)` with `payload.fetchxml` and `payload.layoutxml` set to both paths from one backup pair (fetchXmlBackupPath and layoutXmlBackupPath).
+1. Call `manage_ui(resource='view', action='undo', id=...)` with `payload.backup_path` (`fetchXmlBackupPath`) and `payload.backup_path2` (`layoutXmlBackupPath`) for update rollback, OR `payload.backup_path` (`.view.json` / `.personal-view.json`) for delete undo. Cross-environment backups are hard-blocked.
 2. The tool reads both backups, validates them, restores both fields, and publishes. It saves a new backup pair before restoring. The FetchXML validator accepts Dataverse's `savedqueryid` on `<fetch>` and validates `distinct` as a boolean.
 3. To revert a description change, call `update` with the previous description. The XML backups cover FetchXML and LayoutXML.
 
@@ -48,7 +48,7 @@ Live deletion follows the MCP Elicitation confirmation policy.
 
 Use a Public View GUID (`savedquery`, `querytype=0`). Optional `entity_name` must match its table. The tool rejects managed views first, then checks the default flag, deletion protection, and dependencies (`inspect_metadata(resource='dependencies')`, `component_type=26`, `mode='for_delete'`). Dry-run returns `not_executed` after these checks without writing a file or changing Dataverse.
 
-Deletion requires a successful `.view.json` backup, emits MCP progress notifications, and returns its path as `backupPath`. The backup includes the view definition for manual recovery. `undo` restores XML on an existing view. The tool publishes by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
+Deletion requires a successful Envelope v2 `.view.json` (or `.personal-view.json`) backup, emits MCP progress notifications, and returns its path as `backupPath`. Pass `backupPath` in `payload.backup_path` to `action='undo'` to recreate the deleted view (original GUID preserved when supported; personal view sharing is never auto-re-shared). The tool publishes by default. Set `payload.publish` to `false` to defer publishing. If the result is `deleted_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
 
 For Personal Views (`payload.is_personal_view=true`), `delete` checks sharing (`principalobjectaccess`) to warn if shared with other users/teams, requires MCP Elicitation confirmation, saves a fail-closed JSON backup (FetchXML + LayoutXML, `backupPath`), and emits MCP progress notifications.
 
@@ -208,7 +208,7 @@ Source: https://learn.microsoft.com/en-us/power-apps/maker/data-platform/display
 
 ## `after_changes` — After Making Changes
 - manage_ui(resource='view') auto-handles: backup > validate > sync-check > update > publish
-- If something breaks: action='undo' with BOTH paths (fetchXmlBackupPath + layoutXmlBackupPath) from the response
+- If something breaks: action='undo' with `payload.backup_path` + `payload.backup_path2` (update pair) or `payload.backup_path` (`.view.json` / `.personal-view.json` delete backup) from the response
 - Verify the view loads correctly in the browser
 
 

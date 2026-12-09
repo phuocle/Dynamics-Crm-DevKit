@@ -44,10 +44,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("list" or "detail" or "add_entity" or "remove_entity" or "publish" or "delete"))
+                if (effectiveAction is not ("list" or "detail" or "add_entity" or "remove_entity" or "publish" or "delete" or "undo"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_ui(resource='offline_profile').",
-                        "Valid actions: 'list' (default), 'detail', 'add_entity', 'remove_entity', 'publish', 'delete'.");
+                        "Valid actions: 'list' (default), 'detail', 'add_entity', 'remove_entity', 'publish', 'delete', 'undo'.");
 
                 return effectiveAction switch
                 {
@@ -57,6 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     "remove_entity" => await HandleRemoveEntityAsync(conn, id, name, entityName, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "publish" => HandlePublish(conn, id, name, payload),
                     "delete" => await HandleDeleteAsync(conn, id, name, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "undo" => await HandleUndoAsync(conn, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported offline_profile action '{effectiveAction}'.")
                 };
             }
@@ -246,13 +247,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var reporter = McpProgressContext.Current;
             await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up offline profile item '{meta.LogicalName}'...", cancellationToken).ConfigureAwait(false);
             var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 workspace,
                 conn.EnvFolderName,
-                "offline_profile",
-                existing.Id,
-                "remove-entity.offline-item.json",
-                new
+                McpUndoPipeline.ResolveHost(conn.OrgService, conn.EnvironmentHost),
+                tool: "manage_ui",
+                resource: "offline_profile",
+                action: "remove_entity",
+                objectId: existing.Id,
+                objectName: meta.LogicalName,
+                undoSupported: true,
+                suffixWithExt: "remove-entity.offline-item.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     profileId = profile.Id,
@@ -392,13 +398,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of Mobile Offline Profile '{profileName}'...", cancellationToken).ConfigureAwait(false);
 
             var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 workspace,
                 conn.EnvFolderName,
-                "offline_profile",
-                profile.Id,
-                "delete.offline-profile.json",
-                new
+                McpUndoPipeline.ResolveHost(conn.OrgService, conn.EnvironmentHost),
+                tool: "manage_ui",
+                resource: "offline_profile",
+                action: "delete",
+                objectId: profile.Id,
+                objectName: profileName,
+                undoSupported: true,
+                suffixWithExt: "delete.offline-profile.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     profile = FormatProfile(profile),
@@ -424,6 +435,160 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     name = profileName,
                     itemCount = formattedItems.Length,
                     backupPath
+                });
+        }
+
+        private static async Task<CallToolResult> HandleUndoAsync(
+            ConnectionBundle conn,
+            McpPayload payload,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var backupPathInput = payload.GetNullableString("backup_path");
+            if (string.IsNullOrWhiteSpace(backupPathInput))
+                return McpToolResults.Error("payload.backup_path is required for offline_profile undo.",
+                    "Pass the .offline-profile.json or .offline-item.json backup path returned by a previous delete or remove_entity.");
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var currentHost = McpUndoPipeline.ResolveHost(conn.OrgService, conn.EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspace,
+                expectedResource: "offline_profile",
+                currentEnvironmentHost: currentHost);
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var isItemBackup = loaded.ResolvedPath.EndsWith(".offline-item.json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(loaded.Envelope.Action, "remove_entity", StringComparison.OrdinalIgnoreCase);
+
+            if (isItemBackup)
+            {
+                var profileId = McpUndoPipeline.GetGuid(data, "profileId") ?? Guid.Empty;
+                var itemId = McpUndoPipeline.GetGuid(data, "itemId") ?? Guid.Empty;
+                var itemName = McpUndoPipeline.GetString(data, "itemName", "entity") ?? "Restored Item";
+                var entityTypeCode = McpUndoPipeline.GetInt(data, "entityTypeCode");
+                var criteriaRaw = McpUndoPipeline.GetString(data, "criteria") ?? "AllRecords";
+                var isVisibleInGrid = McpUndoPipeline.GetBool(data, "isVisibleInGrid") ?? true;
+                var filterXml = McpUndoPipeline.GetString(data, "filterXml");
+                if (profileId == Guid.Empty || !entityTypeCode.HasValue)
+                    return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing profileId or entityTypeCode.");
+
+                if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+                    return McpToolResults.DryRun(
+                        $"Would UNDO remove_entity (re-create item '{itemName}' typeCode={entityTypeCode.Value} on profile '{profileId:D}') from '{loaded.ResolvedPath}'.",
+                        new { action = "undo", kind = "item", status = "not_executed", profileId, itemId, itemName, entityTypeCode, restoredFromBackup = loaded.ResolvedPath });
+
+                if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } itemGate)
+                    return itemGate;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var criteriaCode = TryParseCriteria(criteriaRaw, out var parsed) ? parsed : 1;
+                var itemEntity = new Entity("mobileofflineprofileitem")
+                {
+                    ["name"] = itemName,
+                    ["regardingobjectid"] = new EntityReference("mobileofflineprofile", profileId),
+                    ["selectedentitytypecode"] = entityTypeCode.Value,
+                    ["recorddistributioncriteria"] = new OptionSetValue(criteriaCode),
+                    ["isvisibleingrid"] = isVisibleInGrid
+                };
+                if (!string.IsNullOrWhiteSpace(filterXml))
+                    itemEntity["profileitementityfilter"] = filterXml;
+
+                var createdItemId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                    conn.Context, conn.OrgService, itemEntity, itemId,
+                    out var reusedItemGuid, out var itemWarning);
+
+                return McpToolResults.Success(
+                    $"Undid remove_entity — re-created Mobile Offline Profile Item '{itemName}' ({createdItemId:D}) on profile '{profileId:D}' from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", kind = "item", status = "undone", profileId, itemId = createdItemId, reusedOriginalGuid = reusedItemGuid, fallbackWarning = itemWarning, restoredFromBackup = loaded.ResolvedPath });
+            }
+
+            if (!McpUndoPipeline.TryGetPropertyIgnoreCase(data, "profile", out var profileEl) ||
+                profileEl.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing 'profile' object.");
+
+            var backupProfileId = McpUndoPipeline.GetGuid(profileEl, "profileId") ?? Guid.Empty;
+            var backupProfileName = McpUndoPipeline.GetString(profileEl, "name") ?? "Restored Offline Profile";
+            var backupDescription = McpUndoPipeline.GetString(profileEl, "description");
+            var itemElements = new List<System.Text.Json.JsonElement>();
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "items", out var itemsEl) &&
+                itemsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var it in itemsEl.EnumerateArray())
+                    itemElements.Add(it);
+            }
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO delete (re-create) Mobile Offline Profile '{backupProfileName}' ({backupProfileId:D}) with {itemElements.Count} item(s) from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", kind = "profile", status = "not_executed", profileId = backupProfileId, name = backupProfileName, itemCount = itemElements.Count, restoredFromBackup = loaded.ResolvedPath });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } profileGate)
+                return profileGate;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var profileEntity = new Entity("mobileofflineprofile") { ["name"] = backupProfileName };
+            if (!string.IsNullOrEmpty(backupDescription))
+                profileEntity["description"] = backupDescription;
+
+            var createdProfileId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                conn.Context, conn.OrgService, profileEntity, backupProfileId,
+                out var reusedProfileGuid, out var profileWarning);
+
+            var restoredItems = 0;
+            var warnings = new List<string>();
+            if (!string.IsNullOrWhiteSpace(profileWarning)) warnings.Add(profileWarning);
+
+            foreach (var it in itemElements)
+            {
+                var itId = McpUndoPipeline.GetGuid(it, "itemId") ?? Guid.Empty;
+                var itName = McpUndoPipeline.GetString(it, "name") ?? "Item";
+                var itTypeCode = McpUndoPipeline.GetInt(it, "entityTypeCode");
+                if (!itTypeCode.HasValue) continue;
+                var itCriteriaRaw = McpUndoPipeline.GetString(it, "criteria") ?? "AllRecords";
+                var itCriteria = TryParseCriteria(itCriteriaRaw, out var c) ? c : 1;
+                var itVisible = McpUndoPipeline.GetBool(it, "isVisibleInGrid") ?? true;
+                var itFilter = McpUndoPipeline.GetString(it, "filterXml");
+                try
+                {
+                    var itemEntity = new Entity("mobileofflineprofileitem")
+                    {
+                        ["name"] = itName,
+                        ["regardingobjectid"] = new EntityReference("mobileofflineprofile", createdProfileId),
+                        ["selectedentitytypecode"] = itTypeCode.Value,
+                        ["recorddistributioncriteria"] = new OptionSetValue(itCriteria),
+                        ["isvisibleingrid"] = itVisible
+                    };
+                    if (!string.IsNullOrWhiteSpace(itFilter))
+                        itemEntity["profileitementityfilter"] = itFilter;
+                    DevKitWorkspaceHelper.TryCreateWithOriginalGuid(conn.Context, conn.OrgService, itemEntity, itId, out _, out _);
+                    restoredItems++;
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add($"Failed to restore offline item '{itName}': {ex.Message}");
+                }
+            }
+
+            var guidSummary = reusedProfileGuid
+                ? $"original ID ({createdProfileId:D}) preserved"
+                : $"assigned NEW ID ({createdProfileId:D}; original {backupProfileId:D} fallback)";
+            return McpToolResults.Success(
+                $"Undid delete — re-created Mobile Offline Profile '{backupProfileName}' ({guidSummary}) with {restoredItems}/{itemElements.Count} item(s) from '{loaded.ResolvedPath}'. Run action='publish' to activate.",
+                new
+                {
+                    action = "undo",
+                    kind = "profile",
+                    status = "undone",
+                    profileId = createdProfileId,
+                    originalProfileId = backupProfileId,
+                    reusedOriginalGuid = reusedProfileGuid,
+                    name = backupProfileName,
+                    itemsRestored = restoredItems,
+                    warnings = warnings.Count > 0 ? warnings : null,
+                    restoredFromBackup = loaded.ResolvedPath
                 });
         }
 

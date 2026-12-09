@@ -72,7 +72,7 @@ public sealed class FormSetRolesTests
         var path = output.GetProperty("backupPath").GetString();
         Assert.AreEqual(probe.BackupAtUpdate, path);
         using var backup = JsonDocument.Parse(File.ReadAllText(path!));
-        Assert.AreEqual(probe.OriginalXml, backup.RootElement.GetProperty("formxml").GetString());
+        Assert.AreEqual(probe.OriginalXml, backup.RootElement.GetProperty("data").GetProperty("formxml").GetString());
         Assert.IsTrue(output.GetProperty("published").GetBoolean());
     }
 

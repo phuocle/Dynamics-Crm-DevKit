@@ -62,9 +62,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             Func<Task<string>>? resolveWorkspace = null)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "delete" or "reactivate"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "delete" or "reactivate" or "undo"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'key'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'delete', 'reactivate'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'delete', 'reactivate', 'undo'.");
+
+            if (normalizedAction == "undo")
+            {
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return await HandleUndoAsync(connection, entityName, solutionName, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false);
+                }
+                catch (ArgumentException ex)
+                {
+                    return McpToolResults.Error(ex.Message, "Check payload types and retry.");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.ThrowExceptionFriendly(ex);
+                }
+            }
 
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error("entity_name is required for resource 'key'.");
@@ -355,13 +372,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
             cancellationToken.ThrowIfCancellationRequested();
             var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 workspace,
                 envName,
-                "key",
-                match.MetadataId ?? Guid.Empty,
-                "delete.key.json",
-                new
+                McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost),
+                tool: "manage_schema",
+                resource: "key",
+                action: "delete",
+                objectId: match.MetadataId ?? Guid.Empty,
+                objectName: match.LogicalName,
+                undoSupported: true,
+                suffixWithExt: "delete.key.json",
+                data: new
                 {
                     action = "delete",
                     savedAtUtc = DateTimeOffset.UtcNow,
@@ -397,6 +419,105 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     entityName = entityLogical,
                     logicalName = match.LogicalName,
                     backupPath
+                });
+        }
+
+        private static async Task<CallToolResult> HandleUndoAsync(
+            ConnectionBundle connection,
+            string? requestedEntityName,
+            string? solutionName,
+            McpPayload payload,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var backupPathInput = payload.GetNullableString("backup_path");
+            if (string.IsNullOrWhiteSpace(backupPathInput))
+                return McpToolResults.Error("payload.backup_path is required for key undo.",
+                    "Pass the .key.json backup path returned by a previous key delete.");
+
+            var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var currentHost = McpUndoPipeline.ResolveHost(connection.OrgService, connection.EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspace,
+                expectedResource: "key",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".key.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var entityLogical = McpUndoPipeline.GetString(data, "entityName");
+            if (string.IsNullOrWhiteSpace(entityLogical))
+                entityLogical = requestedEntityName?.Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(entityLogical))
+                return McpToolResults.Error($"Key backup '{loaded.ResolvedPath}' is missing 'entityName'.");
+
+            if (!string.IsNullOrWhiteSpace(requestedEntityName) &&
+                !string.Equals(entityLogical, requestedEntityName.Trim(), StringComparison.OrdinalIgnoreCase))
+                return McpToolResults.Error($"Backup belongs to table '{entityLogical}', not '{requestedEntityName.Trim()}'.");
+
+            var schemaName = McpUndoPipeline.GetString(data, "schemaName") ?? McpUndoPipeline.GetString(data, "logicalName");
+            var logicalName = McpUndoPipeline.GetString(data, "logicalName") ?? schemaName?.ToLowerInvariant();
+            var displayName = McpUndoPipeline.GetString(data, "displayName") ?? schemaName ?? logicalName ?? "Restored Key";
+            var keyAttributes = new List<string>();
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "keyAttributes", out var attrsEl) &&
+                attrsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var a in attrsEl.EnumerateArray())
+                {
+                    if (a.ValueKind == System.Text.Json.JsonValueKind.String && !string.IsNullOrWhiteSpace(a.GetString()))
+                        keyAttributes.Add(a.GetString()!);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(schemaName) || keyAttributes.Count == 0)
+                return McpToolResults.Error($"Key backup '{loaded.ResolvedPath}' is missing schemaName or keyAttributes.");
+
+            string? resolvedSolutionUniqueName = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(connection.OrgService, solutionName, requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return McpToolResults.Error(sol.Error);
+                resolvedSolutionUniqueName = sol.UniqueName;
+            }
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO delete (re-create) alternate key '{schemaName}' ({string.Join(" + ", keyAttributes)}) on '{entityLogical}' from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", entityName = entityLogical, schemaName, logicalName, displayName, keyAttributes, solutionName = resolvedSolutionUniqueName, restoredFromBackup = loaded.ResolvedPath });
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var keyMeta = new EntityKeyMetadata
+            {
+                SchemaName = schemaName,
+                DisplayName = new Label(displayName, 1033),
+                KeyAttributes = keyAttributes.ToArray()
+            };
+            var request = new CreateEntityKeyRequest
+            {
+                EntityName = entityLogical,
+                EntityKey = keyMeta
+            };
+            if (!string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
+                request.SolutionUniqueName = resolvedSolutionUniqueName;
+
+            var resp = (CreateEntityKeyResponse)DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, request);
+            return McpToolResults.Success(
+                $"Undid delete — re-created alternate key '{schemaName}' ({string.Join(" + ", keyAttributes)}) on '{entityLogical}' from '{loaded.ResolvedPath}'. Index creation runs asynchronously in Dataverse.",
+                new
+                {
+                    action = "undo",
+                    status = "undone",
+                    entityName = entityLogical,
+                    entityKeyId = resp.EntityKeyId,
+                    schemaName,
+                    logicalName,
+                    displayName,
+                    keyAttributes,
+                    solutionName = resolvedSolutionUniqueName,
+                    restoredFromBackup = loaded.ResolvedPath
                 });
         }
 

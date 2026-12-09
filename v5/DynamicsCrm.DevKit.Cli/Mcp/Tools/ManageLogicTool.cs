@@ -20,7 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "display_name", "description", "binding_type", "is_function", "is_private",
             "allowed_custom_processing_step_type", "workflow_sdk_step_enabled",
             "execute_privilege_name", "request_parameters", "response_properties",
-            "include_microsoft", "status", "max_records"
+            "include_microsoft", "status", "max_records", "backup_path"
         ];
 
         private static readonly string[] FunctionKeys =
@@ -28,6 +28,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "definition_json", "arguments_json", "record_id", "max_records", "include_managed"
         ];
         private static readonly string[] AutomationStateKeys = [];
+        private static readonly string[] AutomationUndoKeys = ["backup_path"];
 
         [McpServerTool(
             Name = "manage_logic",
@@ -40,15 +41,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage Custom API definitions, Dataverse Power Fx functions, and automation activation.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'custom_api': list | detail | create | update | delete\n" +
+            "- 'custom_api': list | detail | create | update | delete | undo\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n\n" +
-            "- 'flow' | 'workflow' | 'business_rule' | 'bpf': activate | deactivate | delete (Draft unmanaged definitions; checks dependencies + MCP Elicitation [2FA for bpf] + JSON backup) by definition GUID in id\n\n" +
+            "- 'flow' | 'workflow' | 'business_rule': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
+            "- 'bpf': activate | deactivate | delete (JSON backup only; undo not supported due to backing-entity lifecycle)\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://server_logic_guide | sections: custom_api, function; activate/deactivate=set_state\n" +
             "For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', or 'bpf'.")] string? resource = null,
-            [Description("Action: custom_api='list'|'detail'|'create'|'update'|'delete'; function='list'|'detail'|'validate'|'invoke'; automation='activate'|'deactivate'|'delete'.")] string? action = null,
+            [Description("Action: custom_api='list'|'detail'|'create'|'update'|'delete'|'undo'; function='list'|'detail'|'validate'|'invoke'; flow/workflow/business_rule='activate'|'deactivate'|'delete'|'undo'; bpf='activate'|'deactivate'|'delete'.")] string? action = null,
             [Description("Target name: api_name or function_name (Display Name, unique name, or GUID).")] string? name = null,
             [Description("custom_api only: bound entity Display or logical name.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
@@ -66,8 +68,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource is "flow" or "workflow" or "business_rule" or "bpf")
             {
                 var stateAction = action?.Trim().ToLowerInvariant();
+                if (stateAction == "undo")
+                {
+                    if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                        return Task.FromResult(Error("Automation undo uses payload.backup_path only. Omit name, entity_name, and solution_name."));
+                    var undoKeyError = p.ValidateAllowedKeys(AutomationUndoKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide");
+                    if (undoKeyError != null)
+                        return Task.FromResult(undoKeyError);
+                    return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                        AutomationDelete.UndoAsync(conn, normalizedResource, p.GetNullableString("backup_path"),
+                            () => Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                            cancellationToken), cancellationToken);
+                }
                 if (stateAction is not ("activate" or "deactivate" or "delete"))
-                    return Task.FromResult(Error("Automation action must be 'activate', 'deactivate', or 'delete'."));
+                    return Task.FromResult(Error(normalizedResource == "bpf"
+                        ? "BPF action must be 'activate', 'deactivate', or 'delete'."
+                        : "Automation action must be 'activate', 'deactivate', 'delete', or 'undo'."));
                 if (!Guid.TryParse(id?.Trim(), out var workflowId) || workflowId == Guid.Empty)
                     return Task.FromResult(Error("id must be a non-empty process definition GUID.",
                         "Use inspect_automation to find the workflowid for the requested resource."));
@@ -109,6 +125,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         {
                             AskUser = Helper.InteractiveConfirmation.FormHandler(server),
                             EnvironmentLabel = conn.EnvFolderName,
+                            EnvironmentHost = conn.EnvironmentHost,
                             WorkspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)
                         }.manage_custom_api_async(
                             action ?? "",
@@ -128,7 +145,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetBool("include_microsoft", false),
                             p.GetString("status", "active"),
                             p.GetInt("max_records", 100),
-                            cancellationToken).ConfigureAwait(false);
+                            cancellationToken,
+                            backup_path: p.GetString("backup_path")).ConfigureAwait(false);
                     }
 
                     return new ManageFunctionTool(conn.OrgService, conn.Options, conn.Context).manage_function(

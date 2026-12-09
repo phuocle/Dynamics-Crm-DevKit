@@ -44,6 +44,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private FormulaColumnSpec _requestedFormulaUpdate;
         internal string _workspaceFolder;
         internal string _envFolder = "default";
+        internal string _environmentHost;
+        private string _pendingDeleteOptionsBackupPath;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
 
         public ManageColumnTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context, IWebApiExecutor webApi) : this(orgService, options, context, webApi, null) { }
@@ -3463,19 +3465,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         });
                     if (optBlocked != null) return optBlocked;
 
+                    string deleteOptionsBackupPath = null;
                     if (deleteVals != null && deleteVals.Count > 0)
                     {
-                        DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.SaveJsonBackup(
+                        deleteOptionsBackupPath = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.SaveJsonBackup(
                             _workspaceFolder,
                             _envFolder,
-                            "column",
-                            metadata.MetadataId ?? Guid.NewGuid(),
-                            "delete-options.column.json",
-                            new
+                            DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.ResolveHost(_orgService, _environmentHost),
+                            tool: "manage_schema",
+                            resourceFolder: "column",
+                            action: "delete_options",
+                            objectId: metadata.MetadataId ?? Guid.NewGuid(),
+                            objectName: $"{entityName}.{attributeName}",
+                            undoSupported: true,
+                            suffixWithExt: "delete-options.column.json",
+                            snapshot: new
                             {
                                 backedUpAtUtc = DateTime.UtcNow,
                                 entityName,
                                 attributeName,
+                                attributeType = GetAttributeTypeName(metadata),
                                 deletedOptions = deleteVals.Select(v =>
                                 {
                                     var opt = existingOptionSet?.FirstOrDefault(o => o.Value == v);
@@ -3487,8 +3496,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                     };
                                 }).ToArray()
                             },
-                            entityName);
+                            subSegments: entityName);
                     }
+                    if (!string.IsNullOrWhiteSpace(deleteOptionsBackupPath))
+                        _pendingDeleteOptionsBackupPath = deleteOptionsBackupPath;
                 }
 
                 // If adding new picklist options AND setting default_value in the same update,
@@ -3505,7 +3516,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 // --- Execute metadata update (if any generic/type-specific changes) ---
-                string backupPath = null;
+                string backupPath = _pendingDeleteOptionsBackupPath;
+                _pendingDeleteOptionsBackupPath = null;
                 if (changes.Count > 0)
                 {
                     if (structuredChanges.TryGetValue("formulaDefinition", out var pendingFormulaChange))
@@ -4523,6 +4535,108 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 return false;
             }
+        }
+
+        internal CallToolResult HandleUndoOptions(string backupPathInput, string solutionName)
+        {
+            var currentHost = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
+            var (loaded, loadError) = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                _workspaceFolder,
+                expectedResource: "column",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".column.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            if (!string.Equals(loaded.Envelope.Action, "delete_options", StringComparison.OrdinalIgnoreCase) &&
+                !loaded.ResolvedPath.EndsWith("delete-options.column.json", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Column undo only supports local option-removal backups (delete-options.column.json), not '{loaded.Envelope.Action}'.",
+                    "Deleted columns permanently lose all stored data in Dataverse. Use the enriched schema snapshot in delete.column.json as reference to re-create the column manually with action='create' if needed.");
+            }
+
+            var data = loaded.Envelope.Data;
+            var entityName = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.GetString(data, "entityName");
+            var attributeName = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.GetString(data, "attributeName");
+            if (string.IsNullOrWhiteSpace(entityName) || string.IsNullOrWhiteSpace(attributeName))
+                return Error($"Backup '{loaded.ResolvedPath}' is missing 'entityName' or 'attributeName'.");
+
+            var optList = new List<(int Value, string Label, string Color)>();
+            if (DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.TryGetPropertyIgnoreCase(data, "deletedOptions", out var optsEl) &&
+                optsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var o in optsEl.EnumerateArray())
+                {
+                    var val = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.GetInt(o, "value");
+                    var lbl = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.GetString(o, "label");
+                    var clr = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.GetString(o, "color");
+                    if (val.HasValue && !string.IsNullOrWhiteSpace(lbl))
+                        optList.Add((val.Value, lbl, clr));
+                }
+            }
+            if (optList.Count == 0)
+                return Error($"Backup '{loaded.ResolvedPath}' contains no deletedOptions to restore.");
+
+            string resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return Error(sol.Error.Split("\r\n")[0]);
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun(
+                    $"Would UNDO delete_options on '{entityName}.{attributeName}': re-insert {optList.Count} local option(s) from '{loaded.ResolvedPath}'.",
+                    new ManageColumnResult { EntityName = entityName, AttributeName = attributeName, LogicalName = attributeName, Status = "not_executed", BackupPath = loaded.ResolvedPath, Published = false });
+
+            foreach (var (val, lbl, clr) in optList)
+            {
+                var insertReq = new InsertOptionValueRequest
+                {
+                    EntityLogicalName = entityName,
+                    AttributeLogicalName = attributeName,
+                    Value = val,
+                    Label = new Label(lbl, 1033)
+                };
+                if (!string.IsNullOrWhiteSpace(resolvedSolution))
+                    insertReq.SolutionUniqueName = resolvedSolution;
+                DataverseMutationExecutor.Execute(_context, _orgService, insertReq);
+
+                if (!string.IsNullOrWhiteSpace(clr))
+                {
+                    try
+                    {
+                        var colorReq = new UpdateOptionValueRequest
+                        {
+                            EntityLogicalName = entityName,
+                            AttributeLogicalName = attributeName,
+                            Value = val,
+                            Label = new Label(lbl, 1033),
+                            MergeLabels = true
+                        };
+                        colorReq.Parameters["Color"] = clr;
+                        DataverseMutationExecutor.Execute(_context, _orgService, colorReq);
+                    }
+                    catch { /* best-effort color restore */ }
+                }
+            }
+
+            var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            return Success(
+                $"Undid delete_options on '{entityName}.{attributeName}' — re-inserted {optList.Count} local option(s) from '{loaded.ResolvedPath}'{(published ? " and published." : " (publish failed).")}",
+                new ManageColumnResult
+                {
+                    EntityName = entityName,
+                    AttributeName = attributeName,
+                    LogicalName = attributeName,
+                    Status = published ? "undone" : "undone_publish_failed",
+                    BackupPath = loaded.ResolvedPath,
+                    Published = published
+                });
         }
 
     }

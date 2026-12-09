@@ -971,13 +971,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             cancellationToken.ThrowIfCancellationRequested();
             var reporter = McpProgressContext.Current;
             await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up flyout item '{itemLabel}'...", cancellationToken).ConfigureAwait(false);
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 WorkspaceFolder,
                 EnvironmentLabel,
-                "command",
-                cmdGuid,
-                "remove-flyout-item.command.json",
-                new
+                McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                tool: "manage_commanding",
+                resource: "command",
+                action: "remove_flyout_item",
+                objectId: cmdGuid,
+                objectName: itemLabel,
+                undoSupported: true,
+                suffixWithExt: "remove-flyout-item.command.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     item = SerializeCommandForBackup(existing),

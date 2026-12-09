@@ -64,7 +64,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'record': create | read | update | delete (supports payload.partition_id for Elastic Tables) | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare | remove_from_access_team | remove_from_queue\n" +
             "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 5,000 rows). delete — synchronous row-version checked transactions for standard tables or DeleteMultiple for Elastic Tables (optional payload.partition_id), up to 100 explicit GUIDs. delete_job (alias async_delete) — preview or submit a confirmed native asynchronous BulkDeleteRequest for large or filtered sets without sending record GUID arrays. delete_job_status — read job progress and counts.\n" +
             "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
-            "- 'deleted': list (default) | detail | restore | status | turn | empty (org-wide EmptyRecycleBin, SysAdmin + 2FA) — Recycle Bin / soft-deleted records\n" +
+            "- 'deleted': list (default) | detail | undo | status | turn | empty (org-wide EmptyRecycleBin, SysAdmin + 2FA) — Recycle Bin / soft-deleted records\n" +
             "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://data_operations_guide | sections: record share=record_share; record fields=field_formats; bulk upsert=bulk_upsert; bulk delete=bulk_delete; bulk delete job=bulk_delete_job\n" +
@@ -77,7 +77,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "- record — create, read, update, delete, associate, disassociate, share, unshare, set_state, add_to_solution, remove_from_solution, list_solutions, add_solution_component, remove_from_access_team, remove_from_queue\n" +
                 "- bulk — upsert (default), delete, delete_job (alias async_delete), delete_job_status\n" +
                 "- file — info, upload, download, delete\n" +
-                "- deleted — list (default), detail, restore, status, turn, empty\n" +
+                "- deleted — list (default), detail, undo, status, turn, empty\n" +
                 "- demo — generate (default)")] string? action = null,
             [Description("Table display or logical name. For bulk delete_job and async_delete, supply the exact table logical name here.")] string? entity_name = null,
             [Description("Record GUID for record and file actions or deleted detail. For bulk delete_job_status, supply the job GUID here.")]

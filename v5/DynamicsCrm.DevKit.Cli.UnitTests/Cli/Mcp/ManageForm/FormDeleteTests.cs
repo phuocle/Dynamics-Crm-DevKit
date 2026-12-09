@@ -125,8 +125,10 @@ public sealed class FormDeleteTests
         Assert.AreEqual(probe.BackupAtDelete, path);
         StringAssert.EndsWith(path, "-delete.formxml.json");
         using var backup = JsonDocument.Parse(File.ReadAllText(path));
-        Assert.AreEqual(OriginalXml, backup.RootElement.GetProperty("formxml").GetString());
-        Assert.AreEqual(probe.FormId, backup.RootElement.GetProperty("formId").GetGuid());
+        Assert.AreEqual(2, backup.RootElement.GetProperty("schemaVersion").GetInt32());
+        var data = backup.RootElement.GetProperty("data");
+        Assert.AreEqual(OriginalXml, data.GetProperty("formxml").GetString());
+        Assert.AreEqual(probe.FormId, data.GetProperty("formId").GetGuid());
     }
 
     [TestMethod]

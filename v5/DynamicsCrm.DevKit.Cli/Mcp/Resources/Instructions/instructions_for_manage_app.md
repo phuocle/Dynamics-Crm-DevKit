@@ -72,7 +72,7 @@ Use a GUID when a name is ambiguous. The actions use Dataverse's AddAppComponent
 
 When a table in the app displays all its system charts by default, `remove_components` with `chart_ids` explicitly selects the remaining charts. The result lists the charts kept as explicit selections in `addedAppComponents` and the charts removed from display in `removedAppComponents`. New system charts for that table then need to be added to the app explicitly. Keep at least one chart selected, since an empty selection displays all the charts again.
 
-The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` in `payload.operations` with `action='undo'` to restore memberships changed by that call. Earlier navigation backups still restore the sitemap.
+The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` in `payload.backup_path` with `action='undo'` to restore component memberships, navigation sitemap, or recreate a deleted model-driven app (including SiteMap, components, roles, and settings; cross-environment backups are hard-blocked).
 
 ## `read_before_write` — Read Before Write Workflow
 

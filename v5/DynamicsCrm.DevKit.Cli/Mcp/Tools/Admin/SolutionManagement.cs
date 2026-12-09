@@ -36,9 +36,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'remove_active_layer'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'undo', 'remove_active_layer'.");
 
             try
             {
@@ -53,6 +53,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_patch" => await HandleCloneAsync(connection, target, payload, isPatch: true, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_solution" => await HandleCloneAsync(connection, target, payload, isPatch: false, askUser, cancellationToken).ConfigureAwait(false),
+                    "undo" => await HandleUndoAsync(connection, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
                     _ => await HandleDeleteAsync(connection, target, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false)
                 };
             }
@@ -709,6 +710,121 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted unmanaged solution container '{uniqueName}'.", cancellationToken).ConfigureAwait(false);
             return McpToolResults.Success($"Deleted unmanaged solution container '{displayName}' ({uniqueName}). Manifest saved to '{backupPath}'.", Details("deleted", backupPath));
+        }
+
+        private static async Task<CallToolResult> HandleUndoAsync(
+            ConnectionBundle connection,
+            McpPayload payload,
+            Func<Task<string?>> getWorkspaceFolder,
+            CancellationToken cancellationToken)
+        {
+            var backupPathInput = payload.GetNullableString("backup_path");
+            if (string.IsNullOrWhiteSpace(backupPathInput))
+                return McpToolResults.Error("payload.backup_path is required for solution undo.",
+                    "Pass the .solution-manifest.json backup path returned by a previous solution delete.");
+
+            var workspace = await getWorkspaceFolder().ConfigureAwait(false);
+            var currentHost = McpUndoPipeline.ResolveHost(connection.OrgService, connection.EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspace,
+                expectedResource: "solution",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".solution-manifest.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var backupSolutionId = McpUndoPipeline.GetGuid(data, "solutionId") ?? Guid.Empty;
+            var uniqueName = McpUndoPipeline.GetString(data, "uniqueName");
+            var displayName = McpUndoPipeline.GetString(data, "displayName") ?? uniqueName ?? "Restored Solution";
+            var version = McpUndoPipeline.GetString(data, "version") ?? "1.0.0.0";
+            var description = McpUndoPipeline.GetString(data, "description");
+            var publisherId = McpUndoPipeline.GetGuid(data, "publisherId") ?? Guid.Empty;
+
+            if (string.IsNullOrWhiteSpace(uniqueName) || publisherId == Guid.Empty)
+                return McpToolResults.Error($"Solution backup '{loaded.ResolvedPath}' is missing required uniqueName or publisherId.");
+
+            var components = new List<System.Text.Json.JsonElement>();
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "components", out var compsEl) &&
+                compsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var c in compsEl.EnumerateArray())
+                    components.Add(c);
+            }
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO delete (re-create) unmanaged solution '{displayName}' ({uniqueName}, v{version}) and re-add {components.Count} component reference(s) from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", solutionId = backupSolutionId, uniqueName, displayName, version, componentCount = components.Count, restoredFromBackup = loaded.ResolvedPath });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } roleError)
+                return roleError;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var solEntity = new Entity("solution")
+            {
+                ["uniquename"] = uniqueName,
+                ["friendlyname"] = displayName,
+                ["version"] = version,
+                ["publisherid"] = new EntityReference("publisher", publisherId)
+            };
+            if (!string.IsNullOrEmpty(description))
+                solEntity["description"] = description;
+
+            var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
+                connection.Context, connection.OrgService, solEntity, backupSolutionId,
+                out var reusedOriginalGuid, out var fallbackWarning);
+
+            var warnings = new List<string>();
+            if (!string.IsNullOrWhiteSpace(fallbackWarning))
+                warnings.Add(fallbackWarning);
+
+            var addedCount = 0;
+            foreach (var comp in components)
+            {
+                var compType = McpUndoPipeline.GetInt(comp, "componentType");
+                var objectId = McpUndoPipeline.GetGuid(comp, "objectId");
+                var rootBehavior = McpUndoPipeline.GetInt(comp, "rootComponentBehavior");
+                if (!compType.HasValue || !objectId.HasValue || objectId.Value == Guid.Empty) continue;
+                try
+                {
+                    DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new AddSolutionComponentRequest
+                    {
+                        ComponentType = compType.Value,
+                        ComponentId = objectId.Value,
+                        SolutionUniqueName = uniqueName,
+                        AddRequiredComponents = false,
+                        DoNotIncludeSubcomponents = rootBehavior is 1 or 2
+                    });
+                    addedCount++;
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add($"Skipped component type={compType.Value} id={objectId.Value:D}: {ex.Message}");
+                }
+            }
+
+            var guidSummary = reusedOriginalGuid
+                ? $"original ID ({createdId:D}) preserved"
+                : $"assigned NEW ID ({createdId:D}; original {backupSolutionId:D} fallback)";
+            return McpToolResults.Success(
+                $"Undid delete — re-created unmanaged solution '{displayName}' ({uniqueName}, {guidSummary}) and re-added {addedCount}/{components.Count} component reference(s) from '{loaded.ResolvedPath}'.",
+                new
+                {
+                    action = "undo",
+                    status = "undone",
+                    solutionId = createdId,
+                    originalSolutionId = backupSolutionId,
+                    reusedOriginalGuid,
+                    uniqueName,
+                    displayName,
+                    version,
+                    componentsAdded = addedCount,
+                    totalComponents = components.Count,
+                    warnings = warnings.Count > 0 ? warnings : null,
+                    restoredFromBackup = loaded.ResolvedPath
+                });
         }
 
         private static CallToolResult? EnsureMutableUnmanagedCustomSolution(Entity solution, string action)

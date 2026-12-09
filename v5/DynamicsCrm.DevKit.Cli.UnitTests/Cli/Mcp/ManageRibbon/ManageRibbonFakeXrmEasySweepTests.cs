@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using FakeXrmEasy.Abstractions;
@@ -74,8 +75,8 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
     private ManageRibbonTool NewTool(bool dryRun = false) =>
         new(_service, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(false));
 
-    private Task<CallToolResult> CallAsync(string action, string entityName = "", string operations = "", string ribbonxml = "", bool dryRun = false) =>
-        NewTool(dryRun).manage_ribbon(null!, action, entityName, operations, ribbonxml);
+    private Task<CallToolResult> CallAsync(string action, string entityName = "", string operations = "", string ribbonxml = "", bool dryRun = false, string backupPath = "") =>
+        NewTool(dryRun).manage_ribbon(null!, action, entityName, operations, ribbonxml, backup_path: backupPath);
 
     private static string Text(CallToolResult r) => r.GetText();
 
@@ -1308,10 +1309,12 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
         if (action == "undo")
         {
             input = Path.Combine(_tempDir, "metadata.ribbon.json");
-            await File.WriteAllTextAsync(input, JsonSerializer.Serialize(new { ribbonDiffXml = metadataXml }));
+            await File.WriteAllTextAsync(input, TestBackupEnvelopeHelper.Wrap("ribbon", new { ribbonDiffXml = metadataXml }, tool: "manage_commanding"));
         }
 
-        var result = await CallAsync(action, "account", ribbonxml: input);
+        var result = action == "undo"
+            ? await CallAsync(action, "account", backupPath: input)
+            : await CallAsync(action, "account", ribbonxml: input);
 
         Assert.IsTrue(result.IsError == true, Text(result));
         StringAssert.Contains(Text(result), "RibbonDiffXml root element");
@@ -1386,24 +1389,24 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
     {
         var result = await CallAsync("undo", "account");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "ribbonxml is required for action='undo'.");
+        StringAssert.Contains(Text(result), "payload.backup_path is required for action='undo'.");
     }
 
     [TestMethod]
     public async Task Undo_MissingBackupFile_ReturnsError()
     {
-        var result = await CallAsync("undo", "account", ribbonxml: Path.Combine(_tempDir, "nope.ribbon.json"));
+        var result = await CallAsync("undo", "account", backupPath: Path.Combine(_tempDir, "nope.ribbon.json"));
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "Backup file not found.");
+        StringAssert.Contains(Text(result), "Backup file not found");
     }
 
     [TestMethod]
     public async Task Undo_EmptyBackup_ReturnsError()
     {
         var backupPath = Path.Combine(_tempDir, "empty.ribbon.json");
-        await File.WriteAllTextAsync(backupPath, "{}");
+        await File.WriteAllTextAsync(backupPath, TestBackupEnvelopeHelper.WrapRawJson("ribbon", "{}", tool: "manage_commanding"));
 
-        var result = await CallAsync("undo", "account", ribbonxml: backupPath);
+        var result = await CallAsync("undo", "account", backupPath: backupPath);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Backup file is empty or invalid.");
         Assert.AreEqual(0, _service.ImportSolutionRequests);
@@ -1413,7 +1416,7 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
     public async Task Undo_DryRun_ReturnsPreviewWithoutMutating()
     {
         var backupPath = await WriteBackupFileAsync();
-        var result = await CallAsync("undo", "account", ribbonxml: backupPath, dryRun: true);
+        var result = await CallAsync("undo", "account", backupPath: backupPath, dryRun: true);
         Assert.IsFalse(result.IsError == true, Text(result));
         StringAssert.Contains(Text(result), "[DryRun]");
         StringAssert.Contains(Text(result), "Would RESTORE ribbon for entity 'account' from backup.");
@@ -1426,7 +1429,7 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
     {
         var backupPath = await WriteBackupFileAsync();
 
-        var result = await CallAsync("undo", "account", ribbonxml: backupPath);
+        var result = await CallAsync("undo", "account", backupPath: backupPath);
         Assert.IsFalse(result.IsError == true, Text(result));
         StringAssert.Contains(Text(result), "manage_commanding(resource='ribbon') undo");
         StringAssert.Contains(Text(result), "restored from");
@@ -1465,7 +1468,7 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
             timestamp = "2024-01-01T00:00:00",
             ribbonDiffXml = RibbonXmlHelpers.GetEmptyRibbonDiffXml()
         };
-        await File.WriteAllTextAsync(backupPath, JsonSerializer.Serialize(payload));
+        await File.WriteAllTextAsync(backupPath, TestBackupEnvelopeHelper.Wrap("ribbon", payload, tool: "manage_commanding"));
         return backupPath;
     }
 

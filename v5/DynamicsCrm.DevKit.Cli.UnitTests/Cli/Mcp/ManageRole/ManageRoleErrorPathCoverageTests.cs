@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 
@@ -699,7 +700,7 @@ public sealed class ManageRoleErrorPathCoverageTests
     private static string WriteBackupFile(string json)
     {
         var path = Path.Combine(Path.GetTempPath(), $"devkit-{Guid.NewGuid():N}.role.json");
-        File.WriteAllText(path, json);
+        File.WriteAllText(path, TestBackupEnvelopeHelper.WrapRawJson("role", json, tool: "manage_admin"));
         return path;
     }
 
@@ -710,7 +711,7 @@ public sealed class ManageRoleErrorPathCoverageTests
         var path = WriteBackupFile("""{ "roleId": "not-a-guid", "roleName": "X" }""");
         try
         {
-            var result = await NewTool().manage_role(null!, action: "restore", backup_path: path);
+            var result = await NewTool().manage_role(null!, action: "undo", backup_path: path);
 
             Assert.IsTrue(result.IsError == true);
             StringAssert.Contains(result.GetText(), "Backup file has no valid roleId");
@@ -727,10 +728,10 @@ public sealed class ManageRoleErrorPathCoverageTests
         var path = WriteBackupFile($$"""{ "roleId": "{{roleId}}", "roleName": "Managed Role", "privileges": [] }""");
         try
         {
-            var result = await NewTool().manage_role(null!, action: "restore", backup_path: path);
+            var result = await NewTool().manage_role(null!, action: "undo", backup_path: path);
 
             Assert.IsTrue(result.IsError == true);
-            StringAssert.Contains(result.GetText(), "is not customizable and cannot be restored");
+            StringAssert.Contains(result.GetText(), "is not customizable");
         }
         finally { File.Delete(path); }
     }
@@ -745,10 +746,10 @@ public sealed class ManageRoleErrorPathCoverageTests
             """);
         try
         {
-            var result = await NewDryRunTool().manage_role(null!, action: "restore", backup_path: path);
+            var result = await NewDryRunTool().manage_role(null!, action: "undo", backup_path: path);
 
             Assert.IsFalse(result.IsError == true, result.GetText());
-            StringAssert.Contains(result.GetText(), "Would RESTORE (re-create) role 'Gone Role'");
+            StringAssert.Contains(result.GetText(), "Would UNDO (re-create) role 'Gone Role'");
             StringAssert.Contains(result.GetText(), "no longer exists");
         }
         finally { File.Delete(path); }
@@ -771,7 +772,7 @@ public sealed class ManageRoleErrorPathCoverageTests
             """);
         try
         {
-            var result = await NewTool().manage_role(null!, action: "restore", backup_path: path);
+            var result = await NewTool().manage_role(null!, action: "undo", backup_path: path);
 
             Assert.IsFalse(result.IsError == true, result.GetText());
             Assert.IsNotNull(_createdRoleId, "role re-created.");
@@ -780,7 +781,7 @@ public sealed class ManageRoleErrorPathCoverageTests
             Assert.HasCount(1, _capturedAddPrivileges.Privileges);
             StringAssert.Contains(result.GetText(), "as NEW role");
             StringAssert.Contains(result.GetText(), "was deleted");
-            StringAssert.Contains(result.GetText(), "Re-assign users/teams yourself");
+            StringAssert.Contains(result.GetText(), "Re-assign users/teams manually");
         }
         finally { File.Delete(path); }
     }

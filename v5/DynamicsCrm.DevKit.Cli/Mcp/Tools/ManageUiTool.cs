@@ -23,8 +23,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] FormKeys =
         [
-            "form_type", "include_formxml", "formxml", "operations"
+            "form_type", "include_formxml", "formxml", "operations", "backup_path"
         ];
+        private static readonly string[] FormUndoKeys = ["backup_path"];
 
         private static readonly string[] FormCreateKeys = [.. FormKeys];
         private static readonly string[] FormSetRoleKeys = ["role_ids", "is_fallback"];
@@ -35,8 +36,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ViewKeys =
         [
-            "is_personal_view", "fetchxml", "layoutxml", "cell_updates_json", "include_layoutjson", "description", "state", "publish"
+            "is_personal_view", "fetchxml", "layoutxml", "cell_updates_json", "include_layoutjson", "description", "state", "publish", "backup_path", "backup_path2"
         ];
+        private static readonly string[] ViewUndoKeys = ["backup_path", "backup_path2", "is_personal_view", "publish"];
 
         private static readonly string[] ViewReadKeys = ["is_personal_view", "include_layoutjson"];
 
@@ -56,20 +58,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ChartKeys =
         [
             "chart_type", "group_by_column", "aggregate_column", "aggregate_type", "measures",
-            "filter", "presentationdescription", "description", "validate", "publish", "confirmed"
+            "filter", "presentationdescription", "description", "validate", "publish", "confirmed", "backup_path"
         ];
 
         private static readonly string[] AppKeys =
         [
             "app", "app_name", "display_name", "unique_name", "description", "icon_webresource",
             "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids",
-            "page_ids", "bpf_ids"
+            "page_ids", "bpf_ids", "backup_path"
         ];
 
         private static readonly string[] DashboardKeys =
         [
             "kind", "layout", "tiles", "formxml", "include_formxml",
-            "filter_by_column", "timeframe"
+            "filter_by_column", "timeframe", "backup_path"
         ];
 
         private static readonly string[] ThemeKeys =
@@ -82,14 +84,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "global_link_color", "header_color", "page_header_background_color",
             "panel_header_background_color", "hover_link_effect", "selected_link_effect",
             "process_control_color", "default_entity_color", "default_custom_entity_color",
-            "control_border", "control_shade", "background_color"
+            "control_border", "control_shade", "background_color", "backup_path"
         ];
 
         private static readonly string[] AppRoleKeys = ["role_ids"];
         private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
         private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
         private static readonly string[] AppDeleteKeys = ["app"];
-        private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records"];
+        private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records", "backup_path"];
 
         [McpServerTool(
             Name = "manage_ui",
@@ -123,11 +125,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "Actions by resource\n" +
                 "- form — list, detail, navigation_list, get_roles, set_roles, set_order, set_state, copy, delete, create, update, rename, undo\n" +
                 "- dashboard — list (default), detail, create, update, rename, set_default, delete, undo\n" +
-                "- theme — list (default), detail, apply_modern, clone, update, publish, delete\n" +
+                "- theme — list (default), detail, apply_modern, clone, update, publish, delete, undo\n" +
                 "- view — list, detail, create, update, rename, copy, set_default, set_state, delete, share, unshare, bind_control, update_control, unbind_control, undo\n" +
                 "- chart — list, detail, create, update, rename, set_default, delete, undo\n" +
                 "- app — list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, undo, delete\n" +
-                "- offline_profile — list (default), detail, add_entity, remove_entity, publish, delete")] string? action = null,
+                "- offline_profile — list (default), detail, add_entity, remove_entity, publish, delete, undo")] string? action = null,
             [Description("Table display or logical name. Use the logical name for form set_order.")] string? entity_name = null,
             [Description("GUID of the existing UI artifact.")] string? id = null,
             [Description("Artifact display or unique name, list filter, or new name for create and rename where supported.")] string? name = null,
@@ -154,12 +156,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" when normalizedAction == "delete" => (FormDeleteKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "copy" => (FormCopyKeys, "docs://instructions_for_formxml"),
                 "form" when normalizedAction == "create" => (FormCreateKeys, "docs://instructions_for_formxml"),
+                "form" when normalizedAction == "undo" => (FormUndoKeys, "docs://instructions_for_formxml"),
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
                 "dashboard" => (DashboardKeys, (string?)null),
                 "theme" => (ThemeKeys, (string?)null),
                 "view" when normalizedAction is "list" or "detail" => (ViewReadKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "copy" => (ViewCopyKeys, "docs://instructions_for_views"),
+                "view" when normalizedAction == "undo" => (ViewUndoKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "share" or "unshare" => (ViewSharingKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "bind_control" or "update_control" or "unbind_control" => (ViewControlKeys, "docs://instructions_for_views"),
                 "view" => (ViewKeys, "docs://instructions_for_views"),
@@ -202,7 +206,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (normalizedResource == "form" &&
-                normalizedAction is "list" or "detail" or "create" or "update" or "undo" &&
+                normalizedAction is "list" or "detail" or "create" or "update" &&
                 ((p.HasKey("form_type") && p.GetInt("form_type", -1) == 0 && (normalizedAction == "create" || string.IsNullOrWhiteSpace(entity_name))) ||
                  (string.IsNullOrWhiteSpace(entity_name) && !p.HasKey("form_type") && normalizedAction is "list" or "create")))
             {
@@ -398,7 +402,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     switch (normalizedResource)
                     {
                         case "form":
-                            return await new ManageFormTool(conn.OrgService, conn.Options, conn.Context) { _envFolder = conn.EnvFolderName }.manage_form(
+                            return await new ManageFormTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                _envFolder = conn.EnvFolderName,
+                                _environmentHost = conn.EnvironmentHost
+                            }.manage_form(
                                 server,
                                 action ?? "",
                                 entity_name ?? "",
@@ -408,12 +416,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetBool("include_formxml", normalizedAction == "detail"),
                                 p.GetString("formxml"),
                                 p.GetJsonString("operations"),
-                                solution_name ?? "").ConfigureAwait(false);
+                                solution_name ?? "",
+                                dry_run: null,
+                                backup_path: p.GetString("backup_path")).ConfigureAwait(false);
 
                         case "view":
                             return await new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi)
                             {
                                 _envFolder = conn.EnvFolderName,
+                                _environmentHost = conn.EnvironmentHost,
                                 AskUser = InteractiveConfirmation.FormHandler(server)
                             }.manage_view(
                                 server,
@@ -431,12 +442,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("state"),
                                 p.GetBool("publish", true),
                                 p.GetNullableString("user_id"),
-                                p.GetNullableString("team_id")).ConfigureAwait(false);
+                                p.GetNullableString("team_id"),
+                                p.GetNullableString("backup_path"),
+                                p.GetNullableString("backup_path2")).ConfigureAwait(false);
 
                         case "chart":
                             return await new ManageChartTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 _envFolder = conn.EnvFolderName,
+                                _environmentHost = conn.EnvironmentHost,
                                 AskUser = InteractiveConfirmation.FormHandler(server)
                             }.manage_chart(
                                 server,
@@ -455,7 +469,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 solution_name ?? "",
                                 p.GetBool("validate", true),
                                 p.GetBool("publish", true),
-                                p.GetBool("confirmed", false)).ConfigureAwait(false);
+                                p.GetBool("confirmed", false),
+                                p.GetString("backup_path")).ConfigureAwait(false);
 
                         default:
                         {
@@ -466,6 +481,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             return await new ManageAppTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 _envFolder = conn.EnvFolderName,
+                                _environmentHost = conn.EnvironmentHost,
                                 AskUser = InteractiveConfirmation.FormHandler(server)
                             }.manage_app(
                                 server,
@@ -489,7 +505,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetJsonElement("value"),
                                 p.GetStringArray("page_ids"),
                                 p.GetStringArray("bpf_ids"),
-                                cancellationToken).ConfigureAwait(false);
+                                cancellationToken,
+                                p.GetString("backup_path")).ConfigureAwait(false);
                         }
                     }
                 }

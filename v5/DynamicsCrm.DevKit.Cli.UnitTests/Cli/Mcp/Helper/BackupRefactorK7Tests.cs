@@ -135,13 +135,13 @@ public class BackupRefactorK7Tests
         StringAssert.Contains(Path.GetFileName(backupPath), "-update.formxml.json");
 
         // Undo Form B using Form A's backup -> blocked
-        var mismatch = await tool.manage_form(null!, "undo", "account", form_id: formB.ToString(), formxml: backupPath);
+        var mismatch = await tool.manage_form(null!, "undo", "account", form_id: formB.ToString(), backup_path: backupPath);
         Assert.IsTrue(mismatch.IsError == true);
         StringAssert.Contains(mismatch.GetText(), "belongs to form");
 
         // Undo Form A using relative path -> succeeds and saves pre_undo backup
         var relativeBackup = Path.GetRelativePath(_tempDir, backupPath);
-        var undo = await tool.manage_form(null!, "undo", "account", form_id: formA.ToString(), formxml: relativeBackup);
+        var undo = await tool.manage_form(null!, "undo", "account", form_id: formA.ToString(), backup_path: relativeBackup);
         Assert.IsFalse(undo.IsError == true, undo.GetText());
         var undoJson = undo.StructuredContent!.Value;
         var preUndoPath = undoJson.GetProperty("backupPath").GetString()!;
@@ -226,7 +226,7 @@ public class BackupRefactorK7Tests
 
         // Mismatched view_id blocked
         var mismatch = await tool.manage_view(null!, "undo", "account", view_id: viewB.ToString(),
-            fetchxml: fetchBak, layoutxml: layoutBak);
+            backup_path: fetchBak, backup_path2: layoutBak);
         Assert.IsTrue(mismatch.IsError == true);
         StringAssert.Contains(mismatch.GetText(), "belongs to view");
 
@@ -236,7 +236,7 @@ public class BackupRefactorK7Tests
         var deleteBak = del.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
         StringAssert.EndsWith(deleteBak, "-delete.view.json");
 
-        var restoreDel = await tool.manage_view(null!, "undo", "account", view_id: viewA.ToString(), fetchxml: deleteBak);
+        var restoreDel = await tool.manage_view(null!, "undo", "account", view_id: viewA.ToString(), backup_path: deleteBak);
         Assert.IsFalse(restoreDel.IsError == true, restoreDel.GetText());
         Assert.AreEqual(viewA.ToString(), restoreDel.StructuredContent!.Value.GetProperty("viewId").GetString());
         var recreated = svc.Retrieve("savedquery", viewA, new ColumnSet("name"));
@@ -278,7 +278,7 @@ public class BackupRefactorK7Tests
         StringAssert.Contains(Path.GetFileName(renameBackup), "-rename.chart.json");
 
         // Undo existing chart -> restores name and saves pre_undo backup
-        var undoExisting = await tool.manage_chart(null!, "undo", "account", chart_id: chartId.ToString(), presentationdescription: renameBackup);
+        var undoExisting = await tool.manage_chart(null!, "undo", "account", chart_id: chartId.ToString(), backup_path: renameBackup);
         Assert.IsFalse(undoExisting.IsError == true, undoExisting.GetText());
         var preUndo = undoExisting.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
         StringAssert.Contains(Path.GetFileName(preUndo), "-pre_undo.chart.json");
@@ -289,7 +289,7 @@ public class BackupRefactorK7Tests
         Assert.IsFalse(del.IsError == true, del.GetText());
         var delBackup = del.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
 
-        var undoDeleted = await tool.manage_chart(null!, "undo", "account", chart_id: chartId.ToString(), presentationdescription: delBackup);
+        var undoDeleted = await tool.manage_chart(null!, "undo", "account", chart_id: chartId.ToString(), backup_path: delBackup);
         Assert.IsFalse(undoDeleted.IsError == true, undoDeleted.GetText());
         Assert.AreEqual(chartId.ToString(), undoDeleted.StructuredContent!.Value.GetProperty("chartId").GetString());
         Assert.AreEqual("Original Chart", svc.Retrieve("savedqueryvisualization", chartId, new ColumnSet("name")).GetAttributeValue<string>("name"));
@@ -355,7 +355,7 @@ public class BackupRefactorK7Tests
         StringAssert.Contains(Path.GetFileName(backupPath), $"{appId:N}-");
         StringAssert.Contains(Path.GetFileName(backupPath), "-update.app.json");
 
-        var undo = await tool.manage_app(null!, "undo", app: "devkit_sales_app", operations: backupPath);
+        var undo = await tool.manage_app(null!, "undo", app: "devkit_sales_app", backup_path: backupPath);
         Assert.IsFalse(undo.IsError == true, undo.GetText());
         var preUndoPath = undo.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
         StringAssert.Contains(Path.GetFileName(preUndoPath), "-pre_undo.app.json");
@@ -416,7 +416,7 @@ public class BackupRefactorK7Tests
         StringAssert.Contains(backupJson, teamId.ToString());
         StringAssert.Contains(backupJson, "Sales Team");
 
-        var restore = await tool.manage_role(null!, "restore", backup_path: backupPath);
+        var restore = await tool.manage_role(null!, "undo", backup_path: backupPath);
         Assert.IsFalse(restore.IsError == true, restore.GetText());
         Assert.AreEqual(roleId.ToString(), restore.StructuredContent!.Value.GetProperty("roleId").GetString());
         StringAssert.Contains(restore.GetText(), "original role ID preserved");
@@ -440,22 +440,22 @@ public class BackupRefactorK7Tests
 
         var dir = DevKitWorkspaceHelper.GetResourceDirectory(_tempDir, "mcp-dev", "ribbon", "account");
         var backupId = Guid.NewGuid();
-        var backupJson = JsonSerializer.Serialize(new
+        var backupJson = TestBackupEnvelopeHelper.Wrap("ribbon", new
         {
             backupId = backupId.ToString(),
             entity = "account",
             timestamp = "2026-11-29T10:00:00",
             timestampUtc = DateTime.UtcNow.ToString("O"),
             ribbonDiffXml = "<RibbonDiffXml><CustomActions/><Templates><RibbonTemplates Id='Mscrm.Templates'/></Templates><CommandDefinitions/><RuleDefinitions><TabDisplayRules/><DisplayRules/><EnableRules/></RuleDefinitions><LocLabels/></RibbonDiffXml>"
-        });
+        }, tool: "manage_commanding");
         var backupPath = DevKitWorkspaceHelper.WriteUniqueBackupText(dir, backupId, "update.ribbon.json", backupJson);
 
-        var mismatch = await tool.manage_ribbon(null!, "undo", "contact", ribbonxml: backupPath);
+        var mismatch = await tool.manage_ribbon(null!, "undo", "contact", backup_path: backupPath);
         Assert.IsTrue(mismatch.IsError == true);
         StringAssert.Contains(mismatch.GetText(), "belongs to entity 'account'");
 
         var relPath = Path.GetRelativePath(_tempDir, backupPath);
-        var undo = await tool.manage_ribbon(null!, "undo", "account", ribbonxml: relPath);
+        var undo = await tool.manage_ribbon(null!, "undo", "account", backup_path: relPath);
         Assert.IsFalse(undo.IsError == true, undo.GetText());
         var preUndo = undo.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
         Assert.IsTrue(File.Exists(preUndo));

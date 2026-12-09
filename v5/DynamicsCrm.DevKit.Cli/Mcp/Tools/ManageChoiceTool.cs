@@ -30,6 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string EnvironmentHost { get; set; }
         internal string WorkspaceFolder { get; set; }
 
         public ManageChoiceTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
@@ -105,12 +106,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string remove_options = "",
             string solution_name = "",
             string option_colors = "",
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            string backup_path = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
 
@@ -121,7 +123,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "create" => HandleCreate(optionset_name, display_name, description, options, solution_name, option_colors),
                     "update" => await HandleUpdateSafeAsync(optionset_name, display_name, description, add_options, update_options, remove_options, solution_name, option_colors, cancellationToken).ConfigureAwait(false),
                     "delete" => await HandleDeleteAsync(optionset_name, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete'.")
+                    "undo" => HandleUndo(backup_path, solution_name),
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -322,6 +325,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
             }
 
+            string removeOptionsBackupPath = null;
             if (hasRemove)
             {
                 var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
@@ -337,13 +341,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (removeBlocked != null) return removeBlocked;
                 cancellationToken.ThrowIfCancellationRequested();
 
-                McpDeletePipeline.SaveJsonBackup(
+                removeOptionsBackupPath = McpDeletePipeline.SaveJsonBackup(
                     WorkspaceFolder,
                     EnvironmentLabel,
-                    "choice",
-                    existingMeta.MetadataId ?? Guid.NewGuid(),
-                    "remove-options.choice.json",
-                    new
+                    McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                    tool: "manage_schema",
+                    resourceFolder: "choice",
+                    action: "remove_options",
+                    objectId: existingMeta.MetadataId ?? Guid.NewGuid(),
+                    objectName: name,
+                    undoSupported: true,
+                    suffixWithExt: "remove-options.choice.json",
+                    snapshot: new
                     {
                         backedUpAtUtc = DateTime.UtcNow,
                         optionSetName = name,
@@ -466,9 +475,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (published)
                 summary += $" Wait {MetadataOperationWaitHelper.DefaultWaitSeconds}s before readback.";
 
-            return Success(summary, BuildChoiceUpdateResult(name, displayName, hasDisplayName,
+            var choiceUpdateResult = BuildChoiceUpdateResult(name, displayName, hasDisplayName,
                 optionsToInsert, optionsAlreadyExisted, parsedUpdateLabels, parsedRemoveLabels, coloredSummary,
-                published, metadataVerified, metadataMutated ? "updated" : "unchanged", null, needsWait: published));
+                published, metadataVerified, metadataMutated ? "updated" : "unchanged", null, needsWait: published);
+            if (!string.IsNullOrWhiteSpace(removeOptionsBackupPath))
+            {
+                choiceUpdateResult.BackupPath = removeOptionsBackupPath;
+                summary += $" Backup saved to '{removeOptionsBackupPath}'.";
+            }
+            return Success(summary, choiceUpdateResult);
         }
 
         private async Task<CallToolResult> HandleDeleteAsync(string optionsetName, CancellationToken cancellationToken)
@@ -587,13 +602,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             await McpDeletePipeline.ReportStageAsync(progress, 65, $"Saving backup of global choice '{name}'...", cancellationToken).ConfigureAwait(false);
 
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 WorkspaceFolder,
                 EnvironmentLabel,
-                "choice",
-                metadataId,
-                "delete.choice.json",
-                new
+                McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost),
+                tool: "manage_schema",
+                resource: "choice",
+                action: "delete",
+                objectId: metadataId,
+                objectName: name,
+                undoSupported: true,
+                suffixWithExt: "delete.choice.json",
+                data: new
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     metadataId,
@@ -629,6 +649,152 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Status = "deleted",
                 Published = true
             });
+        }
+
+        private CallToolResult HandleUndo(string backupPathInput, string solutionName)
+        {
+            var currentHost = McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost);
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                WorkspaceFolder,
+                expectedResource: "choice",
+                currentEnvironmentHost: currentHost,
+                requiredExtension: ".choice.json");
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var isRemoveOptions = loaded.ResolvedPath.EndsWith("remove-options.choice.json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(loaded.Envelope.Action, "remove_options", StringComparison.OrdinalIgnoreCase);
+
+            string resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return Error(sol.Error.Split("\r\n")[0]);
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (isRemoveOptions)
+            {
+                var osName = McpUndoPipeline.GetString(data, "optionSetName");
+                if (string.IsNullOrWhiteSpace(osName))
+                    return Error($"Backup '{loaded.ResolvedPath}' is missing 'optionSetName'.");
+
+                var optList = new List<(int Value, string Label, string Color)>();
+                if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "removedOptions", out var optsEl) &&
+                    optsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (var o in optsEl.EnumerateArray())
+                    {
+                        var val = McpUndoPipeline.GetInt(o, "value");
+                        var lbl = McpUndoPipeline.GetString(o, "label");
+                        var clr = McpUndoPipeline.GetString(o, "color");
+                        if (val.HasValue && !string.IsNullOrWhiteSpace(lbl))
+                            optList.Add((val.Value, lbl, clr));
+                    }
+                }
+                if (optList.Count == 0)
+                    return Error($"Backup '{loaded.ResolvedPath}' contains no removedOptions to restore.");
+
+                if (_options.DryRun || _context.MutationsBlocked)
+                    return DryRun($"Would UNDO remove_options on global choice '{osName}': re-insert {optList.Count} option(s) from '{loaded.ResolvedPath}'.",
+                        new ManageChoiceResult { Action = "undo", OptionSetName = osName, OptionCount = optList.Count, BackupPath = loaded.ResolvedPath, Status = "not_executed", Published = false });
+
+                foreach (var (val, lbl, clr) in optList)
+                {
+                    var insertReq = new InsertOptionValueRequest
+                    {
+                        OptionSetName = osName,
+                        Value = val,
+                        Label = new Label(lbl, 1033)
+                    };
+                    if (!string.IsNullOrWhiteSpace(resolvedSolution))
+                        insertReq.SolutionUniqueName = resolvedSolution;
+                    DataverseMutationExecutor.Execute(_context, _orgService, insertReq);
+
+                    if (!string.IsNullOrWhiteSpace(clr))
+                    {
+                        try
+                        {
+                            var colorReq = new UpdateOptionValueRequest
+                            {
+                                OptionSetName = osName,
+                                Value = val,
+                                Label = new Label(lbl, 1033),
+                                MergeLabels = true
+                            };
+                            colorReq.Parameters["Color"] = clr;
+                            DataverseMutationExecutor.Execute(_context, _orgService, colorReq);
+                        }
+                        catch { /* best-effort color restore */ }
+                    }
+                }
+
+                var published = PublishHelper.PublishOptionSet(_context, _orgService, osName);
+                return Success($"Undid remove_options on global choice '{osName}' — re-inserted {optList.Count} option(s) from '{loaded.ResolvedPath}'{(published ? " and published." : " (publish failed).")}",
+                    new ManageChoiceResult { Action = "undo", OptionSetName = osName, OptionCount = optList.Count, BackupPath = loaded.ResolvedPath, Status = published ? "undone" : "undone_publish_failed", Published = published });
+            }
+
+            // Undo delete -> CreateOptionSetRequest
+            var choiceName = McpUndoPipeline.GetString(data, "name");
+            var displayName = McpUndoPipeline.GetString(data, "displayName") ?? choiceName;
+            var description = McpUndoPipeline.GetString(data, "description");
+            if (string.IsNullOrWhiteSpace(choiceName))
+                return Error($"Backup '{loaded.ResolvedPath}' is missing 'name'.");
+
+            var optionsMeta = new OptionMetadataCollection();
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "options", out var allOptsEl) &&
+                allOptsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var o in allOptsEl.EnumerateArray())
+                {
+                    var val = McpUndoPipeline.GetInt(o, "value");
+                    var lbl = McpUndoPipeline.GetString(o, "label");
+                    var clr = McpUndoPipeline.GetString(o, "color");
+                    if (!val.HasValue || string.IsNullOrWhiteSpace(lbl)) continue;
+                    var om = new OptionMetadata(new Label(lbl, 1033), val.Value);
+                    if (!string.IsNullOrWhiteSpace(clr)) om.Color = clr;
+                    optionsMeta.Add(om);
+                }
+            }
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun($"Would UNDO delete (re-create) global choice '{choiceName}' ({optionsMeta.Count} option(s)) from '{loaded.ResolvedPath}'.",
+                    new ManageChoiceResult { Action = "undo", OptionSetName = choiceName, DisplayName = displayName, OptionCount = optionsMeta.Count, BackupPath = loaded.ResolvedPath, Status = "not_executed", Published = false });
+
+            var optionSet = new OptionSetMetadata(optionsMeta)
+            {
+                Name = choiceName,
+                DisplayName = new Label(displayName, 1033),
+                IsGlobal = true,
+                OptionSetType = OptionSetType.Picklist
+            };
+            if (!string.IsNullOrEmpty(description))
+                optionSet.Description = new Label(description, 1033);
+
+            var createReq = new CreateOptionSetRequest { OptionSet = optionSet };
+            if (!string.IsNullOrWhiteSpace(resolvedSolution))
+                createReq.SolutionUniqueName = resolvedSolution;
+            DataverseMutationExecutor.Execute(_context, _orgService, createReq);
+            MetadataOperationWaitHelper.WaitAfterMutation();
+            var publishedCreate = PublishHelper.PublishOptionSet(_context, _orgService, choiceName);
+
+            return Success(
+                $"Undid delete — re-created global option set '{choiceName}' ({optionsMeta.Count} option(s)) from '{loaded.ResolvedPath}'{(publishedCreate ? " and published." : " (publish failed).")}",
+                new ManageChoiceResult
+                {
+                    Action = "undo",
+                    OptionSetName = choiceName,
+                    SchemaName = choiceName,
+                    LogicalName = choiceName.ToLowerInvariant(),
+                    DisplayName = displayName,
+                    OptionCount = optionsMeta.Count,
+                    BackupPath = loaded.ResolvedPath,
+                    Status = publishedCreate ? "undone" : "undone_publish_failed",
+                    Published = publishedCreate
+                });
         }
 
         private CallToolResult HandleDetail(string optionsetName)

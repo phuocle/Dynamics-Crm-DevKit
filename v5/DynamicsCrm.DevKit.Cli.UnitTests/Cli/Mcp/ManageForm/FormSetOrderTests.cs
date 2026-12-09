@@ -165,7 +165,7 @@ public sealed class FormSetOrderTests
             var path = output.GetProperty("backups")[index].GetProperty("backupPath").GetString()!;
             CollectionAssert.Contains(probe.BackupsAtTransaction, path);
             using var backup = JsonDocument.Parse(File.ReadAllText(path));
-            Assert.AreEqual(originals[request.Target.Id], backup.RootElement.GetProperty("formxml").GetString());
+            Assert.AreEqual(originals[request.Target.Id], backup.RootElement.GetProperty("data").GetProperty("formxml").GetString());
         }
     }
 

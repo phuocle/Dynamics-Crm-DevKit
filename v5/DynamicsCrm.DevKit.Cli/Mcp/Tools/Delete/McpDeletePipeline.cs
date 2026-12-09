@@ -116,7 +116,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete
         }
 
         /// <summary>
-        /// Fail-closed JSON backup writer under <c>.devkit/{env}/{resourceFolder}/</c>.
+        /// Fail-closed Envelope v2 JSON backup writer under <c>.devkit/{env}/{resourceFolder}/</c>.
         /// Throws on I/O error so callers abort deletion instead of proceeding without a backup.
         /// </summary>
         internal static string SaveJsonBackup(
@@ -128,13 +128,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete
             object snapshot,
             params string[] subSegments)
         {
-            var directory = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, resourceFolder, subSegments);
-            var json = JsonSerializer.Serialize(snapshot, BackupJsonOptions);
-            return DevKitWorkspaceHelper.WriteUniqueBackupText(directory, objectId, suffixWithExt, json);
+            return SaveJsonBackup(
+                workspaceFolder,
+                envFolder,
+                environmentHost: TryExtractHostFromSnapshot(snapshot),
+                tool: ResolveToolForResource(resourceFolder),
+                resourceFolder: resourceFolder,
+                action: InferActionFromSuffix(suffixWithExt),
+                objectId: objectId,
+                objectName: TryExtractNameFromSnapshot(snapshot),
+                undoSupported: IsUndoSupportedResource(resourceFolder),
+                suffixWithExt: suffixWithExt,
+                snapshot: snapshot,
+                subSegments: subSegments);
+        }
+
+        internal static string SaveJsonBackup(
+            string? workspaceFolder,
+            string? envFolder,
+            string? environmentHost,
+            string tool,
+            string resourceFolder,
+            string action,
+            Guid objectId,
+            string? objectName,
+            bool undoSupported,
+            string suffixWithExt,
+            object snapshot,
+            params string[] subSegments)
+        {
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder,
+                envFolder,
+                environmentHost ?? TryExtractHostFromSnapshot(snapshot),
+                tool,
+                resourceFolder,
+                action,
+                objectId,
+                objectName ?? TryExtractNameFromSnapshot(snapshot),
+                undoSupported,
+                suffixWithExt,
+                snapshot,
+                subSegments);
         }
 
         /// <summary>
-        /// Fail-closed paired binary + metadata JSON backup under <c>.devkit/{env}/{resourceFolder}/</c>.
+        /// Fail-closed paired binary + Envelope v2 metadata JSON backup under <c>.devkit/{env}/{resourceFolder}/</c>.
         /// </summary>
         internal static (string ContentPath, string MetaPath) SaveBinaryBackup(
             string? workspaceFolder,
@@ -147,20 +186,100 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete
             object metadata,
             params string[] subSegments)
         {
-            var directory = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, resourceFolder, subSegments);
-            var metaJson = JsonSerializer.Serialize(metadata, BackupJsonOptions);
-            return DevKitWorkspaceHelper.CreateUniqueBackupPair(
-                directory,
-                objectId,
+            return SaveBinaryBackup(
+                workspaceFolder,
+                envFolder,
+                environmentHost: TryExtractHostFromSnapshot(metadata),
+                tool: ResolveToolForResource(resourceFolder),
+                resourceFolder: resourceFolder,
+                action: action,
+                objectId: objectId,
+                objectName: TryExtractNameFromSnapshot(metadata),
+                undoSupported: IsUndoSupportedResource(resourceFolder),
+                contentExtension: contentExtension,
+                contentBytes: contentBytes,
+                metadata: metadata,
+                subSegments: subSegments);
+        }
+
+        internal static (string ContentPath, string MetaPath) SaveBinaryBackup(
+            string? workspaceFolder,
+            string? envFolder,
+            string? environmentHost,
+            string tool,
+            string resourceFolder,
+            string action,
+            Guid objectId,
+            string? objectName,
+            bool undoSupported,
+            string contentExtension,
+            byte[] contentBytes,
+            object metadata,
+            params string[] subSegments)
+        {
+            return McpUndoPipeline.SaveEnvelopeBinaryBackup(
+                workspaceFolder,
+                envFolder,
+                environmentHost ?? TryExtractHostFromSnapshot(metadata),
+                tool,
+                resourceFolder,
                 action,
+                objectId,
+                objectName ?? TryExtractNameFromSnapshot(metadata),
+                undoSupported,
                 contentExtension,
-                ".meta.json",
-                stream => stream.Write(contentBytes, 0, contentBytes.Length),
-                stream =>
-                {
-                    var bytes = System.Text.Encoding.UTF8.GetBytes(metaJson);
-                    stream.Write(bytes, 0, bytes.Length);
-                });
+                contentBytes,
+                metadata,
+                subSegments);
+        }
+
+        private static string ResolveToolForResource(string resourceFolder) =>
+            resourceFolder?.Trim().ToLowerInvariant() switch
+            {
+                "table" or "column" or "relationship" or "key" or "choice" => "manage_schema",
+                "form" or "dashboard" or "view" or "chart" or "app" or "theme" or "offline_profile" => "manage_ui",
+                "role" or "field_security" or "env_var" or "solution" or "active_layer" or "connection_ref" or "publisher" => "manage_admin",
+                "webresource" or "report" => "manage_assets",
+                "ribbon" or "command" => "manage_commanding",
+                "custom_api" or "flow" or "workflow" or "business_rule" or "bpf" => "manage_logic",
+                _ => "manage_admin"
+            };
+
+        private static bool IsUndoSupportedResource(string resourceFolder) =>
+            resourceFolder?.Trim().ToLowerInvariant() switch
+            {
+                "table" or "relationship" or "bpf" or "active_layer" => false,
+                _ => true
+            };
+
+        private static string InferActionFromSuffix(string suffixWithExt)
+        {
+            if (string.IsNullOrWhiteSpace(suffixWithExt))
+                return "delete";
+            var dot = suffixWithExt.IndexOf('.');
+            var token = dot > 0 ? suffixWithExt.Substring(0, dot) : suffixWithExt;
+            return token.Replace('-', '_').Trim().ToLowerInvariant();
+        }
+
+        private static string? TryExtractHostFromSnapshot(object snapshot)
+        {
+            if (snapshot == null) return null;
+            var prop = snapshot.GetType().GetProperty("environmentHost")
+                ?? snapshot.GetType().GetProperty("EnvironmentHost");
+            return prop?.GetValue(snapshot) as string;
+        }
+
+        private static string? TryExtractNameFromSnapshot(object snapshot)
+        {
+            if (snapshot == null) return null;
+            var type = snapshot.GetType();
+            foreach (var name in new[] { "name", "Name", "uniqueName", "UniqueName", "logicalName", "LogicalName", "schemaName", "SchemaName", "displayName", "DisplayName", "optionSetName", "profileName", "componentName" })
+            {
+                var val = type.GetProperty(name)?.GetValue(snapshot) as string;
+                if (!string.IsNullOrWhiteSpace(val))
+                    return val;
+            }
+            return null;
         }
 
         internal static bool IsNotFoundException(Exception ex)

@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using FakeXrmEasy.Abstractions;
 using FakeXrmEasy.Middleware;
@@ -192,10 +193,10 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
 
     private static string MakeBackupJson(string formXml, string entity = "account",
         string formName = "Seed Form", Guid? formId = null) =>
-        JsonSerializer.Serialize(new Dictionary<string, string>
+        TestBackupEnvelopeHelper.Wrap("form", new Dictionary<string, string>
         {
             ["entity"] = entity,
-            ["formId"] = (formId ?? Guid.Empty).ToString(),
+            ["formId"] = (formId ?? Guid.NewGuid()).ToString(),
             ["formName"] = formName,
             ["timestamp"] = "2026-09-06T00:00:00",
             ["formxml"] = formXml
@@ -396,7 +397,6 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     [DataRow("detail")]
     [DataRow("create")]
     [DataRow("update")]
-    [DataRow("undo")]
     public async Task ManageForm_DashboardCalls_RejectedAndRedirectToManageUiDashboard(string action)
     {
         var tool = NewTool();
@@ -747,16 +747,17 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         SeedDashboardSolution();
         var id = scenario == "create" ? Guid.Empty : SeedForm("Account Form");
         string formxml = scenario is "create" or "update" ? RestoreFormXml : "";
+        string backupPath = "";
         if (scenario == "undo")
         {
-            formxml = Path.Combine(_tempDir, "solution-form-backup.json");
-            await File.WriteAllTextAsync(formxml, MakeBackupJson(RestoreFormXml, formId: id));
+            backupPath = Path.Combine(_tempDir, "solution-form-backup.formxml.json");
+            await File.WriteAllTextAsync(backupPath, MakeBackupJson(RestoreFormXml, formId: id));
         }
 
         var result = await NewTool(dryRun).manage_form(null!, scenario == "operations" ? "update" : scenario,
             "account", form_id: id == Guid.Empty ? "" : id.ToString(), form_name: "Account Form Updated",
             form_type: 7, formxml: formxml, operations: scenario == "operations" ? AddTabOps : "",
-            solution_name: "Dashboard Solution");
+            solution_name: "Dashboard Solution", backup_path: backupPath);
 
         Assert.IsFalse(result.IsError == true, Text(result));
         var data = Structured(result);
@@ -1562,9 +1563,16 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     [TestMethod]
     public async Task Undo_MissingFormId_ReturnsError()
     {
-        var result = await NewTool().manage_form(null!, "undo", "account", formxml: "whatever.formxml.json");
+        var path = Path.Combine(_tempDir, "no-id.formxml.json");
+        await File.WriteAllTextAsync(path, TestBackupEnvelopeHelper.Wrap("form", new Dictionary<string, string>
+        {
+            ["entity"] = "account",
+            ["formName"] = "Seed Form",
+            ["formxml"] = ValidFormXml
+        }));
+        var result = await NewTool().manage_form(null!, "undo", "account", backup_path: path);
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "form_id is required when action='undo'.");
+        StringAssert.Contains(Text(result), "form_id is required");
     }
 
     [TestMethod]
@@ -1573,13 +1581,13 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var id = SeedForm("Account Main");
         var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString());
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "formxml (backup file path) is required when action='undo'.");
+        StringAssert.Contains(Text(result), "backup_path is required");
     }
 
     [TestMethod]
     public async Task Undo_BadGuid_ReturnsError()
     {
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: "oops", formxml: "whatever.formxml.json");
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: "oops", backup_path: "whatever.formxml.json");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "'oops' is not a valid GUID.");
     }
@@ -1589,9 +1597,9 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     {
         var id = SeedForm("Account Main");
         var missingPath = Path.Combine(_tempDir, "missing.formxml.json");
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: missingPath);
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: missingPath);
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), $"Backup file not found at '{missingPath}'.");
+        StringAssert.Contains(Text(result), $"Backup file not found");
     }
 
     [TestMethod]
@@ -1600,9 +1608,9 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var id = SeedForm("Account Main");
         var path = Path.Combine(_tempDir, "null.formxml.json");
         await File.WriteAllTextAsync(path, "null");
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), $"Backup file '{path}' is empty or invalid.");
+        StringAssert.Contains(Text(result), "Envelope v2");
     }
 
     [TestMethod]
@@ -1610,21 +1618,22 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     {
         var id = SeedForm("Account Main");
         var path = Path.Combine(_tempDir, "nofield.formxml.json");
-        await File.WriteAllTextAsync(path, """{"entity":"account","formName":"Seed Form"}""");
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
+        await File.WriteAllTextAsync(path, TestBackupEnvelopeHelper.WrapRawJson("form", """{"entity":"account","formName":"Seed Form"}"""));
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "is empty or invalid.");
     }
 
     [TestMethod]
-    public async Task Undo_FormNotFound_ReturnsError()
+    public async Task Undo_FormNotFound_RecreatesDeletedForm()
     {
         var id = Guid.NewGuid();
         var path = Path.Combine(_tempDir, "backup.formxml.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(ValidFormXml, formId: id));
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
-        Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), $"Form '{id}' not found.");
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "Undid delete — re-created form 'Seed Form'");
+        Assert.AreEqual(1, _service.Creates);
     }
 
     [TestMethod]
@@ -1633,7 +1642,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var id = SeedForm("Contact Form", entity: "contact");
         var path = Path.Combine(_tempDir, "backup.formxml.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(ValidFormXml, formId: id));
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), $"Form '{id}' belongs to 'contact', not 'account'.");
     }
@@ -1644,7 +1653,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var id = SeedForm("Seed Form");
         var path = Path.Combine(_tempDir, "corrupt.formxml.json");
         await File.WriteAllTextAsync(path, MakeBackupJson("<form><oops /><tabs /></form>", formId: id));
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Backup file failed FormXML validation for form 'Seed Form'");
         Assert.AreEqual(0, _service.Updates);
@@ -1656,9 +1665,9 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var id = SeedForm("Seed Form");
         var path = Path.Combine(_tempDir, "backup.formxml.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(RestoreFormXml, formId: id));
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
-        Assert.IsFalse(result.IsError == true);
-        StringAssert.Contains(Text(result), $"Restored form 'Seed Form' ({id}) on 'account' from '{path}'");
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), $"Undid form 'Seed Form' ({id}) on 'account' from '{path}'");
         StringAssert.Contains(Text(result), ", validated, published");
         Assert.AreEqual(1, _service.Updates);
         Assert.IsTrue(_service.Publishes >= 1);
@@ -1674,9 +1683,9 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var id = SeedForm("Seed Form");
         var path = Path.Combine(_tempDir, "backup.formxml.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(RestoreFormXml, formId: id));
-        var result = await NewTool(dryRun: true).manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
-        Assert.IsFalse(result.IsError == true);
-        StringAssert.Contains(Text(result), "[DryRun] Would RESTORE form 'Seed Form'");
+        var result = await NewTool(dryRun: true).manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "[DryRun] Would UNDO form 'Seed Form'");
         Assert.AreEqual(0, _service.Updates);
         Assert.AreEqual(0, _service.Publishes);
     }
@@ -1688,9 +1697,9 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         var id = SeedForm("Seed Form");
         var path = Path.Combine(_tempDir, "backup.formxml.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(RestoreFormXml, formId: id));
-        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), formxml: path);
+        var result = await NewTool().manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "[Partial] Restored form 'Seed Form'");
+        StringAssert.Contains(Text(result), "[Partial] Undid form 'Seed Form'");
         StringAssert.Contains(Text(result), "but publish failed");
         Assert.AreEqual(1, _service.Updates);
         Assert.AreEqual(0, _service.Publishes);
@@ -1936,7 +1945,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         Assert.AreEqual(NativeView, (string?)PcfTarget(patched, "Contacts_Subgrid").Descendants("ViewId").Single());
 
         var undone = await NewTool().manage_form(null!, "undo", "account", id.ToString(),
-            formxml: Structured(patch).GetProperty("backupPath").GetString()!);
+            backup_path: Structured(patch).GetProperty("backupPath").GetString()!);
         Assert.IsFalse(undone.IsError == true, Text(undone));
         Assert.IsNull(PcfAt(ReadFormXml(id), PcfGridGuid, 2).Descendants("enabled").SingleOrDefault());
         var unbind = await ApplyPcf(id, """

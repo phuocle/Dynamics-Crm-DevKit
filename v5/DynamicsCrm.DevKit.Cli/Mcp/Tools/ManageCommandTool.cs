@@ -27,6 +27,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string EnvironmentHost { get; set; }
         internal string WorkspaceFolder { get; set; }
 
         public ManageCommandTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
@@ -239,7 +240,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string scope = "",
             string solution_name = "",
             string uniquename = "",
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            string backup_path = "")
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(actionName))
@@ -286,6 +288,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     case "delete":
                         return await HandleDeleteAsync(command_id, entity_name, location, app_id, app_name, label, uniquename, scope, cancellationToken).ConfigureAwait(false);
 
+                    case "undo":
+                        return HandleUndo(backup_path);
+
                     case "hide":
                         return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name)
                             ? HandleHideShow(command_id, entity_name, location, app_id, app_name, label, wantHidden: true)
@@ -327,7 +332,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     default:
                         return Error(
                         $"Invalid action '{actionName}'.",
-                        "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'hide', 'show', " +
+                        "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo', 'hide', 'show', " +
                         "'add_flyout', 'update_flyout', 'add_flyout_item', 'remove_flyout_item', " +
                         "'add_split_button', 'update_split_button'.");
                 }

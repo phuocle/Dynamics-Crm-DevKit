@@ -348,7 +348,7 @@ public sealed class McpDeleteStage2ATests
         var backups = Directory.GetFiles(Path.Combine(_tempWorkspace, ".devkit", "dev", "app"), "*delete.app.json");
         Assert.AreEqual(1, backups.Length);
         using var appBackupDoc = JsonDocument.Parse(File.ReadAllText(backups[0]));
-        StringAssert.Contains(appBackupDoc.RootElement.GetProperty("siteMapXml").GetString(), "<SiteMap>");
+        StringAssert.Contains(appBackupDoc.RootElement.GetProperty("data").GetProperty("siteMapXml").GetString(), "<SiteMap>");
     }
 
     // =========================================================================
@@ -437,7 +437,7 @@ public sealed class McpDeleteStage2ATests
         var bpfBackups = Directory.GetFiles(Path.Combine(_tempWorkspace, ".devkit", "dev", "bpf"), "*delete.bpf.json");
         Assert.AreEqual(1, bpfBackups.Length);
         using var bpfBackupDoc = JsonDocument.Parse(File.ReadAllText(bpfBackups[0]));
-        StringAssert.Contains(bpfBackupDoc.RootElement.GetProperty("xaml").GetString(), "<Activity />");
+        StringAssert.Contains(bpfBackupDoc.RootElement.GetProperty("data").GetProperty("xaml").GetString(), "<Activity />");
     }
 
     // =========================================================================

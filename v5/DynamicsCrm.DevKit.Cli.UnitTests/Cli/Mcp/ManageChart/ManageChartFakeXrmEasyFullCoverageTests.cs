@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using ModelContextProtocol.Protocol;
 using FakeXrmEasy.Abstractions;
@@ -816,13 +817,15 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         StringAssert.EndsWith(path, ".chart.json");
         Assert.AreEqual(backupAtDelete, File.ReadAllText(path));
         using var backup = JsonDocument.Parse(backupAtDelete!);
-        Assert.AreEqual(id, backup.RootElement.GetProperty("chartId").GetGuid());
-        Assert.AreEqual("account", backup.RootElement.GetProperty("entity").GetString());
-        Assert.AreEqual("Backup chart", backup.RootElement.GetProperty("chartName").GetString());
-        Assert.AreEqual("Original description", backup.RootElement.GetProperty("description").GetString());
-        Assert.AreEqual(DataXml, backup.RootElement.GetProperty("dataDescription").GetString());
-        Assert.AreEqual(PieXml, backup.RootElement.GetProperty("presentationDescription").GetString());
-        Assert.AreEqual(0, backup.RootElement.GetProperty("chartTypeCode").GetInt32());
+        Assert.AreEqual(2, backup.RootElement.GetProperty("schemaVersion").GetInt32());
+        var data = backup.RootElement.GetProperty("data");
+        Assert.AreEqual(id, data.GetProperty("chartId").GetGuid());
+        Assert.AreEqual("account", data.GetProperty("entity").GetString());
+        Assert.AreEqual("Backup chart", data.GetProperty("chartName").GetString());
+        Assert.AreEqual("Original description", data.GetProperty("description").GetString());
+        Assert.AreEqual(DataXml, data.GetProperty("dataDescription").GetString());
+        Assert.AreEqual(PieXml, data.GetProperty("presentationDescription").GetString());
+        Assert.AreEqual(0, data.GetProperty("chartTypeCode").GetInt32());
         Assert.AreEqual(("savedqueryvisualization", id), _service.DeleteRequests.Single());
         Assert.AreEqual(publish ? 1 : 0, _service.Publishes);
         Assert.IsFalse(ChartExists(id));
@@ -897,14 +900,14 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
     {
         var result = await NewTool().manage_chart(null!, "undo", "account", chart_id: Guid.NewGuid().ToString());
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "backup path is required when action='undo'");
+        StringAssert.Contains(Text(result), "payload.backup_path is required when action='undo'");
     }
 
     [TestMethod]
     public async Task Undo_FileNotFound_ReturnsError()
     {
         var result = await NewTool().manage_chart(null!, "undo", "account", chart_id: Guid.NewGuid().ToString(),
-            presentationdescription: Path.Combine(_tempDir, "missing.chart.json"));
+            backup_path: Path.Combine(_tempDir, "missing.chart.json"));
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "Backup file not found");
     }
@@ -914,9 +917,9 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
     {
         var path = Path.Combine(_tempDir, "empty.chart.json");
         await File.WriteAllTextAsync(path, "null");
-        var result = await NewTool().manage_chart(null!, "undo", "account", chart_id: Guid.NewGuid().ToString(), presentationdescription: path);
+        var result = await NewTool().manage_chart(null!, "undo", "account", chart_id: Guid.NewGuid().ToString(), backup_path: path);
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "does not contain valid chart data");
+        StringAssert.Contains(Text(result), "Envelope v2");
     }
 
     [TestMethod]
@@ -925,7 +928,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         var id = SeedChart("Undo Dry");
         var path = Path.Combine(_tempDir, "dry.chart.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(id, "account", "Undo Dry", DataXml, "<Chart/>"));
-        var result = await NewTool(dryRun: true).manage_chart(null!, "undo", "account", chart_id: id.ToString(), presentationdescription: path);
+        var result = await NewTool(dryRun: true).manage_chart(null!, "undo", "account", chart_id: id.ToString(), backup_path: path);
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "[DryRun]");
         Assert.AreEqual(0, _service.Updates);
@@ -940,13 +943,13 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         var path = Path.Combine(_tempDir, "real.chart.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(id, "account", "Undo Real", DataXml, "<Chart><Series><Series ChartType=\"Pie\"/></Series></Chart>"));
         var result = await NewTool().manage_chart(null!, "undo", "account",
-            chart_id: supplyChartId ? id.ToString() : "", presentationdescription: path);
+            chart_id: supplyChartId ? id.ToString() : "", backup_path: path);
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), $"Restored chart {id} from backup");
         Assert.AreEqual(1, _service.Updates);
         Assert.IsTrue(_service.Publishes >= 1);
         var saved = _service.Retrieve("savedqueryvisualization", id, new ColumnSet("description"));
-        Assert.AreEqual("seeded chart", saved.GetAttributeValue<string>("description"), "Legacy backups must preserve the current description.");
+        Assert.AreEqual("seeded chart", saved.GetAttributeValue<string>("description"), "Backups without description must preserve the current description.");
     }
 
     [TestMethod]
@@ -959,7 +962,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         var path = Path.Combine(_tempDir, "wrong-chart.chart.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(backupId, "account", "Backup Chart", DataXml, PieXml));
 
-        var result = await NewTool(dryRun).manage_chart(null!, "undo", chart_id: selectedId.ToString(), presentationdescription: path);
+        var result = await NewTool(dryRun).manage_chart(null!, "undo", chart_id: selectedId.ToString(), backup_path: path);
 
         Assert.IsTrue(result.IsError == true, Text(result));
         StringAssert.Contains(Text(result), "does not match chart_id");
@@ -981,7 +984,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         Assert.IsFalse(update.IsError == true, Text(update));
         var backupPath = update.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
 
-        var undo = await tool.manage_chart(null!, "undo", chart_id: id.ToString(), presentationdescription: backupPath, publish: false);
+        var undo = await tool.manage_chart(null!, "undo", chart_id: id.ToString(), backup_path: backupPath, publish: false);
 
         Assert.IsFalse(undo.IsError == true, Text(undo));
         var restored = _service.Retrieve("savedqueryvisualization", id, new ColumnSet("description", "datadescription", "presentationdescription"));
@@ -996,7 +999,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         var id = SeedChart("Undo NoEnt");
         var path = Path.Combine(_tempDir, "noent.chart.json");
         await File.WriteAllTextAsync(path, MakeBackupJson(id, "", "Undo NoEnt", DataXml, "<Chart/>"));
-        var result = await NewTool().manage_chart(null!, "undo", "account", chart_id: id.ToString(), presentationdescription: path);
+        var result = await NewTool().manage_chart(null!, "undo", "account", chart_id: id.ToString(), backup_path: path);
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "Not published.");
         Assert.AreEqual(0, _service.Publishes);
@@ -1035,7 +1038,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
     // ──────────────────────────────────────────────
 
     private static string MakeBackupJson(Guid chartId, string entity, string chartName, string dataXml, string presXml) =>
-        JsonSerializer.Serialize(new Dictionary<string, string>
+        TestBackupEnvelopeHelper.Wrap("chart", new Dictionary<string, string>
         {
             ["entity"] = entity,
             ["chartId"] = chartId.ToString(),

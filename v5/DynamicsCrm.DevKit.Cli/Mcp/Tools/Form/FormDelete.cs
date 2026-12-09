@@ -26,7 +26,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var record = FindPublished(orgService, formId,
-                    "name", "type", "objecttypecode", "ismanaged", "isdefault", "canbedeleted");
+                    "name", "type", "objecttypecode", "ismanaged", "isdefault", "canbedeleted",
+                    "description", "formactivationstate", "isdesktopenabled", "istabletenabled", "formjson");
                 if (record == null)
                     return McpToolResults.Error($"No system form found with ID '{formId:D}'.");
 
@@ -138,7 +139,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var workspace = await resolveWorkspace().ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 var backupPath = ManageFormTool.WriteBackup(workspace, connection.EnvFolderName, entity,
-                    formId, form.GetAttributeValue<string>("name") ?? formName, form.GetAttributeValue<string>("formxml"), "delete");
+                    formId, form.GetAttributeValue<string>("name") ?? formName, form.GetAttributeValue<string>("formxml"), "delete",
+                    environmentHost: connection.EnvironmentHost,
+                    formType: formType,
+                    description: record.GetAttributeValue<string>("description"),
+                    formActivationState: record.GetAttributeValue<OptionSetValue>("formactivationstate")?.Value ?? MainFormRecords.GetState(form),
+                    isDesktopEnabled: record.GetAttributeValue<bool?>("isdesktopenabled"),
+                    isTabletEnabled: record.GetAttributeValue<bool?>("istabletenabled"),
+                    formJson: record.GetAttributeValue<string>("formjson"));
                 cancellationToken.ThrowIfCancellationRequested();
                 await McpDeletePipeline.ReportStageAsync(reporter, 40, $"Deleting {label}...", cancellationToken).ConfigureAwait(false);
                 try

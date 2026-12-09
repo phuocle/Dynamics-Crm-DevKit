@@ -54,34 +54,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         [McpServerTool(Name = "manage_deleted_records",
-            Title = "List/detail/restore/check-status of soft-deleted Dataverse records",
+            Title = "List/detail/undo/check-status of soft-deleted Dataverse records",
             Idempotent = false,
             Destructive = false,
             ReadOnly = false,
             UseStructuredContent = true,
             OutputSchemaType = typeof(ManageDeletedRecordsResult)),
         Description(
-            "Manage soft-deleted (recycle bin) records. Actions: 'list', 'detail', 'status' (read-only) | 'restore', 'turn', 'empty' (mutations). " +
+            "Manage soft-deleted (recycle bin) records. Actions: 'list', 'detail', 'status' (read-only) | 'undo', 'turn', 'empty' (mutations). " +
             "Soft-deleted records stay recoverable up to the retention period (1-30 days, default 30), then are auto-purged. " +
             "Bin exposes record attributes only (no deletedon/deletedby; use modifiedOn as delete-time proxy).\n\n" +
             "WHEN TO USE:\n" +
-            "- List or inspect records in the recycle bin before restoring\n" +
-            "- Restore one or many deleted records back to the live table (restore prepends name_prefix, default '[RESTORE] ', to the primary name)\n" +
+            "- List or inspect records in the recycle bin before undoing deletion\n" +
+            "- Undo deletion of one or many soft-deleted records back to the live table via Dataverse Restore API (undo prepends name_prefix, default '[RESTORE] ', to the primary name)\n" +
             "- Check (status) or toggle (turn on/off) the org-level 'Keep deleted Dataverse records' setting\n\n" +
             "RELATED TOOLS:\n" +
             "- manage_data(resource='record') → live CRUD; delete becomes soft-delete when the bin is ON\n" +
             "- inspect_diagnostics(resource='audit') → who deleted a record and when\n" +
             "- execute_webapi → raw access (Restore action is redirected here)")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
-            [Description("Action: 'list' (default) | 'detail' | 'restore' | 'status' | 'turn' | 'empty'.")] string action = "list",
-            [Description("Entity Display/logical name. Required for list, detail, and restore, including mixed-entity restores. Not used for status, turn, or empty.")] string entity_name = "",
-            [Description("Single GUID. detail: required. list/status/turn/empty: not used. restore: optional if record_ids set.")] string record_id = "",
-            [Description("Array of GUIDs (preferred for restore). detail/list: not used. restore: alternative to record_id.")] string[] record_ids = null,
+            [Description("Action: 'list' (default) | 'detail' | 'undo' | 'status' | 'turn' | 'empty'.")] string action = "list",
+            [Description("Entity Display/logical name. Required for list, detail, and undo, including mixed-entity undos. Not used for status, turn, or empty.")] string entity_name = "",
+            [Description("Single GUID. detail: required. list/status/turn/empty: not used. undo: optional if record_ids set.")] string record_id = "",
+            [Description("Array of GUIDs (preferred for undo). detail/list: not used. undo: alternative to record_id.")] string[] record_ids = null,
             [Description("Search by primary attribute value (contains, case-insensitive). list only. Empty = all deleted records of entity.")] string name_filter = "",
-            [Description("Max records. list: default 100, max 5000. detail/restore/status/turn/empty: not used.")] int max_records = 100,
+            [Description("Max records. list: default 100, max 5000. detail/undo/status/turn/empty: not used.")] int max_records = 100,
             [Description("Toggle direction for action='turn': 'on' to enable soft-delete, 'off' to disable. Required when action='turn'.")] string turn = "",
             [Description("Retention days for action='turn' turn='on'. Integer 1..30 inclusive. Default 30. Ignored for turn='off' or other actions.")] int retention_days = 30,
-            [Description("restore only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to restore names unchanged.")] string name_prefix = "[RESTORE] ",
+            [Description("undo only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to keep names unchanged.")] string name_prefix = "[RESTORE] ",
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default)
         {
@@ -96,15 +96,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         public CallToolResult manage_deleted_records(
-            [Description("Action: 'list' (default) | 'detail' | 'restore' | 'status' | 'turn' | 'empty'.")] string action = "list",
-            [Description("Entity Display/logical name. Required for list, detail, and restore, including mixed-entity restores. Not used for status, turn, or empty.")] string entity_name = "",
-            [Description("Single GUID. detail: required. list/status/turn/empty: not used. restore: optional if record_ids set.")] string record_id = "",
-            [Description("Array of GUIDs (preferred for restore). detail/list: not used. restore: alternative to record_id.")] string[] record_ids = null,
+            [Description("Action: 'list' (default) | 'detail' | 'undo' | 'status' | 'turn' | 'empty'.")] string action = "list",
+            [Description("Entity Display/logical name. Required for list, detail, and undo, including mixed-entity undos. Not used for status, turn, or empty.")] string entity_name = "",
+            [Description("Single GUID. detail: required. list/status/turn/empty: not used. undo: optional if record_ids set.")] string record_id = "",
+            [Description("Array of GUIDs (preferred for undo). detail/list: not used. undo: alternative to record_id.")] string[] record_ids = null,
             [Description("Search by primary attribute value (contains, case-insensitive). list only. Empty = all deleted records of entity.")] string name_filter = "",
-            [Description("Max records. list: default 100, max 5000. detail/restore/status/turn/empty: not used.")] int max_records = 100,
+            [Description("Max records. list: default 100, max 5000. detail/undo/status/turn/empty: not used.")] int max_records = 100,
             [Description("Toggle direction for action='turn': 'on' to enable soft-delete, 'off' to disable. Required when action='turn'.")] string turn = "",
             [Description("Retention days for action='turn' turn='on'. Integer 1..30 inclusive. Default 30. Ignored for turn='off' or other actions.")] int retention_days = 30,
-            [Description("restore only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to restore names unchanged.")] string name_prefix = "[RESTORE] ") =>
+            [Description("undo only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to keep names unchanged.")] string name_prefix = "[RESTORE] ") =>
             manage_deleted_records_async(action, entity_name, record_id, record_ids, name_filter, max_records, turn, retention_days, name_prefix, CancellationToken.None).GetAwaiter().GetResult();
 
         public async Task<CallToolResult> manage_deleted_records_async(
@@ -122,18 +122,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'restore', 'status', 'turn', 'empty'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'undo', 'status', 'turn', 'empty'.");
 
                 var normalized = action.Trim().ToLowerInvariant();
                 return normalized switch
                 {
                     "list" => ExecuteList(entity_name, name_filter, max_records),
                     "detail" => ExecuteDetail(entity_name, record_id),
-                    "restore" => ExecuteRestore(entity_name, record_id, record_ids, name_prefix),
+                    "undo" => ExecuteUndo(entity_name, record_id, record_ids, name_prefix),
                     "status" => ExecuteStatus(),
                     "turn" => ExecuteTurn(turn, retention_days),
                     "empty" => await ExecuteEmptyAsync(entity_name, record_id, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'restore', 'status', 'turn', 'empty'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'undo', 'status', 'turn', 'empty'.")
                 };
             }
             catch (OperationCanceledException)
@@ -311,7 +311,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success($"{logicalName} {entity.Id}: {attributes.Count} attributes from bin.", structured);
         }
 
-        private CallToolResult ExecuteRestore(string entityName, string recordId, string[] recordIds, string namePrefix)
+        private CallToolResult ExecuteUndo(string entityName, string recordId, string[] recordIds, string namePrefix)
         {
             namePrefix = namePrefix ?? "";
             var guids = new List<string>();
@@ -321,7 +321,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 guids.Add(recordId.Trim());
 
             if (guids.Count == 0)
-                return Error("record_id or record_ids is required when action='restore'.",
+                return Error("record_id or record_ids is required when action='undo'.",
                     "Pass 1+ GUIDs of soft-deleted records (e.g. record_id='abc-...' or record_ids=['abc-...','def-...']).");
 
             for (int i = 0; i < guids.Count; i++)
@@ -333,8 +333,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (string.IsNullOrWhiteSpace(entityName))
-                return Error("entity_name is required when action='restore'.",
-                    "Pass entity_name (e.g. 'Account' or 'account'). Even when restoring mixed entities, entity_name is required to build the Target Entity.");
+                return Error("entity_name is required when action='undo'.",
+                    "Pass entity_name (e.g. 'Account' or 'account'). Even when undoing mixed entities, entity_name is required to build the Target Entity.");
 
             entityName = entityName.Trim();
             var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName, "manage_data(resource='deleted')");
@@ -357,7 +357,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var previewStructured = new ManageDeletedRecordsResult
                 {
-                    Action = "restore",
+                    Action = "undo",
                     EntityName = logicalName,
                     EntityDisplayName = displayName,
                     TotalRequested = guids.Count,
@@ -366,7 +366,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Results = previewResults
                 };
 
-                var previewText = $"Would restore {guids.Count} record(s) of {logicalName}.";
+                var previewText = $"Would undo deletion of {guids.Count} record(s) of {logicalName}.";
                 return DryRun(previewText, previewStructured);
             }
 
@@ -441,7 +441,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var structured = new ManageDeletedRecordsResult
             {
-                Action = "restore",
+                Action = "undo",
                 EntityName = logicalName,
                 EntityDisplayName = displayName,
                 TotalRequested = guids.Count,

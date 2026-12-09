@@ -16,13 +16,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] WebResourceKeys =
         [
-            "display_name", "description", "file_path", "type", "type_filter", "max_records", "include_content"
+            "display_name", "description", "file_path", "type", "type_filter", "max_records", "include_content", "backup_path"
         ];
 
         private static readonly string[] ReportKeys =
         [
             "file_path", "description", "language", "name_filter", "max_records",
-            "dataset_name", "fetchxml", "entity_name", "output_folder", "prefilter"
+            "dataset_name", "fetchxml", "entity_name", "output_folder", "prefilter", "backup_path"
         ];
 
         [McpServerTool(
@@ -36,8 +36,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage file-backed Dataverse assets: Web Resources (JS, HTML, CSS, XML, PNG, JPG, GIF, XAP, XSL, ICO, SVG, RESX) and SSRS Reports (including local RDL dataset authoring).\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'webresource': list | detail | create | update | delete\n" +
-            "- 'report': list | detail | create | download | update | delete | add_dataset | update_dataset\n\n" +
+            "- 'webresource': list | detail | create | update | delete | undo\n" +
+            "- 'report': list | detail | create | download | update | delete | undo | add_dataset | update_dataset\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_webresource | sections: list/detail=list_detail; create, update, delete\n" +
             "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
@@ -45,11 +45,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'webresource' or 'report'.")] string? resource = null,
-            [Description("Action: webresource='list'|'detail'|'create'|'update'|'delete'; report='list'|'detail'|'create'|'download'|'update'|'delete'|'add_dataset'|'update_dataset'.")] string? action = null,
+            [Description("Action: webresource='list'|'detail'|'create'|'update'|'delete'|'undo'; report='list'|'detail'|'create'|'download'|'update'|'delete'|'undo'|'add_dataset'|'update_dataset'.")] string? action = null,
             [Description("Target selector: web_resource_id (GUID/Display/unique name) or report_id (GUID, name, or .rdl filename).")] string? id = null,
             [Description("webresource: unique name (create) or contains filter (list); report: new report name (create) or name_filter (list).")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. webresource: {display_name, description, file_path, type, type_filter, max_records, include_content}. report: {file_path, description, language, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. webresource: {display_name, description, file_path, type, type_filter, max_records, include_content, backup_path}. report: {file_path, description, language, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter, backup_path}.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -78,10 +78,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         var worker = new ManageWebResourceTool(conn.OrgService, conn.Options, conn.Context)
                         {
                             _envId = conn.EnvFolderName,
+                            EnvironmentHost = conn.EnvironmentHost,
                             AskUser = InteractiveConfirmation.FormHandler(server)
                         };
                         var normalizedWrAction = action?.Trim().ToLowerInvariant() ?? "";
-                        if ((includeContent && normalizedWrAction == "detail") || normalizedWrAction == "delete")
+                        if ((includeContent && normalizedWrAction == "detail") || normalizedWrAction is "delete" or "undo")
                             worker._workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
 
                         return await worker.manage_webresource_async(
@@ -96,7 +97,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("type_filter"),
                             p.GetInt("max_records", 50),
                             includeContent,
-                            cancellationToken).ConfigureAwait(false);
+                            cancellationToken,
+                            backup_path: p.GetString("backup_path")).ConfigureAwait(false);
                     }
 
                     var nameFilter = p.HasKey("name_filter") ? p.GetString("name_filter") : (name ?? "");
@@ -120,7 +122,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         p.GetString("entity_name"),
                         p.GetString("output_folder"),
                         p.GetBool("prefilter", true),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        backup_path: p.GetString("backup_path")).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {

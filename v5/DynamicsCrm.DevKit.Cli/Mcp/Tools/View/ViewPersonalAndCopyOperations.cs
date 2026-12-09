@@ -105,15 +105,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 var envHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
 
                 int sharedCount = 0;
+                var sharedPrincipals = new List<object>();
                 try
                 {
                     var shareQuery = new QueryExpression("principalobjectaccess")
                     {
-                        ColumnSet = new ColumnSet("principalobjectaccessid"),
+                        ColumnSet = new ColumnSet("principalobjectaccessid", "principalid", "principaltypecode", "accessrightsmask"),
                         TopCount = 50
                     };
                     shareQuery.Criteria.AddCondition("objectid", ConditionOperator.Equal, viewId);
-                    sharedCount = orgService.RetrieveMultiple(shareQuery)?.Entities?.Count ?? 0;
+                    var poaRows = orgService.RetrieveMultiple(shareQuery)?.Entities;
+                    if (poaRows != null)
+                    {
+                        sharedCount = poaRows.Count;
+                        foreach (var poa in poaRows)
+                        {
+                            sharedPrincipals.Add(new
+                            {
+                                principalId = poa.GetAttributeValue<Guid?>("principalid"),
+                                principalType = poa.GetAttributeValue<string>("principaltypecode") ?? poa.GetAttributeValue<int?>("principaltypecode")?.ToString(),
+                                accessRightsMask = poa.GetAttributeValue<int?>("accessrightsmask")
+                            });
+                        }
+                    }
                 }
                 catch
                 {
@@ -160,13 +174,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 var reporter = McpProgressContext.Current;
                 await McpDeletePipeline.ReportStageAsync(reporter, 20, $"Backing up Personal View '{viewName}'...", cancellationToken).ConfigureAwait(false);
                 var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
-                var backupPath = McpDeletePipeline.SaveJsonBackup(
+                var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                     workspace,
                     connection.EnvFolderName,
-                    "view",
-                    viewId,
-                    "delete.personal-view.json",
-                    new
+                    McpUndoPipeline.ResolveHost(orgService, envHost),
+                    tool: "manage_ui",
+                    resource: "view",
+                    action: "delete",
+                    objectId: viewId,
+                    objectName: viewName,
+                    undoSupported: true,
+                    suffixWithExt: "delete.personal-view.json",
+                    data: new
                     {
                         backedUpAtUtc = DateTime.UtcNow,
                         isPersonalView = true,
@@ -177,7 +196,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                         queryType = view.GetAttributeValue<int?>("querytype") ?? 0,
                         fetchXml = view.GetAttributeValue<string>("fetchxml"),
                         layoutXml = view.GetAttributeValue<string>("layoutxml"),
-                        sharedPrincipalCount = sharedCount
+                        sharedPrincipalCount = sharedCount,
+                        sharedPrincipals
                     });
 
                 await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Deleting Personal View '{viewName}'...", cancellationToken).ConfigureAwait(false);

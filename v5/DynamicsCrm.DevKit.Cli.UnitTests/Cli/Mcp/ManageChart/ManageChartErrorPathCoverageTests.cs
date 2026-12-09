@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
@@ -297,7 +298,7 @@ public sealed class ManageChartErrorPathCoverageTests
     private static string WriteBackupFile(Guid chartId)
     {
         var path = Path.Combine(Path.GetTempPath(), $"devkit-{Guid.NewGuid():N}.chart.json");
-        File.WriteAllText(path, $$"""
+        File.WriteAllText(path, TestBackupEnvelopeHelper.WrapRawJson("chart", $$"""
             {
               "entity": "{{EntityName}}",
               "chartId": "{{chartId}}",
@@ -305,7 +306,7 @@ public sealed class ManageChartErrorPathCoverageTests
               "dataDescription": "<datadefinition/>",
               "presentationDescription": "<Chart><Series><Series ChartType=\"Column\" Name=\"aggregate_column\"/></Series></Chart>"
             }
-            """);
+            """));
         return path;
     }
 
@@ -319,7 +320,7 @@ public sealed class ManageChartErrorPathCoverageTests
         try
         {
             var result = await NewTool().manage_chart(null!, action: "undo",
-                chart_id: chartId.ToString(), presentationdescription: backupPath,
+                chart_id: chartId.ToString(), backup_path: backupPath,
                 solution_name: SolutionName, publish: false);
 
             Assert.IsFalse(result.IsError == true, result.GetText());
@@ -340,7 +341,7 @@ public sealed class ManageChartErrorPathCoverageTests
         try
         {
             var result = await NewDryRunTool().manage_chart(null!, action: "undo",
-                chart_id: chartId.ToString(), presentationdescription: backupPath);
+                chart_id: chartId.ToString(), backup_path: backupPath);
 
             Assert.IsFalse(result.IsError == true, result.GetText());
             StringAssert.Contains(result.GetText(), "Would UNDO chart");

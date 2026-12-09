@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using FakeXrmEasy.Abstractions;
 using FakeXrmEasy.Middleware;
@@ -762,14 +763,14 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
     [TestMethod]
     public void HandleRestore_MissingPath_ReturnsError()
     {
-        var result = Invoke(NewTool(), "HandleRestore", "");
+        var result = Invoke(NewTool(), "HandleUndo", "", null);
         Assert.IsTrue(result.IsError == true);
     }
 
     [TestMethod]
     public void HandleRestore_WrongExtension_ReturnsError()
     {
-        var result = Invoke(NewTool(), "HandleRestore", "backup.txt");
+        var result = Invoke(NewTool(), "HandleUndo", "backup.txt", null);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(result.GetText(), ".role.json");
     }
@@ -778,7 +779,7 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
     public void HandleRestore_FileMissing_ReturnsError()
     {
         var path = Path.Combine(_workspace, "missing.role.json");
-        var result = Invoke(NewTool(), "HandleRestore", path);
+        var result = Invoke(NewTool(), "HandleUndo", path, null);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(result.GetText(), "not found");
     }
@@ -788,7 +789,7 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
     {
         var path = Path.Combine(_workspace, "bad.role.json");
         File.WriteAllText(path, "{ not json");
-        var result = Invoke(NewTool(), "HandleRestore", path);
+        var result = Invoke(NewTool(), "HandleUndo", path, null);
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(result.GetText(), "not valid JSON");
     }
@@ -799,7 +800,7 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
         var (roleId, _) = SeedRole("Restore Target");
         var path = WriteBackup(roleId, "Restore Target");
 
-        var result = Invoke(NewTool(dryRun: true), "HandleRestore", path);
+        var result = Invoke(NewTool(dryRun: true), "HandleUndo", path, null);
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(result.GetText(), "[DryRun]");
     }
@@ -810,14 +811,14 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
         var (roleId, _) = SeedRole("Restore Target");
         var path = WriteBackup(roleId, "Restore Target");
 
-        var result = Invoke(NewTool(), "HandleRestore", path);
+        var result = Invoke(NewTool(), "HandleUndo", path, null);
         Assert.IsFalse(result.IsError == true);
     }
 
     private string WriteBackup(Guid roleId, string roleName, Guid? privilegeId = null)
     {
         var path = Path.Combine(_workspace, $"{roleId:N}_20260905000000.role.json");
-        File.WriteAllText(path, $$"""
+        File.WriteAllText(path, TestBackupEnvelopeHelper.WrapRawJson("role", $$"""
             {
               "roleId": "{{roleId}}",
               "roleName": "{{roleName}}",
@@ -826,7 +827,7 @@ public sealed class ManageRoleFakeXrmEasyFullCoverageTests
                 { "privilegeId": "{{privilegeId ?? Guid.NewGuid()}}", "name": "prvReadAccount", "depth": "Organization" }
               ]
             }
-            """);
+            """, tool: "manage_admin"));
         return path;
     }
 
