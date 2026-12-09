@@ -152,6 +152,87 @@ public class ReportCommandCoverageTests
         CollectionAssert.DoesNotContain(rows.Select(r => r[0]).ToList(), "           --report");
     }
 
+    [TestMethod]
+    public void CreateAndSolution_Rules_AreEnforced()
+    {
+        var noFile = Assert.ThrowsExactly<DevKitValidationException>(
+            () => ReportCommand.ValidateCreateRules(new ReportCommandArgs { Create = true }, "upload"));
+        StringAssert.Contains(noFile.Message, "--create: requires --file");
+
+        var withReportId = Assert.ThrowsExactly<DevKitValidationException>(
+            () => ReportCommand.ValidateCreateRules(new ReportCommandArgs
+            {
+                Create = true,
+                File = "Account.rdl",
+                ReportId = "11111111-1111-1111-1111-111111111111"
+            }, "upload"));
+        StringAssert.Contains(withReportId.Message, "cannot be combined with --reportid");
+
+        var solutionWithoutCreate = Assert.ThrowsExactly<DevKitValidationException>(
+            () => ReportCommand.ValidateCreateRules(new ReportCommandArgs
+            {
+                File = "Account.rdl",
+                Solution = "MySolution"
+            }, "upload"));
+        StringAssert.Contains(solutionWithoutCreate.Message, "--solution: requires --create");
+
+        var createOnDataset = Assert.ThrowsExactly<DevKitValidationException>(
+            () => ReportCommand.ValidateOptionsForType(new ReportCommandArgs { Type = "dataset", Create = true }, "dataset"));
+        StringAssert.Contains(createOnDataset.Message, "--create: not valid for --type dataset");
+
+        var solutionOnDownload = Assert.ThrowsExactly<DevKitValidationException>(
+            () => ReportCommand.ValidateOptionsForType(new ReportCommandArgs { Type = "download", Solution = "MySolution" }, "download"));
+        StringAssert.Contains(solutionOnDownload.Message, "--solution: not valid for --type download");
+
+        // Valid combination passes silently
+        ReportCommand.ValidateOptionsForType(new ReportCommandArgs
+        {
+            Type = "upload",
+            Create = true,
+            File = "Account.rdl",
+            Report = "Account",
+            Language = "1033",
+            Solution = "MySolution"
+        }, "upload");
+        ReportCommand.ValidateCreateRules(new ReportCommandArgs
+        {
+            Type = "upload",
+            Create = true,
+            File = "Account.rdl",
+            Solution = "MySolution"
+        }, "upload");
+    }
+
+    [TestMethod]
+    public void BuildArgRows_IncludesCreateAndSolution()
+    {
+        var probe = new ReportCommandProbe();
+        var rows = probe.Rows(new ReportCommandArgs
+        {
+            Type = "upload",
+            Create = true,
+            File = "Account.rdl",
+            Solution = "MySolution"
+        });
+        CollectionAssert.Contains(rows.Select(r => r[0]).ToList(), "           --create");
+        CollectionAssert.Contains(rows.Select(r => r[0]).ToList(), "           --solution");
+    }
+
+    [TestMethod]
+    public async Task RunReportAsync_UploadFailure_ThrowsDevKitDeploymentExceptionForNonZeroExit()
+    {
+        var cmd = new ReportCommand();
+        var ex = await Assert.ThrowsExactlyAsync<DevKitDeploymentException>(() =>
+            cmd.RunReportAsync(new ReportCommandArgs
+            {
+                Type = "upload",
+                File = "definitely-missing-report-file.rdl",
+                Report = "Missing Report",
+                Language = "1033"
+            }));
+        StringAssert.Contains(ex.Message, "File does not exist");
+    }
+
     private sealed class ReportCommandProbe : ReportCommand
     {
         public Task<int> Execute(ReportCommandArgs settings) => ExecuteAsync(null!, settings, CancellationToken.None);

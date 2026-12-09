@@ -148,10 +148,11 @@ namespace DynamicsCrm.DevKit.Cli
                           .WithExample(new[] { "solution", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "Extract-Both" });
 
                     config.AddCommand<ReportCommand>("report")
-                          .WithDescription("Report operations (--type dataset | upload | download)")
+                          .WithDescription("Report operations (--type dataset | upload | download; use --type upload --create to create a new unmanaged SSRS report)")
                           .WithExample(new[] { "report", "--type", "dataset", "--file", "Account.rdl", "--action", "list" })
                           .WithExample(new[] { "report", "--type", "dataset", "-f", "Account.rdl", "-a", "add", "-n", "Dataset2", "--fetchxml-file", "filter.xml", "-p", "account=on" })
                           .WithExample(new[] { "report", "--type", "upload", "--file", "Report1.rdl", "--report", "Revenue", "--language", "1033" })
+                          .WithExample(new[] { "report", "--type", "upload", "--create", "--file", "Report1.rdl", "--report", "Revenue", "--language", "1033", "--solution", "MySolution" })
                           .WithExample(new[] { "report", "--type", "download", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "DEBUG" });
 
                     config.AddCommand<DownloadReportCommand>("downloadreport")

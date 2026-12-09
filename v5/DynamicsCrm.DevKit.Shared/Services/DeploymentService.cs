@@ -93,6 +93,38 @@ namespace DynamicsCrm.DevKit.Shared.Services
             return (true, solutionId, prefix);
         }
 
+        public async Task<(bool Exists, Guid SolutionId, string UniqueName, bool IsManaged)> GetSolutionAsync(string solutionName)
+        {
+            if (string.IsNullOrWhiteSpace(solutionName))
+                return (false, Guid.Empty, string.Empty, false);
+            var escaped = System.Security.SecurityElement.Escape(solutionName.Trim());
+            var fetchXml = $@"
+<fetch top='2'>
+  <entity name='solution'>
+    <attribute name='solutionid' />
+    <attribute name='uniquename' />
+    <attribute name='ismanaged' />
+    <filter type='or'>
+      <condition attribute='uniquename' operator='eq' value='{escaped}'/>
+      <condition attribute='friendlyname' operator='eq' value='{escaped}'/>
+    </filter>
+  </entity>
+</fetch>";
+            XrmHelper.COUNT_RetrieveMultipleAsync++;
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            if (rows.Entities.Count == 0)
+                return (false, Guid.Empty, string.Empty, false);
+            var exact = rows.Entities.FirstOrDefault(e =>
+                string.Equals(e.GetAttributeValue<string>("uniquename"), solutionName.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? rows.Entities[0];
+            return (
+                true,
+                exact.Id,
+                exact.GetAttributeValue<string>("uniquename") ?? solutionName.Trim(),
+                exact.GetAttributeValue<bool>("ismanaged")
+            );
+        }
+
         public async Task<List<DownloadFile>> GetReportsBySolutionAsync(string solution)
         {
             var fetchData = new
@@ -145,6 +177,56 @@ namespace DynamicsCrm.DevKit.Shared.Services
             update["bodytext"] = await FileHelper.ReadAllTextAsync(fullFileName);
             XrmHelper.COUNT_UpdateAsync++;
             await _orgServiceAsync.UpdateAsync(update);
+        }
+
+        public async Task<Guid> CreateReportAsync(string name, string fileName, string bodyText, int languageCode)
+        {
+            var entity = new Entity("report")
+            {
+                ["name"] = name,
+                ["filename"] = fileName,
+                ["bodytext"] = bodyText,
+                ["reporttypecode"] = new OptionSetValue(1),
+                ["languagecode"] = languageCode
+            };
+            XrmHelper.COUNT_CreateAsync++;
+            return await _orgServiceAsync.CreateAsync(entity);
+        }
+
+        public async Task AddReportToSolutionAsync(Guid reportId, string solutionUniqueName)
+        {
+            var request = new AddSolutionComponentRequest
+            {
+                AddRequiredComponents = false,
+                ComponentType = 31,
+                ComponentId = reportId,
+                SolutionUniqueName = solutionUniqueName
+            };
+            XrmHelper.COUNT_ExecuteAsync++;
+            await _orgServiceAsync.ExecuteAsync(request);
+        }
+
+        public async Task<bool> IsReportInSolutionAsync(Guid reportId, string solutionUniqueName)
+        {
+            var escaped = System.Security.SecurityElement.Escape(solutionUniqueName);
+            var fetchXml = $@"
+<fetch top='1'>
+  <entity name='solutioncomponent'>
+    <attribute name='solutioncomponentid' />
+    <filter type='and'>
+      <condition attribute='objectid' operator='eq' value='{reportId}'/>
+      <condition attribute='componenttype' operator='eq' value='31'/>
+    </filter>
+    <link-entity name='solution' from='solutionid' to='solutionid' link-type='inner' alias='s'>
+      <filter type='and'>
+        <condition attribute='uniquename' operator='eq' value='{escaped}'/>
+      </filter>
+    </link-entity>
+  </entity>
+</fetch>";
+            XrmHelper.COUNT_RetrieveMultipleAsync++;
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            return rows.Entities.Count > 0;
         }
 
         public async Task<int?> GetLanguageCodeAsync(string language)

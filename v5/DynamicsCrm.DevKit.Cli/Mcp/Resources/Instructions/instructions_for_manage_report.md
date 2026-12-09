@@ -4,7 +4,12 @@
 
 ## `actions` — Actions, reading Dataverse and deployment
 
-`list`, `detail`, and `download` read Dataverse. `update` and `delete` mutate an existing unmanaged report. `create`, `add_dataset`, and `update_dataset` work on local RDL files only; deploy new reports through VSIX or CLI.
+Distinguish the three report authoring/deployment paths:
+- **Create local RDL file only**: `manage_assets(resource='report', action='create')` (plus `add_dataset` / `update_dataset`) operates on local `.rdl` files only and does **not** create a Dataverse `report` record.
+- **Create a new live unmanaged SSRS report in Dataverse**: use the CLI opt-in flag `devkit report --type upload --create --file "<path.rdl>" [--report "<name>"] [--language <lcid|name>] [--solution "<unmanagedSolution>"]` (or VSIX). The CLI validates the RDL, checks for duplicate report names in the same locale, creates the unmanaged `report` record, prints the new report GUID, adds it to `--solution` (component type `31`) and verifies membership, and returns a non-zero exit code on any failure. Generic CRUD (`manage_data(resource='record', action='create', entity_name='report')`) remains blocked by policy.
+- **Update an existing unmanaged report**: use `manage_assets(resource='report', action='update')` or `devkit report --type upload --file "<path.rdl>" --report "<name>"` / `--reportid "<guid>"` (no publish needed).
+
+`list`, `detail`, and `download` read Dataverse. `update` and `delete` mutate an existing unmanaged report.
 
 For `list`, use optional `name` or `payload.name_filter` as a contains filter, top-level `solution_name`, and integer `payload.max_records`. For `detail`, `download`, and `delete`, use top-level `id` (GUID, name, or RDL file name).
 

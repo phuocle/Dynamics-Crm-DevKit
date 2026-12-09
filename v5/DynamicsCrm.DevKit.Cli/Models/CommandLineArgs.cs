@@ -58,5 +58,16 @@ namespace DynamicsCrm.DevKit.Shared.Models
         /// id without the Config.json mapping / name / language lookup.
         /// </summary>
         public Guid? ReportId { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — 'devkit report --type upload --create' creates a
+        /// new unmanaged SSRS report from --file instead of updating an existing one.
+        /// </summary>
+        public bool CreateReport { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — target unmanaged solution for 'devkit report --type upload --create'.
+        /// </summary>
+        public string Solution { get; set; }
     }
 }

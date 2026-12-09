@@ -21,7 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.OrdinalIgnoreCase)
         {
             ["dataset"] = new[] { "file", "action", "name", "new-name", "fetchxml", "fetchxml-file", "prefilter", "force" },
-            ["upload"] = new[] { "file", "report", "reportid", "language" },
+            ["upload"] = new[] { "file", "report", "reportid", "language", "create", "solution" },
             ["download"] = Array.Empty<string>(),
         };
 
@@ -53,7 +53,21 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             var type = NormalizeType(settings.Type, validate: true);
             ValidateOptionsForType(settings, type);
             ValidateReportIdRules(settings, type);
+            ValidateCreateRules(settings, type);
             return await base.IsValidAsync(settings);
+        }
+
+        internal static void ValidateCreateRules(ReportCommandArgs settings, string type)
+        {
+            if (settings.Create)
+            {
+                if (string.IsNullOrEmpty(settings.File))
+                    throw new DevKitValidationException("--create: requires --file (path to a .rdl file to create as a new unmanaged report).");
+                if (!string.IsNullOrEmpty(settings.ReportId))
+                    throw new DevKitValidationException("--create: cannot be combined with --reportid (use --reportid only to update an existing report).");
+            }
+            if (!string.IsNullOrEmpty(settings.Solution) && !settings.Create)
+                throw new DevKitValidationException("--solution: requires --create (used to add a newly created report to an unmanaged solution).");
         }
 
         /// <summary>
@@ -86,6 +100,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         {
             var type = NormalizeType(settings.Type, validate: true);
             ValidateOptionsForType(settings, type);
+            ValidateReportIdRules(settings, type);
+            ValidateCreateRules(settings, type);
             switch (type)
             {
                 case "dataset": await RunDatasetAsync(settings); break;
@@ -110,6 +126,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (!string.IsNullOrEmpty(settings?.Report)) rows.Add(new[] { "           --report", settings.Report });
             if (!string.IsNullOrEmpty(settings?.ReportId)) rows.Add(new[] { "           --reportid", settings.ReportId });
             if (!string.IsNullOrEmpty(settings?.Language)) rows.Add(new[] { "           --language", settings.Language });
+            if (settings?.Create == true) rows.Add(new[] { "           --create", "yes" });
+            if (!string.IsNullOrEmpty(settings?.Solution)) rows.Add(new[] { "           --solution", settings.Solution });
             return rows;
         }
 
@@ -146,6 +164,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 new("force", settings.Force),
                 new("report", !string.IsNullOrEmpty(settings.Report)),
                 new("language", !string.IsNullOrEmpty(settings.Language)),
+                new("create", settings.Create),
+                new("solution", !string.IsNullOrEmpty(settings.Solution)),
             };
             foreach (var (option, isProvided) in provided)
             {
@@ -187,19 +207,13 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             {
                 var json = JsonHelper.Deserialize<Json>(await FileHelper.ReadAllTextAsync(settings.JsonFile));
                 if (json?.uploadreports == null && string.IsNullOrEmpty(settings.File))
-                {
-                    SpectreLog.ActionError("'uploadreports' section not found in json file");
-                    return;
-                }
+                    throw new DevKitConfigurationException("'uploadreports' section not found in json file");
                 profile = json?.uploadreports?.FirstOrDefault(x => x.profile == settings.Profile);
             }
             if (profile == null)
             {
                 if (string.IsNullOrEmpty(settings.File))
-                {
-                    SpectreLog.ActionError($"Profile '{settings.Profile}' not found in 'uploadreports' section");
-                    return;
-                }
+                    throw new DevKitConfigurationException($"Profile '{settings.Profile}' not found in 'uploadreports' section");
                 profile = new JsonUploadReport(); // dummy profile for single file fast deploy
             }
             var args = new CommandLineArgs
@@ -212,10 +226,14 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 File = settings.File,
                 Report = settings.Report,
                 ReportId = Guid.TryParse(settings.ReportId?.Trim(), out var reportId) ? reportId : null,
-                Language = settings.Language
+                Language = settings.Language,
+                CreateReport = settings.Create,
+                Solution = settings.Solution
             };
             var task = new TaskUploadReport(args, profile);
             await task.RunAsync();
+            if (!task.IsOk)
+                throw new DevKitDeploymentException(task.ErrorMessage ?? "Report upload failed.");
         }
 
         private async Task RunDownloadAsync(ReportCommandArgs settings)

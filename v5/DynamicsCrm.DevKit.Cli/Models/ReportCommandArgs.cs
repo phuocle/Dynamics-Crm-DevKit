@@ -47,15 +47,23 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public bool Force { get; set; }
 
         [CommandOption("--report|-r")]
-        [Description("upload: name, filename, or GUID of the report")]
+        [Description("upload: existing report name, filename, or GUID (or new report display name with --create; defaults to file name without .rdl)")]
         public string Report { get; set; }
 
         [CommandOption("--reportid")]
-        [Description("upload: report GUID to deploy --file directly without any lookup (exclusive with --report); '-rid' is accepted as a shorthand")]
+        [Description("upload: existing report GUID to deploy --file directly without any lookup (exclusive with --report and --create); '-rid' is accepted as a shorthand")]
         public string ReportId { get; set; }
 
         [CommandOption("--language|-l")]
         [Description("upload: language name (e.g. 'English') or LCID (default: 1033)")]
         public string Language { get; set; }
+
+        [CommandOption("--create")]
+        [Description("upload: opt-in to create a new unmanaged SSRS report from --file (requires --file; exclusive with --reportid)")]
+        public bool Create { get; set; }
+
+        [CommandOption("--solution|-s")]
+        [Description("upload --create: target unmanaged solution unique or display name to add the newly created report to")]
+        public string Solution { get; set; }
     }
 }

@@ -5,9 +5,12 @@ using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Xml;
+using System.Xml.Linq;
 namespace DynamicsCrm.DevKit.Cli.Tasks
 {
     public class TaskUploadReport(CommandLineArgs arg, JsonUploadReport json) : ITask
@@ -15,6 +18,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         public CommandLineArgs Arg { get; set; } = arg;
         private JsonUploadReport Json { get; set; } = json;
         public bool IsOk { get; set; }
+        public string ErrorMessage { get; private set; }
+        public Guid? CreatedReportId { get; private set; }
         public Guid SolutionId { get; set; }
         public string SolutionPrefix { get; set; }
         public string CurrentDirectory { get; set; } = arg.CurrentDirectory;
@@ -23,29 +28,61 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
         private DeploymentService _deploymentService;
         private DeploymentService Deployment => _deploymentService ??= new DeploymentService(OrgServiceAsync);
+
+        private void Fail(string message)
+        {
+            IsOk = false;
+            ErrorMessage = message;
+            SpectreLog.ActionError(message);
+        }
+
+        internal static (bool IsValid, string Error) ValidateRdlContent(string content, bool requireReportRoot)
+        {
+            if (string.IsNullOrWhiteSpace(content))
+                return (false, "RDL content is empty");
+            XDocument doc;
+            try
+            {
+                doc = XDocument.Parse(content, LoadOptions.PreserveWhitespace);
+            }
+            catch (XmlException ex)
+            {
+                return (false, $"not well-formed XML: {ex.Message}");
+            }
+            if (requireReportRoot)
+            {
+                var root = doc.Root;
+                if (root == null || !string.Equals(root.Name.LocalName, "Report", StringComparison.Ordinal))
+                    return (false, $"root element must be <Report> (found <{root?.Name.LocalName ?? "none"}>)");
+                if (string.IsNullOrWhiteSpace(root.GetDefaultNamespace()?.NamespaceName))
+                    return (false, "missing RDL report-definition XML namespace on <Report>");
+            }
+            return (true, null);
+        }
+
         public async Task<bool> IsValidAsync()
         {
             if (!string.IsNullOrEmpty(Arg.File))
                 return true; // Bypass profile validation for single file fast deploy
             if (Json == null)
             {
-                SpectreLog.ActionError($"{TaskType} 'profile' not found: '{Arg.Profile}'. Please check DynamicsCrm.DevKit.Cli.json file.");
+                Fail($"{TaskType} 'profile' not found: '{Arg.Profile}'. Please check DynamicsCrm.DevKit.Cli.json file.");
                 return false;
             }
             if (Json.solution == "???" || (Json.solution != null && Json?.solution?.Trim().Length == 0))
             {
-                SpectreLog.ActionError($"{TaskType} 'solution' 'empty' or '???'. Please check DynamicsCrm.DevKit.Cli.json file.");
+                Fail($"{TaskType} 'solution' 'empty' or '???'. Please check DynamicsCrm.DevKit.Cli.json file.");
                 return false;
             }
             var solutionExists = await Deployment.IsExistSolutionAsync(Json.solution);
             if (!solutionExists.IsOk)
             {
-                SpectreLog.ActionError($"{TaskType} solution '{Json.solution}' not exist");
+                Fail($"{TaskType} solution '{Json.solution}' not exist");
                 return false;
             }
             if (Json.languages == null || Json.languages.Count == 0 || Json.languages.Count(x => x != "???") == 0)
             {
-                SpectreLog.ActionError($"{TaskType} 'languages' 'empty' or '???'. Please check DynamicsCrm.DevKit.Cli.json file.");
+                Fail($"{TaskType} 'languages' 'empty' or '???'. Please check DynamicsCrm.DevKit.Cli.json file.");
                 return false;
             }
             foreach (var language in Json.languages)
@@ -53,7 +90,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 var folder = Path.Combine(CurrentDirectory, Json.solution, language);
                 if (!Directory.Exists(folder))
                 {
-                    SpectreLog.ActionError($"Folder does not exist: {folder}");
+                    Fail($"Folder does not exist: {folder}");
                     return false;
                 }
             }
@@ -62,15 +99,23 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
         public async Task RunAsync()
         {
+            IsOk = false;
+            ErrorMessage = null;
+            CreatedReportId = null;
+
             SpectreLog.ActionWithLevel0("START");
             SpectreLog.WriteLine();
 
             if (!string.IsNullOrEmpty(Arg.File))
             {
-                await RunFastDeployAsync();
+                if (Arg.CreateReport)
+                    await RunCreateReportAsync();
+                else
+                    await RunFastDeployAsync();
             }
             else if (await IsValidAsync())
             {
+                var hadErrors = false;
                 foreach (var language in Json.languages)
                 {
                     var folder = Path.Combine(CurrentDirectory, Json.solution, language);
@@ -94,7 +139,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                             {
                                 var matchCount = reports.Count();
                                 var matchText = matchCount == 0 ? " report file name " : " report(s) file name ";
-                                SpectreLog.ActionError($"File {file} found {matchCount}{matchText}{fileName} with language: {language}");
+                                Fail($"File {file} found {matchCount}{matchText}{fileName} with language: {language}");
+                                hadErrors = true;
                             }
                             else
                             {
@@ -112,6 +158,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         }
                     }
                 }
+                IsOk = !hadErrors;
             }
 
             SpectreLog.WriteRequestCounts();
@@ -119,17 +166,132 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             SpectreLog.ActionWithLevel0("END");
         }
 
+        private async Task RunCreateReportAsync()
+        {
+            var file = Path.GetFullPath(Arg.File);
+            if (!File.Exists(file))
+            {
+                Fail($"File does not exist: {file}");
+                return;
+            }
+            if (!".rdl".Equals(Path.GetExtension(file), StringComparison.OrdinalIgnoreCase))
+            {
+                Fail($"File is not a .rdl report file: {file}");
+                return;
+            }
+            var bodyText = await FileHelper.ReadAllTextAsync(file);
+            var (isValidRdl, rdlError) = ValidateRdlContent(bodyText, requireReportRoot: true);
+            if (!isValidRdl)
+            {
+                Fail($"Invalid RDL file '{file}': {rdlError}. Fix the RDL XML and retry.");
+                return;
+            }
+
+            var languageCode = await Deployment.GetLanguageCodeAsync(Arg.Language);
+            if (languageCode == null)
+            {
+                Fail($"Language not found: {Arg.Language}. Provide a provisioned language name (e.g. 'English') or LCID (e.g. 1033).");
+                return;
+            }
+
+            string targetSolutionUniqueName = null;
+            if (!string.IsNullOrWhiteSpace(Arg.Solution))
+            {
+                var sol = await Deployment.GetSolutionAsync(Arg.Solution.Trim());
+                if (!sol.Exists)
+                {
+                    Fail($"Solution '{Arg.Solution}' was not found. Specify an existing unmanaged solution and retry.");
+                    return;
+                }
+                if (sol.IsManaged)
+                {
+                    Fail($"Solution '{sol.UniqueName}' is managed. Specify an unmanaged solution and retry.");
+                    return;
+                }
+                targetSolutionUniqueName = sol.UniqueName;
+            }
+
+            var fileName = Path.GetFileName(file);
+            var reportName = !string.IsNullOrWhiteSpace(Arg.Report)
+                ? Arg.Report.Trim()
+                : Path.GetFileNameWithoutExtension(file);
+
+            var existingByName = await Deployment.GetReportsAsync(reportName, languageCode.Value);
+            var duplicates = new Dictionary<Guid, DeployReport>();
+            foreach (var r in existingByName) duplicates[r.ReportId] = r;
+            if (!string.Equals(fileName, reportName, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(fileName, reportName + ".rdl", StringComparison.OrdinalIgnoreCase))
+            {
+                var existingByFile = await Deployment.GetReportsAsync(fileName, languageCode.Value);
+                foreach (var r in existingByFile) duplicates[r.ReportId] = r;
+            }
+            if (duplicates.Count > 0)
+            {
+                var list = duplicates.Values.ToList();
+                foreach (var item in list)
+                {
+                    SpectreLog.ActionWithLevel3($" {item.DisplayReportName} = {item.ReportId:D}");
+                }
+                var first = list[0];
+                Fail($"Report '{reportName}' (file '{fileName}') already exists for language code {languageCode.Value} (existing id: {first.ReportId:D}). To update the existing report instead, re-run without --create or pass --reportid {first.ReportId:D}.");
+                return;
+            }
+
+            var createdId = await Deployment.CreateReportAsync(reportName, fileName, bodyText, languageCode.Value);
+            CreatedReportId = createdId;
+            SpectreLog.ActionWithLevel1(CliAction.CREATED, $"report '{reportName}'", $" ({createdId:D})", $"from {GetDisplayFile(file)}", $"language {languageCode.Value}");
+
+            if (!string.IsNullOrEmpty(targetSolutionUniqueName))
+            {
+                try
+                {
+                    await Deployment.AddReportToSolutionAsync(createdId, targetSolutionUniqueName);
+                }
+                catch (Exception ex)
+                {
+                    Fail($"Created report '{reportName}' ({createdId:D}), but adding to solution '{targetSolutionUniqueName}' failed: {ex.Message}. Use --reportid {createdId:D} for future updates or add component type 31 to '{targetSolutionUniqueName}' manually.");
+                    return;
+                }
+                var inSolution = await Deployment.IsReportInSolutionAsync(createdId, targetSolutionUniqueName);
+                if (!inSolution)
+                {
+                    Fail($"Created report '{reportName}' ({createdId:D}), but membership in solution '{targetSolutionUniqueName}' could not be verified. Use --reportid {createdId:D} for future updates or add component type 31 to '{targetSolutionUniqueName}' manually.");
+                    return;
+                }
+                SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"solution '{targetSolutionUniqueName}'", $"verified report {createdId:D} membership");
+            }
+
+            var createdReport = new DeployReport
+            {
+                ReportId = createdId,
+                ReportName = reportName,
+                ReportFileName = fileName,
+                LanguageCode = languageCode.Value,
+                Language = string.IsNullOrWhiteSpace(Arg.Language) || languageCode.Value == 1033 ? "English" : Arg.Language.Trim(),
+                IsManaged = false
+            };
+            await SaveReportMappingAsync(file, createdReport);
+            IsOk = true;
+        }
+
         private async Task RunFastDeployAsync()
         {
             var file = Path.GetFullPath(Arg.File);
             if (!File.Exists(file))
             {
-                SpectreLog.ActionError($"File does not exist: {file}");
+                Fail($"File does not exist: {file}");
                 return;
             }
             if (!".rdl".Equals(Path.GetExtension(file), StringComparison.OrdinalIgnoreCase))
             {
-                SpectreLog.ActionError($"File is not a .rdl report file: {file}");
+                Fail($"File is not a .rdl report file: {file}");
+                return;
+            }
+            var bodyText = await FileHelper.ReadAllTextAsync(file);
+            var (isValidRdl, rdlError) = ValidateRdlContent(bodyText, requireReportRoot: false);
+            if (!isValidRdl)
+            {
+                Fail($"Invalid RDL file '{file}': {rdlError}. Fix the RDL XML and retry.");
                 return;
             }
             DeployReport report;
@@ -144,7 +306,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 var languageCode = await Deployment.GetLanguageCodeAsync(Arg.Language);
                 if (languageCode == null)
                 {
-                    SpectreLog.ActionError($"Language not found: {Arg.Language}");
+                    Fail($"Language not found: {Arg.Language}");
                     return;
                 }
                 report = await ResolveReportAsync(file, languageCode.Value);
@@ -152,23 +314,23 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             if (report == null) return;
             if (report.IsManaged)
             {
-                SpectreLog.ActionError($"Report is managed, cannot deploy: {report.DisplayReportName}");
+                Fail($"Report is managed, cannot deploy: {report.DisplayReportName}");
                 return;
             }
             XrmHelper.COUNT_RetrieveAsync++;
             var existing = await OrgServiceAsync.RetrieveAsync("report", report.ReportId, new ColumnSet("bodytext", "iscustomizable"));
             if (existing == null)
             {
-                SpectreLog.ActionError($"Report not found: {report.DisplayReportName}");
+                Fail($"Report not found: {report.DisplayReportName}");
                 return;
             }
             var isCustomizable = existing.GetAttributeValue<BooleanManagedProperty>("iscustomizable")?.Value ?? true;
             if (!isCustomizable)
             {
-                SpectreLog.ActionError($"Report is not customizable, cannot deploy: {report.DisplayReportName}");
+                Fail($"Report is not customizable, cannot deploy: {report.DisplayReportName}");
                 return;
             }
-            if (Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), await FileHelper.ReadAllTextAsync(file)))
+            if (Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), bodyText))
             {
                 SpectreLog.ActionWithLevel0(CliAction.DO_NOTHING, $"{report.Language} report", $" {GetDisplayFile(file)}", "to", report.ReportFileName, " report file name");
             }
@@ -178,6 +340,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 SpectreLog.ActionWithLevel1(CliAction.DEPLOYED, $"{report.Language} report", $" {GetDisplayFile(file)}", $"to {report.ReportFileName} report file name");
             }
             await SaveReportMappingAsync(file, report);
+            IsOk = true;
         }
 
         /// <summary>
@@ -189,7 +352,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             var reports = await Deployment.GetReportsAsync(reportId.ToString(), null);
             if (reports.Count == 0)
             {
-                SpectreLog.ActionError($"Report not found: {reportId}");
+                Fail($"Report not found: {reportId}. Verify the report GUID or pass --create --file \"{Arg.File}\" to create a new unmanaged report.");
                 return null;
             }
             return reports[0];
@@ -202,23 +365,23 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 var mapped = await Deployment.GetReportsAsync(mapping.ReportId.ToString(), null);
                 if (mapped.Count == 1) return mapped[0];
-                SpectreLog.ActionError($"Mapping found in {Const.DynamicsCrmDevKitConfigJson} but report not exist in Dataverse: {mapping.DisplayReportName}");
+                Fail($"Mapping found in {Const.DynamicsCrmDevKitConfigJson} but report not exist in Dataverse: {mapping.DisplayReportName}");
                 return null;
             }
             var identifier = !string.IsNullOrEmpty(Arg.Report) ? Arg.Report : Path.GetFileName(file);
             var reports = await Deployment.GetReportsAsync(identifier, languageCode);
             if (reports.Count == 0)
             {
-                SpectreLog.ActionError($"File {file} found 0 report {identifier} with language code: {languageCode}");
+                Fail($"File {file} found 0 report {identifier} with language code: {languageCode}. To create a new unmanaged report, re-run with --create [--solution <solution>]. To update an existing report by GUID, pass --reportid <guid>.");
                 return null;
             }
             if (reports.Count > 1)
             {
-                SpectreLog.ActionError($"File {file} found {reports.Count} report(s) {identifier} with language code: {languageCode}");
                 foreach (var item in reports)
                 {
                     SpectreLog.ActionWithLevel3($" {item.DisplayReportName} = {item.ReportId}");
                 }
+                Fail($"File {file} found {reports.Count} report(s) {identifier} with language code: {languageCode}. Pass --reportid <guid> to target one report.");
                 return null;
             }
             return reports[0];
