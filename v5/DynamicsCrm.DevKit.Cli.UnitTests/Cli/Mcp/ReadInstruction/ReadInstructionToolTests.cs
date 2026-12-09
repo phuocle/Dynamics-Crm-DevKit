@@ -307,7 +307,7 @@ public sealed class ReadInstructionToolTests
 
     [TestMethod]
     [DataRow("docs://schema_tools_guide", "column_autonumber", "{RANDSTRING:n}")]
-    [DataRow("docs://instructions_for_manage_report", "actions", "deploy new reports through VSIX or CLI")]
+    [DataRow("docs://instructions_for_manage_report", "actions", "devkit report --type upload --create")]
     [DataRow("docs://instructions_for_manage_webresource", "list_detail", "payload.include_content=true")]
     [DataRow("docs://instructions_for_manage_app", "read_before_write", "For `list`, use optional `name`")]
     [DataRow("docs://instructions_for_sql", "conversion_cheat_sheet", "as the SQL reference.")]

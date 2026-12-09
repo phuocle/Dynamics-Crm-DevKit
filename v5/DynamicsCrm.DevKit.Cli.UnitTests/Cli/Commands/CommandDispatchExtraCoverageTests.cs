@@ -152,7 +152,8 @@ public sealed class CommandDispatchExtraCoverageTests
             File = Path.Combine(_root, "missing.rdl"),
             Json = Path.Combine(_root, "no-such.json")
         };
-        await new TestableReportCommand().Run(settings);
+        var ex = await Assert.ThrowsExactlyAsync<DevKitDeploymentException>(() => new TestableReportCommand().Run(settings));
+        StringAssert.Contains(ex.Message, "File does not exist");
         Assert.IsFalse(File.Exists(Path.Combine(_root, "no-such.json")), "no json file was written.");
     }
 

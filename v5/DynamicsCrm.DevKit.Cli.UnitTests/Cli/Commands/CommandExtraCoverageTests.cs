@@ -340,7 +340,9 @@ public sealed class CommandExtraCoverageTests
     public async Task Report_RunReportAsync_UploadWithoutProfileOrFile_ReportsMissingProfile()
     {
         var command = new ReportCommand();
-        await command.RunReportAsync(new ReportCommandArgs { Type = "upload", Profile = "DEBUG" });
+        var ex = await Assert.ThrowsExactlyAsync<DevKitConfigurationException>(() =>
+            command.RunReportAsync(new ReportCommandArgs { Type = "upload", Profile = "DEBUG" }));
+        StringAssert.Contains(ex.Message, "Profile 'DEBUG' not found in 'uploadreports' section");
     }
 
     [TestMethod]

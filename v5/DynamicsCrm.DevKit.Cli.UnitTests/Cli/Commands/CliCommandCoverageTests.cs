@@ -150,10 +150,12 @@ public sealed class CliCommandCoverageTests
         Assert.IsNotNull(rowsUr);
 
         var runUr = typeof(UploadReportCommand).GetMethod("RunTaskAsync", InstancePrivate)!;
-        await (Task)runUr.Invoke(cmdUr, [new UploadReportCommandArgs { Json = jsonFile, Profile = "TEST" }])!;
+        await Assert.ThrowsExactlyAsync<DevKitConfigurationException>(() =>
+            (Task)runUr.Invoke(cmdUr, [new UploadReportCommandArgs { Json = jsonFile, Profile = "TEST" }])!);
 
         File.WriteAllText(jsonFile, "{\"uploadreports\":[{\"profile\":\"OTHER\"}]}");
-        await (Task)runUr.Invoke(cmdUr, [new UploadReportCommandArgs { Json = jsonFile, Profile = "TEST" }])!;
+        await Assert.ThrowsExactlyAsync<DevKitConfigurationException>(() =>
+            (Task)runUr.Invoke(cmdUr, [new UploadReportCommandArgs { Json = jsonFile, Profile = "TEST" }])!);
 
         // WebResourceCommand
         File.WriteAllText(jsonFile, "{}");
