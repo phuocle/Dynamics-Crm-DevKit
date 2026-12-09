@@ -304,7 +304,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entry.OnClickFormula = NullIfEmpty(entity.GetAttributeValue<string>("onclickeventformulacomponentlibrary"));
         }
 
-        private const int AppActionComponentType = 10326;
+        private int? ResolveAppActionComponentType(out string resolveError)
+        {
+            resolveError = null;
+            try
+            {
+                var definitions = SolutionComponentDefinitions.Get(_orgService);
+                var exact = definitions
+                    .Where(pair => string.Equals(pair.Value.PrimaryEntityName, "appaction", StringComparison.OrdinalIgnoreCase))
+                    .Select(pair => pair.Key)
+                    .Take(2)
+                    .ToArray();
+                if (exact.Length == 1)
+                    return exact[0];
+
+                var resolved = SolutionComponentDefinitions.ResolveType(_orgService, "appaction");
+                if (resolved.TypeId > 0)
+                    return resolved.TypeId;
+
+                resolveError = "Could not resolve dynamic solution component type for 'appaction' from solutioncomponentdefinition (no matching definition found).";
+                return null;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                resolveError = $"Could not resolve dynamic solution component type for 'appaction' from solutioncomponentdefinition: {ex.Message}";
+                return null;
+            }
+        }
 
         private (string UniqueName, CallToolResult Error) ResolveSolutionUniqueName(string solutionName)
         {
@@ -331,12 +361,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(solutionUniqueName) || commandId == Guid.Empty)
                 return null;
 
+            var trimmedSolutionName = solutionUniqueName.Trim();
+            var componentType = ResolveAppActionComponentType(out var resolveError);
+            if (!componentType.HasValue)
+            {
+                _context.AssertMutationAllowed($"AddSolutionComponentRequest {trimmedSolutionName}");
+                return new SolutionComponentCreateResult
+                {
+                    ComponentId = commandId,
+                    SolutionUniqueName = trimmedSolutionName,
+                    IsAddToSolution = false,
+                    AddToSolutionMethod = "AddSolutionComponentRequest",
+                    AddToSolutionWarning = resolveError
+                };
+            }
+
             return SolutionComponentCreateHelper.AddExistingComponent(
                 _context,
                 _orgService,
                 commandId,
-                AppActionComponentType,
-                solutionUniqueName);
+                componentType.Value,
+                trimmedSolutionName);
         }
 
         private SolutionComponentCreateResult AddCommandsToSolution(string solutionUniqueName, Guid primaryCommandId, IEnumerable<Guid> childCommandIds)

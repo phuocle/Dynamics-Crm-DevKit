@@ -33,8 +33,11 @@ public sealed class ManageCommandSolutionFakeSdkTests
 
     private const string SolutionUniqueName = "custom_solution";
     private const string SolutionFriendlyName = "Custom Solution";
+    private const int DynamicAppActionComponentType = 10412;
     private static readonly Guid SolutionId = Guid.NewGuid();
     private static readonly Guid PublisherId = Guid.NewGuid();
+    private readonly List<Entity> _componentDefinitions = new();
+    private bool _throwOnAddSolutionComponent;
 
     [TestInitialize]
     public void Setup()
@@ -46,6 +49,15 @@ public sealed class ManageCommandSolutionFakeSdkTests
         _createdEntities.Clear();
         _updatedEntities.Clear();
         _addedSolutionComponents.Clear();
+        _throwOnAddSolutionComponent = false;
+
+        _componentDefinitions.Clear();
+        _componentDefinitions.Add(new Entity("solutioncomponentdefinition", Guid.NewGuid())
+        {
+            ["solutioncomponenttype"] = DynamicAppActionComponentType,
+            ["primaryentityname"] = "appaction",
+            ["name"] = "App Action"
+        });
 
         var appModuleId = Guid.NewGuid();
         _appModules.Clear();
@@ -132,6 +144,8 @@ public sealed class ManageCommandSolutionFakeSdkTests
 
     private OrganizationResponse HandleAddSolutionComponent(AddSolutionComponentRequest req)
     {
+        if (_throwOnAddSolutionComponent)
+            throw new InvalidOperationException("Simulated AddSolutionComponentRequest failure");
         _addedSolutionComponents.Add(req);
         return new AddSolutionComponentResponse();
     }
@@ -217,6 +231,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
                 "solution" => new EntityCollection(_solutions),
                 "appmodule" => new EntityCollection(_appModules),
                 "appaction" => new EntityCollection(_appActions),
+                "solutioncomponentdefinition" => new EntityCollection(_componentDefinitions),
                 _ => new EntityCollection()
             };
         }
@@ -245,7 +260,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
         Assert.AreEqual("custom_solution", json.GetProperty("solutionName").GetString());
         Assert.AreEqual("AddSolutionComponentRequest", json.GetProperty("addToSolutionMethod").GetString());
         Assert.AreEqual(1, _addedSolutionComponents.Count);
-        Assert.AreEqual(10326, _addedSolutionComponents[0].ComponentType);
+        Assert.AreEqual(DynamicAppActionComponentType, _addedSolutionComponents[0].ComponentType);
         Assert.AreEqual("custom_solution", _addedSolutionComponents[0].SolutionUniqueName);
         var commandId = Guid.Parse(json.GetProperty("commandId").GetString()!);
         Assert.AreEqual(commandId, _addedSolutionComponents[0].ComponentId);
@@ -317,7 +332,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
         Assert.AreEqual(true, json.GetProperty("isAddToSolution").GetBoolean());
         Assert.AreEqual("custom_solution", json.GetProperty("solutionName").GetString());
         Assert.AreEqual(1, _addedSolutionComponents.Count);
-        Assert.AreEqual(10326, _addedSolutionComponents[0].ComponentType);
+        Assert.AreEqual(DynamicAppActionComponentType, _addedSolutionComponents[0].ComponentType);
         Assert.AreEqual("custom_solution", _addedSolutionComponents[0].SolutionUniqueName);
     }
 
@@ -340,7 +355,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
         Assert.AreEqual("custom_solution", json.GetProperty("solutionName").GetString());
         // 1 dropdown + 1 group + 2 items = 4 appactions added to solution
         Assert.AreEqual(4, _addedSolutionComponents.Count);
-        Assert.IsTrue(_addedSolutionComponents.All(c => c.ComponentType == 10326));
+        Assert.IsTrue(_addedSolutionComponents.All(c => c.ComponentType == DynamicAppActionComponentType));
         Assert.IsTrue(_addedSolutionComponents.All(c => c.SolutionUniqueName == "custom_solution"));
     }
 
@@ -363,7 +378,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
         Assert.AreEqual("custom_solution", json.GetProperty("solutionName").GetString());
         // 1 split button + 1 group + 1 item = 3 appactions added to solution
         Assert.AreEqual(3, _addedSolutionComponents.Count);
-        Assert.IsTrue(_addedSolutionComponents.All(c => c.ComponentType == 10326));
+        Assert.IsTrue(_addedSolutionComponents.All(c => c.ComponentType == DynamicAppActionComponentType));
         Assert.IsTrue(_addedSolutionComponents.All(c => c.SolutionUniqueName == "custom_solution"));
     }
 
@@ -402,7 +417,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
         Assert.AreEqual(true, json.GetProperty("isAddToSolution").GetBoolean());
         Assert.AreEqual("custom_solution", json.GetProperty("solutionName").GetString());
         Assert.AreEqual(1, _addedSolutionComponents.Count);
-        Assert.AreEqual(10326, _addedSolutionComponents[0].ComponentType);
+        Assert.AreEqual(DynamicAppActionComponentType, _addedSolutionComponents[0].ComponentType);
         Assert.AreEqual("custom_solution", _addedSolutionComponents[0].SolutionUniqueName);
     }
 
@@ -433,7 +448,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
         Assert.AreEqual("custom_solution", json.GetProperty("solutionName").GetString());
         // Both the item and the auto-created group must be added to the solution
         Assert.AreEqual(2, _addedSolutionComponents.Count);
-        Assert.IsTrue(_addedSolutionComponents.All(c => c.ComponentType == 10326));
+        Assert.IsTrue(_addedSolutionComponents.All(c => c.ComponentType == DynamicAppActionComponentType));
         Assert.IsTrue(_addedSolutionComponents.All(c => c.SolutionUniqueName == "custom_solution"));
     }
 
@@ -513,5 +528,76 @@ public sealed class ManageCommandSolutionFakeSdkTests
         Assert.IsFalse(res.IsError == true, res.GetText());
         Assert.AreEqual(true, res.StructuredContent!.Value.GetProperty("isAddToSolution").GetBoolean());
         Assert.AreEqual("my_unmanaged_sol", res.StructuredContent!.Value.GetProperty("solutionName").GetString());
+    }
+
+    [TestMethod]
+    public void Create_AndFlyout_WhenAppActionDefinitionMissing_KeepsCommandsReadableAndReportsWarning()
+    {
+        _componentDefinitions.Clear();
+
+        var createRes = NewTool().manage_command(
+            action: "create",
+            label: "Missing Def Command",
+            entity_name: "account",
+            app_name: "Sales Hub",
+            location: "form",
+            solution_name: "Custom Solution");
+
+        Assert.IsFalse(createRes.IsError == true, createRes.GetText());
+        var createJson = createRes.StructuredContent!.Value;
+        Assert.AreEqual("success", createJson.GetProperty("status").GetString());
+        Assert.AreEqual(false, createJson.GetProperty("isAddToSolution").GetBoolean());
+        Assert.AreEqual("AddSolutionComponentRequest", createJson.GetProperty("addToSolutionMethod").GetString());
+        StringAssert.Contains(createJson.GetProperty("addToSolutionWarning").GetString()!, "solutioncomponentdefinition");
+        Assert.AreEqual(0, _addedSolutionComponents.Count);
+
+        // Created command remains readable via detail
+        var createdId = createJson.GetProperty("commandId").GetString()!;
+        var detailRes = NewTool().manage_command(action: "detail", command_id: createdId);
+        Assert.IsFalse(detailRes.IsError == true, detailRes.GetText());
+        StringAssert.Contains(detailRes.StructuredContent!.Value.GetRawText(), "Missing Def Command");
+
+        var flyoutRes = NewTool().manage_command(
+            action: "add_flyout",
+            label: "Missing Def Flyout",
+            entity_name: "account",
+            app_name: "Sales Hub",
+            location: "form",
+            items: "[{\"label\":\"Keep Item\"},{\"label\":\"Remove Item\"}]",
+            solution_name: "Custom Solution");
+
+        Assert.IsFalse(flyoutRes.IsError == true, flyoutRes.GetText());
+        var flyoutJson = flyoutRes.StructuredContent!.Value;
+        Assert.AreEqual("success", flyoutJson.GetProperty("status").GetString());
+        Assert.AreEqual(false, flyoutJson.GetProperty("isAddToSolution").GetBoolean());
+        StringAssert.Contains(flyoutJson.GetProperty("addToSolutionWarning").GetString()!, "solutioncomponentdefinition");
+        var flyoutId = flyoutJson.GetProperty("commandId").GetString()!;
+        var flyoutDetail = NewTool().manage_command(action: "detail", command_id: flyoutId);
+        Assert.IsFalse(flyoutDetail.IsError == true, flyoutDetail.GetText());
+        StringAssert.Contains(flyoutDetail.StructuredContent!.Value.GetRawText(), "Missing Def Flyout");
+    }
+
+    [TestMethod]
+    public void Create_WhenAddSolutionComponentThrows_KeepsCommandReadableAndReportsWarning()
+    {
+        _throwOnAddSolutionComponent = true;
+
+        var createRes = NewTool().manage_command(
+            action: "create",
+            label: "Failing Add Command",
+            entity_name: "account",
+            app_name: "Sales Hub",
+            location: "form",
+            solution_name: "Custom Solution");
+
+        Assert.IsFalse(createRes.IsError == true, createRes.GetText());
+        var json = createRes.StructuredContent!.Value;
+        Assert.AreEqual(false, json.GetProperty("isAddToSolution").GetBoolean());
+        StringAssert.Contains(json.GetProperty("addToSolutionWarning").GetString()!, "Simulated AddSolutionComponentRequest failure");
+
+        var createdId = json.GetProperty("commandId").GetString()!;
+        var detailRes = NewTool().manage_command(action: "detail", command_id: createdId);
+        Assert.IsFalse(detailRes.IsError == true, detailRes.GetText());
+        StringAssert.Contains(detailRes.StructuredContent!.Value.GetRawText(), "Failing Add Command");
     }
 }

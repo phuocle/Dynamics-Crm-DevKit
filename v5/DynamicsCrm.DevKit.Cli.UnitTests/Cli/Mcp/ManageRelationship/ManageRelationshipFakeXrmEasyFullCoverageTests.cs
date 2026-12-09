@@ -81,10 +81,19 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
     {
         var name = new StringAttributeMetadata { LogicalName = "name", SchemaName = "Name", DisplayName = MakeLabel("Account Name") };
         var poly = new LookupAttributeMetadata { LogicalName = "new_polymorphicid", SchemaName = "New_PolymorphicId", DisplayName = MakeLabel("Polymorphic") };
+        var customer = new LookupAttributeMetadata { LogicalName = "new_customerid", SchemaName = "New_CustomerId", DisplayName = MakeLabel("Customer") };
+        Set(customer, "AttributeType", AttributeTypeCode.Customer);
+        Set(customer, "AttributeTypeName", AttributeTypeDisplayName.CustomerType);
+        Set(customer, "Targets", new[] { "account", "contact" });
+        var owner = new LookupAttributeMetadata { LogicalName = "ownerid", SchemaName = "OwnerId", DisplayName = MakeLabel("Owner") };
+        Set(owner, "AttributeType", AttributeTypeCode.Owner);
+        Set(owner, "AttributeTypeName", AttributeTypeDisplayName.OwnerType);
+        var sysLookup = new LookupAttributeMetadata { LogicalName = "parentaccountid", SchemaName = "ParentAccountId", DisplayName = MakeLabel("Parent Account") };
+        Set(sysLookup, "IsCustomAttribute", false);
         var meta = new EntityMetadata { LogicalName = "account", SchemaName = "Account", DisplayName = MakeLabel("Account") };
         Set(meta, "PrimaryIdAttribute", "accountid");
         Set(meta, "PrimaryNameAttribute", "name");
-        Set(meta, "Attributes", new AttributeMetadata[] { name, poly });
+        Set(meta, "Attributes", new AttributeMetadata[] { name, poly, customer, owner, sysLookup });
         return meta;
     }
 
@@ -589,6 +598,68 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         StringAssert.Contains(Text(result), "relationship: 'devkit_contact_account_new_polymorphicid'");
         Assert.AreEqual(1, _service.CreateRelationships);
         Assert.AreEqual(1, _service.Publishes);
+        Assert.IsNotNull(_service.LastCreateOneToManyRequest);
+        Assert.AreEqual("New_PolymorphicId", _service.LastCreateOneToManyRequest!.Lookup.SchemaName);
+        Assert.IsNull(_service.LastCreateOneToManyRequest.Lookup.MetadataId, "add_target should pass a clean LookupAttributeMetadata without server read-only properties");
+    }
+
+    [TestMethod]
+    public void AddTarget_CustomerColumn_FastFailsWithClearErrorAndNoSdkWrite()
+    {
+        var result = NewTool().manage_relationship("add_target", entity_name: "account",
+            attribute_name: "new_customerid", referenced_entity: "contact", solution_name: "TestSolution");
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "Customer column 'account.new_customerid' does not support add_target");
+        StringAssert.Contains(Text(result), "account");
+        StringAssert.Contains(Text(result), "contact");
+        StringAssert.Contains(Text(result), "lookup_target");
+        Assert.AreEqual(0, _service.CreateRelationships);
+    }
+
+    [TestMethod]
+    public void AddTarget_OwnerAndSystemLookup_FastFailWithNoSdkWrite()
+    {
+        var ownerRes = NewTool().manage_relationship("add_target", entity_name: "account",
+            attribute_name: "ownerid", referenced_entity: "contact", solution_name: "TestSolution");
+        Assert.IsTrue(ownerRes.IsError == true);
+        StringAssert.Contains(Text(ownerRes), "Owner column 'account.ownerid' does not support add_target");
+
+        var sysRes = NewTool().manage_relationship("add_target", entity_name: "account",
+            attribute_name: "parentaccountid", referenced_entity: "contact", solution_name: "TestSolution");
+        Assert.IsTrue(sysRes.IsError == true);
+        StringAssert.Contains(Text(sysRes), "System lookup column 'account.parentaccountid' does not support add_target");
+        Assert.AreEqual(0, _service.CreateRelationships);
+    }
+
+    [TestMethod]
+    public void AddTarget_AlreadyConfiguredTarget_ReturnsError()
+    {
+        var poly = _service.Entities.Single(e => e.LogicalName == "account").Attributes!
+            .OfType<LookupAttributeMetadata>().Single(a => a.LogicalName == "new_polymorphicid");
+        Set(poly, "Targets", new[] { "contact" });
+
+        var result = NewTool().manage_relationship("add_target", entity_name: "account",
+            attribute_name: "new_polymorphicid", referenced_entity: "contact", solution_name: "TestSolution");
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "Target table 'contact' is already configured");
+        Assert.AreEqual(0, _service.CreateRelationships);
+    }
+
+    [TestMethod]
+    public void AddTarget_CustomRelationshipNameAndDuplicateAttributeFault_HandledCleanly()
+    {
+        var customNameRes = NewTool().manage_relationship("add_target", entity_name: "account",
+            attribute_name: "new_polymorphicid", referenced_entity: "contact",
+            relationship_name: "devkit_custom_target_rel", solution_name: "TestSolution");
+        Assert.IsFalse(customNameRes.IsError == true, Text(customNameRes));
+        Assert.AreEqual("devkit_custom_target_rel", _service.LastCreateOneToManyRequest!.OneToManyRelationship.SchemaName);
+
+        _service.ThrowDuplicateAttributeOnCreateOneToMany = true;
+        var dupRes = NewTool().manage_relationship("add_target", entity_name: "account",
+            attribute_name: "new_polymorphicid", referenced_entity: "contact", solution_name: "TestSolution");
+        Assert.IsTrue(dupRes.IsError == true);
+        StringAssert.Contains(Text(dupRes), "Dataverse rejected adding target 'contact'");
+        StringAssert.Contains(Text(dupRes), "Single-table lookups and Customer columns cannot be expanded in place");
     }
 
     [TestMethod]
@@ -659,6 +730,8 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         public int UpdateRelationships;
         public int DeleteRelationships;
         public UpdateRelationshipRequest? LastUpdateRequest { get; private set; }
+        public CreateOneToManyRequest? LastCreateOneToManyRequest { get; private set; }
+        public bool ThrowDuplicateAttributeOnCreateOneToMany;
         public readonly List<AddSolutionComponentRequest> SolutionRequests = new();
         public readonly List<Entity> DeleteDependencies = new();
 
@@ -710,8 +783,11 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
                             Message = $"Relationship {retrieveRelationship.Name} does not exist"
                         });
                 }
-                case CreateOneToManyRequest:
+                case CreateOneToManyRequest createOneToMany:
                 {
+                    if (ThrowDuplicateAttributeOnCreateOneToMany)
+                        throw new InvalidOperationException("0x80047013: An attribute with the specified name new_polymorphicid already exists for entity account.");
+                    LastCreateOneToManyRequest = createOneToMany;
                     CreateRelationships++;
                     var resp = new CreateOneToManyResponse();
                     resp.Results["relationshipid"] = Guid.NewGuid();

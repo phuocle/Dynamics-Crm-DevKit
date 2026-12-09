@@ -78,6 +78,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string> OptionsRenamed { get; set; }
 
+        [JsonPropertyName("optionsColored")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> OptionsColored { get; set; }
+
+        [JsonPropertyName("optionsUpdated")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> OptionsUpdated { get; set; }
+
         [JsonPropertyName("optionsDeleted")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string> OptionsDeleted { get; set; }

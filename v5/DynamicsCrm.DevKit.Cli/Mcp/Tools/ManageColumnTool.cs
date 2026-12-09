@@ -102,7 +102,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("boolean true label (def 'Yes'). [update: omit=keep]")] string true_label = "",
             [Description("boolean false label (def 'No'). [update: omit=keep]")] string false_label = "",
             [Description("picklist update: JSON array — options to add. Optional 'color' field: {\"label\":\"New\",\"value\":100000003,\"color\":\"#FF0000\"}. StatusType (statuscode): include 'state' field (statecode value, default 0): {\"label\":\"Under Review\",\"value\":100000001,\"state\":0}.")] string add_options = "",
-            [Description("picklist update: JSON array — options to rename. Optional 'color' field: {\"label\":\"NewLabel\",\"value\":100000000,\"color\":\"#FF0000\"}.")] string update_options = "",
+            [Description("picklist/statuscode update: JSON array — options to update (rename label, change color, and/or description). 'value' is required; 'label' and 'color' are optional: {\"value\":100000000,\"label\":\"NewLabel\",\"color\":\"#FF0000\"}.")] string update_options = "",
             [Description("picklist update: JSON array of integer values to remove.")] string delete_options = "",
             [Description("Enable audit on this column. CREATE: pass to override Dataverse default (true). UPDATE: omit=null keeps current.")] bool? is_audit_enabled = null,
             [Description("Show column in Advanced Find. CREATE: pass to override Dataverse default (true). UPDATE: omit=null keeps current.)")] bool? is_valid_for_advanced_find = null,
@@ -123,7 +123,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 #nullable enable
             [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
             McpServer? server = null,
-            [Description("image only. CREATE: omit/null = Dataverse default (first image becomes primary), true = set as primary image, false = do not set as primary. UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
+            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
 #nullable restore
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
@@ -159,7 +159,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("boolean true label (def 'Yes'). [update: omit=keep]")] string true_label = "",
             [Description("boolean false label (def 'No'). [update: omit=keep]")] string false_label = "",
             [Description("picklist update: JSON array — options to add. Optional 'color' field: {\"label\":\"New\",\"value\":100000003,\"color\":\"#FF0000\"}. StatusType (statuscode): include 'state' field (statecode value, default 0): {\"label\":\"Under Review\",\"value\":100000001,\"state\":0}.")] string add_options = "",
-            [Description("picklist update: JSON array — options to rename. Optional 'color' field: {\"label\":\"NewLabel\",\"value\":100000000,\"color\":\"#FF0000\"}.")] string update_options = "",
+            [Description("picklist/statuscode update: JSON array — options to update (rename label, change color, and/or description). 'value' is required; 'label' and 'color' are optional: {\"value\":100000000,\"label\":\"NewLabel\",\"color\":\"#FF0000\"}.")] string update_options = "",
             [Description("picklist update: JSON array of integer values to remove.")] string delete_options = "",
             [Description("Enable audit on this column. CREATE: pass to override Dataverse default (true). UPDATE: omit=null keeps current.")] bool? is_audit_enabled = null,
             [Description("Show column in Advanced Find. CREATE: pass to override Dataverse default (true). UPDATE: omit=null keeps current.)")] bool? is_valid_for_advanced_find = null,
@@ -177,7 +177,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
 #nullable enable
             [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
-            [Description("image only. CREATE: omit/null = Dataverse default (first image becomes primary), true = set as primary image, false = do not set as primary. UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
+            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
 #nullable restore
         {
             _requestedAlternateKey = is_alternate_key;
@@ -1874,34 +1874,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             List<string> imageWarnings = null;
             bool? effectivePrimary = isPrimaryImage;
-            if (isPrimaryImage == true && metadataId != Guid.Empty)
+            if (metadataId != Guid.Empty)
             {
                 var (createdMeta, _) = RetrieveCreatedAttribute(entityName, metadataId);
-                if (createdMeta is ImageAttributeMetadata createdImage && createdImage.IsPrimaryImage != true)
+                if (createdMeta is ImageAttributeMetadata createdImage)
                 {
-                    try
+                    if (createdImage.IsPrimaryImage.HasValue)
+                        effectivePrimary = createdImage.IsPrimaryImage.Value;
+
+                    if (isPrimaryImage == true && createdImage.IsPrimaryImage != true)
                     {
-                        createdImage.IsPrimaryImage = true;
-                        var promoteReq = new UpdateAttributeRequest
+                        try
                         {
-                            EntityName = entityName,
-                            Attribute = createdImage,
-                            MergeLabels = true
-                        };
-                        SolutionComponentCreateHelper.ApplySolutionUniqueName(promoteReq, solutionName);
-                        DataverseMutationExecutor.Execute(_context, _orgService, promoteReq);
-                        effectivePrimary = true;
+                            createdImage.IsPrimaryImage = true;
+                            var promoteReq = new UpdateAttributeRequest
+                            {
+                                EntityName = entityName,
+                                Attribute = createdImage,
+                                MergeLabels = true
+                            };
+                            SolutionComponentCreateHelper.ApplySolutionUniqueName(promoteReq, solutionName);
+                            DataverseMutationExecutor.Execute(_context, _orgService, promoteReq);
+                            effectivePrimary = true;
+                        }
+                        catch (InvalidOperationException) when (_context.MutationsBlocked)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex)
+                        {
+                            effectivePrimary = false;
+                            imageWarnings = new List<string>
+                            {
+                                $"Image column '{logicalName}' (MetadataId={metadataId}) was created, but promoting it to Primary Image failed: {ex.Message}. Retry with action='update', logical_name='{logicalName}', is_primary_image=true."
+                            };
+                        }
                     }
-                    catch (InvalidOperationException) when (_context.MutationsBlocked)
+                    else if (isPrimaryImage == false && createdImage.IsPrimaryImage == true)
                     {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        effectivePrimary = false;
                         imageWarnings = new List<string>
                         {
-                            $"Image column '{logicalName}' (MetadataId={metadataId}) was created, but promoting it to Primary Image failed: {ex.Message}. Retry with action='update', logical_name='{logicalName}', is_primary_image=true."
+                            $"Requested is_primary_image=false, but Dataverse automatically designated '{logicalName}' as the table's Primary Image (isPrimaryImage=true) because it is the first image column on '{entityName}'. Dataverse requires a table with at least one image column to have a primary image; create another image column and promote it with is_primary_image=true to change the primary image."
                         };
                     }
                 }
@@ -3631,8 +3644,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var optionsAdded = optionResults.Where(r => r.StartsWith("OptionsAdded: ")).Select(r => r.Substring("OptionsAdded: ".Length)).ToList();
                 var optionsRenamed = optionResults.Where(r => r.StartsWith("OptionsRenamed: ")).Select(r => r.Substring("OptionsRenamed: ".Length)).ToList();
+                var optionsColored = optionResults.Where(r => r.StartsWith("OptionsColored: ")).Select(r => r.Substring("OptionsColored: ".Length)).ToList();
+                var optionsUpdated = optionResults.Where(r => r.StartsWith("OptionsUpdated: ")).Select(r => r.Substring("OptionsUpdated: ".Length)).ToList();
                 var optionsDeleted = optionResults.Where(r => r.StartsWith("OptionsDeleted: ")).Select(r => r.Substring("OptionsDeleted: ".Length)).ToList();
-                var optionsChanged = optionsAdded.Count > 0 || optionsRenamed.Count > 0 || optionsDeleted.Count > 0;
+                var optionsChanged = optionsAdded.Count > 0 || optionsRenamed.Count > 0 || optionsColored.Count > 0 || optionsUpdated.Count > 0 || optionsDeleted.Count > 0;
                 var association = !string.IsNullOrWhiteSpace(_effectiveSolutionName) && (changes.Count > 0 || optionsChanged)
                     ? SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, metadata.MetadataId.GetValueOrDefault(), AttributeComponentType, _effectiveSolutionName)
                     : null;
@@ -3679,6 +3694,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Changes = structuredChanges.Count > 0 ? structuredChanges : null,
                     OptionsAdded = optionsAdded.Count > 0 ? optionsAdded : null,
                     OptionsRenamed = optionsRenamed.Count > 0 ? optionsRenamed : null,
+                    OptionsColored = optionsColored.Count > 0 ? optionsColored : null,
+                    OptionsUpdated = optionsUpdated.Count > 0 ? optionsUpdated : null,
                     OptionsDeleted = optionsDeleted.Count > 0 ? optionsDeleted : null,
                     Published = published,
                     Status = "updated"
@@ -4182,9 +4199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             req.Parameters["Color"] = hexUpd;
                         SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
                         DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        results.Add(hexUpd == null
-                            ? $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\""
-                            : $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\" [{hexUpd}]");
+                        RecordOptionUpdateResult(results, optionSetMeta, opt, hexUpd);
                     }
                 }
             }
@@ -4220,8 +4235,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             AttributeMetadata metadata, string addOptionsJson, string updateOptionsJson, string deleteOptionsJson)
         {
             var results = new List<string>();
-            if (metadata is not StatusAttributeMetadata)
+            if (metadata is not StatusAttributeMetadata statusMeta)
                 return results;
+
+            var statusOptionSet = statusMeta.OptionSet;
 
             if (!string.IsNullOrWhiteSpace(addOptionsJson))
             {
@@ -4283,9 +4300,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             req.Parameters["Color"] = hexUpd;
                         SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
                         DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        results.Add(hexUpd == null
-                            ? $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\""
-                            : $"OptionsRenamed: {opt.Value.Value} -> \"{opt.Label}\" [{hexUpd}]");
+                        RecordOptionUpdateResult(results, statusOptionSet, opt, hexUpd);
                     }
                 }
             }
@@ -4311,6 +4326,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             return results;
+        }
+
+        private static void RecordOptionUpdateResult(List<string> results, OptionSetMetadata optionSetMeta, OptionItem opt, string hexColor)
+        {
+            var value = opt.Value!.Value;
+            var trimmedLabel = opt.Label?.Trim();
+            var hasLabel = !string.IsNullOrWhiteSpace(trimmedLabel);
+            var existingOpt = optionSetMeta?.Options?.FirstOrDefault(o => o?.Value == value);
+            var existingLabel = existingOpt?.Label?.UserLocalizedLabel?.Label
+                ?? existingOpt?.Label?.LocalizedLabels?.FirstOrDefault()?.Label;
+            var labelChanged = hasLabel && (existingLabel == null || !string.Equals(existingLabel, trimmedLabel, StringComparison.Ordinal));
+            var hasColor = !string.IsNullOrWhiteSpace(hexColor);
+            var hasDescription = !string.IsNullOrWhiteSpace(opt.Description);
+
+            if (labelChanged)
+                results.Add($"OptionsRenamed: {value} -> \"{trimmedLabel}\"");
+            if (hasColor)
+                results.Add($"OptionsColored: {value} [{hexColor}]");
+            if (!labelChanged && !hasColor)
+                results.Add(hasDescription ? $"OptionsUpdated: {value} (description)" : $"OptionsUpdated: {value}");
         }
 
         private static string GetAttributeTypeName(AttributeMetadata metadata) => metadata switch

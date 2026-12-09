@@ -1066,6 +1066,83 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     }
 
     [TestMethod]
+    public void Update_StatuscodeColorOnly_DoesNotReportOptionsRenamed_ReportsOptionsColored()
+    {
+        var result = NewTool().manage_column(entity_name: "account", logical_name: "new_status",
+            display_name: "Status",
+            update_options: """[{"value":1,"color":"#008000"},{"value":2,"color":"#808080"}]""");
+        AssertSuccess(result, "Updated column 'new_status' on entity 'account'.");
+
+        var updates = _service.OptionRequests.OfType<UpdateOptionValueRequest>().ToList();
+        Assert.AreEqual(2, updates.Count);
+        Assert.IsNull(updates[0].Label);
+        Assert.AreEqual("#008000", updates[0].Parameters["Color"]);
+        Assert.IsNull(updates[1].Label);
+        Assert.AreEqual("#808080", updates[1].Parameters["Color"]);
+
+        var json = result.StructuredContent!.Value;
+        Assert.IsFalse(json.TryGetProperty("optionsRenamed", out _), "Color-only update must not report optionsRenamed");
+        Assert.IsTrue(json.TryGetProperty("optionsColored", out var colored));
+        Assert.AreEqual(2, colored.GetArrayLength());
+        Assert.AreEqual("1 [#008000]", colored[0].GetString());
+        Assert.AreEqual("2 [#808080]", colored[1].GetString());
+        Assert.AreEqual(1, _service.PublishAttempts);
+    }
+
+    [TestMethod]
+    public void Update_StatuscodeColorOnlyWithoutOtherChanges_StillUpdatesAndPublishes()
+    {
+        var result = NewTool().manage_column(entity_name: "account", logical_name: "new_status",
+            update_options: """[{"value":1,"color":"#008000"}]""");
+        AssertSuccess(result, "Updated column 'new_status' on entity 'account'.");
+
+        var json = result.StructuredContent!.Value;
+        Assert.IsFalse(json.TryGetProperty("optionsRenamed", out _));
+        Assert.IsTrue(json.TryGetProperty("optionsColored", out var colored));
+        Assert.AreEqual("1 [#008000]", colored[0].GetString());
+        Assert.AreEqual(1, _service.PublishAttempts);
+    }
+
+    [TestMethod]
+    public void Update_StatuscodeLabelAndColor_ReportsBothCleanly_AndSkipsRenameWhenLabelUnchanged()
+    {
+        var statusAttr = _service.Entities
+            .Single(e => e.LogicalName == "account")
+            .Attributes!
+            .OfType<StatusAttributeMetadata>()
+            .Single(a => a.LogicalName == "new_status");
+        statusAttr.OptionSet ??= new OptionSetMetadata();
+        statusAttr.OptionSet.Options.Add(new StatusOptionMetadata(1, 0) { Label = new Label("Active", 1033) { UserLocalizedLabel = new LocalizedLabel("Active", 1033) } });
+        statusAttr.OptionSet.Options.Add(new StatusOptionMetadata(2, 1) { Label = new Label("Inactive", 1033) { UserLocalizedLabel = new LocalizedLabel("Inactive", 1033) } });
+
+        var result = NewTool().manage_column(entity_name: "account", logical_name: "new_status",
+            update_options: """[{"value":1,"label":"Active","color":"#008000"},{"value":2,"label":"Closed","color":"#808080"}]""");
+        AssertSuccess(result, "Updated column 'new_status' on entity 'account'.");
+
+        var json = result.StructuredContent!.Value;
+        Assert.IsTrue(json.TryGetProperty("optionsRenamed", out var renamed));
+        Assert.AreEqual(1, renamed.GetArrayLength());
+        Assert.AreEqual("2 -> \"Closed\"", renamed[0].GetString());
+        Assert.IsTrue(json.TryGetProperty("optionsColored", out var colored));
+        Assert.AreEqual(2, colored.GetArrayLength());
+        Assert.AreEqual("1 [#008000]", colored[0].GetString());
+        Assert.AreEqual("2 [#808080]", colored[1].GetString());
+    }
+
+    [TestMethod]
+    public void Update_PicklistColorOnly_DoesNotReportOptionsRenamed_ReportsOptionsColored()
+    {
+        var result = NewTool().manage_column(entity_name: "account", logical_name: "new_choice",
+            update_options: """[{"value":1,"color":"#112233"}]""");
+        AssertSuccess(result, "Updated column 'new_choice' on entity 'account'.");
+
+        var json = result.StructuredContent!.Value;
+        Assert.IsFalse(json.TryGetProperty("optionsRenamed", out _));
+        Assert.IsTrue(json.TryGetProperty("optionsColored", out var colored));
+        Assert.AreEqual("1 [#112233]", colored[0].GetString());
+    }
+
+    [TestMethod]
     public void Update_OptionsOnStringColumn_IgnoredWithWarning_NoMutation()
     {
         var result = NewTool().manage_column(entity_name: "account", logical_name: "name",

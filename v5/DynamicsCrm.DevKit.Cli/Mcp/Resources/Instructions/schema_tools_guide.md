@@ -178,7 +178,7 @@ For `table` and `column`, `create` and `update` use the same automatic detection
 - Publisher prefix comes from solution_name (required for CREATE); the column is added to that solution.
 - There is NO attribute_name parameter. The column's technical names come ONLY from logical_name / schema_name (or are auto-derived from display_name).
 
-Optional column payload fields include string `description` and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). For image columns, use `max_length` (1–30720 KB, default 10240), boolean `can_store_full_image`, and boolean `is_primary_image` (create: omit/null = Dataverse default, true = promote to primary, false = non-primary; update: true = promote to primary). For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
+Optional column payload fields include string `description` and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). For image columns, use `max_length` (1–30720 KB, default 10240), boolean `can_store_full_image`, and boolean `is_primary_image` (create: omit/null = Dataverse default, true = promote to primary, false = keep non-primary when a primary image already exists — Dataverse still designates the first image column on a table as primary and `create` reports the actual saved value with a warning; update: true = promote to primary). For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
 
 ### Attribute Type Matrix
 
@@ -193,8 +193,8 @@ Optional column payload fields include string `description` and booleans `is_aud
 | float / double | same | min_value, max_value, precision | precision=2 (max 5) |
 | boolean | same | true_label, false_label | 'Yes'/'No' |
 | datetime | same | format, behavior | format='DateAndTime', behavior='UserLocal' |
-| lookup | same + lookup_target | lookup_relationship_name | Auto-creates 1:N relationship |
-| customer | same | -- | Polymorphic: account + contact |
+| lookup | same + lookup_target | lookup_relationship_name | Single target = 1:N lookup; comma-separated targets (e.g. `account,contact`) = custom polymorphic lookup (supports `add_target`/`remove_target`) |
+| customer | same | -- | Fixed Customer lookup (`CustomerType`: `account` + `contact` only; cannot use `add_target`) |
 | picklist | same + options OR global_optionset_name | -- | Local or global option set |
 | multipicklist | same + options OR global_optionset_name | -- | Multi-select version of picklist |
 | image | same | max_length, can_store_full_image, is_primary_image | max_length=10240 (KB, max 30720) |
@@ -427,10 +427,10 @@ Use `cascade_assign`, `cascade_delete`, `cascade_merge`, `cascade_reparent`, `ca
 - Example: account entity uses 'account_parent_account' as its OOB hierarchy relationship.
 
 ### Polymorphic Lookup Notes
-- add_target: Creates a new 1:N relationship pointing existing lookup to a new target entity
-- remove_target: Deletes the relationship AND ALL DATA stored in that lookup target
-- Only polymorphic lookups support add_target/remove_target -- regular lookups will error
-- Both use top-level `entity_name` and string fields `payload.attribute_name` and `payload.referenced_entity`.
+- `add_target`: Creates a new 1:N relationship pointing an existing **custom multi-table (polymorphic) lookup** to a new target entity.
+- `remove_target`: Deletes the target relationship AND ALL DATA stored in that lookup target.
+- Only custom multi-table polymorphic lookups created via `manage_schema(resource='column', action='create')` with `attribute_type='lookup'` and comma-separated `lookup_target` (e.g., `"account,contact"`) support `add_target`/`remove_target`. Regular single-target lookups, `Customer` columns (`attribute_type='customer'`, fixed to `account` + `contact`), `Owner` columns, and system lookups do **not** support `add_target`.
+- Both use top-level `entity_name` and string fields `payload.attribute_name` and `payload.referenced_entity` (optional top-level `name` / `payload.relationship_name` on `add_target`).
 
 ## `choice` — manage_schema(resource='choice')
 

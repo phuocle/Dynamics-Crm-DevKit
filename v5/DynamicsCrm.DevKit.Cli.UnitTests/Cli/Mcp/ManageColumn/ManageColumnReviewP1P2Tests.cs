@@ -51,6 +51,7 @@ public sealed class ManageColumnReviewP1P2Tests
         public bool ThrowOnRetrieveCreatedTimeout;
         public bool ReturnEmptyFormulaOnReadBack;
         public bool IgnorePrimaryImageOnCreate;
+        public bool AutoPromoteFirstImageOnCreate;
         public bool ThrowOnPromotePrimaryImage;
 
         public Guid Create(Entity entity) => Guid.NewGuid();
@@ -160,6 +161,21 @@ public sealed class ManageColumnReviewP1P2Tests
                                 IsPrimaryImage = false,
                                 MaxSizeInKB = img.MaxSizeInKB,
                                 CanStoreFullImage = img.CanStoreFullImage
+                            };
+                            var rImg = new RetrieveAttributeResponse();
+                            rImg.Results["AttributeMetadata"] = copy;
+                            return rImg;
+                        }
+                        if (AutoPromoteFirstImageOnCreate && created is ImageAttributeMetadata firstImg)
+                        {
+                            var copy = new ImageAttributeMetadata
+                            {
+                                LogicalName = firstImg.LogicalName,
+                                SchemaName = firstImg.SchemaName,
+                                MetadataId = firstImg.MetadataId,
+                                IsPrimaryImage = true,
+                                MaxSizeInKB = firstImg.MaxSizeInKB,
+                                CanStoreFullImage = firstImg.CanStoreFullImage
                             };
                             var rImg = new RetrieveAttributeResponse();
                             rImg.Results["AttributeMetadata"] = copy;
@@ -518,6 +534,49 @@ public sealed class ManageColumnReviewP1P2Tests
         StringAssert.Contains(json, "\"maxLength\":20480");
         StringAssert.Contains(json, "\"canStoreFullImage\":true");
         StringAssert.Contains(json, "\"isPrimaryImage\":true");
+    }
+
+    [TestMethod]
+    public async Task MCP002_ImageCreate_ReflectsActualDataverseIsPrimaryImageAndWarnsOnFirstImageOverride()
+    {
+        var svc = CreateService();
+        var router = new ManageSchemaTool(new FakeResolver(svc));
+
+        // 1. Table has no existing image: Dataverse auto-designates first image as primary even when is_primary_image=false
+        svc.AutoPromoteFirstImageOnCreate = true;
+        var firstFalse = await router.InvokeAsync(resource: "column", action: "create", entity_name: "account", solution_name: "DevKit",
+            payload: JsonNode.Parse("""{"attribute_type":"image","display_name":"Delete Image","max_length":1024,"can_store_full_image":true,"is_primary_image":false}""")!.AsObject());
+        Assert.IsFalse(firstFalse.IsError == true, firstFalse.GetText());
+        var firstFalseJson = firstFalse.StructuredContent!.Value;
+        Assert.AreEqual("true", firstFalseJson.GetProperty("extra").GetProperty("isPrimaryImage").GetString());
+        Assert.IsTrue(firstFalseJson.TryGetProperty("warnings", out var warningsProp));
+        StringAssert.Contains(warningsProp[0].GetString()!, "is_primary_image=false");
+        StringAssert.Contains(warningsProp[0].GetString()!, "isPrimaryImage=true");
+
+        // 2. Table has no existing image and is_primary_image omitted -> reports actual true without warning
+        var firstNull = await router.InvokeAsync(resource: "column", action: "create", entity_name: "account", solution_name: "DevKit",
+            payload: JsonNode.Parse("""{"attribute_type":"image","display_name":"Default First Image"}""")!.AsObject());
+        Assert.IsFalse(firstNull.IsError == true, firstNull.GetText());
+        var firstNullJson = firstNull.StructuredContent!.Value;
+        Assert.AreEqual("true", firstNullJson.GetProperty("extra").GetProperty("isPrimaryImage").GetString());
+        Assert.IsFalse(firstNullJson.TryGetProperty("warnings", out _));
+
+        // 3. Table already has a primary image: is_primary_image=false and omitted both report actual false without warning
+        svc.AutoPromoteFirstImageOnCreate = false;
+        svc.IgnorePrimaryImageOnCreate = true;
+        var secondFalse = await router.InvokeAsync(resource: "column", action: "create", entity_name: "account", solution_name: "DevKit",
+            payload: JsonNode.Parse("""{"attribute_type":"image","display_name":"Secondary False","is_primary_image":false}""")!.AsObject());
+        Assert.IsFalse(secondFalse.IsError == true, secondFalse.GetText());
+        var secondFalseJson = secondFalse.StructuredContent!.Value;
+        Assert.AreEqual("false", secondFalseJson.GetProperty("extra").GetProperty("isPrimaryImage").GetString());
+        Assert.IsFalse(secondFalseJson.TryGetProperty("warnings", out _));
+
+        var secondNull = await router.InvokeAsync(resource: "column", action: "create", entity_name: "account", solution_name: "DevKit",
+            payload: JsonNode.Parse("""{"attribute_type":"image","display_name":"Secondary Default"}""")!.AsObject());
+        Assert.IsFalse(secondNull.IsError == true, secondNull.GetText());
+        var secondNullJson = secondNull.StructuredContent!.Value;
+        Assert.AreEqual("false", secondNullJson.GetProperty("extra").GetProperty("isPrimaryImage").GetString());
+        Assert.IsFalse(secondNullJson.TryGetProperty("warnings", out _));
     }
 
     // ── P2: Choice ───────────────────────────────────────────────────────────

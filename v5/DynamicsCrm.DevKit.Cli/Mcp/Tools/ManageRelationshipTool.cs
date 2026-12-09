@@ -166,7 +166,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
                         menu_behavior, menu_group, menu_order, is_hierarchical, solution_name),
                     "delete" => await HandleDeleteAsync(relationship_name, cancellationToken).ConfigureAwait(false),
-                    "add_target" => HandleAddTarget(entity_name, attribute_name, referenced_entity,
+                    "add_target" => HandleAddTarget(entity_name, attribute_name, referenced_entity, relationship_name,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
                         menu_behavior, menu_group, menu_order, solution_name),
                     "remove_target" => await HandleRemoveTargetAsync(entity_name, attribute_name, referenced_entity, cancellationToken).ConfigureAwait(false),
@@ -759,7 +759,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success($"Deleted relationship '{relationshipName}' ({typeLabel}). Backup saved to '{backupPath}'.", structured);
         }
 
-        private CallToolResult HandleAddTarget(string entityName, string attributeName, string referencedEntity,
+        private CallToolResult HandleAddTarget(string entityName, string attributeName, string referencedEntity, string relationshipName,
             string cascadePreset, string cascadeAssign, string cascadeDelete, string cascadeMerge, string cascadeReparent, string cascadeShare, string cascadeUnshare,
             string menuBehavior, string menuGroup, int menuOrder, string solutionName)
         {
@@ -785,6 +785,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             attributeName = lookupAttr.LogicalName;
 
+            if (lookupAttr.AttributeType == AttributeTypeCode.Customer ||
+                string.Equals(lookupAttr.AttributeTypeName?.Value, "CustomerType", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Customer column '{entityName}.{attributeName}' does not support add_target because Dataverse Customer columns are fixed to 'account' and 'contact'.",
+                    $"Create a custom multi-table (polymorphic) lookup instead using manage_schema(resource='column', action='create', entity_name='{entityName}', solution_name='<solution>', payload={{\"attribute_type\":\"lookup\",\"lookup_target\":\"account,contact\",...}}), then call add_target on that column.");
+            }
+
+            if (lookupAttr.AttributeType == AttributeTypeCode.Owner ||
+                string.Equals(lookupAttr.AttributeTypeName?.Value, "OwnerType", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Owner column '{entityName}.{attributeName}' does not support add_target because Dataverse Owner columns are fixed to 'systemuser' and 'team'.",
+                    "Only custom multi-table (polymorphic) lookup columns support add_target.");
+            }
+
+            if (lookupAttr.IsCustomAttribute == false)
+            {
+                return Error(
+                    $"System lookup column '{entityName}.{attributeName}' does not support add_target.",
+                    "Only custom multi-table (polymorphic) lookup columns created via attribute_type='lookup' with multiple lookup_target tables support add_target.");
+            }
+
+            if (lookupAttr.Targets != null &&
+                lookupAttr.Targets.Any(t => string.Equals(t, referencedEntity, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Error(
+                    $"Target table '{referencedEntity}' is already configured on lookup '{entityName}.{attributeName}'.",
+                    $"Current targets: {string.Join(", ", lookupAttr.Targets)}.");
+            }
+
             if (string.IsNullOrWhiteSpace(solutionName))
                 return Error("solution_name is required for add_target so the publisher prefix can be resolved.",
                     "Provide solution_name (e.g., 'MyCustomSolution') to auto-resolve the prefix. Use inspect_metadata(resource='solution_components') to find valid solution names.");
@@ -792,10 +823,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var solResult = SolutionResolverHelper.Resolve(_orgService, solutionName);
             if (!solResult.IsSuccess) return Error(solResult.Error);
 
-            var relName = $"{solResult.Prefix}_{referencedEntity}_{entityName}_{attributeName}";
+            var relName = string.IsNullOrWhiteSpace(relationshipName)
+                ? $"{solResult.Prefix}_{referencedEntity}_{entityName}_{attributeName}"
+                : relationshipName.Trim();
             if (relName.Length > 100) relName = relName[..100];
 
             var cascade = BuildCascadeConfiguration(cascadePreset, cascadeAssign, cascadeDelete, cascadeMerge, cascadeReparent, cascadeShare, cascadeUnshare);
+
+            var lookupSchemaName = string.IsNullOrWhiteSpace(lookupAttr.SchemaName) ? attributeName : lookupAttr.SchemaName;
+            var lookupDisplayName = lookupAttr.DisplayName ?? new Label(lookupSchemaName, McpHelper.GetBaseLanguageCode(_orgService));
 
             var request = new CreateOneToManyRequest
             {
@@ -812,7 +848,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     },
                     CascadeConfiguration = cascade
                 },
-                Lookup = lookupAttr
+                Lookup = new LookupAttributeMetadata
+                {
+                    SchemaName = lookupSchemaName,
+                    DisplayName = lookupDisplayName
+                }
             };
 
             SolutionComponentCreateHelper.ApplySolutionUniqueName(request, solResult.UniqueName);
@@ -829,8 +869,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Published = false
                 });
 
-            var response = (CreateOneToManyResponse)DataverseMutationExecutor.Execute(_context, _orgService, request);
+            CreateOneToManyResponse response;
+            try
+            {
+                response = (CreateOneToManyResponse)DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
+            catch (Exception ex) when (
+                ex.Message.Contains("already exists for entity", StringComparison.OrdinalIgnoreCase) ||
+                ex.Message.Contains("0x80047013", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Dataverse rejected adding target '{referencedEntity}' to '{entityName}.{attributeName}': {ex.Message}",
+                    "Only custom multi-table (polymorphic) lookups created with attribute_type='lookup' and comma-separated lookup_target values support add_target. Single-table lookups and Customer columns cannot be expanded in place.");
+            }
+
             var metadataId = response.RelationshipId;
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
 
             var summary = $"Added target '{referencedEntity}' to polymorphic lookup '{entityName}.{attributeName}' (relationship: '{relName}'), published={(published ? "yes" : "no")}. IMPORTANT: existing form controls still display the OLD entity list — remove and re-add the field via manage_ui(resource='form') to refresh.";

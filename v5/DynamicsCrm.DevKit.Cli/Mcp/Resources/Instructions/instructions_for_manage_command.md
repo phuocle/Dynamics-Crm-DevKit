@@ -10,7 +10,7 @@
  "javascript_webresource":"prefix_/review.js","javascript_function":"Example.review","sequence":100}}
 ```
 
-For create, `scope` defaults to `app` and requires `app_id` or `app_name`. For `table` scope supply `entity_name` and omit the app fields. For `global` scope omit both the entity and app fields.
+For create, `scope` defaults to `app` and requires `app_id` or `app_name`. For `table` scope supply `entity_name` and omit the app fields. For `global` scope omit both the entity and app fields. Passing `solution_name` adds the created/updated `appaction` record(s) (including flyout/split-button container, group, and child items) to the unmanaged solution using the environment's dynamic `appaction` solution component type from `solutioncomponentdefinition`.
 
 Locations are `form`, `main_grid`, `sub_grid`, `associated_grid`, `quick_form`, `global_header`, and `dashboard`. Click types are `none`, `javascript`, and `formula`.
 
