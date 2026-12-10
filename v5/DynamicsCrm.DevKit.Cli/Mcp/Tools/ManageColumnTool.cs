@@ -42,6 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private IOrganizationService _formulaSourceOrgService;
         private string _formulaCustomReplacements;
         private bool? _requestedAlternateKey;
+        private int? _requestedMaxLength;
         private string _effectiveSolutionName;
         private FormulaColumnSpec _requestedFormulaUpdate;
         internal string _workspaceFolder;
@@ -233,6 +234,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 #nullable restore
         {
             _requestedAlternateKey = is_alternate_key;
+            _requestedMaxLength = max_length > 0 ? max_length : (int?)null;
             _requestedFormulaUpdate = null;
             _effectiveSolutionName = null;
 
@@ -813,10 +815,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // after publish so the attribute is visible. The actual logical name is used
             // (Dataverse may normalize it). A seed failure after a successful create
             // must not fail the whole call — it becomes a warning instead.
-            var actualName = ResolveCreatedAttributeLogicalName(entityName, metadataId, logicalName);
             string seedWarning = null;
             if (autoNumberSeed.HasValue)
             {
+                var actualName = ResolveCreatedAttributeLogicalName(entityName, metadataId, logicalName);
                 try
                 {
                     seedWarning = ExecuteAutoNumberSeed(entityName, actualName, autoNumberSeed.Value, "created");
@@ -2205,6 +2207,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
+            ReconcileCreatedLengthAndFormat(createdMetadata, actualLogicalName, sb, extra, ref warnings);
+
             if (_requestedAlternateKey == true && !_options.DryRun)
             {
                 var keyWarning = TryCreateAlternateKey(entityName, actualLogicalName, schemaName, displayName, solutionName);
@@ -2248,6 +2252,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 firstLine += $" {warnings.Count} warning(s).";
             EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
             return Success(firstLine, structured);
+        }
+
+        private void ReconcileCreatedLengthAndFormat(
+            AttributeMetadata createdMetadata,
+            string actualLogicalName,
+            StringBuilder sb,
+            Dictionary<string, string> extra,
+            ref List<string> warnings)
+        {
+            if (extra == null || createdMetadata == null)
+                return;
+
+            int? savedMaxLength = createdMetadata switch
+            {
+                StringAttributeMetadata createdString => createdString.MaxLength,
+                MemoAttributeMetadata createdMemo => createdMemo.MaxLength,
+                _ => null
+            };
+
+            if (savedMaxLength.HasValue && extra.TryGetValue("maxLength", out var rawSentMaxLength))
+            {
+                extra["maxLength"] = savedMaxLength.Value.ToString(CultureInfo.InvariantCulture);
+
+                if (int.TryParse(rawSentMaxLength, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sentMaxLength) &&
+                    savedMaxLength.Value != sentMaxLength)
+                {
+                    sb.Replace($"MaxLength: {sentMaxLength}", $"MaxLength: {savedMaxLength.Value}");
+
+                    if (_requestedMaxLength.HasValue)
+                    {
+                        extra["requestedMaxLength"] = sentMaxLength.ToString(CultureInfo.InvariantCulture);
+                        (warnings ??= new List<string>()).Add(
+                            $"Requested max_length={sentMaxLength}, but Dataverse saved maxLength={savedMaxLength.Value} for column '{actualLogicalName}'.");
+                    }
+                }
+            }
+
+            if (createdMetadata is StringAttributeMetadata strMeta &&
+                !string.IsNullOrWhiteSpace(strMeta.FormatName?.Value) &&
+                extra.ContainsKey("format"))
+            {
+                extra["format"] = strMeta.FormatName.Value;
+            }
         }
 
         /// <summary>

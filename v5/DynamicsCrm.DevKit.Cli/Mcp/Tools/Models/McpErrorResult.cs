@@ -29,5 +29,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("details")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public object Details { get; set; }
+
+        /// <summary>
+        /// Optional elicitation audit telemetry when interactive confirmation completed
+        /// before the error occurred.
+        /// </summary>
+        [JsonPropertyName("elicitation")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public object Elicitation { get; set; }
     }
 }

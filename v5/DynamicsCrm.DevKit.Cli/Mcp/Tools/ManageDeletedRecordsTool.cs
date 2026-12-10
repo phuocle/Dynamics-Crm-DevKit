@@ -12,6 +12,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Net.Http;
+using System.ServiceModel;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -19,6 +20,7 @@ using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using WebApiHttpException = Microsoft.PowerPlatform.Dataverse.Client.Exceptions.HttpOperationException;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -735,7 +737,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 _context.BypassElicitation,
                 requiredTextField: "confirmPhrase",
                 requiredTextTitle: $"Type '{confirmToken}' to confirm emptying Recycle Bin",
-                expectedTextValue: confirmToken).ConfigureAwait(false);
+                expectedTextValue: confirmToken,
+                actionDescription: $"Emptying Dataverse Recycle Bin in '{envName}'").ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
                     confirm,
@@ -752,26 +755,62 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var reporter = McpProgressContext.Current;
             await McpDeletePipeline.ReportStageAsync(reporter, 25, $"Emptying Dataverse Recycle Bin in '{envName}'...", cancellationToken).ConfigureAwait(false);
-            OrganizationResponse emptyResponse;
+            EmptyRecycleBinOutcome emptyResult;
             using (reporter.StartHeartbeat("Waiting for Dataverse EmptyRecycleBin...", 60, 100))
             {
-                emptyResponse = DataverseMutationExecutor.Execute(_context, _orgService, new OrganizationRequest("EmptyRecycleBin"));
+                emptyResult = ExecuteEmptyRecycleBin();
             }
-            int? deletedCount = null;
-            if (emptyResponse?.Results != null && emptyResponse.Results.TryGetValue("DeletedCount", out var rawDeletedCount) && rawDeletedCount != null)
+
+            if (emptyResult.IsUnsupported)
             {
-                if (rawDeletedCount is int intCount)
-                    deletedCount = intCount;
-                else if (rawDeletedCount is long longCount && longCount <= int.MaxValue && longCount >= int.MinValue)
-                    deletedCount = (int)longCount;
-                else if (int.TryParse(rawDeletedCount.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCount))
-                    deletedCount = parsedCount;
+                await McpDeletePipeline.ReportStageAsync(reporter, 100, $"EmptyRecycleBin is not supported in '{envName}'. No data was modified.", cancellationToken).ConfigureAwait(false);
+                var unsupportedStructured = new ManageDeletedRecordsResult
+                {
+                    Action = "empty",
+                    Status = "unsupported",
+                    Executed = false,
+                    Supported = false,
+                    Reason = "dataverse_empty_recycle_bin_unsupported",
+                    SoftDeleteSupported = true,
+                    EnabledTableCount = enabledTableCount,
+                    DataverseErrorCode = emptyResult.ErrorCode,
+                    DataverseMessage = emptyResult.ErrorMessage,
+                    Warnings = new List<string>
+                    {
+                        "Dataverse does not support EmptyRecycleBin on this environment. No soft-deleted records were purged; all Recycle Bin records remain intact.",
+                        "Soft-deleted records will auto-purge after the retention window, or you can disable Recycle Bin via manage_data(resource='deleted', action='turn', payload={\"turn\":\"off\"})."
+                    }
+                };
+                return Failed(
+                    $"EmptyRecycleBin is not supported by Dataverse in '{envName}'. No soft-deleted records were purged; Recycle Bin data was preserved.",
+                    unsupportedStructured);
             }
+
+            if (!emptyResult.Succeeded)
+            {
+                await McpDeletePipeline.ReportStageAsync(reporter, 100, $"EmptyRecycleBin failed in '{envName}'.", cancellationToken).ConfigureAwait(false);
+                return Error(
+                    emptyResult.ErrorMessage,
+                    "Check Dataverse permissions/status and inspect Recycle Bin state via manage_data(resource='deleted', action='status').",
+                    details: new
+                    {
+                        action = "empty",
+                        executed = false,
+                        errorCode = emptyResult.ErrorCode,
+                        message = emptyResult.ErrorMessage
+                    });
+            }
+
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Dataverse Recycle Bin emptied in '{envName}'.", cancellationToken).ConfigureAwait(false);
 
+            var deletedCount = emptyResult.DeletedCount;
             var structured = new ManageDeletedRecordsResult
             {
                 Action = "empty",
+                Status = "emptied",
+                Executed = true,
+                Supported = true,
+                Transport = emptyResult.Transport,
                 SoftDeleteSupported = true,
                 EnabledTableCount = enabledTableCount,
                 DeletedCount = deletedCount
@@ -780,6 +819,274 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success(
                 $"Emptied Dataverse Recycle Bin in '{envName}' ({enabledTableCount} enabled table(s)).{countSummary} All soft-deleted records and attachments have been permanently purged.",
                 structured);
+        }
+
+        private sealed class EmptyRecycleBinOutcome
+        {
+            public bool Succeeded { get; init; }
+            public bool IsUnsupported { get; init; }
+            public int? DeletedCount { get; init; }
+            public string Transport { get; init; }
+            public string ErrorCode { get; init; }
+            public string ErrorMessage { get; init; }
+
+            public static EmptyRecycleBinOutcome Success(int? deletedCount, string transport) => new()
+            {
+                Succeeded = true,
+                DeletedCount = deletedCount,
+                Transport = transport
+            };
+
+            public static EmptyRecycleBinOutcome Unsupported(string errorCode, string errorMessage) => new()
+            {
+                IsUnsupported = true,
+                ErrorCode = errorCode,
+                ErrorMessage = errorMessage
+            };
+
+            public static EmptyRecycleBinOutcome Failure(string errorCode, string errorMessage) => new()
+            {
+                ErrorCode = errorCode,
+                ErrorMessage = errorMessage
+            };
+        }
+
+        private EmptyRecycleBinOutcome ExecuteEmptyRecycleBin()
+        {
+            EmptyRecycleBinOutcome webApiUnsupported = null;
+
+            if (_webApi != null)
+            {
+                var webApiOutcome = TryExecuteEmptyRecycleBinWebApi();
+                if (webApiOutcome.Succeeded || !webApiOutcome.IsUnsupported)
+                    return webApiOutcome;
+                webApiUnsupported = webApiOutcome;
+            }
+
+            if (_orgService != null)
+            {
+                var orgOutcome = TryExecuteEmptyRecycleBinOrgService();
+                if (orgOutcome.Succeeded || !orgOutcome.IsUnsupported)
+                    return orgOutcome;
+
+                if (webApiUnsupported != null)
+                {
+                    var combinedMessage = string.IsNullOrWhiteSpace(webApiUnsupported.ErrorMessage)
+                        ? orgOutcome.ErrorMessage
+                        : string.IsNullOrWhiteSpace(orgOutcome.ErrorMessage)
+                            ? webApiUnsupported.ErrorMessage
+                            : $"Web API: {webApiUnsupported.ErrorMessage} | Organization Service: {orgOutcome.ErrorMessage}";
+                    return EmptyRecycleBinOutcome.Unsupported(
+                        orgOutcome.ErrorCode ?? webApiUnsupported.ErrorCode,
+                        combinedMessage);
+                }
+
+                return orgOutcome;
+            }
+
+            return webApiUnsupported ?? EmptyRecycleBinOutcome.Unsupported("0x80040315", "EmptyRecycleBin is not supported by Dataverse.");
+        }
+
+        private EmptyRecycleBinOutcome TryExecuteEmptyRecycleBinWebApi()
+        {
+            var headers = new Dictionary<string, List<string>>
+            {
+                { "Accept", new List<string> { "application/json" } },
+                { "OData-MaxVersion", new List<string> { "4.0" } },
+                { "OData-Version", new List<string> { "4.0" } }
+            };
+
+            try
+            {
+                using var resp = DataverseWebApiMutationExecutor.Execute(
+                    _context,
+                    _webApi,
+                    HttpMethod.Post,
+                    "EmptyRecycleBin",
+                    "{}",
+                    headers,
+                    "application/json");
+
+                var body = resp.Content != null ? resp.Content.ReadAsStringAsync().GetAwaiter().GetResult() : "";
+                var statusCode = (int)resp.StatusCode;
+                if (statusCode >= 200 && statusCode < 300)
+                {
+                    var deletedCount = ParseDeletedCountFromJson(body);
+                    return EmptyRecycleBinOutcome.Success(deletedCount, "webapi");
+                }
+
+                var (odataCode, odataMessage) = ExtractODataError(body);
+                var displayMessage = !string.IsNullOrWhiteSpace(odataMessage)
+                    ? odataMessage
+                    : (!string.IsNullOrWhiteSpace(body) ? body.Trim() : $"HTTP {statusCode} {resp.ReasonPhrase ?? resp.StatusCode.ToString()}");
+                var displayCode = !string.IsNullOrWhiteSpace(odataCode) ? odataCode : $"HTTP {statusCode}";
+
+                if (IsEmptyRecycleBinUnsupportedHttp(statusCode, odataCode, displayMessage, body))
+                    return EmptyRecycleBinOutcome.Unsupported(displayCode, displayMessage);
+
+                return EmptyRecycleBinOutcome.Failure(displayCode, $"POST EmptyRecycleBin returned HTTP {statusCode}: {displayMessage}");
+            }
+            catch (WebApiHttpException webApiEx)
+            {
+                var statusCode = webApiEx.Response != null ? (int)webApiEx.Response.StatusCode : 0;
+                var body = webApiEx.Response?.Content ?? "";
+                var (odataCode, odataMessage) = ExtractODataError(body);
+                var displayMessage = !string.IsNullOrWhiteSpace(odataMessage) ? odataMessage : webApiEx.Message;
+                var displayCode = !string.IsNullOrWhiteSpace(odataCode)
+                    ? odataCode
+                    : (statusCode > 0 ? $"HTTP {statusCode}" : null);
+
+                if (IsEmptyRecycleBinUnsupportedHttp(statusCode, odataCode, displayMessage, body))
+                    return EmptyRecycleBinOutcome.Unsupported(displayCode, displayMessage);
+
+                throw;
+            }
+        }
+
+        private EmptyRecycleBinOutcome TryExecuteEmptyRecycleBinOrgService()
+        {
+            try
+            {
+                var emptyResponse = DataverseMutationExecutor.Execute(_context, _orgService, new OrganizationRequest("EmptyRecycleBin"));
+                int? deletedCount = null;
+                if (emptyResponse?.Results != null && emptyResponse.Results.TryGetValue("DeletedCount", out var rawDeletedCount) && rawDeletedCount != null)
+                {
+                    if (rawDeletedCount is int intCount)
+                        deletedCount = intCount;
+                    else if (rawDeletedCount is long longCount && longCount <= int.MaxValue && longCount >= int.MinValue)
+                        deletedCount = (int)longCount;
+                    else if (int.TryParse(rawDeletedCount.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCount))
+                        deletedCount = parsedCount;
+                }
+                return EmptyRecycleBinOutcome.Success(deletedCount, "organization_service");
+            }
+            catch (FaultException<OrganizationServiceFault> faultEx) when (IsEmptyRecycleBinUnsupportedFault(faultEx))
+            {
+                var code = faultEx.Detail != null ? $"0x{faultEx.Detail.ErrorCode:X8}" : "0x80040315";
+                var msg = faultEx.Detail?.Message ?? faultEx.Message;
+                return EmptyRecycleBinOutcome.Unsupported(code, msg);
+            }
+            catch (NotSupportedException ex)
+            {
+                return EmptyRecycleBinOutcome.Unsupported("0x80040315", ex.Message);
+            }
+        }
+
+        private static bool IsEmptyRecycleBinUnsupportedFault(FaultException<OrganizationServiceFault> faultEx)
+        {
+            const int notSupportedCode = unchecked((int)0x80040315);
+            if (faultEx?.Detail?.ErrorCode == notSupportedCode || faultEx?.Detail?.InnerFault?.ErrorCode == notSupportedCode)
+                return true;
+
+            var combined = $"{faultEx?.Detail?.Message} {faultEx?.Detail?.InnerFault?.Message} {faultEx?.Message}";
+            return IsEmptyRecycleBinUnsupportedText(combined);
+        }
+
+        private static bool IsEmptyRecycleBinUnsupportedHttp(int statusCode, string odataCode, string odataMessage, string body)
+        {
+            if (statusCode == 404 || statusCode == 501)
+                return true;
+
+            if (!string.IsNullOrWhiteSpace(odataCode) &&
+                (odataCode.Contains("0x80040315", StringComparison.OrdinalIgnoreCase) ||
+                 odataCode.Contains("-2147220715", StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            return IsEmptyRecycleBinUnsupportedText($"{odataMessage} {body}");
+        }
+
+        private static bool IsEmptyRecycleBinUnsupportedText(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return false;
+
+            if (text.Contains("0x80040315", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("-2147220715", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("Request not supported", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("Resource not found for the segment", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("No sdk message", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("action is not supported", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return text.Contains("EmptyRecycleBin", StringComparison.OrdinalIgnoreCase) &&
+                   (text.Contains("not supported", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("unknown message", StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains("unidentified resource", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static int? ParseDeletedCountFromJson(string body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+                return null;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                    return null;
+
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (!string.Equals(prop.Name, "DeletedCount", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (prop.Value.ValueKind == JsonValueKind.Number)
+                    {
+                        if (prop.Value.TryGetInt32(out var intVal))
+                            return intVal;
+                        if (prop.Value.TryGetInt64(out var longVal) && longVal >= int.MinValue && longVal <= int.MaxValue)
+                            return (int)longVal;
+                    }
+                    else if (prop.Value.ValueKind == JsonValueKind.String &&
+                             int.TryParse(prop.Value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedVal))
+                    {
+                        return parsedVal;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Ignore malformed or non-JSON body on 2xx responses.
+            }
+
+            return null;
+        }
+
+        private static (string Code, string Message) ExtractODataError(string body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+                return (null, null);
+
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                    return (null, null);
+
+                if (doc.RootElement.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
+                {
+                    var code = err.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.String
+                        ? codeEl.GetString()
+                        : null;
+                    var msg = err.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String
+                        ? msgEl.GetString()
+                        : null;
+                    return (code, msg);
+                }
+
+                if (doc.RootElement.TryGetProperty("Message", out var topMsg) && topMsg.ValueKind == JsonValueKind.String)
+                    return (null, topMsg.GetString());
+                if (doc.RootElement.TryGetProperty("message", out var lowerMsg) && lowerMsg.ValueKind == JsonValueKind.String)
+                    return (null, lowerMsg.GetString());
+            }
+            catch (JsonException)
+            {
+                // Body is not JSON.
+            }
+
+            return (null, null);
         }
 
         private Guid? TurnOff()

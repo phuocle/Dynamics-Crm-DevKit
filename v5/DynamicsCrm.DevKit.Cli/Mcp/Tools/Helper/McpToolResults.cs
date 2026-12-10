@@ -267,7 +267,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         internal static CallToolResult Error(string message, string? hint = null, object? details = null)
         {
-            InteractiveConfirmationContext.ClearCurrent();
+            var elicitation = InteractiveConfirmationContext.ConsumeForResult()?.ToJsonObject();
             var clean = StripPrefix(message, ErrorPrefix);
             var normalizedHint = NormalizeHint(hint);
 
@@ -276,13 +276,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 textLines.Add($"[Hint] {normalizedHint}");
             if (details != null)
                 textLines.Add($"[Detail] {SerializeTextDetail(details)}");
+            if (elicitation != null)
+                textLines.Add($"[Elicitation] {SerializeTextDetail(elicitation)}");
             var text = string.Join("\n", textLines);
 
             var structured = new McpErrorResult
             {
                 Error = clean,
                 Hint = normalizedHint,
-                Details = details
+                Details = details,
+                Elicitation = elicitation
             };
 
             return new CallToolResult
@@ -370,6 +373,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (ex == null)
                 return Error("(null exception)", "An unknown error was raised. Check server logs.");
 
+            var elicitation = InteractiveConfirmationContext.ConsumeForResult()?.ToJsonObject();
             var (kind, hint) = ClassifyException(ex);
 
             // Build the message chain: top-level message (inner/stack go into [Detail])
@@ -424,13 +428,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (hint != null)
                 textLines.Add($"[Hint] {hint}");
             textLines.Add($"[Detail] {SerializeTextDetail(details)}");
+            if (elicitation != null)
+                textLines.Add($"[Elicitation] {SerializeTextDetail(elicitation)}");
             var text = string.Join("\n", textLines);
 
             var structured = new McpErrorResult
             {
                 Error = $"{kind}: {message}",
                 Hint = hint,
-                Details = details
+                Details = details,
+                Elicitation = elicitation
             };
 
             return new CallToolResult
@@ -458,6 +465,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             var raw = ThrowException(ex);
             var originalText = (raw.Content[0] as TextContentBlock)?.Text ?? "";
+            JsonObject? preservedElicitation = null;
+            if (raw.StructuredContent is { ValueKind: JsonValueKind.Object } rawStructured &&
+                rawStructured.TryGetProperty("elicitation", out var rawElicitation))
+            {
+                preservedElicitation = JsonNode.Parse(rawElicitation.GetRawText()) as JsonObject;
+            }
+
+            CallToolResult FriendlyError(string errMessage, string errHint) =>
+                AttachPreservedElicitation(Error(errMessage, errHint), preservedElicitation);
 
             // 1. Strip "StackTrace: ..." line from text (always)
             var cleaned = originalText;
@@ -486,53 +502,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             {
                 // Example original:
                 //   "'Account' entity doesn't contain attribute with Name = 'nonexistent_field' and NameMapping = 'Logical'..."
-                return Error("Attribute not found on entity.",
+                return FriendlyError("Attribute not found on entity.",
                     "Check attribute logical name (case-sensitive). Use inspect_metadata(resource='tables', name=...) to list valid fields." + detailSuffix);
             }
             else if (lower.Contains("with a name =") && lower.Contains("with namemapping = 'logical' was not found"))
             {
-                return Error("Entity not found in Dataverse metadata.",
+                return FriendlyError("Entity not found in Dataverse metadata.",
                     "Use inspect_metadata(resource='tables') to discover the correct logical name." + detailSuffix);
             }
             else if (lower.Contains("unknown condition operator:"))
             {
-                return Error("Unknown FetchXML condition operator.",
+                return FriendlyError("Unknown FetchXML condition operator.",
                     "See https://learn.microsoft.com/en-us/power-apps/developer/data-platform/fetchxml/reference/operators." + detailSuffix);
             }
             else if (lower.Contains("entityname") && !lower.Contains("doesn't contain attribute"))
             {
                 // Catches the bare "entityName" fault from empty <fetch></fetch>
-                return Error("FetchXML is missing the required <entity name=\"...\"> element.",
+                return FriendlyError("FetchXML is missing the required <entity name=\"...\"> element.",
                     "Read schema://fetchxml for FetchXML query structure." + detailSuffix);
             }
             else if (lower.Contains("could not find a relationship with name"))
             {
-                return Error("Relationship not found in Dataverse. Check the relationship SchemaName.",
+                return FriendlyError("Relationship not found in Dataverse. Check the relationship SchemaName.",
                     "Use inspect_metadata(resource='tables', name=..., detail_level='full') to inspect relationships." + detailSuffix);
             }
             else if (lower.Contains("cannot create another parental relation"))
             {
-                return Error("The referencing entity already has a parental relationship.",
+                return FriendlyError("The referencing entity already has a parental relationship.",
                     "Use cascade_preset='Referential' or 'ReferentialRestrictDelete' instead of 'Parental'." + detailSuffix);
             }
             else if (lower.Contains("custom label") && (lower.Contains("must have") || lower.Contains("should use")))
             {
-                return Error("menu_behavior='UseLabel' requires custom display labels.",
+                return FriendlyError("menu_behavior='UseLabel' requires custom display labels.",
                     "Provide custom labels for the relationship menu or use a different menu_behavior." + detailSuffix);
             }
             else if (lower.Contains("canchangehierarchicalrelationship"))
             {
-                return Error("Hierarchical relationship managed property is locked.",
+                return FriendlyError("Hierarchical relationship managed property is locked.",
                     "The entity may already have a hierarchical relationship; use inspect_metadata(resource='tables', name=..., detail_level='full') to check, or create a non-hierarchical relationship." + detailSuffix);
             }
             else if (lower.Contains("navigation property name cannot be the same on both sides"))
             {
-                return Error("A self-referential relationship cannot use the same navigation property name on both sides.",
+                return FriendlyError("A self-referential relationship cannot use the same navigation property name on both sides.",
                     "Dataverse requires distinct navigation property names per side for self-referential relationships; the tool does not expose them — create this relationship in the maker portal instead." + detailSuffix);
             }
             else if (lower.Contains("is invalid or missing") && lower.Contains("must start with a valid customization prefix"))
             {
-                return Error("Schema name is missing or does not start with a valid publisher customization prefix.",
+                return FriendlyError("Schema name is missing or does not start with a valid publisher customization prefix.",
                     "Ensure the component name starts with the solution publisher prefix." + detailSuffix);
             }
             else if (lower.Contains("fields_json must be a non-empty json object"))
@@ -623,8 +639,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 rewritten = cleaned;
             }
 
+            if (preservedElicitation != null && !rewritten.Contains("\n[Elicitation] ", StringComparison.Ordinal))
+                rewritten += $"\n[Elicitation] {SerializeTextDetail(preservedElicitation)}";
+
             raw.Content = [new TextContentBlock { Text = rewritten }];
             return raw;
+        }
+
+        private static CallToolResult AttachPreservedElicitation(CallToolResult result, JsonObject? elicitation)
+        {
+            if (elicitation == null)
+                return result;
+
+            if (result.StructuredContent is { ValueKind: JsonValueKind.Object } sc &&
+                JsonNode.Parse(sc.GetRawText()) is JsonObject payload &&
+                !payload.ContainsKey("elicitation"))
+            {
+                payload["elicitation"] = elicitation.DeepClone();
+                result.StructuredContent = JsonSerializer.SerializeToElement(payload);
+            }
+
+            if (result.Content.OfType<TextContentBlock>().FirstOrDefault() is { Text: not null } block &&
+                !block.Text.Contains("\n[Elicitation] ", StringComparison.Ordinal))
+            {
+                block.Text += $"\n[Elicitation] {SerializeTextDetail(elicitation)}";
+            }
+
+            return result;
         }
 
         /// <summary>
