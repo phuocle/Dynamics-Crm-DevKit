@@ -4,18 +4,7 @@
       "command": "devkit",
       "args": [
         "mcp",
-        "devkit-anti-agent-v5"
-      ]
-    },
-    "test-mcp": {
-      "command": "dotnet",
-      "args": [
-        "run",
-        "--project",
-        "${PLUGIN_ROOT}/../../../DynamicsCrm.DevKit.TestMCP",
-        "-c",
-        "Release",
-        "--no-build"
+        "devkit-anti-v5"
       ]
     }
   }
