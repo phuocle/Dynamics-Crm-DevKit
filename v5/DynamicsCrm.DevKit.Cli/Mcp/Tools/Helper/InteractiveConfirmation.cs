@@ -145,7 +145,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
     internal static class InteractiveConfirmation
     {
         private static readonly ConditionalWeakTable<McpServer, SemaphoreSlim> ServerGates = new();
-        internal static TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromMinutes(2);
+        internal static readonly TimeSpan DefaultConfirmationTimeout = TimeSpan.FromMinutes(10);
+        internal static TimeSpan DefaultTimeout { get; set; } = DefaultConfirmationTimeout;
 
         internal static Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? FormHandler(McpServer? server)
         {
@@ -302,6 +303,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         requestedAtUtc = requestedAtUtc.ToString("O"),
                         respondedAtUtc = respondedAtUtc.ToString("O"),
                         elapsedMs,
+                        timeoutSeconds = (int)Math.Round(DefaultTimeout.TotalSeconds),
                         errorCode = (int?)null
                     });
                 }
@@ -517,6 +519,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     requestedAtUtc = requestedAtUtc.ToString("O"),
                     respondedAtUtc = respondedAtUtc.ToString("O"),
                     elapsedMs = sw.ElapsedMilliseconds,
+                    timeoutSeconds = (int)Math.Round(DefaultTimeout.TotalSeconds),
                     errorCode = (int?)null
                 });
             }

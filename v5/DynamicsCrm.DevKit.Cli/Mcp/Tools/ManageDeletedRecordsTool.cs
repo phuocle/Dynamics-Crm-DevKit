@@ -775,6 +775,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     EnabledTableCount = enabledTableCount,
                     DataverseErrorCode = emptyResult.ErrorCode,
                     DataverseMessage = emptyResult.ErrorMessage,
+                    HttpStatusCode = emptyResult.HttpStatusCode,
+                    RequestMethod = emptyResult.RequestMethod,
+                    RequestUrl = emptyResult.RequestUrl,
+                    RequestPayload = emptyResult.RequestPayload,
                     Warnings = new List<string>
                     {
                         "Dataverse does not support EmptyRecycleBin on this environment. No soft-deleted records were purged; all Recycle Bin records remain intact.",
@@ -789,15 +793,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!emptyResult.Succeeded)
             {
                 await McpDeletePipeline.ReportStageAsync(reporter, 100, $"EmptyRecycleBin failed in '{envName}'.", cancellationToken).ConfigureAwait(false);
+                var hint = emptyResult.IsContractMismatch
+                    ? "Dataverse rejected the EmptyRecycleBin Web API request contract/payload. Inspect the reported HTTP status, request URL/method/payload, and environment $metadata signature for EmptyRecycleBin."
+                    : "Check Dataverse permissions/status and inspect Recycle Bin state via manage_data(resource='deleted', action='status').";
                 return Error(
                     emptyResult.ErrorMessage,
-                    "Check Dataverse permissions/status and inspect Recycle Bin state via manage_data(resource='deleted', action='status').",
+                    hint,
                     details: new
                     {
                         action = "empty",
                         executed = false,
+                        errorCategory = emptyResult.IsContractMismatch ? "contract_mismatch" : "webapi_error",
+                        transport = emptyResult.Transport,
+                        requestMethod = emptyResult.RequestMethod,
+                        requestUrl = emptyResult.RequestUrl,
+                        requestPayload = emptyResult.RequestPayload,
+                        httpStatusCode = emptyResult.HttpStatusCode,
+                        httpReasonPhrase = emptyResult.HttpReasonPhrase,
                         errorCode = emptyResult.ErrorCode,
-                        message = emptyResult.ErrorMessage
+                        message = emptyResult.ErrorMessage,
+                        responseBody = emptyResult.ResponseBody
                     });
             }
 
@@ -811,6 +826,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Executed = true,
                 Supported = true,
                 Transport = emptyResult.Transport,
+                RequestMethod = emptyResult.RequestMethod,
+                RequestUrl = emptyResult.RequestUrl,
+                RequestPayload = emptyResult.RequestPayload,
                 SoftDeleteSupported = true,
                 EnabledTableCount = enabledTableCount,
                 DeletedCount = deletedCount
@@ -821,33 +839,84 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 structured);
         }
 
+        private sealed class EmptyRecycleBinWebApiContract
+        {
+            public bool MetadataInspected { get; init; }
+            public bool HasPublicScopeParameter { get; init; }
+            public bool HasHiddenScopeFieldMask4 { get; init; }
+            public string RequestBody => HasPublicScopeParameter ? """{"Scope":"Org"}""" : "{}";
+        }
+
         private sealed class EmptyRecycleBinOutcome
         {
             public bool Succeeded { get; init; }
             public bool IsUnsupported { get; init; }
+            public bool IsContractMismatch { get; init; }
             public int? DeletedCount { get; init; }
             public string Transport { get; init; }
             public string ErrorCode { get; init; }
             public string ErrorMessage { get; init; }
+            public int? HttpStatusCode { get; init; }
+            public string HttpReasonPhrase { get; init; }
+            public string RequestMethod { get; init; }
+            public string RequestUrl { get; init; }
+            public string RequestPayload { get; init; }
+            public string ResponseBody { get; init; }
 
-            public static EmptyRecycleBinOutcome Success(int? deletedCount, string transport) => new()
+            public static EmptyRecycleBinOutcome Success(
+                int? deletedCount,
+                string transport,
+                string requestMethod = null,
+                string requestUrl = null,
+                string requestPayload = null) => new()
             {
                 Succeeded = true,
                 DeletedCount = deletedCount,
-                Transport = transport
+                Transport = transport,
+                RequestMethod = requestMethod,
+                RequestUrl = requestUrl,
+                RequestPayload = requestPayload
             };
 
-            public static EmptyRecycleBinOutcome Unsupported(string errorCode, string errorMessage) => new()
+            public static EmptyRecycleBinOutcome Unsupported(
+                string errorCode,
+                string errorMessage,
+                int? httpStatusCode = null,
+                string requestMethod = null,
+                string requestUrl = null,
+                string requestPayload = null) => new()
             {
                 IsUnsupported = true,
                 ErrorCode = errorCode,
-                ErrorMessage = errorMessage
+                ErrorMessage = errorMessage,
+                HttpStatusCode = httpStatusCode,
+                RequestMethod = requestMethod,
+                RequestUrl = requestUrl,
+                RequestPayload = requestPayload
             };
 
-            public static EmptyRecycleBinOutcome Failure(string errorCode, string errorMessage) => new()
+            public static EmptyRecycleBinOutcome Failure(
+                string errorCode,
+                string errorMessage,
+                string transport = "webapi",
+                bool isContractMismatch = false,
+                int? httpStatusCode = null,
+                string httpReasonPhrase = null,
+                string requestMethod = null,
+                string requestUrl = null,
+                string requestPayload = null,
+                string responseBody = null) => new()
             {
                 ErrorCode = errorCode,
-                ErrorMessage = errorMessage
+                ErrorMessage = errorMessage,
+                Transport = transport,
+                IsContractMismatch = isContractMismatch,
+                HttpStatusCode = httpStatusCode,
+                HttpReasonPhrase = httpReasonPhrase,
+                RequestMethod = requestMethod,
+                RequestUrl = requestUrl,
+                RequestPayload = requestPayload,
+                ResponseBody = responseBody
             };
         }
 
@@ -857,7 +926,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (_webApi != null)
             {
-                var webApiOutcome = TryExecuteEmptyRecycleBinWebApi();
+                var contract = ResolveEmptyRecycleBinWebApiContract();
+                var webApiOutcome = TryExecuteEmptyRecycleBinWebApi(contract);
                 if (webApiOutcome.Succeeded || !webApiOutcome.IsUnsupported)
                     return webApiOutcome;
                 webApiUnsupported = webApiOutcome;
@@ -878,7 +948,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             : $"Web API: {webApiUnsupported.ErrorMessage} | Organization Service: {orgOutcome.ErrorMessage}";
                     return EmptyRecycleBinOutcome.Unsupported(
                         orgOutcome.ErrorCode ?? webApiUnsupported.ErrorCode,
-                        combinedMessage);
+                        combinedMessage,
+                        httpStatusCode: webApiUnsupported.HttpStatusCode,
+                        requestMethod: webApiUnsupported.RequestMethod,
+                        requestUrl: webApiUnsupported.RequestUrl,
+                        requestPayload: webApiUnsupported.RequestPayload);
                 }
 
                 return orgOutcome;
@@ -887,8 +961,78 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return webApiUnsupported ?? EmptyRecycleBinOutcome.Unsupported("0x80040315", "EmptyRecycleBin is not supported by Dataverse.");
         }
 
-        private EmptyRecycleBinOutcome TryExecuteEmptyRecycleBinWebApi()
+        /// <summary>
+        /// Best-effort read-only inspection of <c>sdkmessagerequestfield</c> for
+        /// <c>EmptyRecycleBin</c> on <c>endpoint='api/data'</c>.
+        /// <list type="bullet">
+        ///   <item>If <c>Scope</c> is exposed publicly in OData CSDL (<c>(fieldmask &amp; 4) == 0</c>), sends <c>{"Scope":"Org"}</c> (matching <c>msft_RecycleBinUtils.js</c>).</item>
+        ///   <item>Otherwise (0 parameters or <c>Scope</c> hidden from CSDL by <c>fieldmask=4</c>), sends <c>{}</c> to match the published 0-parameter CSDL signature.</item>
+        /// </list>
+        /// </summary>
+        private EmptyRecycleBinWebApiContract ResolveEmptyRecycleBinWebApiContract()
         {
+            if (_orgService == null)
+                return new EmptyRecycleBinWebApiContract();
+
+            try
+            {
+                const string fetch = """
+                    <fetch top="20">
+                      <entity name="sdkmessagerequestfield">
+                        <attribute name="name" />
+                        <attribute name="fieldmask" />
+                        <attribute name="optional" />
+                        <link-entity name="sdkmessagerequest" from="sdkmessagerequestid" to="sdkmessagerequestid" alias="req">
+                          <filter>
+                            <condition attribute="name" operator="eq" value="EmptyRecycleBin" />
+                          </filter>
+                          <link-entity name="sdkmessagepair" from="sdkmessagepairid" to="sdkmessagepairid" alias="pair">
+                            <filter>
+                              <condition attribute="endpoint" operator="eq" value="api/data" />
+                            </filter>
+                          </link-entity>
+                        </link-entity>
+                      </entity>
+                    </fetch>
+                    """;
+
+                var fields = _orgService.RetrieveMultiple(new FetchExpression(fetch));
+                if (fields?.Entities == null || fields.Entities.Count == 0)
+                    return new EmptyRecycleBinWebApiContract { MetadataInspected = true };
+
+                var hasPublicScope = false;
+                var hasHiddenScopeMask4 = false;
+                foreach (var field in fields.Entities)
+                {
+                    var name = field.GetAttributeValue<string>("name");
+                    if (!string.Equals(name, "Scope", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var mask = field.GetAttributeValue<int?>("fieldmask") ?? 0;
+                    if ((mask & 4) != 0)
+                        hasHiddenScopeMask4 = true;
+                    else
+                        hasPublicScope = true;
+                }
+
+                return new EmptyRecycleBinWebApiContract
+                {
+                    MetadataInspected = true,
+                    HasPublicScopeParameter = hasPublicScope,
+                    HasHiddenScopeFieldMask4 = hasHiddenScopeMask4
+                };
+            }
+            catch
+            {
+                return new EmptyRecycleBinWebApiContract();
+            }
+        }
+
+        private EmptyRecycleBinOutcome TryExecuteEmptyRecycleBinWebApi(EmptyRecycleBinWebApiContract contract)
+        {
+            const string requestMethod = "POST";
+            const string requestUrl = "EmptyRecycleBin";
+            var requestPayload = contract.RequestBody;
             var headers = new Dictionary<string, List<string>>
             {
                 { "Accept", new List<string> { "application/json" } },
@@ -902,45 +1046,85 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     _context,
                     _webApi,
                     HttpMethod.Post,
-                    "EmptyRecycleBin",
-                    "{}",
+                    requestUrl,
+                    requestPayload,
                     headers,
                     "application/json");
 
                 var body = resp.Content != null ? resp.Content.ReadAsStringAsync().GetAwaiter().GetResult() : "";
                 var statusCode = (int)resp.StatusCode;
+                var reasonPhrase = resp.ReasonPhrase ?? resp.StatusCode.ToString();
                 if (statusCode >= 200 && statusCode < 300)
                 {
                     var deletedCount = ParseDeletedCountFromJson(body);
-                    return EmptyRecycleBinOutcome.Success(deletedCount, "webapi");
+                    return EmptyRecycleBinOutcome.Success(deletedCount, "webapi", requestMethod, requestUrl, requestPayload);
                 }
 
-                var (odataCode, odataMessage) = ExtractODataError(body);
-                var displayMessage = !string.IsNullOrWhiteSpace(odataMessage)
-                    ? odataMessage
-                    : (!string.IsNullOrWhiteSpace(body) ? body.Trim() : $"HTTP {statusCode} {resp.ReasonPhrase ?? resp.StatusCode.ToString()}");
-                var displayCode = !string.IsNullOrWhiteSpace(odataCode) ? odataCode : $"HTTP {statusCode}";
-
-                if (IsEmptyRecycleBinUnsupportedHttp(statusCode, odataCode, displayMessage, body))
-                    return EmptyRecycleBinOutcome.Unsupported(displayCode, displayMessage);
-
-                return EmptyRecycleBinOutcome.Failure(displayCode, $"POST EmptyRecycleBin returned HTTP {statusCode}: {displayMessage}");
+                return ClassifyWebApiError(statusCode, reasonPhrase, body, null, contract, requestMethod, requestUrl, requestPayload);
             }
             catch (WebApiHttpException webApiEx)
             {
                 var statusCode = webApiEx.Response != null ? (int)webApiEx.Response.StatusCode : 0;
+                var reasonPhrase = webApiEx.Response?.ReasonPhrase ?? (statusCode > 0 ? ((System.Net.HttpStatusCode)statusCode).ToString() : "");
                 var body = webApiEx.Response?.Content ?? "";
-                var (odataCode, odataMessage) = ExtractODataError(body);
-                var displayMessage = !string.IsNullOrWhiteSpace(odataMessage) ? odataMessage : webApiEx.Message;
-                var displayCode = !string.IsNullOrWhiteSpace(odataCode)
-                    ? odataCode
-                    : (statusCode > 0 ? $"HTTP {statusCode}" : null);
-
-                if (IsEmptyRecycleBinUnsupportedHttp(statusCode, odataCode, displayMessage, body))
-                    return EmptyRecycleBinOutcome.Unsupported(displayCode, displayMessage);
-
-                throw;
+                return ClassifyWebApiError(statusCode, reasonPhrase, body, webApiEx.Message, contract, requestMethod, requestUrl, requestPayload);
             }
+        }
+
+        private static EmptyRecycleBinOutcome ClassifyWebApiError(
+            int statusCode,
+            string reasonPhrase,
+            string body,
+            string fallbackMessage,
+            EmptyRecycleBinWebApiContract contract,
+            string requestMethod,
+            string requestUrl,
+            string requestPayload)
+        {
+            var (odataCode, odataMessage) = ExtractODataError(body);
+            var displayMessage = !string.IsNullOrWhiteSpace(odataMessage)
+                ? odataMessage
+                : (!string.IsNullOrWhiteSpace(body)
+                    ? body.Trim()
+                    : (!string.IsNullOrWhiteSpace(fallbackMessage)
+                        ? fallbackMessage
+                        : $"HTTP {statusCode} {reasonPhrase}"));
+            var displayCode = !string.IsNullOrWhiteSpace(odataCode)
+                ? odataCode
+                : (statusCode > 0 ? $"HTTP {statusCode}" : null);
+
+            if (IsEmptyRecycleBinUnsupportedHttp(statusCode, odataCode, displayMessage, body, contract))
+            {
+                var unsupportedMsg = statusCode > 0
+                    ? $"HTTP {statusCode} ({displayCode ?? "unsupported"}): {displayMessage}"
+                    : displayMessage;
+                return EmptyRecycleBinOutcome.Unsupported(
+                    displayCode,
+                    unsupportedMsg,
+                    httpStatusCode: statusCode > 0 ? statusCode : null,
+                    requestMethod: requestMethod,
+                    requestUrl: requestUrl,
+                    requestPayload: requestPayload);
+            }
+
+            var isContractMismatch = IsEmptyRecycleBinContractMismatchHttp(statusCode, odataCode, displayMessage, body);
+            var truncatedBody = string.IsNullOrWhiteSpace(body)
+                ? null
+                : (body.Length > 2000 ? body.Substring(0, 2000) + "... (truncated)" : body);
+            var statusLabel = statusCode > 0
+                ? (string.IsNullOrWhiteSpace(reasonPhrase) ? $"HTTP {statusCode}" : $"HTTP {statusCode} {reasonPhrase}")
+                : "Web API error";
+            return EmptyRecycleBinOutcome.Failure(
+                displayCode,
+                $"{requestMethod} {requestUrl} returned {statusLabel}: {displayMessage}",
+                transport: "webapi",
+                isContractMismatch: isContractMismatch,
+                httpStatusCode: statusCode > 0 ? statusCode : null,
+                httpReasonPhrase: string.IsNullOrWhiteSpace(reasonPhrase) ? null : reasonPhrase,
+                requestMethod: requestMethod,
+                requestUrl: requestUrl,
+                requestPayload: requestPayload,
+                responseBody: truncatedBody);
         }
 
         private EmptyRecycleBinOutcome TryExecuteEmptyRecycleBinOrgService()
@@ -975,24 +1159,69 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static bool IsEmptyRecycleBinUnsupportedFault(FaultException<OrganizationServiceFault> faultEx)
         {
             const int notSupportedCode = unchecked((int)0x80040315);
-            if (faultEx?.Detail?.ErrorCode == notSupportedCode || faultEx?.Detail?.InnerFault?.ErrorCode == notSupportedCode)
+            const int featureDisabledCode = unchecked((int)0x80061113);
+            if (faultEx?.Detail?.ErrorCode == notSupportedCode ||
+                faultEx?.Detail?.InnerFault?.ErrorCode == notSupportedCode ||
+                faultEx?.Detail?.ErrorCode == featureDisabledCode ||
+                faultEx?.Detail?.InnerFault?.ErrorCode == featureDisabledCode)
                 return true;
 
             var combined = $"{faultEx?.Detail?.Message} {faultEx?.Detail?.InnerFault?.Message} {faultEx?.Message}";
             return IsEmptyRecycleBinUnsupportedText(combined);
         }
 
-        private static bool IsEmptyRecycleBinUnsupportedHttp(int statusCode, string odataCode, string odataMessage, string body)
+        private static bool IsEmptyRecycleBinUnsupportedHttp(
+            int statusCode,
+            string odataCode,
+            string odataMessage,
+            string body,
+            EmptyRecycleBinWebApiContract contract)
         {
             if (statusCode == 404 || statusCode == 501)
                 return true;
 
             if (!string.IsNullOrWhiteSpace(odataCode) &&
                 (odataCode.Contains("0x80040315", StringComparison.OrdinalIgnoreCase) ||
-                 odataCode.Contains("-2147220715", StringComparison.OrdinalIgnoreCase)))
+                 odataCode.Contains("-2147220715", StringComparison.OrdinalIgnoreCase) ||
+                 odataCode.Contains("0x80061113", StringComparison.OrdinalIgnoreCase) ||
+                 odataCode.Contains("-2147086061", StringComparison.OrdinalIgnoreCase)))
                 return true;
 
-            return IsEmptyRecycleBinUnsupportedText($"{odataMessage} {body}");
+            // Server-side Dataverse platform mismatch (verified on Dataverse 9.2.26112.150 /
+            // msft_RecycleBinBaseComponents 1.0.27.0): EmptyRecycleBin registers Scope with
+            // fieldmask=4 (hidden from OData CSDL), yet its InternalOperation MethodInfo step
+            // demands <Input><Name>Scope</Name></Input>. When the client sends the published
+            // 0-parameter payload "{}", Dataverse returns HTTP 405 / 0x8004023b: "Unknown field: Scope".
+            // Because we did NOT send "Scope", this is an unusable server-side action registration
+            // rather than a client payload error.
+            var combined = $"{odataMessage} {body}";
+            if (statusCode == 405 &&
+                contract != null &&
+                !contract.HasPublicScopeParameter &&
+                !string.IsNullOrWhiteSpace(odataCode) &&
+                (odataCode.Contains("0x8004023b", StringComparison.OrdinalIgnoreCase) ||
+                 odataCode.Contains("-2147220933", StringComparison.OrdinalIgnoreCase)) &&
+                combined.Contains("Unknown field: Scope", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return IsEmptyRecycleBinUnsupportedText(combined);
+        }
+
+        private static bool IsEmptyRecycleBinContractMismatchHttp(int statusCode, string odataCode, string odataMessage, string body)
+        {
+            if (statusCode == 400 || statusCode == 405 || statusCode == 415 || statusCode == 422)
+                return true;
+
+            if (!string.IsNullOrWhiteSpace(odataCode) &&
+                (odataCode.Contains("0x80048d19", StringComparison.OrdinalIgnoreCase) ||
+                 odataCode.Contains("0x8004023b", StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            var combined = $"{odataMessage} {body}";
+            return combined.Contains("not a valid parameter", StringComparison.OrdinalIgnoreCase) ||
+                   combined.Contains("Error identified in Payload", StringComparison.OrdinalIgnoreCase) ||
+                   combined.Contains("Unknown field:", StringComparison.OrdinalIgnoreCase) ||
+                   combined.Contains("ODataException", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsEmptyRecycleBinUnsupportedText(string text)
@@ -1002,10 +1231,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (text.Contains("0x80040315", StringComparison.OrdinalIgnoreCase) ||
                 text.Contains("-2147220715", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("0x80061113", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("-2147086061", StringComparison.OrdinalIgnoreCase) ||
                 text.Contains("Request not supported", StringComparison.OrdinalIgnoreCase) ||
                 text.Contains("Resource not found for the segment", StringComparison.OrdinalIgnoreCase) ||
                 text.Contains("No sdk message", StringComparison.OrdinalIgnoreCase) ||
-                text.Contains("action is not supported", StringComparison.OrdinalIgnoreCase))
+                text.Contains("action is not supported", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("feature isn't enabled for your organization", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("feature is not enabled for your organization", StringComparison.OrdinalIgnoreCase))
                 return true;
 
             return text.Contains("EmptyRecycleBin", StringComparison.OrdinalIgnoreCase) &&

@@ -130,6 +130,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string DataverseMessage { get; set; }
 
+        [JsonPropertyName("httpStatusCode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? HttpStatusCode { get; set; }
+
+        [JsonPropertyName("requestMethod")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RequestMethod { get; set; }
+
+        [JsonPropertyName("requestUrl")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RequestUrl { get; set; }
+
+        [JsonPropertyName("requestPayload")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RequestPayload { get; set; }
+
         // ---- Turn on / turn off only ----
 
         [JsonPropertyName("previousValue")]
