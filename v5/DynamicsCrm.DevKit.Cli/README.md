@@ -18,7 +18,7 @@ DynamicsCrm.DevKit CLI is the `devkit` .NET global tool for Dataverse deployment
 - One command-line surface for project and item scaffolding, server deployments, web resources, reports, generated code, modelbuilder output, and solution packaging.
 - Modern Spectre.Console CLI with `devkit <command> --option value` syntax and compatibility with legacy `/option:value` arguments.
 - Connection support through `--conn`, explicit auth options, project `.env`, PAC profiles, and client secrets.
-- MCP server built into the CLI, exposing 14 tools for Dataverse data, metadata, customization, and administration.
+- MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, and 6 built-in prompt playbooks for Dataverse data, metadata, customization, and administration.
 - Single-file web resource deployment using `--file` and `--webresource`, including TypeScript release output deployment when project build scripts are present.
 
 ## 📦 Install
