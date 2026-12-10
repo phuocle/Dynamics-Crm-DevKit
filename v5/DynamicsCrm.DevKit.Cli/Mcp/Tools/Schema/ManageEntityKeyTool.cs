@@ -136,7 +136,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
         private static CallToolResult HandleDetail(IOrganizationService orgService, string entityLogical, string? keyName, McpPayload payload)
         {
-            var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim() : payload.GetString("logical_name");
+            var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim() : payload.GetString("logical_name").Trim();
             if (string.IsNullOrWhiteSpace(selector))
                 return McpToolResults.Error("name (or payload.logical_name) is required for key detail.");
 
@@ -223,8 +223,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         "Supported types: String, Integer, BigInt, Decimal, DateTime, Lookup, Picklist, Uniqueidentifier.");
             }
 
-            var schemaName = payload.GetString("schema_name");
-            var logicalOverride = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim().ToLowerInvariant() : payload.GetString("logical_name").ToLowerInvariant();
+            var schemaName = payload.GetString("schema_name").Trim();
+            var topLevelName = keyName?.Trim() ?? "";
+            var payloadLogicalName = payload.GetString("logical_name").Trim();
+            if (!string.IsNullOrWhiteSpace(topLevelName) && !string.IsNullOrWhiteSpace(payloadLogicalName) &&
+                !string.Equals(topLevelName, payloadLogicalName, StringComparison.OrdinalIgnoreCase))
+                return McpToolResults.Error($"name '{topLevelName}' does not match payload.logical_name '{payloadLogicalName}'.",
+                    "Pass one explicit key name (prefer payload.schema_name or top-level name).");
+
+            var logicalOverride = !string.IsNullOrWhiteSpace(topLevelName)
+                ? topLevelName.ToLowerInvariant()
+                : payloadLogicalName.ToLowerInvariant();
+            var explicitNameProvided = !string.IsNullOrWhiteSpace(schemaName) || !string.IsNullOrWhiteSpace(logicalOverride);
             if (string.IsNullOrWhiteSpace(schemaName))
             {
                 if (!string.IsNullOrWhiteSpace(logicalOverride))
@@ -240,6 +250,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             }
             if (!SchemaNamePattern.IsMatch(schemaName))
                 return McpToolResults.Error($"Invalid key schema_name '{schemaName}'.");
+
+            if (explicitNameProvided && !string.IsNullOrWhiteSpace(resolvedPrefix))
+            {
+                var prefixWithUnderscore = $"{resolvedPrefix.TrimEnd('_')}_";
+                if (!schemaName.StartsWith(prefixWithUnderscore, StringComparison.OrdinalIgnoreCase))
+                    return McpToolResults.Error(
+                        $"Key schema_name '{schemaName}' must start with the publisher prefix '{prefixWithUnderscore}' (resolved from solution '{resolvedSolutionUniqueName}').",
+                        $"Pass a prefixed name such as '{prefixWithUnderscore}my_key_name' in payload.schema_name or top-level name.");
+            }
 
             var effectiveLogical = schemaName.ToLowerInvariant();
             if (!string.IsNullOrWhiteSpace(logicalOverride) && !string.Equals(logicalOverride, effectiveLogical, StringComparison.OrdinalIgnoreCase))
@@ -367,6 +386,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 $"Confirm permanent deletion of alternate key '{match.LogicalName}'",
                 $"Deleting alternate key '{match.LogicalName}' on '{entityLogical}'",
                 cancelledResult: new { action = "delete", status = "not_confirmed", entityName = entityLogical, logicalName = match.LogicalName },
+                treatFalseAsDeclined: true,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 

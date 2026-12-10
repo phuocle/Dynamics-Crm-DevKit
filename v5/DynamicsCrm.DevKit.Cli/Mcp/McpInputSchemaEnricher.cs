@@ -266,7 +266,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["primary_attribute_schema_name"] = Str("table. Primary column schema name."),
                     ["ownership_type"] = Str("table. Record ownership model."),
                     ["table_type"] = Str("table. Dataverse table type."),
-                    ["schema_name"] = Str("Table, column, or key schema name."),
+                    ["schema_name"] = Str("Table, column, or key schema name (for key create, pass exact prefixed snake_case name such as 'prefix_my_key' to avoid auto-derivation from display_name)."),
                     ["logical_name"] = Str("Legacy logical name for a table, column, or key. Use top-level name."),
                     ["icon_vector_name"] = Str("table. SVG web resource name."),
                     ["is_quick_create_enabled"] = Bool("table. Enable Quick Create."),

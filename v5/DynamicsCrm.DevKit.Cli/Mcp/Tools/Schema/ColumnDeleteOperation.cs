@@ -98,8 +98,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     .Where(s => !string.IsNullOrWhiteSpace(s))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
+                var isCustomerColumn = attribute.AttributeType == AttributeTypeCode.Customer ||
+                    string.Equals(attribute.AttributeTypeName?.Value, "CustomerType", StringComparison.OrdinalIgnoreCase);
+                var isCustomPolymorphicLookup = attribute is LookupAttributeMetadata && !isCustomerColumn;
+                var lookupTargets = GetDistinctLookupTargets(attribute, backingRelationships);
 
-                object Details(string status, bool published = false, object? dependencyCheck = null, string[]? publishedEntities = null, string? backupPath = null) => new
+                object Details(string status, bool published = false, object? dependencyCheck = null, string[]? publishedEntities = null, string? backupPath = null, string[]? targets = null, bool? verifiedDeleted = null) => new
                 {
                     action = "delete",
                     status,
@@ -112,9 +116,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     displayName,
                     attributeType,
                     metadataId = metadataId?.ToString("D"),
+                    lookupTargets = (targets ?? lookupTargets) is { Length: > 0 } effectiveTargets ? effectiveTargets : null,
+                    targetCount = (targets ?? lookupTargets) is { Length: > 0 } countedTargets ? (int?)countedTargets.Length : null,
                     associatedRelationships = backingRelNames.Length > 0 ? backingRelNames : null,
                     published,
                     publishedEntities,
+                    verifiedDeleted,
                     dependencyCheck,
                     backupPath
                 };
@@ -162,6 +169,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         $"Column '{columnLabel}' is backed by managed relationship '{managedBackingRel.SchemaName}' and cannot be deleted.",
                         "Uninstall the managed solution that owns this relationship instead.",
                         Details("blocked_managed"));
+
+                if (isCustomPolymorphicLookup && lookupTargets.Length > 1)
+                    return McpToolResults.Error(
+                        $"Polymorphic lookup column '{columnLabel}' still has {lookupTargets.Length} targets ({string.Join(", ", lookupTargets)}) and cannot be deleted directly.",
+                        $"Remove extra targets one by one with manage_schema(resource='relationship', action='remove_target', entity_name='{entityLogical}', payload={{\"attribute_name\":\"{attributeLogical}\",\"referenced_entity\":\"<target>\"}}) until only 1 target remains, then retry manage_schema(resource='column', action='delete').",
+                        Details("blocked_multiple_targets", targets: lookupTargets));
 
                 if (!metadataId.HasValue || metadataId.Value == Guid.Empty)
                     return McpToolResults.Error(
@@ -273,13 +286,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 var relLine = backingRelNames.Length > 0
                     ? $"\nAssociated 1:N relationship(s) also deleted: {string.Join(", ", backingRelNames)}"
                     : "";
+                var targetLine = lookupTargets.Length > 0
+                    ? $"\nLookup Target(s) ({lookupTargets.Length}): {string.Join(", ", lookupTargets)}"
+                    : "";
                 var confirmMessage =
                     $"Permanently delete custom column '{columnLabel}' in '{envName}'{hostSuffix}?" +
                     $"{displayLine}{schemaLine}\n" +
-                    $"Type: {attributeType}{relLine}\n" +
+                    $"Type: {attributeType}{targetLine}{relLine}\n" +
                     $"Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n\n" +
                     $"IRREVERSIBLE: Deleting this column permanently removes the column definition{(backingRelNames.Length > 0 ? ", its associated 1:N relationship(s)," : "")} and ALL data stored in this column across all records in the table. Affected {publishTargetLabel} will be published afterward.\n" +
-                    $"Type '{attributeLogical}' in the confirmation form to confirm.";
+                    $"To confirm, check the box and type '{attributeLogical}' exactly.";
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
@@ -299,6 +315,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     return blocked;
 
                 cancellationToken.ThrowIfCancellationRequested();
+
+                // Re-verify target count immediately before mutation for custom lookup columns.
+                if (isCustomPolymorphicLookup)
+                {
+                    var recheckResponse = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
+                    {
+                        LogicalName = entityLogical,
+                        EntityFilters = EntityFilters.All,
+                        RetrieveAsIfPublished = true
+                    });
+                    var recheckMeta = recheckResponse?.EntityMetadata;
+                    if (recheckMeta != null)
+                    {
+                        var recheckAttr = (recheckMeta.Attributes ?? Array.Empty<AttributeMetadata>())
+                            .FirstOrDefault(a => string.Equals(a.LogicalName, attributeLogical, StringComparison.OrdinalIgnoreCase));
+                        var recheckRels = (recheckMeta.ManyToOneRelationships ?? Array.Empty<OneToManyRelationshipMetadata>())
+                            .Where(r => string.Equals(r.ReferencingAttribute, attributeLogical, StringComparison.OrdinalIgnoreCase))
+                            .ToArray();
+                        if (recheckAttr != null)
+                        {
+                            var recheckTargets = GetDistinctLookupTargets(recheckAttr, recheckRels);
+                            if (recheckTargets.Length > 1)
+                                return McpToolResults.Error(
+                                    $"Polymorphic lookup column '{columnLabel}' now has {recheckTargets.Length} targets ({string.Join(", ", recheckTargets)}) and cannot be deleted directly.",
+                                    $"Target count changed before mutation. Remove extra targets with manage_schema(resource='relationship', action='remove_target') until only 1 target remains, then retry.",
+                                    Details("blocked_multiple_targets", targets: recheckTargets));
+                        }
+                    }
+                }
+
                 var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
                 var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                     workspace,
@@ -337,10 +383,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         Details("deleted_publish_failed", published: false, dependencyCheck: dependencyCheck, publishedEntities: entitiesToPublish.ToArray(), backupPath: backupPath));
                 }
 
+                var verifiedDeleted = ReadBackColumnDeleted(orgService, entityLogical, attributeLogical);
                 await reporter.ReportAsync(100, 100, $"Deleted column '{columnLabel}'.", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                 return McpToolResults.Success(
                     $"Deleted custom column '{columnLabel}' (type '{attributeType}') and published {publishTargetLabel}. Schema snapshot saved to '{backupPath}'.",
-                    Details("deleted", published: true, dependencyCheck: dependencyCheck, publishedEntities: entitiesToPublish.ToArray(), backupPath: backupPath));
+                    Details("deleted", published: true, dependencyCheck: dependencyCheck, publishedEntities: entitiesToPublish.ToArray(), backupPath: backupPath, verifiedDeleted: verifiedDeleted));
             }
             catch (ArgumentException ex)
             {
@@ -351,6 +398,45 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static string[] GetDistinctLookupTargets(AttributeMetadata attribute, OneToManyRelationshipMetadata[] backingRelationships)
+        {
+            var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (attribute is LookupAttributeMetadata lkp && lkp.Targets != null)
+            {
+                foreach (var target in lkp.Targets)
+                {
+                    if (!string.IsNullOrWhiteSpace(target))
+                        targets.Add(target);
+                }
+            }
+            foreach (var rel in backingRelationships)
+            {
+                if (!string.IsNullOrWhiteSpace(rel.ReferencedEntity))
+                    targets.Add(rel.ReferencedEntity);
+            }
+            return targets.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        private static bool? ReadBackColumnDeleted(IOrganizationService orgService, string entityLogical, string attributeLogical)
+        {
+            try
+            {
+                var resp = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = entityLogical,
+                    EntityFilters = EntityFilters.Attributes,
+                    RetrieveAsIfPublished = true
+                });
+                var attrs = resp?.EntityMetadata?.Attributes;
+                if (attrs == null) return null;
+                return !attrs.Any(a => string.Equals(a.LogicalName, attributeLogical, StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                return null;
             }
         }
 

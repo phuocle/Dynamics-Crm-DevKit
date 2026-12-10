@@ -131,7 +131,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => ExecuteDetail(entity_name, record_id),
                     "undo" => ExecuteUndo(entity_name, record_id, record_ids, name_prefix),
                     "status" => ExecuteStatus(),
-                    "turn" => ExecuteTurn(turn, retention_days),
+                    "turn" => await ExecuteTurnAsync(turn, retention_days, cancellationToken).ConfigureAwait(false),
                     "empty" => await ExecuteEmptyAsync(entity_name, record_id, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'undo', 'status', 'turn', 'empty'.")
                 };
@@ -525,7 +525,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success(text, structured);
         }
 
-        private CallToolResult ExecuteTurn(string turn, int retentionDays)
+        private CallToolResult ExecuteTurn(string turn, int retentionDays) =>
+            ExecuteTurnAsync(turn, retentionDays, CancellationToken.None).GetAwaiter().GetResult();
+
+        private async Task<CallToolResult> ExecuteTurnAsync(string turn, int retentionDays, CancellationToken cancellationToken)
         {
             var t = (turn ?? "").Trim().ToLowerInvariant();
             if (t != "on" && t != "off")
@@ -630,15 +633,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             else
             {
                 var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
-                var blocked = InteractiveConfirmation.Confirm(
+                var blocked = await InteractiveConfirmation.ConfirmAsync(
                     AskUser, _context.BypassElicitation,
                     $"Turn OFF Dataverse Recycle Bin (soft-delete) for environment '{envName}'?\n" +
                     "This cascades per-table recyclebinconfig rows and turns all future Delete operations into permanent hard-deletes.",
                     "confirmDisableRecycleBin",
                     "Confirm disabling org-wide Recycle Bin (soft-delete)",
                     $"Disabling org-wide Recycle Bin in '{envName}'",
-                    cancelledResult: new ManageDeletedRecordsResult { Action = "turn", PreviousValue = previousOn, NewValue = previousOn });
+                    cancelledResult: new ManageDeletedRecordsResult { Action = "turn", PreviousValue = previousOn, NewValue = previousOn },
+                    treatFalseAsDeclined: true,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (blocked != null) return blocked;
+                cancellationToken.ThrowIfCancellationRequested();
 
                 var deletedId = TurnOff();
                 var text = $"Soft-delete turned OFF (deleted recyclebinconfig id={deletedId}). Dataverse will cascade-delete per-table rows in the background.";

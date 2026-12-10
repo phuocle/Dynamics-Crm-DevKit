@@ -926,44 +926,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             attributeName = attributeMetadata.LogicalName;
 
             // Resolve actual backing relationships from entity metadata instead of guessing prefix-based schema names.
-            OneToManyRelationshipMetadata[] attrRelationships = Array.Empty<OneToManyRelationshipMetadata>();
-            try
-            {
-                var entityResp = (RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
-                {
-                    LogicalName = entityName,
-                    EntityFilters = EntityFilters.Relationships,
-                    RetrieveAsIfPublished = true
-                });
-                attrRelationships = (entityResp?.EntityMetadata?.ManyToOneRelationships ?? Array.Empty<OneToManyRelationshipMetadata>())
-                    .Where(r => string.Equals(r.ReferencingAttribute, attributeName, StringComparison.OrdinalIgnoreCase))
-                    .ToArray();
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-                // Fallback to direct RetrieveRelationshipRequest when unit-test mocks don't return EntityFilters.Relationships.
-            }
+            var hasEntityRelationships = TryReadLookupTargetRelationships(entityName, attributeName, out var attrRelationships);
 
             OneToManyRelationshipMetadata rel = null;
             string relName;
+            string[] currentTargets = Array.Empty<string>();
             if (attrRelationships.Length > 0)
             {
                 rel = attrRelationships.FirstOrDefault(r =>
                     string.Equals(r.ReferencedEntity, referencedEntity, StringComparison.OrdinalIgnoreCase));
-                if (rel == null)
-                    return Error($"Target table '{referencedEntity}' is not configured on polymorphic lookup '{entityName}.{attributeName}'.",
-                        $"Current targets: {string.Join(", ", attrRelationships.Select(r => r.ReferencedEntity).Distinct(StringComparer.OrdinalIgnoreCase))}.");
-
-                var distinctTargets = attrRelationships
+                currentTargets = attrRelationships
                     .Select(r => r.ReferencedEntity)
                     .Where(s => !string.IsNullOrWhiteSpace(s))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Count();
-                if (distinctTargets <= 1)
+                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (rel == null)
+                    return Error($"Target table '{referencedEntity}' is not configured on polymorphic lookup '{entityName}.{attributeName}'.",
+                        $"Current targets ({currentTargets.Length}): {string.Join(", ", currentTargets)}.");
+
+                if (currentTargets.Length <= 1)
                     return Error($"Cannot remove the last target '{referencedEntity}' from lookup '{entityName}.{attributeName}'.",
                         $"Delete the lookup column with manage_schema(resource='column', action='delete', entity_name='{entityName}', name='{attributeName}') or delete the relationship instead.");
 
@@ -971,6 +953,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             else
             {
+                if (attributeMetadata is LookupAttributeMetadata fallbackLookup && fallbackLookup.Targets is { Length: > 0 })
+                {
+                    currentTargets = fallbackLookup.Targets
+                        .Where(s => !string.IsNullOrWhiteSpace(s))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                    if (currentTargets.Length <= 1 &&
+                        currentTargets.Any(t => string.Equals(t, referencedEntity, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return Error($"Cannot remove the last target '{referencedEntity}' from lookup '{entityName}.{attributeName}'.",
+                            $"Delete the lookup column with manage_schema(resource='column', action='delete', entity_name='{entityName}', name='{attributeName}') or delete the relationship instead.");
+                    }
+                }
+
                 var prefix = attributeName.Split('_')[0];
                 relName = $"{prefix}_{referencedEntity}_{entityName}_{attributeName}";
                 var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(
@@ -999,33 +996,80 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         extraGuidance: "Remove dependencies on this target relationship first.");
             }
 
+            var expectedRemainingTargets = currentTargets
+                .Where(t => !string.Equals(t, referencedEntity, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
             if (_options.DryRun)
-                return DryRun($"Would REMOVE target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (relationship: '{relName}'). WARNING: Data in this lookup target will be lost.", new ManageRelationshipResult
-                {
-                    Action = "remove_target",
-                    RelationshipName = relName,
-                    ReferencedEntity = referencedEntity,
-                    ReferencingEntity = entityName,
-                    LookupAttributeName = attributeName,
-                    Status = "not_executed",
-                    Published = false,
-                    Warnings = new List<string> { "Data in this lookup target will be lost." }
-                });
+                return DryRun(
+                    $"Would REMOVE target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (relationship: '{relName}'). " +
+                    $"Dataverse deletes the target relationship metadata without automatically clearing existing '{entityName}' records that already reference '{referencedEntity}'.",
+                    new ManageRelationshipResult
+                    {
+                        Action = "remove_target",
+                        RelationshipName = relName,
+                        RelationshipType = "OneToMany",
+                        ReferencedEntity = referencedEntity,
+                        ReferencingEntity = entityName,
+                        LookupAttributeName = attributeName,
+                        RemainingTargets = expectedRemainingTargets.Count > 0 ? expectedRemainingTargets : null,
+                        Status = "not_executed",
+                        Published = false,
+                        Warnings = new List<string>
+                        {
+                            $"Dataverse removes the target relationship metadata for '{referencedEntity}' without automatically clearing existing '{entityName}' records that already hold an EntityReference to '{referencedEntity}'."
+                        }
+                    });
 
             var envNameRm = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
+            var remainingLine = expectedRemainingTargets.Count > 0
+                ? $"\nRemaining target(s) kept ({expectedRemainingTargets.Count}): {string.Join(", ", expectedRemainingTargets)}"
+                : "";
             var rmBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently remove target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (relationship '{relName}') in '{envNameRm}'?\n" +
+                $"Permanently remove target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' in '{envNameRm}'?\n" +
+                $"Source Table: {entityName}\n" +
+                $"Lookup Column: {attributeName}\n" +
+                $"Target To Remove: {referencedEntity}\n" +
+                $"Relationship: {relName}{remainingLine}\n" +
                 "Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n" +
-                "WARNING: All data stored in this lookup target will be permanently lost.",
+                $"Note: Dataverse deletes the 1:N target relationship metadata and prevents new assignments to '{referencedEntity}', but does NOT automatically clear existing '{entityName}' records that already reference '{referencedEntity}' (orphaned references remain until cleared/updated explicitly).\n" +
+                $"To confirm, check the box and type '{referencedEntity}' exactly.",
                 "confirmRemoveLookupTarget",
-                $"Confirm removing lookup target '{referencedEntity}'",
+                $"Confirm removing lookup target '{referencedEntity}' from '{entityName}.{attributeName}'",
                 $"Removing lookup target '{referencedEntity}' from '{entityName}.{attributeName}'",
+                unavailableDetails: new ManageRelationshipResult { Action = "remove_target", RelationshipName = relName, ReferencedEntity = referencedEntity, ReferencingEntity = entityName, LookupAttributeName = attributeName, Status = "confirmation_unavailable", Published = false },
                 cancelledResult: new ManageRelationshipResult { Action = "remove_target", RelationshipName = relName, ReferencedEntity = referencedEntity, ReferencingEntity = entityName, LookupAttributeName = attributeName, Status = "not_confirmed", Published = false },
+                treatFalseAsDeclined: true,
+                requiredTextField: "confirmTargetEntityName",
+                requiredTextTitle: $"Type '{referencedEntity}' to confirm removing target",
+                expectedTextValue: referencedEntity,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (rmBlocked != null) return rmBlocked;
 
             cancellationToken.ThrowIfCancellationRequested();
+
+            // Re-verify target count immediately before mutation so concurrent removals cannot leave 0 targets.
+            if (hasEntityRelationships && TryReadLookupTargetRelationships(entityName, attributeName, out var recheckedRelationships) && recheckedRelationships.Length > 0)
+            {
+                var recheckedRel = recheckedRelationships.FirstOrDefault(r =>
+                    string.Equals(r.ReferencedEntity, referencedEntity, StringComparison.OrdinalIgnoreCase));
+                var recheckedTargets = recheckedRelationships
+                    .Select(r => r.ReferencedEntity)
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (recheckedRel == null)
+                    return Error($"Target table '{referencedEntity}' is no longer configured on polymorphic lookup '{entityName}.{attributeName}'.",
+                        $"Current targets ({recheckedTargets.Length}): {string.Join(", ", recheckedTargets)}.");
+                if (recheckedTargets.Length <= 1)
+                    return Error($"Cannot remove the last target '{referencedEntity}' from lookup '{entityName}.{attributeName}'.",
+                        $"Target count changed to {recheckedTargets.Length} before mutation. Delete the lookup column with manage_schema(resource='column', action='delete', entity_name='{entityName}', name='{attributeName}') instead.");
+                rel = recheckedRel;
+                relName = recheckedRel.SchemaName;
+            }
+
             var backupPath = McpDeletePipeline.SaveJsonBackup(
                 WorkspaceFolder,
                 envNameRm,
@@ -1049,7 +1093,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             await McpDeletePipeline.ReportStageAsync(reporter, 75, $"Removed lookup target '{referencedEntity}'. Publishing affected table(s)...", cancellationToken).ConfigureAwait(false);
             var published = PublishHelper.PublishEntities(_context, _orgService, entitiesToPublish);
+
+            // Post-publish readback: verify remaining targets in metadata and check whether existing records still retain references to the removed target.
+            var (remainingTargets, targetRemovedFromMetadata) = ReadBackRemainingLookupTargets(entityName, attributeName, referencedEntity, relName);
+            var (retainedCount, retainedHasMore) = CheckRetainedLookupReferences(entityName, attributeName, referencedEntity);
+
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Removed lookup target '{referencedEntity}'.", cancellationToken).ConfigureAwait(false);
+
+            var warnings = new List<string>();
+            var remainingSummary = remainingTargets != null
+                ? $" Remaining metadata target(s) ({remainingTargets.Count}): {(remainingTargets.Count > 0 ? string.Join(", ", remainingTargets) : "none")}."
+                : "";
+
+            if (retainedCount.HasValue && retainedCount.Value > 0)
+            {
+                var countText = retainedHasMore == true ? $"{retainedCount.Value}+" : retainedCount.Value.ToString();
+                warnings.Add(
+                    $"Post-publish readback found {countText} existing '{entityName}' record(s) still retaining an orphaned EntityReference to removed target '{referencedEntity}' in '{attributeName}'. " +
+                    $"Dataverse deletes the 1:N relationship metadata without automatically clearing existing record values; clear or reassign those records explicitly if needed.");
+            }
+            else if (retainedCount == 0)
+            {
+                warnings.Add(
+                    $"Post-publish readback found 0 '{entityName}' records referencing removed target '{referencedEntity}' in '{attributeName}'. " +
+                    "Existing form controls may still cache the previous target list — remove and re-add the field via manage_ui(resource='form') if needed.");
+            }
+            else
+            {
+                warnings.Add(
+                    $"Dataverse deletes the 1:N relationship metadata for '{referencedEntity}' without automatically clearing existing '{entityName}' record values; any records previously pointing to '{referencedEntity}' may retain orphaned lookup references until cleared explicitly.");
+            }
+
+            if (targetRemovedFromMetadata == false)
+                warnings.Add($"Metadata readback still reported '{referencedEntity}' on '{entityName}.{attributeName}'; wait briefly and re-verify metadata.");
 
             var result = new ManageRelationshipResult
             {
@@ -1059,16 +1135,146 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ReferencedEntity = referencedEntity,
                 ReferencingEntity = entityName,
                 LookupAttributeName = attributeName,
+                RemainingTargets = remainingTargets,
+                TargetRemovedFromMetadata = targetRemovedFromMetadata,
+                RetainedLookupReferences = retainedCount,
+                RetainedLookupReferencesHasMore = retainedHasMore,
                 Published = published,
                 BackupPath = backupPath,
-                Warnings = new List<string> { "Data stored in this lookup target has been lost." },
+                Warnings = warnings,
                 Status = published ? "TargetRemoved" : "target_removed_publish_failed"
             };
 
             if (!published)
-                return Partial($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}'), but publishing failed. Backup saved to '{backupPath}'.", result);
+                return Partial($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}'), but publishing failed.{remainingSummary} Backup saved to '{backupPath}'.", result);
 
-            return Success($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}'). Backup saved to '{backupPath}'. WARNING: data stored in this lookup target has been lost.", result);
+            var retainedNote = retainedCount.HasValue && retainedCount.Value > 0
+                ? $" Readback found {(retainedHasMore == true ? $"{retainedCount.Value}+" : retainedCount.Value.ToString())} existing record(s) still holding an orphaned reference to '{referencedEntity}' (Dataverse does not auto-clear existing lookup values)."
+                : retainedCount == 0
+                    ? $" Readback found 0 existing records referencing '{referencedEntity}'."
+                    : " Note: Dataverse removes relationship metadata without automatically clearing existing record lookup values.";
+
+            return Success($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}').{remainingSummary}{retainedNote} Backup saved to '{backupPath}'.", result);
+        }
+
+        private bool TryReadLookupTargetRelationships(string entityName, string attributeName, out OneToManyRelationshipMetadata[] relationships)
+        {
+            relationships = Array.Empty<OneToManyRelationshipMetadata>();
+            try
+            {
+                var entityResp = (RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = entityName,
+                    EntityFilters = EntityFilters.Relationships,
+                    RetrieveAsIfPublished = true
+                });
+                var allRels = entityResp?.EntityMetadata?.ManyToOneRelationships;
+                if (allRels == null)
+                    return false;
+                relationships = allRels
+                    .Where(r => string.Equals(r.ReferencingAttribute, attributeName, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private (List<string> RemainingTargets, bool? TargetRemovedFromMetadata) ReadBackRemainingLookupTargets(
+            string entityName, string attributeName, string removedTarget, string removedRelName)
+        {
+            try
+            {
+                var entityResp = (RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = entityName,
+                    EntityFilters = EntityFilters.Attributes | EntityFilters.Relationships,
+                    RetrieveAsIfPublished = true
+                });
+                var meta = entityResp?.EntityMetadata;
+                if (meta == null)
+                    return (null, null);
+
+                var rels = (meta.ManyToOneRelationships ?? Array.Empty<OneToManyRelationshipMetadata>())
+                    .Where(r => string.Equals(r.ReferencingAttribute, attributeName, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                var attr = (meta.Attributes ?? Array.Empty<AttributeMetadata>())
+                    .FirstOrDefault(a => string.Equals(a.LogicalName, attributeName, StringComparison.OrdinalIgnoreCase))
+                    as LookupAttributeMetadata;
+
+                var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (rels.Length > 0)
+                {
+                    foreach (var r in rels)
+                    {
+                        if (!string.IsNullOrWhiteSpace(r.ReferencedEntity))
+                            targets.Add(r.ReferencedEntity);
+                    }
+                }
+                else if (attr?.Targets != null)
+                {
+                    foreach (var t in attr.Targets)
+                    {
+                        if (!string.IsNullOrWhiteSpace(t))
+                            targets.Add(t);
+                    }
+                }
+                else
+                {
+                    return (null, null);
+                }
+
+                var ordered = targets.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
+                var removedFromTargets = !ordered.Contains(removedTarget, StringComparer.OrdinalIgnoreCase);
+                var removedFromRels = !rels.Any(r => string.Equals(r.SchemaName, removedRelName, StringComparison.OrdinalIgnoreCase));
+                return (ordered, removedFromTargets && removedFromRels);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return (null, null);
+            }
+        }
+
+        private (int? RetainedCount, bool? HasMore) CheckRetainedLookupReferences(
+            string entityName, string attributeName, string removedTarget)
+        {
+            try
+            {
+                var query = new Microsoft.Xrm.Sdk.Query.QueryExpression(entityName)
+                {
+                    ColumnSet = new Microsoft.Xrm.Sdk.Query.ColumnSet(attributeName),
+                    PageInfo = new Microsoft.Xrm.Sdk.Query.PagingInfo { Count = 100, PageNumber = 1 }
+                };
+                query.Criteria.AddCondition(attributeName, Microsoft.Xrm.Sdk.Query.ConditionOperator.NotNull);
+                var page = _orgService.RetrieveMultiple(query);
+                if (page?.Entities == null)
+                    return (null, null);
+
+                var retained = page.Entities.Count(e =>
+                {
+                    var lookupRef = e.GetAttributeValue<EntityReference>(attributeName);
+                    return lookupRef != null && string.Equals(lookupRef.LogicalName, removedTarget, StringComparison.OrdinalIgnoreCase);
+                });
+                return (retained, page.MoreRecords);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return (null, null);
+            }
         }
 
         private static List<string> CollectEntitiesToPublish(RelationshipMetadataBase metadata)

@@ -657,6 +657,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 $"Confirm permanent deletion of web resource '{existingName}'",
                 $"Deleting web resource '{existingName}' ({id:D})",
                 cancelledResult: new ManageWebResourceResult { Action = "delete", Status = "not_confirmed", TotalCount = 1, Published = false },
+                treatFalseAsDeclined: true,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 

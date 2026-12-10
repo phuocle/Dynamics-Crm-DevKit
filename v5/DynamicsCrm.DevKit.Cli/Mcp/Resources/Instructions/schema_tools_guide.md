@@ -120,14 +120,27 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
 
 ## `key` — manage_schema(resource='key') — Composite Alternate Keys
 
-Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'delete'`, or `'reactivate'` to manage 1–5 column Alternate Keys on a table.
+Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'delete'`, `'undo'`, or `'reactivate'` to manage 1–5 column Alternate Keys on a table.
+
+### Naming contract (`action='create'`)
+
+- **Explicit `snake_case` / exact name (recommended when your project uses `snake_case`):** Pass `payload.schema_name` (or top-level `name`) with the publisher prefix, e.g. `"abizt_mcp_fixture_name_key"`. Both `schemaName` and `logicalName` are created as `"abizt_mcp_fixture_name_key"`. If both `payload.schema_name` and top-level `name` (or `payload.logical_name`) are supplied, they must match case-insensitively. When `solution_name` is provided, an explicit key name must start with that solution's publisher prefix (`<prefix>_`).
+- **Default auto-derivation (when `name`, `payload.schema_name`, and `payload.logical_name` are all omitted):** Derives `{prefix}_{DisplayNameAlphanumeric}` preserving display-name casing (matching Power Apps Maker Portal / `DataverseNamer`), e.g. `display_name="MCP Fixture Name Key"` with prefix `abizt` produces `schemaName="abizt_MCPFixtureNameKey"` and `logicalName="abizt_mcpfixturenamekey"`.
+
+Example — create with explicit `snake_case` schema & logical name:
 
 ```json
-{"resource":"key","action":"create","entity_name":"prefix_ticket","solution_name":"MySolution",
- "payload":{"display_name":"External Code + Year","key_attributes":["prefix_code","prefix_year"]}}
+{"resource":"key","action":"create","entity_name":"abizt_mcp_target_a","solution_name":"MySolution",
+ "payload":{"display_name":"MCP Fixture Name Key","schema_name":"abizt_mcp_fixture_name_key","key_attributes":["abizt_name"]}}
 ```
 
-- Live key deletion fast-fails on managed keys (`IsManaged=true`), `InProgress` index builds, or `RetrieveDependenciesForDelete` blockers (component type `14`), follows the MCP Elicitation confirmation policy, saves a fail-closed JSON backup (`backupPath`), and emits MCP progress notifications. Use `reactivate` when an alternate key index enters `Failed` state. Server-level dry-run previews without writing.
+Read back with `key/detail`:
+
+```json
+{"resource":"key","action":"detail","entity_name":"abizt_mcp_target_a","name":"abizt_mcp_fixture_name_key"}
+```
+
+- Live key deletion fast-fails on managed keys (`IsManaged=true`), `InProgress` index builds, or `RetrieveDependenciesForDelete` blockers (component type `14`), follows the MCP Elicitation confirmation policy, saves a fail-closed JSON backup (`backupPath`), and emits MCP progress notifications. Use `undo` with `payload.backup_path` to restore a deleted key, or `reactivate` when an alternate key index enters `Failed` state. Server-level dry-run previews without writing.
 
 ### Post-Create Workflow
 1. `manage_schema(resource='table')` -- create entity
@@ -359,7 +372,7 @@ Workflow:
 
 ## `relationship` — manage_schema(resource='relationship')
 
-Live `delete` and `remove_target` fast-fail on system/managed relationships and `RetrieveDependenciesForDelete` blockers (component type `10`, plus the backing lookup attribute type `2` for 1:N), save a fail-closed JSON backup (`backupPath`), emit MCP progress notifications, and auto-publish affected tables. `delete` requires two-factor **MCP Elicitation** confirmation (`confirmDeleteRelationship` + typing the exact relationship schema name into `confirmRelationshipName`). `remove_target` blocks removing the last remaining target on a polymorphic lookup.
+Live `delete` and `remove_target` fast-fail on system/managed relationships and `RetrieveDependenciesForDelete` blockers (component type `10`, plus the backing lookup attribute type `2` for 1:N), save a fail-closed JSON backup (`backupPath`), emit MCP progress notifications, and auto-publish affected tables. `delete` requires two-factor **MCP Elicitation** confirmation (`confirmDeleteRelationship` + typing the exact relationship schema name into `confirmRelationshipName`). `remove_target` requires two-factor **MCP Elicitation** confirmation (`confirmRemoveLookupTarget` + typing the exact `referenced_entity` logical name into `confirmTargetEntityName`), re-checks the target count before mutation, blocks removing the last remaining target on a polymorphic lookup, and reads back remaining targets and any retained orphaned lookup references after publish. To delete an entire multi-target custom polymorphic lookup column, first reduce it to 1 target with `remove_target`, then call `column`/`delete` (which confirms with the column's exact logical name).
 
 ### Actions
 
@@ -370,7 +383,7 @@ Live `delete` and `remove_target` fast-fail on system/managed relationships and 
 | update | name | Update cascade/menu config |
 | delete | name | Delete relationship |
 | add_target | solution_name, entity_name, attribute_name, referenced_entity | Add target to polymorphic lookup |
-| remove_target | entity_name, attribute_name, referenced_entity | Remove target (DATA LOSS!) |
+| remove_target | entity_name, attribute_name, referenced_entity | Remove target (2FA typed target name; metadata removed, existing records may retain orphaned refs) |
 
 Top-level `name` takes precedence over `payload.relationship_name`. On `create_nn`, `payload.intersect_entity_name` is an optional string.
 
@@ -428,7 +441,8 @@ Use `cascade_assign`, `cascade_delete`, `cascade_merge`, `cascade_reparent`, `ca
 
 ### Polymorphic Lookup Notes
 - `add_target`: Creates a new 1:N relationship pointing an existing **custom multi-table (polymorphic) lookup** to a new target entity.
-- `remove_target`: Deletes the target relationship AND ALL DATA stored in that lookup target.
+- `remove_target`: Deletes the 1:N target relationship metadata for `referenced_entity` (requires 2FA checkbox + typing `referenced_entity` logical name, and blocks when only 1 target remains). Dataverse does **not** automatically clear existing record lookup values pointing to the removed target; post-publish readback reports remaining metadata targets and whether existing records still retain orphaned references.
+- Deleting a multi-target custom polymorphic lookup column via `column`/`delete` is blocked while more than 1 target remains; remove extra targets with `remove_target` until 1 target remains, then confirm `column`/`delete` with the column logical name.
 - Only custom multi-table polymorphic lookups created via `manage_schema(resource='column', action='create')` with `attribute_type='lookup'` and comma-separated `lookup_target` (e.g., `"account,contact"`) support `add_target`/`remove_target`. Regular single-target lookups, `Customer` columns (`attribute_type='customer'`, fixed to `account` + `contact`), `Owner` columns, and system lookups do **not** support `add_target`.
 - Both use top-level `entity_name` and string fields `payload.attribute_name` and `payload.referenced_entity` (optional top-level `name` / `payload.relationship_name` on `add_target`).
 

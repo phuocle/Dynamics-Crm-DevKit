@@ -903,7 +903,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             cancellationToken.ThrowIfCancellationRequested();
-            var existing = RetrieveAppActionOrNull(cmdGuid, "appactionid", "name", "uniquename", "type", "parentappactionid", "buttonlabeltext", "ismanaged", "contextvalue", "contextentity", "location", "sequence", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula");
+            var existing = RetrieveAppActionOrNull(cmdGuid, CommandBackupColumns);
             if (existing == null)
                 return Error($"Command '{commandId.Trim()}' not found.",
                     "Use manage_commanding(resource='command', action='list', include_children=true) to find valid command IDs.");
@@ -929,7 +929,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // Collect exclusive appactionrule rows attached to this flyout item
             var exclusiveRules = new List<Entity>();
-            var ruleQuery = new QueryExpression("appactionrule") { ColumnSet = new ColumnSet("appactionruleid", "name", "uniquename", "type", "rule", "ismanaged") };
+            var ruleQuery = new QueryExpression("appactionrule") { ColumnSet = new ColumnSet(RuleBackupColumns) };
             ruleQuery.AddLink(ClassicRulesRelationship, "appactionruleid", "appactionruleid")
                 .LinkCriteria.AddCondition("appactionid", ConditionOperator.Equal, cmdGuid);
             foreach (var rule in ReadCommandDependencies(ruleQuery, "appactionruleid"))
@@ -965,6 +965,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 $"Confirm removing flyout item '{itemLabel}'",
                 $"Removing flyout item '{itemLabel}' ({cmdGuid:D})",
                 cancelledResult: new ManageCommandResult { Action = "remove_flyout_item", Status = "not_confirmed", CommandId = commandId.Trim(), Message = "Removal was not confirmed." },
+                treatFalseAsDeclined: true,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
@@ -986,14 +987,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     backedUpAtUtc = DateTime.UtcNow,
                     item = SerializeCommandForBackup(existing),
-                    exclusiveRules = exclusiveRules.Select(r => new
-                    {
-                        id = r.Id,
-                        name = r.GetAttributeValue<string>("name"),
-                        uniqueName = r.GetAttributeValue<string>("uniquename"),
-                        type = r.GetAttributeValue<OptionSetValue>("type")?.Value,
-                        rule = r.GetAttributeValue<string>("rule")
-                    }).ToArray()
+                    exclusiveRules = exclusiveRules.Select(SerializeRuleForBackup).ToArray()
                 });
 
             await McpDeletePipeline.ReportStageAsync(reporter, 55, $"Removing flyout item '{itemLabel}'...", cancellationToken).ConfigureAwait(false);

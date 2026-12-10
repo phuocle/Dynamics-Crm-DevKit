@@ -250,7 +250,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
                                 AskUser = InteractiveConfirmation.FormHandler(server)
                             };
-                            return worker.manage_column(
+                            return await worker.manage_column_async(
                                 entity_name ?? "",
                                 logicalName,
                                 p.GetString("attribute_type"),
@@ -289,7 +289,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 null,
                                 p.GetNullableString("formula_expression"),
                                 p.GetNullableString("raw_formula_definition"),
-                                p.GetNullableBool("is_primary_image"));
+                                p.GetNullableBool("is_primary_image"),
+                                cancellationToken).ConfigureAwait(false);
                         }
 
                         case "relationship":

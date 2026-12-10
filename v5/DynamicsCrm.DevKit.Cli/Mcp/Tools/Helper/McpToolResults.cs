@@ -72,6 +72,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             var summaryLine = $"{SuccessPrefix} {StripPrefix(summary, SuccessPrefix)}";
             var normalizedHint = NormalizeHint(hint);
             var payload = JsonSerializer.SerializeToNode(structured) as JsonObject ?? new JsonObject();
+            AttachPendingElicitation(payload);
             var sb = new StringBuilder(summaryLine);
             if (normalizedHint != null)
             {
@@ -172,6 +173,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         internal static CallToolResult Blocked(string summary, string? hint = null, object? details = null)
         {
+            InteractiveConfirmationContext.ClearCurrent();
             var summaryLine = $"{BlockedPrefix} {StripPrefix(summary, BlockedPrefix)}";
             var sb = new StringBuilder(summaryLine);
             if (!string.IsNullOrWhiteSpace(hint))
@@ -194,6 +196,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         internal static CallToolResult Partial(string summary, object structured)
         {
+            var elicitation = InteractiveConfirmationContext.ConsumeForResult();
+            if (elicitation != null && JsonSerializer.SerializeToNode(structured) is JsonObject payload)
+            {
+                if (!payload.ContainsKey("elicitation"))
+                    payload["elicitation"] = elicitation.ToJsonObject();
+                var textWithElicitation = $"{PartialPrefix} {StripPrefix(summary, PartialPrefix)}\n[Detail] {SerializeTextDetail(payload)}";
+                return new CallToolResult
+                {
+                    Content = [new TextContentBlock { Text = textWithElicitation }],
+                    StructuredContent = JsonSerializer.SerializeToElement(payload),
+                    IsError = true
+                };
+            }
             var text = $"{PartialPrefix} {StripPrefix(summary, PartialPrefix)}\n[Detail] {SerializeTextDetail(structured)}";
             return new CallToolResult
             {
@@ -213,6 +228,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         internal static CallToolResult Failed(string summary, object structured)
         {
+            var elicitation = InteractiveConfirmationContext.ConsumeForResult();
+            if (elicitation != null && JsonSerializer.SerializeToNode(structured) is JsonObject payload)
+            {
+                if (!payload.ContainsKey("elicitation"))
+                    payload["elicitation"] = elicitation.ToJsonObject();
+                var textWithElicitation = $"{FailedPrefix} {StripPrefix(summary, FailedPrefix)}\n[Detail] {SerializeTextDetail(payload)}";
+                return new CallToolResult
+                {
+                    Content = [new TextContentBlock { Text = textWithElicitation }],
+                    StructuredContent = JsonSerializer.SerializeToElement(payload),
+                    IsError = true
+                };
+            }
             var text = $"{FailedPrefix} {StripPrefix(summary, FailedPrefix)}\n[Detail] {SerializeTextDetail(structured)}";
             return new CallToolResult
             {
@@ -220,6 +248,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 StructuredContent = JsonSerializer.SerializeToElement(structured),
                 IsError = true
             };
+        }
+
+        private static void AttachPendingElicitation(JsonObject payload)
+        {
+            var elicitation = InteractiveConfirmationContext.ConsumeForResult();
+            if (elicitation != null && !payload.ContainsKey("elicitation"))
+                payload["elicitation"] = elicitation.ToJsonObject();
         }
 
         /// <summary>
@@ -232,6 +267,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         internal static CallToolResult Error(string message, string? hint = null, object? details = null)
         {
+            InteractiveConfirmationContext.ClearCurrent();
             var clean = StripPrefix(message, ErrorPrefix);
             var normalizedHint = NormalizeHint(hint);
 
@@ -266,6 +302,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         internal static CallToolResult DryRun(string summary, object structured)
         {
+            InteractiveConfirmationContext.ClearCurrent();
             var summaryLine = $"{DryRunPrefix} {StripPrefix(summary, DryRunPrefix)}";
             var payload = JsonSerializer.SerializeToNode(structured) as JsonObject ?? new JsonObject();
             payload["summary"] = summaryLine;

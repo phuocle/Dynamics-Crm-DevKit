@@ -18,6 +18,8 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
@@ -179,7 +181,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
 #nullable enable
             [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
-            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
+            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null) =>
+            manage_column_async(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level,
+                max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name,
+                lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options,
+                is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition,
+                formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key,
+                formula_expression, raw_formula_definition, is_primary_image, CancellationToken.None).GetAwaiter().GetResult();
+
+        public async Task<CallToolResult> manage_column_async(
+            string entity_name = "",
+            string logical_name = "",
+            string attribute_type = "",
+            string display_name = "",
+            string solution_name = "",
+            string description = "",
+            string required_level = "",
+            int max_length = 0,
+            double? min_value = null,
+            double? max_value = null,
+            int precision = -1,
+            string format = "",
+            string behavior = "",
+            int precision_source = -1,
+            string options = "",
+            string global_optionset_name = "",
+            string lookup_target = "",
+            string lookup_relationship_name = "",
+            string true_label = "",
+            string false_label = "",
+            string add_options = "",
+            string update_options = "",
+            string delete_options = "",
+            bool? is_audit_enabled = null,
+            bool? is_valid_for_advanced_find = null,
+            bool? is_secured = null,
+            bool? is_sortable = null,
+            string default_value = "",
+            string schema_name = "",
+            string formula_definition = "",
+            string formula_source_type = "",
+            bool? can_store_full_image = null,
+            string auto_number_format = "",
+            bool? clear_auto_number = null,
+            long? auto_number_seed = null,
+            bool? is_alternate_key = null,
+            string? formula_expression = null,
+            string? raw_formula_definition = null,
+            bool? is_primary_image = null,
+            CancellationToken cancellationToken = default)
 #nullable restore
         {
             _requestedAlternateKey = is_alternate_key;
@@ -474,14 +524,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "Use the formulaDefinition reference from inspect_metadata(resource='tables'). Use formula_source_type by itself only to create an empty formula column.");
                     }
                 }
-                return UpdateExistingAttribute(entity_name, logical_name, existingMetadata,
+                return await UpdateExistingAttributeAsync(entity_name, logical_name, existingMetadata,
                     display_name, description, required_level, max_length, min_value, max_value,
                     precision, format, true_label, false_label,
                     add_options, update_options, delete_options,
                     is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, behavior, precision_source,
                     default_value, can_store_full_image,
                     autoNumberFormat, clearAutoNumber, autoNumberSeed, autoNumberWarnings, autoNumberMinLength,
-                    is_primary_image);
+                    is_primary_image, cancellationToken).ConfigureAwait(false);
             }
 
             // --- CREATE MODE ---
@@ -3158,7 +3208,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string defaultValue = "", bool? canStoreFullImage = null,
             string autoNumberFormat = "", bool clearAutoNumber = false, long? autoNumberSeed = null,
             List<string> autoNumberWarnings = null, int autoNumberMinLength = 0,
-            bool? isPrimaryImage = null)
+            bool? isPrimaryImage = null) =>
+            UpdateExistingAttributeAsync(entityName, attributeName, metadata, displayName, description, requiredLevel,
+                maxLength, minValue, maxValue, precision, format, trueLabel, falseLabel, addOptions, updateOptions, deleteOptions,
+                isAuditEnabled, isValidForAdvancedFind, isSecured, isSortable, behavior, precisionSource, defaultValue,
+                canStoreFullImage, autoNumberFormat, clearAutoNumber, autoNumberSeed, autoNumberWarnings, autoNumberMinLength,
+                isPrimaryImage, CancellationToken.None).GetAwaiter().GetResult();
+
+        private async Task<CallToolResult> UpdateExistingAttributeAsync(string entityName, string attributeName,
+            AttributeMetadata metadata, string displayName, string description, string requiredLevel,
+            int maxLength, double? minValue, double? maxValue, int precision, string format,
+            string trueLabel, string falseLabel,
+            string addOptions, string updateOptions, string deleteOptions,
+            bool? isAuditEnabled, bool? isValidForAdvancedFind, bool? isSecured, bool? isSortable, string behavior, int precisionSource,
+            string defaultValue = "", bool? canStoreFullImage = null,
+            string autoNumberFormat = "", bool clearAutoNumber = false, long? autoNumberSeed = null,
+            List<string> autoNumberWarnings = null, int autoNumberMinLength = 0,
+            bool? isPrimaryImage = null, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -3447,7 +3513,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
 
                     var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
-                    var optBlocked = InteractiveConfirmation.Confirm(
+                    var optBlocked = await InteractiveConfirmation.ConfirmAsync(
                         AskUser, _context.BypassElicitation,
                         $"Permanently delete option value(s) ({deleteOptions.Trim()}) from column '{entityName}.{attributeName}' in '{envName}'?\n" +
                         "A JSON backup of the removed options will be saved first. Deleting option/status values is irreversible and existing records referencing those values will lose their labels.",
@@ -3462,8 +3528,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             AttributeType = GetAttributeTypeName(metadata),
                             Status = "not_confirmed",
                             Published = false
-                        });
+                        },
+                        treatFalseAsDeclined: true,
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
                     if (optBlocked != null) return optBlocked;
+                    cancellationToken.ThrowIfCancellationRequested();
 
                     string deleteOptionsBackupPath = null;
                     if (deleteVals != null && deleteVals.Count > 0)
@@ -3517,6 +3586,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 // --- Execute metadata update (if any generic/type-specific changes) ---
                 string backupPath = _pendingDeleteOptionsBackupPath;
+                string backupKind = !string.IsNullOrWhiteSpace(backupPath) ? "option" : null;
                 _pendingDeleteOptionsBackupPath = null;
                 if (changes.Count > 0)
                 {
@@ -3528,6 +3598,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             metadata.SourceType ?? _requestedFormulaUpdate?.SourceType ?? 0,
                             pendingFormulaChange.OldValue ?? "",
                             metadata.MetadataId);
+                        if (!string.IsNullOrWhiteSpace(backupPath))
+                            backupKind = "formula";
                     }
 
                     var updateRequest = new UpdateAttributeRequest
@@ -3722,7 +3794,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var updateSummary = $"Updated column '{attributeName}' on entity '{entityName}'.";
                 if (!string.IsNullOrWhiteSpace(backupPath))
-                    updateSummary += " Formula backup saved.";
+                {
+                    updateSummary += backupKind switch
+                    {
+                        "formula" => " Formula backup saved.",
+                        "option" => " Option backup saved.",
+                        _ => " Backup saved."
+                    };
+                }
                 if (updateWarnings.Count > 0) updateSummary += $" {updateWarnings.Count} warning(s).";
                 EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
                 return Success(updateSummary, structured);

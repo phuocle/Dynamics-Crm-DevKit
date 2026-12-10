@@ -78,6 +78,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         {
             if (MutationsBlocked)
                 throw new InvalidOperationException($"Mutation blocked: {operation}");
+            Tools.Helper.InteractiveConfirmationContext.MarkMutationStarted();
         }
     }
 }

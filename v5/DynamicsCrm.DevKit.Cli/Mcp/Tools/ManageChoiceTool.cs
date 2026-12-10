@@ -337,6 +337,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"Confirm permanent removal of option values from '{name}'",
                     $"Removing option values from global choice '{name}'",
                     cancelledResult: new ManageChoiceResult { Action = "update", OptionSetName = name, Status = "not_confirmed", Published = false },
+                    treatFalseAsDeclined: true,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (removeBlocked != null) return removeBlocked;
                 cancellationToken.ThrowIfCancellationRequested();

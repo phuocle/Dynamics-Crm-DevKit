@@ -46,7 +46,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 try
                 {
                     process = orgService.Retrieve("workflow", id, new ColumnSet(
-                        "name", "uniquename", "category", "type", "ismanaged", "canbedeleted",
+                        "name", "uniquename", "category", "type", "ismanaged",
                         "primaryentity", "statecode", "statuscode", "description",
                         "clientdata", "xaml", "mode", "scope", "subprocess", "ondemand"));
                 }
@@ -78,10 +78,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 if (isManaged != false)
                     return McpToolResults.Error(
                         $"{target} is managed (or ismanaged could not be verified as unmanaged) and cannot be deleted.");
-
-                if (IsCanBeDeletedFalse(process))
-                    return McpToolResults.Error(
-                        $"{target} cannot be deleted because canbedeleted=false.");
 
                 if (stateCode != DraftState)
                     return McpToolResults.Error(
@@ -351,18 +347,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             {
                 return McpToolResults.Error($"Could not undo {resource} backup: {ex.Message}");
             }
-        }
-
-        private static bool IsCanBeDeletedFalse(Entity row)
-        {
-            if (!row.Attributes.TryGetValue("canbedeleted", out var raw) || raw == null)
-                return false;
-            return raw switch
-            {
-                BooleanManagedProperty bmp => !bmp.Value,
-                bool b => !b,
-                _ => false
-            };
         }
 
         private static int? Option(Entity row, string attribute) => row.GetAttributeValue<OptionSetValue>(attribute)?.Value;

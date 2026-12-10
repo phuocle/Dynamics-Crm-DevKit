@@ -98,6 +98,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string BackupPath { get; set; }
 
+        [JsonPropertyName("remainingTargets")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> RemainingTargets { get; set; }
+
+        [JsonPropertyName("targetRemovedFromMetadata")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? TargetRemovedFromMetadata { get; set; }
+
+        [JsonPropertyName("retainedLookupReferences")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? RetainedLookupReferences { get; set; }
+
+        [JsonPropertyName("retainedLookupReferencesHasMore")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? RetainedLookupReferencesHasMore { get; set; }
+
         [JsonPropertyName("changes")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, UpdateAttributeChange> Changes { get; set; }

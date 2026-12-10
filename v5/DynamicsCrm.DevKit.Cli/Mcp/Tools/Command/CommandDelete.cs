@@ -18,6 +18,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private const string ClassicRulesRelationship = "appaction_appactionrule_classicrules";
 
+        private static readonly string[] CommandBackupColumns =
+        {
+            "appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence",
+            "ismanaged", "context", "contextvalue", "contextentity", "parentappactionid", "appmoduleid",
+            "hidden", "isdisabled", "origin", "fonticon", "iconwebresourceid",
+            "buttontooltiptitle", "buttontooltipdescription",
+            "onclickeventtype",
+            "onclickeventjavascriptwebresourceid", "onclickeventjavascriptfunctionname", "onclickeventjavascriptparameters",
+            "onclickeventformulacomponentlibrary", "onclickeventformulacomponentlibraryid",
+            "onclickeventformulacomponentname", "onclickeventformulafunctionname",
+            "visibilitytype",
+            "visibilityformulacomponentlibrary", "visibilityformulacomponentlibraryid",
+            "visibilityformulacomponentname", "visibilityformulafunctionname"
+        };
+
+        private static readonly string[] RuleBackupColumns =
+        {
+            "appactionruleid", "name", "uniquename", "type", "definition", "contextvalue", "ismanaged"
+        };
+
         private async Task<CallToolResult> HandleDeleteAsync(string commandId, string entityName, string location, string appId, string appName, string label, string uniqueName, string scope, CancellationToken cancellationToken)
         {
             Entity command;
@@ -29,7 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (_options.DryRun && _orgService == null)
                     return PreviewCommandDeletion(id.ToString(), id.ToString());
 
-                command = RetrieveAppActionOrNull(id, "appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence", "ismanaged", "contextvalue", "contextentity", "parentappactionid", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula");
+                command = RetrieveAppActionOrNull(id, CommandBackupColumns);
             }
             else
             {
@@ -53,7 +73,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var rules = new Dictionary<Guid, Entity>();
             foreach (var item in commands)
             {
-                var ruleQuery = new QueryExpression("appactionrule") { ColumnSet = new ColumnSet("appactionruleid", "name", "uniquename", "type", "rule", "ismanaged") };
+                var ruleQuery = new QueryExpression("appactionrule") { ColumnSet = new ColumnSet(RuleBackupColumns) };
                 ruleQuery.AddLink(ClassicRulesRelationship, "appactionruleid", "appactionruleid")
                     .LinkCriteria.AddCondition("appactionid", ConditionOperator.Equal, item.Id);
                 foreach (var rule in ReadCommandDependencies(ruleQuery, "appactionruleid"))
@@ -103,6 +123,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 $"Confirm permanent deletion of command '{commandDisplay}'",
                 $"Deleting command '{commandDisplay}' ({command.Id:D})",
                 cancelledResult: new ManageCommandResult { Action = "delete", Status = "not_confirmed", CommandId = command.Id.ToString(), Message = "Deletion was not confirmed." },
+                treatFalseAsDeclined: true,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (blocked != null) return blocked;
 
@@ -125,14 +146,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     backedUpAtUtc = DateTime.UtcNow,
                     rootCommandId = command.Id,
                     commands = commands.Select(SerializeCommandForBackup).ToArray(),
-                    exclusiveRules = exclusiveRules.Select(r => new
-                    {
-                        id = r.Id,
-                        name = r.GetAttributeValue<string>("name"),
-                        uniqueName = r.GetAttributeValue<string>("uniquename"),
-                        type = r.GetAttributeValue<OptionSetValue>("type")?.Value,
-                        rule = r.GetAttributeValue<string>("rule")
-                    }).ToArray()
+                    exclusiveRules = exclusiveRules.Select(SerializeRuleForBackup).ToArray()
                 });
 
             await McpDeletePipeline.ReportStageAsync(reporter, 50, $"Deleting command '{commandDisplay}'...", cancellationToken).ConfigureAwait(false);
@@ -251,11 +265,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var rName = McpUndoPipeline.GetString(ruleEl, "name");
                     var rUnique = McpUndoPipeline.GetString(ruleEl, "uniqueName");
                     var rType = McpUndoPipeline.GetInt(ruleEl, "type");
-                    var rBody = McpUndoPipeline.GetString(ruleEl, "rule");
+                    var rDefinition = McpUndoPipeline.GetString(ruleEl, "definition", "rule");
+                    var rContextValue = McpUndoPipeline.GetString(ruleEl, "contextValue");
                     if (!string.IsNullOrWhiteSpace(rName)) ruleEntity["name"] = rName;
                     if (!string.IsNullOrWhiteSpace(rUnique)) ruleEntity["uniquename"] = rUnique;
                     if (rType.HasValue) ruleEntity["type"] = new OptionSetValue(rType.Value);
-                    if (!string.IsNullOrWhiteSpace(rBody)) ruleEntity["rule"] = rBody;
+                    if (!string.IsNullOrWhiteSpace(rDefinition)) ruleEntity["definition"] = rDefinition;
+                    if (!string.IsNullOrWhiteSpace(rContextValue)) ruleEntity["contextvalue"] = rContextValue;
 
                     var createdRuleId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
                         _context, _orgService, ruleEntity, origRuleId, out _, out _);
@@ -335,13 +351,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var label = McpUndoPipeline.GetString(cmdEl, "buttonLabelText");
             var location = McpUndoPipeline.GetInt(cmdEl, "location");
             var type = McpUndoPipeline.GetInt(cmdEl, "type");
+            var context = McpUndoPipeline.GetInt(cmdEl, "context");
             var contextValue = McpUndoPipeline.GetString(cmdEl, "contextValue");
             var contextEntityId = McpUndoPipeline.GetGuid(cmdEl, "contextEntityId");
             var parentId = McpUndoPipeline.GetGuid(cmdEl, "parentAppActionId");
             var appModuleId = McpUndoPipeline.GetGuid(cmdEl, "appModuleId");
+            var hidden = McpUndoPipeline.GetBool(cmdEl, "hidden");
+            var isDisabled = McpUndoPipeline.GetBool(cmdEl, "isDisabled");
+            var origin = McpUndoPipeline.GetInt(cmdEl, "origin");
+            var fontIcon = McpUndoPipeline.GetString(cmdEl, "fontIcon");
+            var iconWrId = McpUndoPipeline.GetGuid(cmdEl, "iconWebResourceId");
+            var tooltipTitle = McpUndoPipeline.GetString(cmdEl, "buttonTooltipTitle");
+            var tooltipDescription = McpUndoPipeline.GetString(cmdEl, "buttonTooltipDescription");
             var onclickType = McpUndoPipeline.GetInt(cmdEl, "onclickEventType");
+            var jsWrId = McpUndoPipeline.GetGuid(cmdEl, "onclickJavaScriptWebResourceId");
             var jsFn = McpUndoPipeline.GetString(cmdEl, "onclickJavaScriptFunction");
-            var formula = McpUndoPipeline.GetString(cmdEl, "onclickFormula");
+            var jsParams = McpUndoPipeline.GetString(cmdEl, "onclickJavaScriptParameters");
+            var formulaCompLib = McpUndoPipeline.GetString(cmdEl, "onclickFormulaComponentLibrary");
+            var formulaCompLibId = McpUndoPipeline.GetGuid(cmdEl, "onclickFormulaComponentLibraryId");
+            var formulaCompLibLogical = McpUndoPipeline.GetString(cmdEl, "onclickFormulaComponentLibraryLogicalName") ?? "canvasapp";
+            var formulaCompName = McpUndoPipeline.GetString(cmdEl, "onclickFormulaComponentName");
+            var formulaFnName = McpUndoPipeline.GetString(cmdEl, "onclickFormulaFunctionName");
+            var visType = McpUndoPipeline.GetInt(cmdEl, "visibilityType");
+            var visCompLib = McpUndoPipeline.GetString(cmdEl, "visibilityFormulaComponentLibrary");
+            var visCompLibId = McpUndoPipeline.GetGuid(cmdEl, "visibilityFormulaComponentLibraryId");
+            var visCompLibLogical = McpUndoPipeline.GetString(cmdEl, "visibilityFormulaComponentLibraryLogicalName") ?? "canvasapp";
+            var visCompName = McpUndoPipeline.GetString(cmdEl, "visibilityFormulaComponentName");
+            var visFnName = McpUndoPipeline.GetString(cmdEl, "visibilityFormulaFunctionName");
 
             if (!string.IsNullOrWhiteSpace(name)) entity["name"] = name;
             if (!string.IsNullOrWhiteSpace(uniqueName)) entity["uniquename"] = uniqueName;
@@ -352,6 +388,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 if (seqEl.TryGetDecimal(out var decSeq)) entity["sequence"] = decSeq;
             }
+            if (context.HasValue) entity["context"] = new OptionSetValue(context.Value);
             if (!string.IsNullOrWhiteSpace(contextValue)) entity["contextvalue"] = contextValue;
             if (contextEntityId.HasValue && contextEntityId.Value != Guid.Empty)
                 entity["contextentity"] = new EntityReference("entity", contextEntityId.Value);
@@ -362,28 +399,90 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             if (appModuleId.HasValue && appModuleId.Value != Guid.Empty)
                 entity["appmoduleid"] = new EntityReference("appmodule", appModuleId.Value);
+            if (hidden.HasValue) entity["hidden"] = hidden.Value;
+            if (isDisabled.HasValue) entity["isdisabled"] = isDisabled.Value;
+            if (origin.HasValue) entity["origin"] = new OptionSetValue(origin.Value);
+            if (!string.IsNullOrWhiteSpace(fontIcon)) entity["fonticon"] = fontIcon;
+            if (iconWrId.HasValue && iconWrId.Value != Guid.Empty)
+                entity["iconwebresourceid"] = new EntityReference("webresource", iconWrId.Value);
+            if (!string.IsNullOrWhiteSpace(tooltipTitle)) entity["buttontooltiptitle"] = tooltipTitle;
+            if (!string.IsNullOrWhiteSpace(tooltipDescription)) entity["buttontooltipdescription"] = tooltipDescription;
             if (onclickType.HasValue) entity["onclickeventtype"] = new OptionSetValue(onclickType.Value);
+            if (jsWrId.HasValue && jsWrId.Value != Guid.Empty)
+                entity["onclickeventjavascriptwebresourceid"] = new EntityReference("webresource", jsWrId.Value);
             if (!string.IsNullOrWhiteSpace(jsFn)) entity["onclickeventjavascriptfunctionname"] = jsFn;
-            if (!string.IsNullOrWhiteSpace(formula)) entity["onclickeventformula"] = formula;
+            if (!string.IsNullOrWhiteSpace(jsParams)) entity["onclickeventjavascriptparameters"] = jsParams;
+            if (!string.IsNullOrWhiteSpace(formulaCompLib)) entity["onclickeventformulacomponentlibrary"] = formulaCompLib;
+            if (formulaCompLibId.HasValue && formulaCompLibId.Value != Guid.Empty)
+                entity["onclickeventformulacomponentlibraryid"] = new EntityReference(formulaCompLibLogical, formulaCompLibId.Value);
+            if (!string.IsNullOrWhiteSpace(formulaCompName)) entity["onclickeventformulacomponentname"] = formulaCompName;
+            if (!string.IsNullOrWhiteSpace(formulaFnName)) entity["onclickeventformulafunctionname"] = formulaFnName;
+            if (visType.HasValue) entity["visibilitytype"] = new OptionSetValue(visType.Value);
+            if (!string.IsNullOrWhiteSpace(visCompLib)) entity["visibilityformulacomponentlibrary"] = visCompLib;
+            if (visCompLibId.HasValue && visCompLibId.Value != Guid.Empty)
+                entity["visibilityformulacomponentlibraryid"] = new EntityReference(visCompLibLogical, visCompLibId.Value);
+            if (!string.IsNullOrWhiteSpace(visCompName)) entity["visibilityformulacomponentname"] = visCompName;
+            if (!string.IsNullOrWhiteSpace(visFnName)) entity["visibilityformulafunctionname"] = visFnName;
             return entity;
         }
 
-        private static object SerializeCommandForBackup(Entity item) => new
+        private static object SerializeCommandForBackup(Entity item)
         {
-            id = item.Id,
-            name = item.GetAttributeValue<string>("name"),
-            uniqueName = item.GetAttributeValue<string>("uniquename"),
-            buttonLabelText = item.GetAttributeValue<string>("buttonlabeltext"),
-            location = item.GetAttributeValue<OptionSetValue>("location")?.Value,
-            type = item.GetAttributeValue<OptionSetValue>("type")?.Value,
-            sequence = item.Contains("sequence") ? item["sequence"] : null,
-            contextValue = item.GetAttributeValue<string>("contextvalue"),
-            contextEntityId = item.GetAttributeValue<EntityReference>("contextentity")?.Id,
-            parentAppActionId = item.GetAttributeValue<EntityReference>("parentappactionid")?.Id,
-            appModuleId = item.GetAttributeValue<EntityReference>("appmoduleid")?.Id,
-            onclickEventType = item.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
-            onclickJavaScriptFunction = item.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
-            onclickFormula = item.GetAttributeValue<string>("onclickeventformula")
+            var jsWrRef = item.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid");
+            var onclickLibRef = item.GetAttributeValue<EntityReference>("onclickeventformulacomponentlibraryid");
+            var visLibRef = item.GetAttributeValue<EntityReference>("visibilityformulacomponentlibraryid");
+            var iconWrRef = item.GetAttributeValue<EntityReference>("iconwebresourceid");
+            return new
+            {
+                id = item.Id,
+                name = item.GetAttributeValue<string>("name"),
+                uniqueName = item.GetAttributeValue<string>("uniquename"),
+                buttonLabelText = item.GetAttributeValue<string>("buttonlabeltext"),
+                location = item.GetAttributeValue<OptionSetValue>("location")?.Value,
+                type = item.GetAttributeValue<OptionSetValue>("type")?.Value,
+                sequence = item.Contains("sequence") ? item["sequence"] : null,
+                context = item.GetAttributeValue<OptionSetValue>("context")?.Value,
+                contextValue = item.GetAttributeValue<string>("contextvalue"),
+                contextEntityId = item.GetAttributeValue<EntityReference>("contextentity")?.Id,
+                parentAppActionId = item.GetAttributeValue<EntityReference>("parentappactionid")?.Id,
+                appModuleId = item.GetAttributeValue<EntityReference>("appmoduleid")?.Id,
+                hidden = item.GetAttributeValue<bool?>("hidden"),
+                isDisabled = item.GetAttributeValue<bool?>("isdisabled"),
+                origin = item.GetAttributeValue<OptionSetValue>("origin")?.Value,
+                fontIcon = item.GetAttributeValue<string>("fonticon"),
+                iconWebResourceId = iconWrRef?.Id,
+                iconWebResourceName = iconWrRef?.Name,
+                buttonTooltipTitle = item.GetAttributeValue<string>("buttontooltiptitle"),
+                buttonTooltipDescription = item.GetAttributeValue<string>("buttontooltipdescription"),
+                onclickEventType = item.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
+                onclickJavaScriptWebResourceId = jsWrRef?.Id,
+                onclickJavaScriptWebResourceName = jsWrRef?.Name,
+                onclickJavaScriptFunction = item.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
+                onclickJavaScriptParameters = item.GetAttributeValue<string>("onclickeventjavascriptparameters"),
+                onclickFormulaComponentLibrary = item.GetAttributeValue<string>("onclickeventformulacomponentlibrary"),
+                onclickFormulaComponentLibraryId = onclickLibRef?.Id,
+                onclickFormulaComponentLibraryLogicalName = onclickLibRef?.LogicalName,
+                onclickFormulaComponentLibraryName = onclickLibRef?.Name,
+                onclickFormulaComponentName = item.GetAttributeValue<string>("onclickeventformulacomponentname"),
+                onclickFormulaFunctionName = item.GetAttributeValue<string>("onclickeventformulafunctionname"),
+                visibilityType = item.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value,
+                visibilityFormulaComponentLibrary = item.GetAttributeValue<string>("visibilityformulacomponentlibrary"),
+                visibilityFormulaComponentLibraryId = visLibRef?.Id,
+                visibilityFormulaComponentLibraryLogicalName = visLibRef?.LogicalName,
+                visibilityFormulaComponentLibraryName = visLibRef?.Name,
+                visibilityFormulaComponentName = item.GetAttributeValue<string>("visibilityformulacomponentname"),
+                visibilityFormulaFunctionName = item.GetAttributeValue<string>("visibilityformulafunctionname")
+            };
+        }
+
+        private static object SerializeRuleForBackup(Entity r) => new
+        {
+            id = r.Id,
+            name = r.GetAttributeValue<string>("name"),
+            uniqueName = r.GetAttributeValue<string>("uniquename"),
+            type = r.GetAttributeValue<OptionSetValue>("type")?.Value,
+            definition = r.GetAttributeValue<string>("definition"),
+            contextValue = r.GetAttributeValue<string>("contextvalue")
         };
 
         private (Entity Match, CallToolResult Result) FindCommandToDelete(string entityName, string location, string appId, string appName, string label, string uniqueName, string scope)
@@ -420,7 +519,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var query = new QueryExpression("appaction")
             {
-                ColumnSet = new ColumnSet("appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence", "ismanaged", "contextvalue", "contextentity", "parentappactionid", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula"),
+                ColumnSet = new ColumnSet(CommandBackupColumns),
                 TopCount = 2
             };
             query.Criteria.AddCondition(key, ConditionOperator.Equal, value);
@@ -467,7 +566,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (command.GetAttributeValue<bool>("ismanaged"))
                 return Error($"Cannot delete appaction '{command.Id}' because it is managed (ismanaged=true).");
 
-            var query = new QueryExpression("appaction") { ColumnSet = new ColumnSet("appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence", "ismanaged", "contextvalue", "contextentity", "parentappactionid", "appmoduleid", "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventformula") };
+            var query = new QueryExpression("appaction") { ColumnSet = new ColumnSet(CommandBackupColumns) };
             query.Criteria.AddCondition("parentappactionid", ConditionOperator.Equal, command.Id);
             foreach (var child in ReadCommandDependencies(query, "appactionid"))
             {

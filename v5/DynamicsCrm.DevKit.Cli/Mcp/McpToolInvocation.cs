@@ -20,6 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             try
             {
                 if (connections == null) return McpToolResults.Error("Connection routing is not configured.", "Start this tool through the MCP server.");
+                using var confirmationScope = InteractiveConfirmationContext.Begin();
                 using var lease = connections.BeginInvocation();
                 var bundle = await connections.ResolveAsync(env, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();

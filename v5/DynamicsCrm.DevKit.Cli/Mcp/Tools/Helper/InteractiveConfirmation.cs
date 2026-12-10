@@ -4,6 +4,9 @@ using ModelContextProtocol.Server;
 using ModelContextProtocol;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -11,18 +14,158 @@ using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
-    internal enum ConfirmationDecision { Accepted, Declined, Cancelled, TextMismatch, Unsupported, Unavailable, TimedOut }
+    internal enum ConfirmationDecision { Accepted, Declined, Cancelled, TextMismatch, ResponseMismatch, Unsupported, Unavailable, TimedOut }
 
     internal sealed record ConfirmationOutcome(ConfirmationDecision Decision, object Diagnostic);
 
+    internal sealed class ElicitationAuditRecord
+    {
+        public string RequestId { get; init; } = "";
+        public string Decision { get; init; } = "";
+        public string Mode { get; init; } = "form";
+        public string ClientCapability { get; init; } = "";
+        public string RawOutcome { get; init; } = "";
+        public string ConfirmedField { get; init; } = "";
+        public string? RequiredTextField { get; init; }
+        public bool? RequiredTextMatched { get; init; }
+        public string? Target { get; init; }
+        public bool BypassPolicyActive { get; init; }
+        public DateTimeOffset RequestedAtUtc { get; init; }
+        public DateTimeOffset RespondedAtUtc { get; init; }
+        public long ElapsedMs { get; init; }
+        public DateTimeOffset? MutationStartedAtUtc { get; set; }
+
+        internal JsonObject ToJsonObject()
+        {
+            var obj = new JsonObject
+            {
+                ["requestId"] = RequestId,
+                ["decision"] = Decision,
+                ["mode"] = Mode,
+                ["clientCapability"] = ClientCapability,
+                ["rawOutcome"] = RawOutcome,
+                ["confirmedField"] = ConfirmedField,
+                ["bypassPolicyActive"] = BypassPolicyActive,
+                ["requestedAtUtc"] = RequestedAtUtc.ToString("O"),
+                ["respondedAtUtc"] = RespondedAtUtc.ToString("O"),
+                ["elapsedMs"] = ElapsedMs
+            };
+            if (MutationStartedAtUtc.HasValue)
+                obj["mutationStartedAtUtc"] = MutationStartedAtUtc.Value.ToString("O");
+            if (!string.IsNullOrWhiteSpace(RequiredTextField))
+            {
+                obj["requiredTextField"] = RequiredTextField;
+                obj["requiredTextMatched"] = RequiredTextMatched;
+            }
+            if (!string.IsNullOrWhiteSpace(Target))
+                obj["target"] = Target;
+            return obj;
+        }
+    }
+
+    internal static class InteractiveConfirmationContext
+    {
+        private sealed class ScopeBox
+        {
+            public ElicitationAuditRecord? Record;
+        }
+
+        private static readonly AsyncLocal<ScopeBox?> _scope = new();
+        private static readonly AsyncLocal<ElicitationAuditRecord?> _unscoped = new();
+
+        internal static IDisposable Begin()
+        {
+            var previousScope = _scope.Value;
+            var previousUnscoped = _unscoped.Value;
+            _scope.Value = new ScopeBox();
+            _unscoped.Value = null;
+            return new Scope(previousScope, previousUnscoped);
+        }
+
+        internal static void RecordAccepted(ElicitationAuditRecord record)
+        {
+            var box = _scope.Value;
+            if (box != null)
+                box.Record = record;
+            else
+                _unscoped.Value = record;
+        }
+
+        internal static void MarkMutationStarted()
+        {
+            var record = _scope.Value?.Record ?? _unscoped.Value;
+            if (record != null && record.MutationStartedAtUtc == null)
+                record.MutationStartedAtUtc = DateTimeOffset.UtcNow;
+        }
+
+        internal static ElicitationAuditRecord? ConsumeForResult()
+        {
+            var box = _scope.Value;
+            if (box != null)
+            {
+                var record = box.Record;
+                box.Record = null;
+                return record;
+            }
+            var unscoped = _unscoped.Value;
+            _unscoped.Value = null;
+            return unscoped;
+        }
+
+        internal static void ClearCurrent()
+        {
+            var box = _scope.Value;
+            if (box != null)
+                box.Record = null;
+            _unscoped.Value = null;
+        }
+
+        private sealed class Scope : IDisposable
+        {
+            private readonly ScopeBox? _previousScope;
+            private readonly ElicitationAuditRecord? _previousUnscoped;
+            private bool _disposed;
+
+            public Scope(ScopeBox? previousScope, ElicitationAuditRecord? previousUnscoped)
+            {
+                _previousScope = previousScope;
+                _previousUnscoped = previousUnscoped;
+            }
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _scope.Value = _previousScope;
+                _unscoped.Value = _previousUnscoped;
+            }
+        }
+    }
+
     internal static class InteractiveConfirmation
     {
+        private static readonly ConditionalWeakTable<McpServer, SemaphoreSlim> ServerGates = new();
+        internal static TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromMinutes(2);
+
         internal static Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? FormHandler(McpServer? server)
         {
             var capability = server?.ClientCapabilities?.Elicitation;
-            return capability?.Form != null
-                ? async (request, token) => await server!.ElicitAsync(request, token).ConfigureAwait(false)
-                : null;
+            if (capability?.Form == null || server == null)
+                return null;
+
+            return async (request, token) =>
+            {
+                var gate = ServerGates.GetValue(server, static _ => new SemaphoreSlim(1, 1));
+                await gate.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    return await server.ElicitAsync(request, token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            };
         }
 
         internal const string AntiWorkaroundHint =
@@ -36,6 +179,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         internal static object UnsupportedDiagnostic(string capability = "form_missing") => new
         {
+            requestId = Guid.NewGuid().ToString("D"),
+            mode = "form",
             clientCapability = capability,
             rawOutcome = "not_called",
             errorCode = (int?)null
@@ -45,37 +190,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, string message, string field,
             string title, CancellationToken cancellationToken, bool bypassWhenUnsupported = false,
             string? requiredTextField = null, string? requiredTextTitle = null, string? expectedTextValue = null,
-            bool treatFalseAsDeclined = false)
+            bool treatFalseAsDeclined = false, string? actionDescription = null)
         {
+            InteractiveConfirmationContext.ClearCurrent();
+
+            var requestId = Guid.NewGuid().ToString("D");
+            var requestedAtUtc = DateTimeOffset.UtcNow;
+            var requiresText = !string.IsNullOrWhiteSpace(requiredTextField) && !string.IsNullOrWhiteSpace(expectedTextValue);
+
             if (askUser == null)
             {
+                var respondedAtUtc = DateTimeOffset.UtcNow;
                 if (bypassWhenUnsupported)
+                {
+                    LogTrace(requestId, "form_missing", field, "accepted", "bypassed_by_env_policy", 0);
+                    var audit = new ElicitationAuditRecord
+                    {
+                        RequestId = requestId,
+                        Decision = "accepted",
+                        Mode = "form",
+                        ClientCapability = "form_missing",
+                        RawOutcome = "bypassed_by_env_policy",
+                        ConfirmedField = field,
+                        RequiredTextField = requiresText ? requiredTextField : null,
+                        RequiredTextMatched = requiresText ? null : null,
+                        Target = actionDescription,
+                        BypassPolicyActive = true,
+                        RequestedAtUtc = requestedAtUtc,
+                        RespondedAtUtc = respondedAtUtc,
+                        ElapsedMs = 0
+                    };
+                    InteractiveConfirmationContext.RecordAccepted(audit);
                     return new ConfirmationOutcome(ConfirmationDecision.Accepted, new
                     {
+                        requestId,
+                        mode = "form",
                         clientCapability = "form_missing",
                         rawOutcome = "bypassed_by_env_policy",
+                        confirmedField = field,
+                        bypassPolicyActive = true,
+                        requestedAtUtc = requestedAtUtc.ToString("O"),
+                        respondedAtUtc = respondedAtUtc.ToString("O"),
+                        elapsedMs = 0L,
                         errorCode = (int?)null
                     });
-                return new ConfirmationOutcome(ConfirmationDecision.Unsupported, UnsupportedDiagnostic());
+                }
+                LogTrace(requestId, "form_missing", field, "unsupported", "not_called", 0);
+                return new ConfirmationOutcome(ConfirmationDecision.Unsupported, new
+                {
+                    requestId,
+                    mode = "form",
+                    clientCapability = "form_missing",
+                    rawOutcome = "not_called",
+                    confirmedField = field,
+                    bypassPolicyActive = false,
+                    requestedAtUtc = requestedAtUtc.ToString("O"),
+                    respondedAtUtc = respondedAtUtc.ToString("O"),
+                    elapsedMs = 0L,
+                    errorCode = (int?)null
+                });
             }
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            timeout.CancelAfter(DefaultTimeout);
             var properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>
             {
                 [field] = new ElicitRequestParams.BooleanSchema { Title = title }
             };
             var required = new List<string> { field };
-            if (!string.IsNullOrWhiteSpace(requiredTextField) && !string.IsNullOrWhiteSpace(expectedTextValue))
+            var expectedKeys = new HashSet<string>(StringComparer.Ordinal) { field };
+            if (requiresText)
             {
-                properties[requiredTextField] = new ElicitRequestParams.StringSchema
+                properties[requiredTextField!] = new ElicitRequestParams.StringSchema
                 {
                     Title = requiredTextTitle ?? $"Type '{expectedTextValue}' to confirm"
                 };
-                required.Add(requiredTextField);
+                required.Add(requiredTextField!);
+                expectedKeys.Add(requiredTextField!);
             }
             var form = new ElicitRequestParams
             {
+                Mode = "form",
                 Message = message,
                 RequestedSchema = new ElicitRequestParams.RequestSchema
                 {
@@ -83,90 +278,305 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     Required = required
                 }
             };
+
+            var sw = Stopwatch.StartNew();
+            LogSend(requestId, field, requiresText, actionDescription);
             try
             {
                 var confirmation = await askUser(form, timeout.Token).ConfigureAwait(false);
+                sw.Stop();
+                var respondedAtUtc = DateTimeOffset.UtcNow;
+                var elapsedMs = sw.ElapsedMilliseconds;
+
                 cancellationToken.ThrowIfCancellationRequested();
                 if (timeout.IsCancellationRequested)
+                {
+                    LogTrace(requestId, "form_advertised", field, "timed_out", "timeout", elapsedMs);
                     return new ConfirmationOutcome(ConfirmationDecision.TimedOut, new
                     {
+                        requestId,
+                        mode = "form",
                         clientCapability = "form_advertised",
                         rawOutcome = "timeout",
+                        confirmedField = field,
+                        requestedAtUtc = requestedAtUtc.ToString("O"),
+                        respondedAtUtc = respondedAtUtc.ToString("O"),
+                        elapsedMs,
                         errorCode = (int?)null
-                    });
-
-                var action = confirmation?.Action;
-                if (string.Equals(action, "accept", StringComparison.OrdinalIgnoreCase) &&
-                    confirmation?.Content?.TryGetValue(field, out var approved) == true && approved.ValueKind == JsonValueKind.True)
-                {
-                    if (!string.IsNullOrWhiteSpace(requiredTextField) && !string.IsNullOrWhiteSpace(expectedTextValue))
-                    {
-                        var typed = confirmation.Content.TryGetValue(requiredTextField, out var textVal) &&
-                                    textVal.ValueKind == JsonValueKind.String
-                            ? textVal.GetString()?.Trim()
-                            : null;
-                        if (!string.Equals(typed, expectedTextValue, StringComparison.OrdinalIgnoreCase))
-                            return new ConfirmationOutcome(ConfirmationDecision.TextMismatch, new
-                            {
-                                clientCapability = "form_advertised",
-                                rawOutcome = "confirmation_text_mismatch",
-                                expected = expectedTextValue,
-                                received = typed,
-                                errorCode = (int?)null
-                            });
-                    }
-                    return new ConfirmationOutcome(ConfirmationDecision.Accepted, new
-                    {
-                        clientCapability = "form_advertised", rawOutcome = "accept", errorCode = (int?)null
                     });
                 }
 
-                // A client can submit the form with an explicit No for the confirmation field.
-                if (string.Equals(action, "decline", StringComparison.OrdinalIgnoreCase) ||
-                    (treatFalseAsDeclined && string.Equals(action, "accept", StringComparison.OrdinalIgnoreCase) &&
-                     confirmation?.Content?.TryGetValue(field, out var declined) == true && declined.ValueKind == JsonValueKind.False))
+                var action = confirmation?.Action;
+                if (string.Equals(action, "decline", StringComparison.OrdinalIgnoreCase))
+                {
+                    LogTrace(requestId, "form_advertised", field, "declined", action!, elapsedMs);
                     return new ConfirmationOutcome(ConfirmationDecision.Declined, new
                     {
-                        clientCapability = "form_advertised", rawOutcome = action, errorCode = (int?)null
+                        requestId,
+                        mode = "form",
+                        clientCapability = "form_advertised",
+                        rawOutcome = action,
+                        confirmedField = field,
+                        requestedAtUtc = requestedAtUtc.ToString("O"),
+                        respondedAtUtc = respondedAtUtc.ToString("O"),
+                        elapsedMs,
+                        errorCode = (int?)null
                     });
+                }
 
                 if (string.Equals(action, "cancel", StringComparison.OrdinalIgnoreCase))
+                {
+                    LogTrace(requestId, "form_advertised", field, "cancelled", action!, elapsedMs);
                     return new ConfirmationOutcome(ConfirmationDecision.Cancelled, new
                     {
-                        clientCapability = "form_advertised", rawOutcome = action, errorCode = (int?)null
+                        requestId,
+                        mode = "form",
+                        clientCapability = "form_advertised",
+                        rawOutcome = action,
+                        confirmedField = field,
+                        requestedAtUtc = requestedAtUtc.ToString("O"),
+                        respondedAtUtc = respondedAtUtc.ToString("O"),
+                        elapsedMs,
+                        errorCode = (int?)null
                     });
+                }
 
+                if (string.Equals(action, "accept", StringComparison.OrdinalIgnoreCase))
+                {
+                    var content = confirmation?.Content;
+                    if (content == null || content.Count == 0)
+                    {
+                        LogTrace(requestId, "form_advertised", field, "unavailable", action!, elapsedMs);
+                        return new ConfirmationOutcome(ConfirmationDecision.Unavailable, new
+                        {
+                            requestId,
+                            mode = "form",
+                            clientCapability = "form_advertised",
+                            rawOutcome = action,
+                            detail = "empty_content",
+                            confirmedField = field,
+                            requestedAtUtc = requestedAtUtc.ToString("O"),
+                            respondedAtUtc = respondedAtUtc.ToString("O"),
+                            elapsedMs,
+                            errorCode = (int?)null
+                        });
+                    }
+
+                    // Reject responses containing unexpected/foreign schema keys (e.g., cross-wired response from another request).
+                    var unexpectedFields = content.Keys
+                        .Where(k => !expectedKeys.Contains(k))
+                        .OrderBy(k => k, StringComparer.Ordinal)
+                        .ToArray();
+                    if (unexpectedFields.Length > 0)
+                    {
+                        LogTrace(requestId, "form_advertised", field, "response_mismatch", "unexpected_response_fields", elapsedMs);
+                        return new ConfirmationOutcome(ConfirmationDecision.ResponseMismatch, new
+                        {
+                            requestId,
+                            mode = "form",
+                            clientCapability = "form_advertised",
+                            rawOutcome = "unexpected_response_fields",
+                            confirmedField = field,
+                            unexpectedFields,
+                            requestedAtUtc = requestedAtUtc.ToString("O"),
+                            respondedAtUtc = respondedAtUtc.ToString("O"),
+                            elapsedMs,
+                            errorCode = (int?)null
+                        });
+                    }
+
+                    if (!content.TryGetValue(field, out var approved))
+                    {
+                        LogTrace(requestId, "form_advertised", field, "response_mismatch", "missing_confirmation_field", elapsedMs);
+                        return new ConfirmationOutcome(ConfirmationDecision.ResponseMismatch, new
+                        {
+                            requestId,
+                            mode = "form",
+                            clientCapability = "form_advertised",
+                            rawOutcome = "missing_confirmation_field",
+                            confirmedField = field,
+                            requestedAtUtc = requestedAtUtc.ToString("O"),
+                            respondedAtUtc = respondedAtUtc.ToString("O"),
+                            elapsedMs,
+                            errorCode = (int?)null
+                        });
+                    }
+
+                    if (approved.ValueKind == JsonValueKind.True)
+                    {
+                        if (requiresText)
+                        {
+                            var typed = content.TryGetValue(requiredTextField!, out var textVal) &&
+                                        textVal.ValueKind == JsonValueKind.String
+                                ? textVal.GetString()?.Trim()
+                                : null;
+                            if (string.IsNullOrWhiteSpace(typed) ||
+                                !string.Equals(typed, expectedTextValue, StringComparison.OrdinalIgnoreCase))
+                            {
+                                LogTrace(requestId, "form_advertised", field, "text_mismatch", "confirmation_text_mismatch", elapsedMs);
+                                return new ConfirmationOutcome(ConfirmationDecision.TextMismatch, new
+                                {
+                                    requestId,
+                                    mode = "form",
+                                    clientCapability = "form_advertised",
+                                    rawOutcome = "confirmation_text_mismatch",
+                                    confirmedField = field,
+                                    requiredTextField,
+                                    requiredTextMatched = false,
+                                    expected = expectedTextValue,
+                                    received = typed,
+                                    requestedAtUtc = requestedAtUtc.ToString("O"),
+                                    respondedAtUtc = respondedAtUtc.ToString("O"),
+                                    elapsedMs,
+                                    errorCode = (int?)null
+                                });
+                            }
+                        }
+
+                        LogTrace(requestId, "form_advertised", field, "accepted", "accept", elapsedMs);
+                        var audit = new ElicitationAuditRecord
+                        {
+                            RequestId = requestId,
+                            Decision = "accepted",
+                            Mode = "form",
+                            ClientCapability = "form_advertised",
+                            RawOutcome = "accept",
+                            ConfirmedField = field,
+                            RequiredTextField = requiresText ? requiredTextField : null,
+                            RequiredTextMatched = requiresText ? true : null,
+                            Target = actionDescription,
+                            BypassPolicyActive = false,
+                            RequestedAtUtc = requestedAtUtc,
+                            RespondedAtUtc = respondedAtUtc,
+                            ElapsedMs = elapsedMs
+                        };
+                        InteractiveConfirmationContext.RecordAccepted(audit);
+                        return new ConfirmationOutcome(ConfirmationDecision.Accepted, new
+                        {
+                            requestId,
+                            mode = "form",
+                            clientCapability = "form_advertised",
+                            rawOutcome = "accept",
+                            confirmedField = field,
+                            requiredTextField = requiresText ? requiredTextField : null,
+                            requiredTextMatched = requiresText ? (bool?)true : null,
+                            bypassPolicyActive = false,
+                            requestedAtUtc = requestedAtUtc.ToString("O"),
+                            respondedAtUtc = respondedAtUtc.ToString("O"),
+                            elapsedMs,
+                            errorCode = (int?)null
+                        });
+                    }
+
+                    // A client can submit the form with an explicit No (false) for the confirmation field.
+                    if (approved.ValueKind == JsonValueKind.False)
+                    {
+                        var decision = treatFalseAsDeclined ? ConfirmationDecision.Declined : ConfirmationDecision.Unavailable;
+                        LogTrace(requestId, "form_advertised", field, treatFalseAsDeclined ? "declined" : "unavailable", action!, elapsedMs);
+                        return new ConfirmationOutcome(decision, new
+                        {
+                            requestId,
+                            mode = "form",
+                            clientCapability = "form_advertised",
+                            rawOutcome = action,
+                            confirmedField = field,
+                            requestedAtUtc = requestedAtUtc.ToString("O"),
+                            respondedAtUtc = respondedAtUtc.ToString("O"),
+                            elapsedMs,
+                            errorCode = (int?)null
+                        });
+                    }
+                }
+
+                LogTrace(requestId, "form_advertised", field, "unavailable", action ?? "empty_response", elapsedMs);
                 return new ConfirmationOutcome(ConfirmationDecision.Unavailable, new
                 {
+                    requestId,
+                    mode = "form",
                     clientCapability = "form_advertised",
                     rawOutcome = action ?? "empty_response",
+                    confirmedField = field,
+                    requestedAtUtc = requestedAtUtc.ToString("O"),
+                    respondedAtUtc = respondedAtUtc.ToString("O"),
+                    elapsedMs,
                     errorCode = (int?)null
                 });
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                sw.Stop();
+                var respondedAtUtc = DateTimeOffset.UtcNow;
+                LogTrace(requestId, "form_advertised", field, "timed_out", "timeout", sw.ElapsedMilliseconds);
                 return new ConfirmationOutcome(ConfirmationDecision.TimedOut, new
                 {
+                    requestId,
+                    mode = "form",
                     clientCapability = "form_advertised",
                     rawOutcome = "timeout",
+                    confirmedField = field,
+                    requestedAtUtc = requestedAtUtc.ToString("O"),
+                    respondedAtUtc = respondedAtUtc.ToString("O"),
+                    elapsedMs = sw.ElapsedMilliseconds,
                     errorCode = (int?)null
                 });
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
+                sw.Stop();
+                var respondedAtUtc = DateTimeOffset.UtcNow;
                 var errorCode = ex is McpProtocolException protocolException ? Convert.ToInt32(protocolException.ErrorCode) : (int?)null;
                 var unsupported = ex is McpException or NotSupportedException or InvalidOperationException ||
                     errorCode == -32601 || errorCode == -32600;
+                LogTrace(requestId, "form_advertised", field, unsupported ? "unsupported" : "unavailable", "exception", sw.ElapsedMilliseconds);
                 return new ConfirmationOutcome(unsupported ? ConfirmationDecision.Unsupported : ConfirmationDecision.Unavailable,
                     new
                     {
+                        requestId,
+                        mode = "form",
                         clientCapability = "form_advertised",
                         rawOutcome = "exception",
+                        confirmedField = field,
+                        requestedAtUtc = requestedAtUtc.ToString("O"),
+                        respondedAtUtc = respondedAtUtc.ToString("O"),
+                        elapsedMs = sw.ElapsedMilliseconds,
                         errorType = ex.GetType().Name,
                         errorCode,
                         errorMessage = ex.Message
                     });
             }
+        }
+
+        private static void LogSend(string requestId, string field, bool requiresText, string? target)
+        {
+            try
+            {
+                Console.Error.WriteLine(
+                    $"[DevKit MCP Elicitation] send requestId={requestId} field={field} twoFactor={requiresText} target=\"{SanitizeLog(target)}\"");
+            }
+            catch
+            {
+                // Best-effort diagnostics must never interrupt confirmation flow.
+            }
+        }
+
+        private static void LogTrace(string requestId, string capability, string field, string decision, string rawOutcome, long elapsedMs)
+        {
+            try
+            {
+                Console.Error.WriteLine(
+                    $"[DevKit MCP Elicitation] result requestId={requestId} capability={capability} field={field} decision={decision} rawOutcome={rawOutcome} elapsedMs={elapsedMs}");
+            }
+            catch
+            {
+                // Best-effort diagnostics must never interrupt confirmation flow.
+            }
+        }
+
+        private static string SanitizeLog(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "";
+            var cleaned = value.Replace('\r', ' ').Replace('\n', ' ').Replace('"', '\'').Trim();
+            return cleaned.Length <= 160 ? cleaned : cleaned[..160] + "...";
         }
 
         internal static CallToolResult BuildBlockedResult(
@@ -186,6 +596,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     "safety_guard_confirmation_text_mismatch",
                     $"{actionDescription} was not executed because the typed confirmation text did not match the expected value (safety guard). No changes were made.",
                     UserCancelledNote),
+                ConfirmationDecision.ResponseMismatch => (
+                    "confirmation_response_mismatch",
+                    "safety_guard_elicitation_response_mismatch",
+                    $"{actionDescription} was not executed because the client returned an elicitation response that did not match this confirmation request (safety guard). No changes were made.",
+                    AntiWorkaroundHint),
                 ConfirmationDecision.Declined or ConfirmationDecision.Cancelled => (
                     "confirmation_declined",
                     "safety_guard_elicitation_declined",
@@ -235,7 +650,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             var outcome = await RequestAsync(
                 askUser, message, field, title, cancellationToken, bypassWhenUnsupported,
-                requiredTextField, requiredTextTitle, expectedTextValue, treatFalseAsDeclined).ConfigureAwait(false);
+                requiredTextField, requiredTextTitle, expectedTextValue, treatFalseAsDeclined,
+                actionDescription).ConfigureAwait(false);
             if (outcome.Decision == ConfirmationDecision.Accepted)
                 return null;
             var details = outcome.Decision is ConfirmationDecision.Declined or ConfirmationDecision.Cancelled or ConfirmationDecision.TextMismatch

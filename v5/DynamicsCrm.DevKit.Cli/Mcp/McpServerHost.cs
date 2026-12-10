@@ -110,6 +110,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     filters.AddCallToolFilter(next => async (context, cancellationToken) =>
                     {
                         Tools.Helper.McpToolResults.ClientName = context.Server?.ClientInfo?.Name;
+                        using var confirmationScope = Tools.Helper.InteractiveConfirmationContext.Begin();
                         using var progressScope = Tools.Helper.McpProgressContext.Begin(
                             context.Server, context.Params?.ProgressToken, cancellationToken);
                         return await next(context, cancellationToken).ConfigureAwait(false);
