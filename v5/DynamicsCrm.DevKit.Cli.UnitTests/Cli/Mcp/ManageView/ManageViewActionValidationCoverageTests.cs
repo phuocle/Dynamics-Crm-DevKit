@@ -20,9 +20,9 @@ public sealed class ManageViewActionValidationCoverageTests
     {
         var tool = new ManageViewTool(null!, new McpDryRunOptions { DryRun = true }, new McpExecutionContext(true), null!);
 
-        StringAssert.Contains(Text(Invoke(tool, "HandleCreate", "account", "", "", null, null)), "view_name is required");
-        StringAssert.Contains(Text(Invoke(tool, "HandleUpdate", "account", "", "", false, "", "", null, null)), "view_id or view_name is required");
-        StringAssert.Contains(Text(Invoke(tool, "HandleUpdate", "account", "not-a-guid", "", false, "", "", null, null)), "not a valid GUID");
+        StringAssert.Contains(Text(Invoke(tool, "HandleCreate", "account", "", "", "", null, null)), "view_name is required");
+        StringAssert.Contains(Text(Invoke(tool, "HandleUpdate", "account", "", "", false, "", "", "", null, null)), "view_id or view_name is required");
+        StringAssert.Contains(Text(Invoke(tool, "HandleUpdate", "account", "not-a-guid", "", false, "", "", "", null, null)), "not a valid GUID");
         StringAssert.Contains(Text(Invoke(tool, "HandleRename", "account", "", "", null)), "view_id is required");
         StringAssert.Contains(Text(Invoke(tool, "HandleRename", "account", "bad", "", null)), "not a valid GUID");
         StringAssert.Contains(Text(Invoke(tool, "HandleSetDefault", "account", "", "", null)), "view_id or view_name is required");
@@ -82,7 +82,7 @@ public sealed class ManageViewActionValidationCoverageTests
 
         var tool = new ManageViewTool(fake.Client, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false), null!);
 
-        var updateRes = Invoke(tool, "HandleUpdate", "position", viewId.ToString(), "", false, "", "", "New description", null);
+        var updateRes = Invoke(tool, "HandleUpdate", "position", viewId.ToString(), "", false, "", "", "", "New description", null);
         Assert.IsTrue(updateRes.IsError == true, Text(updateRes));
         StringAssert.Contains(Text(updateRes), "iscustomizable is false");
         StringAssert.Contains(Text(updateRes), "Inactive Positions");

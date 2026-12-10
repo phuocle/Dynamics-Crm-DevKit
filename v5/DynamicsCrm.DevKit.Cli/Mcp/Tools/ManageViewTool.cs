@@ -177,10 +177,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 else if (state != null)
                     return Error("payload.state is supported only for action='set_state'.");
 
-                if (normalizedAction == "update" && !string.IsNullOrWhiteSpace(layoutxml))
-                    return Error("layoutxml is not supported when action='update'.",
-                        "Use cell_updates_json to edit grid cells. You can combine it with fetchxml to patch the regenerated layout. Use layoutxml for undo.");
-
                 if (normalizedAction != "set_state" && !string.IsNullOrWhiteSpace(view_id) && !Guid.TryParse(view_id.Trim(), out _))
                     return Error($"'{view_id}' is not a valid GUID.",
                         "Use manage_ui(resource='view') action='list' to find views, then pass a valid view_id GUID.");
@@ -241,8 +237,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(entityName, view_name, is_personal_view, include_layoutjson),
                     "detail" => HandleDetail(entityName, view_id, view_name, is_personal_view, include_layoutjson),
-                    "create" => HandleCreate(entityName, view_name, fetchxml, description, solutionUniqueName),
-                    "update" => HandleUpdate(entityName, view_id, view_name, is_personal_view, fetchxml, cell_updates_json, description, solutionUniqueName),
+                    "create" => HandleCreate(entityName, view_name, fetchxml, layoutxml, description, solutionUniqueName),
+                    "update" => HandleUpdate(entityName, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, description, solutionUniqueName),
                     "rename" => HandleRename(entityName, view_id, view_name, solutionUniqueName),
                     "set_default" => HandleSetDefault(entityName, view_id, view_name, solutionUniqueName),
                     "set_state" => HandleSetState(entityName, stateViewId, requestedState, solutionUniqueName),
@@ -374,7 +370,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
 
         private CallToolResult HandleCreate(string entityName, string viewName, string fetchxml,
-            string description, string solutionUniqueName)
+            string layoutxml, string description, string solutionUniqueName)
         {
             if (string.IsNullOrWhiteSpace(viewName))
                 return Error("view_name is required when action='create'.",
@@ -426,16 +422,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     BuildBlockedValidationDto("create", entityName, Guid.Empty, viewName,
                         [serverError], null));
 
-            var layout = BuildLayoutXmlFromFetch(entityName, newFetchXml, meta);
-            if (layout.Error != null)
-                return Error($"CREATE view '{viewName}' on '{entityName}' blocked — {layout.Error}",
-                    $"Fix the FetchXML — grid columns are auto-generated from its attributes. Use inspect_metadata(resource='tables', name='{entityName}') to list valid fields.");
-            var newLayoutXml = layout.Xml;
+            var hasCustomLayout = !string.IsNullOrWhiteSpace(layoutxml);
+            string newLayoutXml;
+            int columnCount;
+            if (hasCustomLayout)
+            {
+                newLayoutXml = EnsureObjectTypeCode(ViewXmlHelper.StripXmlDeclaration(layoutxml.Trim()), entityName);
+                var (layoutErrors, layoutWarnings) = ViewXmlHelper.ValidateLayoutXml(newLayoutXml);
+                if (layoutErrors.Count > 0)
+                    return Error(
+                        $"CREATE view '{viewName}' on '{entityName}' blocked — LayoutXML failed validation ({layoutErrors.Count} error(s)). First: {layoutErrors[0]}",
+                        ValidationFailedHint,
+                        BuildBlockedValidationDto("create", entityName, Guid.Empty, viewName,
+                            layoutErrors, layoutWarnings.Count > 0 ? layoutWarnings : null));
+                columnCount = ParseViewColumns(newLayoutXml)?.Count ?? 0;
+            }
+            else
+            {
+                var layout = BuildLayoutXmlFromFetch(entityName, newFetchXml, meta);
+                if (layout.Error != null)
+                    return Error($"CREATE view '{viewName}' on '{entityName}' blocked — {layout.Error}",
+                        $"Fix the FetchXML — grid columns are auto-generated from its attributes. Use inspect_metadata(resource='tables', name='{entityName}') to list valid fields.");
+                newLayoutXml = layout.Xml;
+                columnCount = layout.ColumnCount;
+            }
 
             var syncErrors = ViewXmlHelper.ValidateSync(newFetchXml, newLayoutXml);
             if (syncErrors.Count > 0)
                 return Error(
-                    $"CREATE view '{viewName}' on '{entityName}' blocked — generated layout failed sync check ({syncErrors.Count} error(s)). First: {syncErrors[0]}",
+                    $"CREATE view '{viewName}' on '{entityName}' blocked — {(hasCustomLayout ? "custom" : "generated")} layout failed sync check ({syncErrors.Count} error(s)). First: {syncErrors[0]}",
                     ValidationFailedHint,
                     BuildBlockedValidationDto("create", entityName, Guid.Empty, viewName,
                         syncErrors, null));
@@ -451,8 +466,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (description != null)
                 newView["description"] = description;
 
+            var layoutOrigin = hasCustomLayout
+                ? $"{columnCount} columns from custom LayoutXML"
+                : $"{columnCount} columns auto-generated from FetchXML";
+
             if (_options.DryRun)
-                return PreviewMutation($"Would CREATE view '{viewName}' on entity '{entityName}' — {layout.ColumnCount} columns auto-generated from FetchXML.", new UpsertViewResult
+                return PreviewMutation($"Would CREATE view '{viewName}' on entity '{entityName}' — {layoutOrigin}.", new UpsertViewResult
                 {
                     Action = "create",
                     Entity = entityName,
@@ -470,7 +489,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
 
-            var text = $"Created view '{viewName}' ({newViewId}) on '{entityName}' — Public view, {layout.ColumnCount} columns auto-generated from FetchXML" +
+            var text = $"Created view '{viewName}' ({newViewId}) on '{entityName}' — Public view, {layoutOrigin}" +
                 ", validated (client + server), published.";
 
             return CompleteMutation(text, new UpsertViewResult
@@ -488,7 +507,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleUpdate(string entityName, string viewId,
             string viewName, bool isPersonalView,
-            string fetchxml,
+            string fetchxml, string layoutxml,
             string cellUpdatesJson, string description, string solutionUniqueName)
         {
             if (string.IsNullOrWhiteSpace(viewId) && string.IsNullOrWhiteSpace(viewName))
@@ -513,9 +532,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var hasCellUpdates = !string.IsNullOrWhiteSpace(cellUpdatesJson);
             var hasFetchXml = !string.IsNullOrWhiteSpace(fetchxml);
 
-            if (!hasCellUpdates && !hasFetchXml && description == null && solutionUniqueName == null)
-                return Error("Pass at least one of fetchxml, cell_updates_json, description or solution_name when action='update'.",
-                    "Pass fetchxml to rebuild the grid, cell_updates_json to patch cells, description to edit the description, or solution_name to add a system view to a solution.");
+            var hasLayoutXml = !string.IsNullOrWhiteSpace(layoutxml);
+
+            if (!hasCellUpdates && !hasFetchXml && !hasLayoutXml && description == null && solutionUniqueName == null)
+                return Error("Pass at least one of fetchxml, layoutxml, cell_updates_json, description or solution_name when action='update'.",
+                    "Pass fetchxml to rebuild the grid, layoutxml to set custom LayoutXML, cell_updates_json to patch cells, description to edit the description, or solution_name to add a system view to a solution.");
 
             var newFetchXml = hasFetchXml ? ViewXmlHelper.StripXmlDeclaration(fetchxml.Trim()) : null;
 
@@ -532,7 +553,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (CheckViewCustomizable(currentView, entityName, "update") is { } nonCustomizableUpdateError)
                 return nonCustomizableUpdateError;
 
-            if (!hasCellUpdates && !hasFetchXml)
+            if (!hasCellUpdates && !hasFetchXml && !hasLayoutXml)
                 return UpdateViewMetadata(entityName, currentView, description, solutionUniqueName);
 
             var currentFetchXml = currentView.GetAttributeValue<string>("fetchxml") ?? "";
@@ -552,12 +573,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var effectiveFetchXml = newFetchXml ?? currentFetchXml;
 
-            var regenerateLayout = newFetchXml != null;
+            var regenerateLayout = newFetchXml != null && !hasLayoutXml;
 
-            var newLayoutXml = currentLayoutXml;
+            var newLayoutXml = hasLayoutXml
+                ? ViewXmlHelper.StripXmlDeclaration(layoutxml.Trim())
+                : currentLayoutXml;
             List<string> cellPatchWarnings = null;
 
-            if (regenerateLayout)
+            if (newFetchXml != null)
             {
                 var meta = RetrieveEntityMetadata(returnedTypeCode);
                 newFetchXml = EnsureLayoutBuildableFetchXml(newFetchXml, meta);
@@ -573,11 +596,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 [serverError], null));
                 }
 
-                var built = BuildLayoutXmlFromFetch(returnedTypeCode, newFetchXml, meta);
-                if (built.Error != null)
-                    return Error($"UPDATE view '{currentViewName}' ({updateId}) on '{entityName}' blocked — {built.Error}",
-                        $"Fix the FetchXML — grid columns are auto-generated from its attributes. Use inspect_metadata(resource='tables', name='{entityName}') to list valid fields.");
-                newLayoutXml = ViewXmlHelper.MergeCellAttributes(built.Xml, currentLayoutXml);
+                if (regenerateLayout)
+                {
+                    var built = BuildLayoutXmlFromFetch(returnedTypeCode, newFetchXml, meta);
+                    if (built.Error != null)
+                        return Error($"UPDATE view '{currentViewName}' ({updateId}) on '{entityName}' blocked — {built.Error}",
+                            $"Fix the FetchXML — grid columns are auto-generated from its attributes. Use inspect_metadata(resource='tables', name='{entityName}') to list valid fields.");
+                    var (mergedXml, mergeWarnings) = ViewXmlHelper.MergeLayoutCustomizations(built.Xml, currentLayoutXml);
+                    newLayoutXml = mergedXml;
+                    if (mergeWarnings.Count > 0)
+                        cellPatchWarnings = mergeWarnings;
+                }
             }
             if (hasCellUpdates)
             {
@@ -606,7 +635,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 newLayoutXml = patchedXml;
                 if (patchWarnings.Count > 0)
-                    cellPatchWarnings = patchWarnings;
+                {
+                    cellPatchWarnings ??= [];
+                    cellPatchWarnings.AddRange(patchWarnings);
+                }
             }
 
             if (!regenerateLayout)
@@ -634,7 +666,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             fieldErrors, null));
             }
 
-            var updatedParts = DetermineUpdatedParts(hasCellUpdates, newFetchXml != null, regenerateLayout);
+            var updatedParts = DetermineUpdatedParts(hasCellUpdates, newFetchXml != null, regenerateLayout, hasLayoutXml);
             if (description != null)
                 updatedParts += " + Description";
 
@@ -713,11 +745,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return CompleteMutation(text, result, currentView.Id, solutionUniqueName);
         }
 
-        private static string DetermineUpdatedParts(bool usedCellPatch, bool hasFetchXml, bool regeneratedLayout)
+        private static string DetermineUpdatedParts(bool usedCellPatch, bool hasFetchXml, bool regeneratedLayout, bool hasCustomLayout = false)
         {
             string layoutPart;
             if (regeneratedLayout)
                 layoutPart = usedCellPatch ? "LayoutXML (regenerated from FetchXML with cell patch)" : "LayoutXML (regenerated from FetchXML)";
+            else if (hasCustomLayout)
+                layoutPart = usedCellPatch ? "LayoutXML (custom with cell patch)" : "LayoutXML (custom)";
             else if (usedCellPatch)
                 layoutPart = "LayoutXML (cell patch)";
             else

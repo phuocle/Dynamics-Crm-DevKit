@@ -102,8 +102,8 @@ A view has TWO XML parts:
 </fetch>
 ```
 
-## `layoutxml` — LayoutXML (auto-generated — do NOT author it)
-The tool builds LayoutXML from FetchXML: one `<cell>` per `<attribute>` (same order), `row id` = primary key, `jump` = primary name column, `object` = entity type code (auto-populated). Widths in pixels by data type (100 narrow .. 300 extra wide). You only touch individual cell attributes via `cell_updates_json` (see below).
+## `layoutxml` — LayoutXML (auto-generated when omitted, or custom override)
+When `payload.layoutxml` is omitted on `create`/`update`, the tool builds LayoutXML from FetchXML: one `<cell>` per `<attribute>` (same order), `row id` = primary key, `jump` = primary name column, `object` = entity type code (auto-populated), with widths in pixels by data type (100 narrow .. 300 extra wide). On `update` with `fetchxml`, regenerating LayoutXML preserves existing `<cell>` attributes (`width`, `ishidden`, `imageproviderwebresource`, `imageproviderfunctionname`, etc.), custom `<grid>`/`<row>` attributes, and `<controlDescriptions>` (PCF/grid controls) — and emits `validationWarnings` if a removed/renamed column dropped custom attributes. Pass `payload.layoutxml` explicitly on `create` or `update` when you need full custom layout control (validated against XSD and FetchXML sync), or use `cell_updates_json` for targeted cell patches.
 
 ## `quick_find` — Quick Find Views (querytype=4) -- Find Columns
 
@@ -170,7 +170,7 @@ function displayIconTooltip(rowData, userLCID) {
 - An update with new `fetchxml` keeps cell attributes on surviving columns. A `cell_updates_json` patch in the same call runs after the layout is rebuilt and can override those attributes or set attributes on new columns.
 
 ### Cell Attribute Patching (cell_updates_json)
-Use `cell_updates_json` with `action='update'` to patch cell attributes on the current layout, or combine it with `fetchxml` to patch the regenerated layout. `layoutxml` is reserved for the backup path used by `undo`.
+Use `cell_updates_json` with `action='update'` to patch cell attributes on the current layout, combine it with `fetchxml` to patch the regenerated layout, or pass `payload.layoutxml` directly for full custom LayoutXML control. For `action='undo'`, use `payload.backup_path` (and `payload.backup_path2` for `.fetchxml.xml`/`.layoutxml.xml` pairs).
 
 To add a column and set its width in one call, pass the complete FetchXML string and the cell patch array in `payload`.
 

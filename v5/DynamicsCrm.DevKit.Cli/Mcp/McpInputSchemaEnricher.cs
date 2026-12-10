@@ -380,7 +380,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["description"] = Str("Description of the UI artifact."),
                     ["is_personal_view"] = Bool("view. Use a personal view instead of a system view.", false),
                     ["fetchxml"] = Str("view. FetchXML defining the data query."),
-                    ["layoutxml"] = Str("view. LayoutXML (read/update). For undo, use backup_path + backup_path2."),
+                    ["layoutxml"] = Str("view create/update. Optional custom LayoutXML (validated against FetchXML; auto-generated from fetchxml when omitted, preserving existing cell attributes and grid controls on update). For undo, use backup_path + backup_path2."),
                     ["cell_updates_json"] = CellUpdates(),
                     ["include_layoutjson"] = Bool("view. Include the layout as JSON.", false),
                     ["user_id"] = Str("view share or unshare. User GUID. Provide one principal."),

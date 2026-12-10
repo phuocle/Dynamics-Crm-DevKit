@@ -44,7 +44,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     fetchXml = $"<fetch><entity name='{logicalName}'><attribute name='{entity.PrimaryIdAttribute}'/><attribute name='{entity.PrimaryNameAttribute}'/></entity></fetch>";
                 }
 
-                var layoutXml = BuildLayoutFromFetch(fetchXml, entity.PrimaryIdAttribute ?? $"{logicalName}id", entity.ObjectTypeCode ?? 0);
+                var customLayoutXml = payload.GetNullableString("layoutxml")?.Trim();
+                string layoutXml;
+                if (!string.IsNullOrWhiteSpace(customLayoutXml))
+                {
+                    layoutXml = ViewXmlHelper.StripXmlDeclaration(customLayoutXml);
+                    var (layoutErrors, _) = ViewXmlHelper.ValidateLayoutXml(layoutXml);
+                    if (layoutErrors.Count > 0)
+                        return McpToolResults.Error($"Personal View LayoutXML failed validation: {layoutErrors[0]}");
+                    var syncErrors = ViewXmlHelper.ValidateSync(fetchXml, layoutXml);
+                    if (syncErrors.Count > 0)
+                        return McpToolResults.Error($"Personal View LayoutXML failed FetchXML sync check: {syncErrors[0]}");
+                }
+                else
+                {
+                    layoutXml = BuildLayoutFromFetch(fetchXml, entity.PrimaryIdAttribute ?? $"{logicalName}id", entity.ObjectTypeCode ?? 0);
+                }
                 var description = payload.GetNullableString("description");
 
                 if (connection.Options.DryRun || connection.Context.MutationsBlocked)

@@ -84,10 +84,12 @@ public sealed class ManageViewHelperCoverageTests
     [TestMethod]
     public void UpdatedPartsAndResolutionDtos_CoverAllCombinations()
     {
-        Assert.AreEqual("LayoutXML (regenerated from FetchXML) + FetchXML", InvokeStatic<string>("DetermineUpdatedParts", false, true, true));
-        Assert.AreEqual("LayoutXML (cell patch) + FetchXML", InvokeStatic<string>("DetermineUpdatedParts", true, true, false));
-        Assert.AreEqual("LayoutXML only", InvokeStatic<string>("DetermineUpdatedParts", false, false, false));
-        Assert.AreEqual("LayoutXML (cell patch)", InvokeStatic<string>("DetermineUpdatedParts", true, false, false));
+        Assert.AreEqual("LayoutXML (regenerated from FetchXML) + FetchXML", InvokeStatic<string>("DetermineUpdatedParts", false, true, true, false));
+        Assert.AreEqual("LayoutXML (cell patch) + FetchXML", InvokeStatic<string>("DetermineUpdatedParts", true, true, false, false));
+        Assert.AreEqual("LayoutXML only", InvokeStatic<string>("DetermineUpdatedParts", false, false, false, false));
+        Assert.AreEqual("LayoutXML (cell patch)", InvokeStatic<string>("DetermineUpdatedParts", true, false, false, false));
+        Assert.AreEqual("LayoutXML (custom)", InvokeStatic<string>("DetermineUpdatedParts", false, false, false, true));
+        Assert.AreEqual("LayoutXML (custom with cell patch) + FetchXML", InvokeStatic<string>("DetermineUpdatedParts", true, true, false, true));
 
         Assert.AreEqual("manage_ui(resource='view') action='update' blocked on 'account' — name resolution failed (1 error(s)). First: missing",
             InvokeStatic<string>("NameResolutionMessage", "update", "account", new List<string> { "missing" }));

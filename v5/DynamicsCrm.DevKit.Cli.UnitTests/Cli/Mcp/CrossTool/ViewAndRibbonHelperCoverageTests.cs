@@ -170,6 +170,44 @@ public class ViewAndRibbonHelperCoverageTests
         Assert.AreEqual(regen, ViewXmlHelper.MergeCellAttributes(regen, "<grid>"));
     }
 
+    [TestMethod]
+    public void ViewXmlHelper_MergeLayoutCustomizations_PreservesGridControlsRowAttrsAndReportsDroppedAttrs()
+    {
+        var regen = """
+<grid name="resultset" object="1" jump="name" select="1" icon="1" preview="1">
+  <row name="result" id="accountid">
+    <cell name="name" width="300" />
+  </row>
+</grid>
+""";
+        var current = """
+<grid name="resultset" object="1" jump="name" select="1" icon="1" preview="0" customgridattr="yes">
+  <row name="result" id="accountid" multiobjectidfield="regardingobjectid">
+    <cell name="name" width="220" />
+    <cell name="rating" width="100" ishidden="1" imageproviderwebresource="$webresource:new_/r.js" imageproviderfunctionname="draw" />
+  </row>
+  <controlDescriptions>
+    <controlDescription forControl="{00000000-0000-0000-0000-000000000001}">
+      <customControl name="MscrmControls.Grid.GridControl" formFactor="2" />
+    </controlDescription>
+  </controlDescriptions>
+</grid>
+""";
+
+        var (merged, warnings) = ViewXmlHelper.MergeLayoutCustomizations(regen, current);
+
+        StringAssert.Contains(merged, "preview=\"0\"");
+        StringAssert.Contains(merged, "customgridattr=\"yes\"");
+        StringAssert.Contains(merged, "multiobjectidfield=\"regardingobjectid\"");
+        StringAssert.Contains(merged, "cell name=\"name\" width=\"220\"");
+        StringAssert.Contains(merged, "<controlDescriptions>");
+        StringAssert.Contains(merged, "MscrmControls.Grid.GridControl");
+        Assert.AreEqual(1, warnings.Count);
+        StringAssert.Contains(warnings[0], "rating");
+        StringAssert.Contains(warnings[0], "ishidden");
+        StringAssert.Contains(warnings[0], "imageproviderwebresource");
+    }
+
     private static int CountOccurrences(string haystack, string needle)
     {
         var count = 0;
