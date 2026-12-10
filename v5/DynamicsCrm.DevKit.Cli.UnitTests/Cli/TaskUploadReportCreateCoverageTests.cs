@@ -6,6 +6,7 @@ using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -54,7 +55,13 @@ public sealed class TaskUploadReportCreateCoverageTests
         A.CallTo(() => _service.ExecuteAsync(A<OrganizationRequest>.Ignored))
             .ReturnsLazily(call =>
             {
-                _executed.Add((OrganizationRequest)call.Arguments[0]);
+                var request = (OrganizationRequest)call.Arguments[0];
+                _executed.Add(request);
+                if (request is CreateRequest createRequest)
+                {
+                    _created.Add(createRequest.Target);
+                    return Task.FromResult<OrganizationResponse>(new CreateResponse { Results = { ["id"] = _nextCreatedId } });
+                }
                 return Task.FromResult(new OrganizationResponse());
             });
     }
@@ -243,11 +250,11 @@ public sealed class TaskUploadReportCreateCoverageTests
         Assert.AreEqual(1, ((OptionSetValue)created["reporttypecode"]).Value);
         Assert.AreEqual(1033, (int)created["languagecode"]);
 
-        var addReq = _executed.OfType<AddSolutionComponentRequest>().Single();
-        Assert.AreEqual(31, addReq.ComponentType);
-        Assert.AreEqual(_nextCreatedId, addReq.ComponentId);
-        Assert.AreEqual("abiz_mcp_delete_test_20261208", addReq.SolutionUniqueName);
-        Assert.IsFalse(addReq.AddRequiredComponents);
+        // Solution-scoped create goes through a single CreateRequest carrying SolutionUniqueName;
+        // membership is then verified, so no separate AddSolutionComponent call is needed.
+        var createReq = _executed.OfType<CreateRequest>().Single();
+        Assert.AreEqual("abiz_mcp_delete_test_20261208", createReq.Parameters["SolutionUniqueName"]);
+        Assert.AreEqual(0, _executed.OfType<AddSolutionComponentRequest>().Count());
 
         var configPath = Path.Combine(_root, Const.DynamicsCrmDevKitConfigJson);
         Assert.IsTrue(File.Exists(configPath));

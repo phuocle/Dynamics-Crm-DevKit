@@ -1,0 +1,200 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Boost.A;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using ModelContextProtocol.Protocol;
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using static DynamicsCrm.DevKit.Cli.UnitTests.Cli.Boost.A.BoostStore;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Boost.C;
+
+[TestClass]
+[DoNotParallelize]
+public sealed class ManageThemeToolBoostTests
+{
+    private string _dir = "";
+    private readonly Guid _defId = Guid.NewGuid();
+    private readonly Guid _customId = Guid.NewGuid();
+    private readonly Guid _sysId = Guid.NewGuid();
+
+    [TestInitialize]
+    public void Init()
+    {
+        _dir = Path.Combine(Path.GetTempPath(), $"devkit_boostC_theme_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_dir);
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        try { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); } catch { }
+    }
+
+    private BoostStore Seed()
+    {
+        var s = new BoostStore();
+        s.List("theme").AddRange(new[]
+        {
+            new Entity("theme", _defId) { ["name"] = "Default", ["isdefaulttheme"] = true, ["type"] = true, ["maincolor"] = "#112233", ["navbarbackgroundcolor"] = "#445566", ["logoid"] = new EntityReference("webresource", Guid.NewGuid()), ["logotooltip"] = "tip" },
+            new Entity("theme", _customId) { ["name"] = "Custom", ["isdefaulttheme"] = false, ["type"] = true, ["maincolor"] = "#AABBCC", ["logotooltip"] = "t" },
+            new Entity("theme", _sysId) { ["name"] = "System", ["isdefaulttheme"] = false, ["type"] = false },
+        });
+        return s;
+    }
+
+    private Task<CallToolResult> Run(BoostStore s, string action, string? id = null, string? name = null, string? solution = null,
+        JsonObject? payload = null, bool dryRun = false, bool bypass = true,
+        Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? ask = null) =>
+        ManageThemeTool.RunAsync(s.Bundle(dryRun, bypass), action, id, name, solution, P(payload), ask, CancellationToken.None,
+            () => Task.FromResult(_dir));
+
+    [TestMethod]
+    public async Task List_Detail_Invalid()
+    {
+        using var s = Seed();
+        Assert.AreEqual(3, Struct(await Run(s, "")).GetProperty("totalCount").GetInt32());
+        Assert.AreEqual(3, Struct(await Run(s, "list", name: "x")).GetProperty("totalCount").GetInt32());
+        StringAssert.Contains(Text(await Run(s, "bogus")), "Invalid theme action");
+
+        var d = await Run(s, "detail", name: "Default");
+        Assert.AreEqual("#112233", Struct(d).GetProperty("colors").GetProperty("main_color").GetString());
+        Assert.AreNotEqual(true, (await Run(s, "detail", id: _customId.ToString())).IsError);
+        Assert.AreEqual(true, (await Run(s, "detail", name: "Nope")).IsError);
+        Assert.AreEqual(true, (await Run(s, "detail")).IsError);
+        Assert.AreEqual(true, (await Run(s, "detail", id: "not-guid")).IsError);
+    }
+
+    [TestMethod]
+    public async Task ApplyModern_Paths()
+    {
+        using var s = Seed();
+        Assert.AreEqual(true, (await Run(s, "apply_modern")).IsError);
+        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x" })).IsError);
+        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["background"] = "red" })).IsError);
+        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["base_palette_color"] = "red" })).IsError);
+
+        var dry = await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["background"] = "#112233", ["app_unique_name"] = "app" }, dryRun: true);
+        Assert.AreEqual("not_executed", Status(dry));
+
+        var created = await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["background"] = "#112233", ["foreground"] = "#FFFFFF" });
+        Assert.AreEqual("applied", Status(created));
+        Assert.IsTrue(s.Created.Any(e => e.LogicalName == "webresource"));
+
+        s.List("webresource").Add(new Entity("webresource", Guid.NewGuid()) { ["name"] = "cnt_y" });
+        var full = await Run(s, "apply_modern", payload: new JsonObject
+        {
+            ["webresource_name"] = "cnt_y", ["base_palette_color"] = "#112233", ["font"] = "Segoe", ["background_hover"] = "#000000", ["app_unique_name"] = "myapp"
+        });
+        Assert.AreEqual("applied", Status(full));
+        Assert.IsTrue(s.Updated.Any(e => e.LogicalName == "webresource"));
+
+        s.IsAdmin = false;
+        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["font"] = "F" })).IsError);
+    }
+
+    [TestMethod]
+    public async Task Clone_Paths()
+    {
+        using var s = Seed();
+        Assert.AreEqual(true, (await Run(s, "clone")).IsError);
+        Assert.AreEqual(true, (await Run(s, "clone", name: "Nope", payload: new JsonObject { ["new_name"] = "N" })).IsError);
+        Assert.AreEqual("not_executed", Status(await Run(s, "clone", payload: new JsonObject { ["new_name"] = "N" }, dryRun: true)));
+
+        var fromDefault = await Run(s, "clone", payload: new JsonObject { ["new_name"] = "N1" });
+        Assert.AreEqual("created", Status(fromDefault));
+        var created = s.Created.Last();
+        Assert.AreEqual("#112233", created.GetAttributeValue<string>("maincolor"));
+        Assert.IsNotNull(created.GetAttributeValue<EntityReference>("logoid"));
+
+        Assert.AreEqual("created", Status(await Run(s, "clone", name: "Custom", payload: new JsonObject { ["new_name"] = "N2" })));
+
+        s.IsAdmin = false;
+        Assert.AreEqual(true, (await Run(s, "clone", payload: new JsonObject { ["new_name"] = "N3" })).IsError);
+
+        using var empty = new BoostStore();
+        StringAssert.Contains(Text(await Run(empty, "clone", payload: new JsonObject { ["new_name"] = "N" })), "not found");
+    }
+
+    [TestMethod]
+    public async Task Update_Paths()
+    {
+        using var s = Seed();
+        Assert.AreEqual(true, (await Run(s, "update", name: "Nope")).IsError);
+        StringAssert.Contains(Text(await Run(s, "update", name: "Default", payload: new JsonObject { ["new_name"] = "Z" })), "default theme");
+        StringAssert.Contains(Text(await Run(s, "update", name: "Custom")), "No updatable");
+        Assert.AreEqual(true, (await Run(s, "update", name: "Custom", payload: new JsonObject { ["main_color"] = "bad" })).IsError);
+        StringAssert.Contains(Text(await Run(s, "update", name: "Custom", payload: new JsonObject { ["logo_webresource"] = "missing_logo" })), "not found");
+
+        var logoId = Guid.NewGuid();
+        s.List("webresource").Add(new Entity("webresource", logoId) { ["name"] = "logo_wr" });
+
+        var dry = await Run(s, "update", name: "Custom", payload: new JsonObject { ["main_color"] = "#123456" }, dryRun: true);
+        Assert.AreEqual("not_executed", Status(dry));
+
+        var ok = await Run(s, "update", id: _customId.ToString(), payload: new JsonObject
+        {
+            ["new_name"] = "Renamed", ["main_color"] = "#123456", ["accent_color"] = "#654321", ["logo_webresource"] = "logo_wr", ["logo_tooltip"] = "tt"
+        });
+        Assert.AreEqual("updated", Status(ok));
+        Assert.AreEqual(1, s.Updated.Count);
+
+        var byGuid = await Run(s, "update", name: "Custom", payload: new JsonObject { ["logo_webresource"] = logoId.ToString() });
+        Assert.AreEqual("updated", Status(byGuid));
+
+        s.IsAdmin = false;
+        Assert.AreEqual(true, (await Run(s, "update", name: "Custom", payload: new JsonObject { ["main_color"] = "#123456" })).IsError);
+    }
+
+    [TestMethod]
+    public async Task Publish_Paths()
+    {
+        using var s = Seed();
+        Assert.AreEqual(true, (await Run(s, "publish", name: "Nope")).IsError);
+        Assert.AreEqual("not_executed", Status(await Run(s, "publish", name: "Custom", dryRun: true)));
+        Assert.AreEqual("published", Status(await Run(s, "publish", name: "Custom")));
+        Assert.IsTrue(s.Executed.Any(r => r.RequestName == "PublishTheme"));
+        s.IsAdmin = false;
+        Assert.AreEqual(true, (await Run(s, "publish", name: "Custom")).IsError);
+    }
+
+    [TestMethod]
+    public async Task Delete_And_Undo_RoundTrip()
+    {
+        using var s = Seed();
+        Assert.AreEqual(true, (await Run(s, "delete", name: "Nope")).IsError);
+        StringAssert.Contains(Text(await Run(s, "delete", name: "Default")), "cannot be deleted");
+        StringAssert.Contains(Text(await Run(s, "delete", name: "System")), "cannot be deleted");
+        Assert.AreEqual("not_executed", Status(await Run(s, "delete", name: "Custom", dryRun: true)));
+
+        var unavailable = await Run(s, "delete", name: "Custom", bypass: false, ask: null);
+        Assert.AreEqual("confirmation_unavailable", Status(unavailable));
+
+        var declined = await Run(s, "delete", name: "Custom", bypass: false, ask: Decline());
+        Assert.AreNotEqual("deleted", Status(declined));
+
+        var del = await Run(s, "delete", name: "Custom");
+        Assert.AreEqual("deleted", Status(del));
+        var backup = Struct(del).GetProperty("backupPath").GetString()!;
+        Assert.IsTrue(File.Exists(backup));
+        Assert.AreEqual(1, s.Deleted.Count);
+
+        Assert.AreEqual(true, (await Run(s, "undo")).IsError);
+        Assert.AreEqual(true, (await Run(s, "undo", payload: new JsonObject { ["backup_path"] = Path.Combine(_dir, "missing.theme.json") })).IsError);
+
+        Assert.AreEqual("not_executed", Status(await Run(s, "undo", payload: new JsonObject { ["backup_path"] = backup }, dryRun: true)));
+
+        var undo = await Run(s, "undo", payload: new JsonObject { ["backup_path"] = backup });
+        Assert.AreEqual("undone", Status(undo));
+        Assert.IsTrue(s.Created.Any(e => e.LogicalName == "theme"));
+
+        s.IsAdmin = false;
+        Assert.AreEqual(true, (await Run(s, "undo", payload: new JsonObject { ["backup_path"] = backup })).IsError);
+        Assert.AreEqual(true, (await Run(s, "delete", name: "Custom")).IsError);
+    }
+}
