@@ -126,6 +126,11 @@ public sealed class ProgramMainExtraCoverageTests
         Assert.AreEqual(0, exitCode);
         StringAssert.Contains(output, "DevKit MCP Setup Guide");
         Assert.IsFalse(output.Contains("| DynamicsCrm.DevKit.Cli "));
+
+        var (promptsExit, promptsOutput) = await RunCliAsync("mcp", "--plain", "--prompts");
+        Assert.AreEqual(0, promptsExit);
+        StringAssert.Contains(promptsOutput, "DevKit MCP Prompts (6)");
+        Assert.IsFalse(promptsOutput.Contains("| DynamicsCrm.DevKit.Cli "));
     }
 
     [TestMethod]
@@ -137,9 +142,10 @@ public sealed class ProgramMainExtraCoverageTests
         StringAssert.Contains(rootOutput, "devkit <command> --help");
         StringAssert.Contains(rootOutput, "Search starts at the resolved --json file's directory");
         StringAssert.Contains(rootOutput, "MCP .env mode searches upward from the server's working directory.");
-        StringAssert.Contains(rootOutput, "MCP server (14 tools, 4 resources)");
+        StringAssert.Contains(rootOutput, "MCP server (14 tools, 4 resources, 6 prompts)");
+        StringAssert.Contains(rootOutput, "devkit mcp --prompts");
         StringAssert.Contains(rootOutput, "One server in .env mode can serve multiple env groups.");
-        StringAssert.Contains(rootOutput, "--plain and --dry-run, select args-only mode.");
+        StringAssert.Contains(rootOutput, "--plain, --dry-run, --bypass-elicitation and --as-user");
         StringAssert.Contains(rootOutput, "devkit mcp devkit-codex --env org-b");
         Assert.IsFalse(rootOutput.Contains("--sdk-login"));
         Assert.IsFalse(rootOutput.Contains("--profile PROD"));
@@ -150,6 +156,7 @@ public sealed class ProgramMainExtraCoverageTests
         StringAssert.Contains(mcpHelpOutput, "--env");
         StringAssert.Contains(mcpHelpOutput, "--plain");
         StringAssert.Contains(mcpHelpOutput, "devkit mcp devkit-codex --env org-b");
+        StringAssert.Contains(mcpHelpOutput, "devkit mcp --prompts");
         StringAssert.Contains(mcpHelpOutput, "devkit mcp --auth FromPac");
         StringAssert.Contains(mcpHelpOutput, "devkit mcp devkit-codex --auth FromPac --pacprofile PAC_PROFILE_NAME --dry-run");
         Assert.IsFalse(mcpHelpOutput.Contains("--json"));

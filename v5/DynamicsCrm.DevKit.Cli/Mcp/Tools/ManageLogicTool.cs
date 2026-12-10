@@ -32,7 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "manage_logic",
-            Title = "Manage Dataverse Custom APIs, Power Fx functions, and automation state",
+            Title = "Manage Dataverse Custom APIs, Power Fx functions, and automation lifecycle",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,

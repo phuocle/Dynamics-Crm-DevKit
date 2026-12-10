@@ -73,6 +73,7 @@ namespace DynamicsCrm.DevKit.Cli
         {
             var mcpToolCount = Mcp.McpServerHost.GetToolCatalog().Count;
             var mcpResourceCount = Mcp.McpServerHost.GetResourceCount();
+            var mcpPromptCount = Mcp.McpServerHost.GetPromptCatalog().Count;
             var helpContent = $$"""
                 [green]Usage[/]
                   devkit [cyan]<command>[/] [dim][[options]][/]
@@ -140,18 +141,20 @@ namespace DynamicsCrm.DevKit.Cli
                   DEVKIT_PAC_PROFILE     PAC CLI profile
                   DEVKIT_NO_COLOR        Any non-empty value enables plain output when read from .env
 
-                [green]MCP server ({{mcpToolCount}} tools, {{mcpResourceCount}} resources)[/]
+                [green]MCP server ({{mcpToolCount}} tools, {{mcpResourceCount}} resources, {{mcpPromptCount}} prompts)[/]
                   devkit [cyan]mcp[/] [cyan]devkit-codex[/]               Start with the default .env group
                   devkit [cyan]mcp[/] [cyan]devkit-codex[/] --env [cyan]org-b[/]   Choose the startup group by alias
                   devkit [cyan]mcp[/] --setup-guide              Set up an MCP client and env groups
                   devkit [cyan]mcp[/] --tools                    List the available tools
+                  devkit [cyan]mcp[/] --prompts                  List the built-in prompt playbooks
 
                   With a configured default .env group, devkit mcp can start without a name.
                   One server in .env mode can serve multiple env groups. Pass env on each Dataverse tool call.
 
                 [green]MCP configuration sources[/]
                   Use an optional server name and optional --env to read project .env.
-                  Other configuration options, including --plain and --dry-run, select args-only mode.
+                  Other configuration options, including --plain, --dry-run, --bypass-elicitation and --as-user,
+                  select args-only mode.
                   Args-only mode requires complete connection arguments, skips .env and serves one organization.
                   --env is available in .env mode. Use DEVKIT_NO_COLOR for plain output in that mode.
                 """;

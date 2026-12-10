@@ -434,7 +434,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                   not support interactive Elicitation.Form. It is completely ignored whenever the client
                   supports Elicitation, and is never shown to AI tools.
                 - Restart the server after editing .env. get_context(action='connections'), read_instruction and
-                  resources have no env parameter. Use devkit mcp --tools for the tool list.
+                  resources have no env parameter. Use devkit mcp --tools for the tool list. Use devkit mcp --prompts
+                  for built-in prompt playbooks.
 
                 Authentication settings per group
                 Set AUTH_TYPE and the matching fields with prefix DEVKIT_ or DEVKIT_<id>_.
@@ -491,7 +492,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
             Console.WriteLine();
             Console.WriteLine("=========================================================================");
-            Console.WriteLine("Run 'devkit mcp --setup-guide' for setup instructions.");
+            Console.WriteLine("Run 'devkit mcp --prompts' for prompt playbooks or '--setup-guide' for setup instructions.");
         }
 
         private static void PrintPrompts()

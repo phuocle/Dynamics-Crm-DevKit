@@ -60,7 +60,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "manage_admin",
-            Title = "Manage Dataverse security roles, environment variables, environment settings, publishers, solutions, and publishing",
+            Title = "Manage roles, field security, env vars/settings, publishers, solutions, connection refs, audit, cleanup, teams, search index, and publishing",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,

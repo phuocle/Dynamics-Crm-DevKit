@@ -28,7 +28,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "inspect_automation",
-            Title = "Inspect plugins, workflows, cloud flows, BPFs, business rules, and SDK messages",
+            Title = "Inspect plugins, workflows, cloud flows, BPFs, business rules, SLAs, duplicate rules, and SDK messages",
             ReadOnly = true,
             Idempotent = true,
             Destructive = false,

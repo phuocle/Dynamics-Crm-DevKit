@@ -95,7 +95,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "manage_ui",
-            Title = "Manage Dataverse forms, views, charts, and model-driven apps",
+            Title = "Manage Dataverse forms, dashboards, themes, views, charts, model-driven apps, and offline profiles",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,

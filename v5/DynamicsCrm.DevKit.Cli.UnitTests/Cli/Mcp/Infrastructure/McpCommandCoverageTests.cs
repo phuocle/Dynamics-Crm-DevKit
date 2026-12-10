@@ -24,7 +24,7 @@ public class McpCommandCoverageTests
         StringAssert.Contains(stdout, "manage_data");
         var lines = stdout.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.AreEqual("=========================================================================", lines[^2]);
-        Assert.AreEqual("Run 'devkit mcp --setup-guide' for setup instructions.", lines[^1]);
+        Assert.AreEqual("Run 'devkit mcp --prompts' for prompt playbooks or '--setup-guide' for setup instructions.", lines[^1]);
         Assert.AreEqual("", stderr);
     }
 
@@ -39,7 +39,7 @@ public class McpCommandCoverageTests
         StringAssert.Contains(stdout, "MCP reads the nearest .env found by searching upward from the launch directory.");
         StringAssert.Contains(stdout, "otherwise DEVKIT_DRY_RUN, otherwise false.");
         StringAssert.Contains(stdout, "AS_USER applies to its own group and is checked when");
-        StringAssert.Contains(stdout, "Use devkit mcp --tools for the tool list.");
+        StringAssert.Contains(stdout, "Use devkit mcp --tools for the tool list. Use devkit mcp --prompts");
         StringAssert.Contains(stdout, "Use --auth with its required options or use --conn.");
         Assert.IsFalse(stdout.Contains("\u001b["), "Captured guide must remain plain text");
 

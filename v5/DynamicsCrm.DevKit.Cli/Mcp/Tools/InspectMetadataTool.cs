@@ -25,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "inspect_metadata",
-            Title = "Inspect tables, solution components, layers, dependencies, PCF controls, impact, or env diff",
+            Title = "Inspect tables, solution components, layers, dependencies, PCF controls, pages, impact, or env diff",
             ReadOnly = true,
             Idempotent = true,
             Destructive = false,

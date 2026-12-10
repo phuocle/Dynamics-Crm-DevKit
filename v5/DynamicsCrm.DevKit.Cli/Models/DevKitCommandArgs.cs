@@ -47,11 +47,11 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string PacProfile { get; set; } = string.Empty;
 
         [CommandOption("--username")]
-        [Description("Username for OAuth authentication")]
+        [Description("Username for OAuth or AD authentication")]
         public string Username { get; set; } = string.Empty;
 
         [CommandOption("--password")]
-        [Description("Password for OAuth authentication (can be encrypted)")]
+        [Description("Password for OAuth or AD authentication (can be encrypted)")]
         public string Password { get; set; } = string.Empty;
 
         [CommandOption("--domain")]
