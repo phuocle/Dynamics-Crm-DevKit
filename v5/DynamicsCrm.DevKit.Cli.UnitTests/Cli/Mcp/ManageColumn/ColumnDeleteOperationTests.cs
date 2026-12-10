@@ -253,6 +253,8 @@ public sealed class ColumnDeleteOperationTests
             DisplayName = new Label("Customer", 1033),
             MetadataId = attrId
         };
+        SetProperty(customerAttr, nameof(AttributeMetadata.AttributeType), (AttributeTypeCode?)AttributeTypeCode.Customer);
+        SetProperty(customerAttr, nameof(AttributeMetadata.AttributeTypeName), AttributeTypeDisplayName.CustomerType);
         SetProperty(customerAttr, nameof(AttributeMetadata.IsCustomAttribute), (bool?)true);
         SetProperty(customerAttr, nameof(AttributeMetadata.IsManaged), (bool?)false);
 

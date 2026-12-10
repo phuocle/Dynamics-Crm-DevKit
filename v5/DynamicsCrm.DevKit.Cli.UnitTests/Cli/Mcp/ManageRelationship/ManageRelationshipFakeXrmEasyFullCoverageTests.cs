@@ -696,7 +696,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "[DryRun]");
         StringAssert.Contains(Text(result), "Would REMOVE target 'contact' from polymorphic lookup 'account.new_polymorphicid'");
-        StringAssert.Contains(Text(result), "Data in this lookup target will be lost");
+        StringAssert.Contains(Text(result), "without automatically clearing existing");
         Assert.AreEqual(0, _service.DeleteRelationships);
     }
 
@@ -709,7 +709,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
             attribute_name: "new_polymorphicid", referenced_entity: "contact");
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "Removed target 'contact' from polymorphic lookup 'account.new_polymorphicid'");
-        StringAssert.Contains(Text(result), "data stored in this lookup target has been lost");
+        Assert.IsFalse(Text(result).Contains("data stored in this lookup target has been lost", StringComparison.OrdinalIgnoreCase));
         Assert.AreEqual(1, _service.DeleteRelationships);
     }
 
