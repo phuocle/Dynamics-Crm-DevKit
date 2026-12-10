@@ -539,7 +539,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (isAuditEnabled.HasValue)
                 return Error(
                     "Changing is_audit_enabled on an existing table is no longer supported via manage_schema(resource='table'). Use manage_admin(resource='audit', action='set_table') instead.",
-                    "Call manage_admin(resource='audit', action='set_table', target='" + entityName + "', payload={\"enabled\": " + (isAuditEnabled.Value ? "true" : "false") + "}).");
+                    "Call manage_admin(resource='audit', action='set_table', target='" + entityName + "', payload={\"is_audit_enabled\": " + (isAuditEnabled.Value ? "true" : "false") + "}).");
 
             var isActivity = existingMetadata.IsActivity == true;
             var settingsError = ValidateTableOptions(tableOptions, isActivity, existingMetadata);

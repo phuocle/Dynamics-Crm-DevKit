@@ -3352,7 +3352,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (isAuditEnabled.HasValue)
                     return Error(
                         "Changing is_audit_enabled on an existing column is no longer supported via manage_schema(resource='column'). Use manage_admin(resource='audit', action='set_column') instead.",
-                        $"Call manage_admin(resource='audit', action='set_column', entity_name='{entityName}', target='{attributeName}', payload={{\"enabled\": {(isAuditEnabled.Value ? "true" : "false")}}}).");
+                        $"Call manage_admin(resource='audit', action='set_column', entity_name='{entityName}', payload={{\"is_audit_enabled\": {(isAuditEnabled.Value ? "true" : "false")}, \"columns\": [\"{attributeName}\"]}}).");
 
                 // Use None as the placeholder when the caller omitted required_level;
                 // RequiredLevelExplicit=false ensures TryApplyForUpdate skips writing it.

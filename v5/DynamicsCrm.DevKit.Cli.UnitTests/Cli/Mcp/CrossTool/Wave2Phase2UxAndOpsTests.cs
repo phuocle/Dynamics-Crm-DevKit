@@ -74,11 +74,33 @@ public sealed class Wave2Phase2UxAndOpsTests
             names.ToArray());
 
         StringAssert.Contains(DevKitPrompts.ImpactAnalysis("account", "cr_price"), "resource='impact'");
-        StringAssert.Contains(DevKitPrompts.DebugPluginError("11111111-1111-1111-1111-111111111111"), "plugin_traces");
+        var debugPrompt = DevKitPrompts.DebugPluginError("11111111-1111-1111-1111-111111111111");
+        StringAssert.Contains(debugPrompt, "plugin_traces");
+        StringAssert.Contains(debugPrompt, "get_context(action='parse_url', input=...)");
+        Assert.IsFalse(debugPrompt.Contains("url=..."), "DebugPluginError must use input=..., not url=...");
         StringAssert.Contains(DevKitPrompts.PreReleaseAudit("CoreSol", "UAT"), "health_check");
-        StringAssert.Contains(DevKitPrompts.SecurityTroubleshoot("alice@contoso.com", "https://org/main.aspx"), "effective_privileges");
+        var secPrompt = DevKitPrompts.SecurityTroubleshoot("alice@contoso.com", "https://org/main.aspx");
+        StringAssert.Contains(secPrompt, "effective_privileges");
+        StringAssert.Contains(secPrompt, "get_context(action='parse_url', input=...)");
+        Assert.IsFalse(secPrompt.Contains("url=..."), "SecurityTroubleshoot must use input=..., not url=...");
         StringAssert.Contains(DevKitPrompts.EntityErd("account,contact"), "erDiagram");
         StringAssert.Contains(DevKitPrompts.ScaffoldMdaModule("Tickets", "CoreSol"), "CoreSol");
+    }
+
+    [TestMethod]
+    public void CP2_HintsAndGuides_UseCanonicalRouterPayloadAndParameters()
+    {
+        var notPubField = typeof(DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageAppTool)
+            .GetField("NotPublishedNextStep", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var notPubHint = (string)notPubField.GetValue(null)!;
+        StringAssert.Contains(notPubHint, "payload={\"appmodules\":\"<AppModuleId>\"}");
+
+        var appGuide = DynamicsCrm.DevKit.Cli.Mcp.Resources.InstructionResources.ManageAppInstructions();
+        StringAssert.Contains(appGuide, "\"payload\":{\"backup_path\":\".devkit/{envId}/app/sales_app/...app.json\"}");
+
+        var dataGuide = DynamicsCrm.DevKit.Cli.Mcp.Resources.InstructionResources.DataOperationsGuide();
+        StringAssert.Contains(dataGuide, "query_data(mode='search_status')");
+        Assert.IsFalse(dataGuide.Contains("use action='status' to check"));
     }
 
     [TestMethod]

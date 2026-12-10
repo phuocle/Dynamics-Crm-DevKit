@@ -285,6 +285,28 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
+    public void Create1N_WithExplicitAttributeName_UsesProvidedLookupName()
+    {
+        var result = NewTool().manage_relationship("create_1n", referenced_entity: "Account",
+            referencing_entity: "Contact", solution_name: "TestSolution",
+            lookup_display_name: "Account", attribute_name: "devkit_accountid");
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "lookup 'devkit_accountid'");
+        Assert.AreEqual(1, _service.CreateRelationships);
+    }
+
+    [TestMethod]
+    public void Create1N_WithWrongPrefixAttributeName_ReturnsError()
+    {
+        var result = NewTool().manage_relationship("create_1n", referenced_entity: "Account",
+            referencing_entity: "Contact", solution_name: "TestSolution",
+            attribute_name: "other_accountid");
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "must start with solution publisher prefix 'devkit_'");
+        Assert.AreEqual(0, _service.CreateRelationships);
+    }
+
+    [TestMethod]
     public void Create1N_LongRelationshipName_Truncated()
     {
         var longName = new string('x', 150);

@@ -160,7 +160,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "create_1n" => HandleCreate1N(referenced_entity, referencing_entity, relationship_name,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
-                        menu_behavior, menu_group, menu_order, lookup_display_name, solution_name, is_hierarchical),
+                        menu_behavior, menu_group, menu_order, lookup_display_name, solution_name, is_hierarchical, attribute_name),
                     "create_nn" => HandleCreateNN(entity1, entity2, relationship_name, intersect_entity_name, solution_name),
                     "update" => HandleUpdate(relationship_name,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
@@ -182,7 +182,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleCreate1N(string referencedEntity, string referencingEntity, string relationshipName,
             string cascadePreset, string cascadeAssign, string cascadeDelete, string cascadeMerge, string cascadeReparent, string cascadeShare, string cascadeUnshare,
-            string menuBehavior, string menuGroup, int menuOrder, string lookupDisplayName, string solutionName, bool isHierarchical)
+            string menuBehavior, string menuGroup, int menuOrder, string lookupDisplayName, string solutionName, bool isHierarchical, string attributeName = "")
         {
             if (string.IsNullOrWhiteSpace(referencedEntity))
                 return Error("referenced_entity is required for create_1n (the parent/referenced entity).",
@@ -215,7 +215,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(lookupDisplayName))
                 lookupDisplayName = StripPublisherPrefix(referencedEntity, solResult.Prefix);
 
-            var (lookupSchemaName, lookupLogicalName) = BuildLookupAttributeNames(lookupDisplayName, solResult.Prefix);
+            string lookupSchemaName;
+            string lookupLogicalName;
+            if (!string.IsNullOrWhiteSpace(attributeName))
+            {
+                var explicitAttr = attributeName.Trim();
+                if (!System.Text.RegularExpressions.Regex.IsMatch(explicitAttr, "^[a-zA-Z][a-zA-Z0-9_]*$"))
+                    return Error($"Invalid attribute_name '{explicitAttr}'.",
+                        $"Use letters, digits, and underscores starting with publisher prefix '{solResult.Prefix}_' (e.g., '{solResult.Prefix}_accountid').");
+                var requiredPrefix = $"{solResult.Prefix}_";
+                if (!explicitAttr.StartsWith(requiredPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (explicitAttr.Contains('_'))
+                        return Error($"attribute_name '{explicitAttr}' must start with solution publisher prefix '{requiredPrefix}'.",
+                            $"Use '{requiredPrefix}<name>' or omit attribute_name to auto-generate it from lookup_display_name.");
+                    explicitAttr = $"{requiredPrefix}{explicitAttr}";
+                }
+                lookupSchemaName = explicitAttr;
+                lookupLogicalName = explicitAttr.ToLowerInvariant();
+            }
+            else
+            {
+                (lookupSchemaName, lookupLogicalName) = BuildLookupAttributeNames(lookupDisplayName, solResult.Prefix);
+            }
 
             var cascade = BuildCascadeConfiguration(cascadePreset, cascadeAssign, cascadeDelete, cascadeMerge, cascadeReparent, cascadeShare, cascadeUnshare);
 

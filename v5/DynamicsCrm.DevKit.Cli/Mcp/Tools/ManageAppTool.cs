@@ -42,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly object[] DashboardFormTypes = [0, 10, 13, 103];
         private const int SvgWebResourceType = 11;
         private const string NotPublishedNextStep =
-            "Not published. Run manage_admin(resource='publish', appmodules='<AppModuleId>') when ready.";
+            "Not published. Run manage_admin(resource='publish', payload={\"appmodules\":\"<AppModuleId>\"}) when ready.";
         private static readonly Guid DefaultAppIconWebResourceId = new("953b9fac-1e5e-e611-80d6-00155ded156f");
         private static XmlSchemaSet _cachedSiteMapSchemaSet;
         private static readonly object _schemaLock = new();

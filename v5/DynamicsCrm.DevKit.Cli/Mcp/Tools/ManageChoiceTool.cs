@@ -272,9 +272,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 foreach (var label in parsedRemoveLabels)
                 {
                     var match = FindOptionByLabel(existingMeta, label);
+                    var isNumericToken = false;
+                    if (match?.Value == null && int.TryParse(label, out var numericValue))
+                    {
+                        isNumericToken = true;
+                        match = existingMeta.Options?.FirstOrDefault(o => o.Value == numericValue);
+                    }
                     if (match?.Value == null)
-                        return Error($"Option label '{label}' not found in '{name}'.",
-                            "Use action='detail' to see existing option labels.");
+                        return Error(
+                            isNumericToken
+                                ? $"Option value '{label}' not found in '{name}'."
+                                : $"Option label '{label}' not found in '{name}'.",
+                            "Use action='detail' to see existing option labels and integer values.");
                     if (match.IsManaged == true)
                         return Error($"Option label '{label}' ({match.Value.Value}) in global choice '{name}' is managed (IsManaged=true) and cannot be removed.");
                     parsedRemove.Add(match.Value.Value);

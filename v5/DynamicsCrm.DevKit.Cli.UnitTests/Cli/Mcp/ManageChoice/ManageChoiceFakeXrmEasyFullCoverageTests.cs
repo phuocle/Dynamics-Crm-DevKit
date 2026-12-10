@@ -469,6 +469,28 @@ public sealed class ManageChoiceFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
+    public void Update_RemoveOptionByIntegerValue_Succeeds()
+    {
+        SeedDevStatus();
+
+        var result = NewTool(dryRun: true).manage_choice(action: "update", optionset_name: "dev_status",
+            remove_options: "3");
+        Assert.IsFalse(result.IsError == true, "unexpected error: " + result.GetText());
+        StringAssert.Contains(result.GetText(), "remove 1 option(s)");
+    }
+
+    [TestMethod]
+    public void Update_RemoveOptionByUnknownIntegerValue_ReturnsError()
+    {
+        SeedDevStatus();
+
+        var result = NewTool().manage_choice(action: "update", optionset_name: "dev_status",
+            remove_options: "99999");
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "Option value '99999' not found in 'dev_status'.");
+    }
+
+    [TestMethod]
     public void Update_InvalidColorFormat_ReturnsError()
     {
         SeedDevStatus();

@@ -234,7 +234,7 @@ Relevance Search must be enabled in Power Platform admin center:
 ### Limitations
 - Max 100 results per query
 - For larger datasets or precise filtering, use query_data(mode='fetchxml')
-- Only searches fields indexed by Relevance Search (use action='status' to check)
+- Only searches fields indexed by Relevance Search (use query_data(mode='search_status') to check)
 
 ### OData Filter Syntax
 Use the `filter` parameter to pass an OData filter to the search request:

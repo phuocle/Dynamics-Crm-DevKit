@@ -33,7 +33,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
         public static string DebugPluginError(
             [Description("Correlation ID GUID, Dynamics 365 record URL, or plugin type name.")] string correlation_id_or_url) =>
             $"Debug the Dataverse plugin error for '{correlation_id_or_url}':\n" +
-            "1. If the input is a URL, call get_context(action='parse_url', url=...) to extract entity and record_id.\n" +
+            "1. If the input is a URL, call get_context(action='parse_url', input=...) to extract entity and record_id.\n" +
             "2. Call inspect_diagnostics(resource='plugin_traces', ...) filtered by correlation_id or recent lookback to read the full exception stack and message.\n" +
             "3. Call inspect_diagnostics(resource='system_jobs', options={status:'failed'}) if an async step failed.\n" +
             "4. Call inspect_automation(resource='plugins', ...) for the failing entity/type to verify stage, mode, filtering attributes, and images.\n" +
@@ -62,7 +62,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
             [Description("User GUID, email, or domain name.")] string user,
             [Description("Dynamics 365 record URL or 'entity:guid'.")] string record_url) =>
             $"Troubleshoot why user '{user}' has an access issue on '{record_url}':\n" +
-            "1. Parse the record URL via get_context(action='parse_url', url=...) to obtain entity_name and record_id.\n" +
+            "1. Parse the record URL via get_context(action='parse_url', input=...) to obtain entity_name and record_id.\n" +
             $"2. Call manage_admin(resource='role', action='effective_privileges', target='{user}', entity_name=...) to see merged Max Depth across direct and team roles.\n" +
             "3. Call inspect_diagnostics(resource='record_access', entity_name=..., record_id=..., options={user_id:...}) to check direct shares and effective rights on the record.\n" +
             "4. Check Business Unit ownership and Field Security Profiles if only specific columns are blocked.\n" +
