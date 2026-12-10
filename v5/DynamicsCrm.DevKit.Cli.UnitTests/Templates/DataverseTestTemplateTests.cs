@@ -306,6 +306,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 }
                 """);
 
+            using var buildGate = TemplateBuildGate.Enter();
             var start = new ProcessStartInfo("dotnet")
             {
                 WorkingDirectory = _projectDirectory, RedirectStandardOutput = true, RedirectStandardError = true,

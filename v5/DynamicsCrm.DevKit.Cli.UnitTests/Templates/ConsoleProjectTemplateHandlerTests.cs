@@ -569,6 +569,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
         private static (int ExitCode, string Output) DotnetBuild(string projectPath)
         {
+            using var buildGate = TemplateBuildGate.Enter();
             var startInfo = new ProcessStartInfo
             {
                 FileName = "dotnet",
