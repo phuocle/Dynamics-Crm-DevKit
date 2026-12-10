@@ -44,7 +44,7 @@ public sealed class Mcp007To011RegressionTests
     [TestCleanup]
     public void Cleanup()
     {
-        InteractiveConfirmation.DefaultTimeout = TimeSpan.FromMinutes(2);
+        InteractiveConfirmation.DefaultTimeout = InteractiveConfirmation.DefaultConfirmationTimeout;
         InteractiveConfirmationContext.ClearCurrent();
         try
         {
