@@ -608,29 +608,29 @@ footer {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td><span class="badge b-p0">P0-01</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-01 &middot; DONE (CP2)</span></td>
               <td><code>manage_ui(app)</code> &rarr; <code>manage_admin(publish)</code></td>
               <td><code>ManageAppTool.cs:44-45, 508, 803, 826, 1353, 2402</code><br><code>PublishCustomizationsTool.cs:165, 195-200</code></td>
-              <td><code>ManageAppTool</code> có auto-publish sau khi lưu, nhưng khi auto-publish thất bại (<code>*_publish_failed</code>) hoặc bị chặn validation, <code>NotPublishedNextStep</code> xúi gọi <code>manage_admin(resource='publish', appmodules='&lt;AppModuleId&gt;')</code> (thiếu <code>payload={...}</code>). MCP bỏ qua tham số lạ top-level &rarr; danh sách target rỗng &rarr; <strong>kích hoạt nhầm <code>PublishAllAsync</code> toàn bộ môi trường!</strong></td>
+              <td><strong>Đã sửa ở Checkpoint 2:</strong> Bọc đúng <code>payload={&quot;appmodules&quot;:&quot;&lt;AppModuleId&gt;&quot;}</code> trong <code>NotPublishedNextStep</code> để không bao giờ rớt target gây kích hoạt nhầm <code>PublishAllAsync</code> toàn org.</td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">P0-02</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-02 &middot; DONE (CP2)</span></td>
               <td><code>manage_schema</code> &rarr; <code>manage_admin(audit)</code></td>
               <td><code>ManageTableTool.cs:539-542</code><br><code>ManageColumnTool.cs:3352-3355</code><br><code>AuditConfigurationOperations.cs:40, 224, 303-309</code></td>
-              <td>Khi sửa <code>is_audit_enabled</code> trên bảng/cột đã có, cả 2 câu <code>[Hint]</code> xúi truyền <code>payload={&quot;enabled&quot;: true|false}</code>. <code>ManageAdminTool.cs:56</code> từ chối khóa <code>enabled</code> (khóa đúng là <code>is_audit_enabled</code>). Riêng <code>set_column</code> còn xúi truyền <code>target='&lt;attr&gt;'</code> (bị bỏ qua khi có <code>entity_name</code>) và thiếu mảng bắt buộc <code>payload.columns</code> &rarr; lặp lỗi 2&ndash;3 lượt liên tiếp.</td>
+              <td><strong>Đã sửa ở Checkpoint 2:</strong> Đổi hint ở <code>ManageTableTool</code> sang <code>payload={&quot;is_audit_enabled&quot;: ...}</code> và ở <code>ManageColumnTool</code> sang <code>entity_name='...', payload={&quot;is_audit_enabled&quot;: ..., &quot;columns&quot;: [&quot;...&quot;]}</code> (bỏ <code>target</code> sai).</td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">P0-03</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-03 &middot; DONE (CP2)</span></td>
               <td><code>manage_schema(relationship, create_1n)</code></td>
-              <td><code>ManageRelationshipTool.cs:161-163, 183-218</code><br><code>McpInputSchemaEnricher.cs:323</code><br><code>schema_tools_guide.md:393-395</code></td>
-              <td>Schema công bố <code>payload.attribute_name</code> và guide chính thức dạy truyền <code>&quot;attribute_name&quot;:&quot;prefix_accountid&quot;</code>, nhưng router <code>manage_relationship</code> <strong>không truyền <code>attribute_name</code> vào <code>HandleCreate1N</code></strong>. C# âm thầm tự sinh tên cột từ <code>lookup_display_name</code> (tạo ra <code>prefix_account</code> thay vì <code>prefix_accountid</code> mà không hề cảnh báo!).</td>
+              <td><code>ManageRelationshipTool.cs:161-163, 183-235</code><br><code>McpInputSchemaEnricher.cs:323</code><br><code>schema_tools_guide.md:393-395</code></td>
+              <td><strong>Đã sửa ở Checkpoint 2 (D-02):</strong> Truyền <code>attribute_name</code> vào <code>HandleCreate1N</code>, validate ký tự hợp lệ &amp; prefix publisher (<code>{prefix}_</code>) và dùng làm <code>lookupSchemaName</code>/<code>lookupLogicalName</code> đúng như schema &amp; guide.</td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">P0-04</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-04 &middot; DONE (CP2)</span></td>
               <td><code>manage_schema(choice, update)</code></td>
-              <td><code>ManageChoiceTool.cs:218, 269-281, 1427</code><br><code>McpInputSchemaEnricher.cs:338</code><br><code>schema_tools_guide.md:470</code></td>
-              <td>Schema và guide đều cam kết <code>payload.remove_options</code> nhận <em>&ldquo;comma-separated option labels or integer values&rdquo;</em>, nhưng C# chỉ gọi <code>ParseLabelList</code> + <code>FindOptionByLabel</code> (<code>ParseRemoveValues</code> ở dòng 1427 là dead code) &rarr; truyền mã số <code>&quot;100000001&quot;</code> báo lỗi <code>Option label '100000001' not found</code>.</td>
+              <td><code>ManageChoiceTool.cs:218, 269-287</code><br><code>McpInputSchemaEnricher.cs:338</code><br><code>schema_tools_guide.md:470</code></td>
+              <td><strong>Đã sửa ở Checkpoint 2:</strong> Bổ sung fallback <code>int.TryParse</code> cho <code>payload.remove_options</code> trong <code>ManageChoiceTool</code> để hỗ trợ cả nhãn lẫn mã số nguyên (kèm thông báo lỗi chính xác cho từng loại).</td>
             </tr>
             <tr>
               <td><span class="badge b-p0">P0-05</span></td>
@@ -644,23 +644,23 @@ footer {
               <td><code>ManageUiTool.cs:41, 43, 163, 166</code><br><code>ManageViewTool.cs:180-182</code><br><code>ViewXmlHelper.cs:74, 333-366</code><br><code>McpInputSchemaEnricher.cs:383</code><br><code>instructions_for_views.md:105, 173</code></td>
               <td><strong>Đã sửa ở Checkpoint 1 (D-03):</strong> Mở hỗ trợ <code>payload.layoutxml</code> trên <code>create</code> &amp; <code>update</code> (cả system &amp; personal view, validate XSD + Sync); khi bỏ trống <code>layoutxml</code> ở <code>update</code>, <code>ViewXmlHelper.MergeLayoutCustomizations</code> bảo toàn đầy đủ <code>&lt;grid&gt;</code>/<code>&lt;row&gt;</code>/<code>&lt;cell&gt;</code>/<code>&lt;controlDescriptions&gt;</code> + cảnh báo nếu cột bị xóa làm rơi thuộc tính tùy biến; đồng thời vá bug <code>ValidateLayoutXml</code> từng từ chối <code>&lt;controlDescriptions&gt;</code>. <em>(Test: 354/354 PASS.)</em></td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">P0-07</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-07 &middot; DONE (CP2)</span></td>
               <td><code>manage_ui(app, undo)</code></td>
               <td><code>instructions_for_manage_app.md:194-195</code><br><code>ManageUiTool.cs:509</code><br><code>ManageAppTool.cs:167, 1252</code></td>
-              <td>Ví dụ JSON chính thức của <code>app undo</code> trong mục <code>## nav_examples</code> dạy truyền đường dẫn file backup vào <code>&quot;payload&quot;:{&quot;operations&quot;:&quot;.devkit/...app.json&quot;}</code>. C# chỉ đọc <code>payload.backup_path</code> nên <code>backup_path</code> rỗng và nổ lỗi 100%.</td>
+              <td><strong>Đã sửa ở Checkpoint 2:</strong> Đổi ví dụ JSON <code>app undo</code> trong <code>## nav_examples</code> từ <code>payload.operations</code> sang <code>payload.backup_path</code> khớp 100% C#.</td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">P0-08</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-08 &middot; DONE (CP2)</span></td>
               <td><code>query_data(mode='search')</code></td>
               <td><code>data_operations_guide.md:237</code><br><code>QueryDataTool.cs:33-46</code></td>
-              <td>Mục <code>## search_syntax</code> dạy <em>&ldquo;(use action='status' to check)&rdquo;</em> (tàn dư từ <code>SearchRecordsTool</code> cũ). <code>query_data</code> không có tham số <code>action</code>; cú pháp đúng phải là <code>query_data(mode='search_status')</code>.</td>
+              <td><strong>Đã sửa ở Checkpoint 2:</strong> Đổi <code>use action='status' to check</code> trong <code>## search_syntax</code> sang <code>use query_data(mode='search_status') to check</code>.</td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">P0-09</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-09 &middot; DONE (CP2)</span></td>
               <td><code>DevKitPrompts</code> &rarr; <code>get_context(parse_url)</code></td>
               <td><code>DevKitPrompts.cs:36, 65</code><br><code>GetContextTool.cs:32, 67</code></td>
-              <td>2/6 built-in prompts (<code>debug_plugin_error</code>, <code>security_troubleshoot</code>) dạy gọi <code>get_context(action='parse_url', url=...)</code>. Tham số thật là <code>input</code> &rarr; thất bại 100% với <code>[Error] input is required</code>.</td>
+              <td><strong>Đã sửa ở Checkpoint 2:</strong> Đổi <code>url=...</code> sang <code>input=...</code> trong cả 2 built-in prompts (<code>debug_plugin_error</code> và <code>security_troubleshoot</code>).</td>
             </tr>
             <tr>
               <td><span class="badge b-p0">P0-10</span></td>
@@ -710,8 +710,8 @@ footer {
 
       <h3>Đối chiếu Before / After cho 5 Bẫy P0 điển hình nhất</h3>
 
-      <div class="task-card p0-border">
-        <h3><span class="badge b-p0">P0-01</span> Ngăn chặn <code>NotPublishedNextStep</code> kích hoạt nhầm <code>PublishAllXmlRequest</code> toàn Org</h3>
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">P0-01 &middot; DONE (CP2)</span> Ngăn chặn <code>NotPublishedNextStep</code> kích hoạt nhầm <code>PublishAllXmlRequest</code> toàn Org</h3>
         <p>Khi <code>PublishAppModule</code> thất bại sau khi lưu (trả <code>Partial</code> ở <code>ManageAppTool.cs:2402</code>) hoặc XSD chặn sớm, chuỗi hướng dẫn hiện tại truyền <code>appmodules</code> ở top-level (nơi <code>ManageAdminTool.InvokeAsync</code> không có tham số này), làm <code>PublishCustomizationsTool.cs:165, 195</code> thấy <code>hasSpecificTargets == false</code> và chạy <code>PublishAllAsync</code>.</p>
         <div class="cols">
           <div>
@@ -732,8 +732,8 @@ footer {
         </div>
       </div>
 
-      <div class="task-card p0-border">
-        <h3><span class="badge b-p0">P0-02</span> Phá vòng lặp lỗi 2&ndash;3 lượt khi đổi <code>is_audit_enabled</code> trên Bảng / Cột</h3>
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">P0-02 &middot; DONE (CP2)</span> Phá vòng lặp lỗi 2&ndash;3 lượt khi đổi <code>is_audit_enabled</code> trên Bảng / Cột</h3>
         <p>Hint hiện tại sai cả tên key (<code>enabled</code> thay vì <code>is_audit_enabled</code>) lẫn cấu trúc chọn cột (<code>target</code> thay vì mảng <code>columns</code>).</p>
         <div class="cols">
           <div>
@@ -756,8 +756,8 @@ $"entity_name='{entityName}', payload={{\"is_audit_enabled\": ..., \"columns\": 
         </div>
       </div>
 
-      <div class="task-card p0-border">
-        <h3><span class="badge b-p0">P0-03</span> Truyền <code>payload.attribute_name</code> vào <code>create_1n</code> đúng như Schema &amp; Guide</h3>
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">P0-03 &middot; DONE (CP2)</span> Truyền <code>payload.attribute_name</code> vào <code>create_1n</code> đúng như Schema &amp; Guide</h3>
         <p>Tài liệu <code>schema_tools_guide.md:393-395</code> dạy truyền <code>&quot;attribute_name&quot;:&quot;prefix_accountid&quot;</code>, nhưng <code>ManageRelationshipTool.cs:161-163</code> bỏ quên tham số này khi gọi <code>HandleCreate1N</code>.</p>
         <div class="cols">
           <div>
@@ -1571,16 +1571,16 @@ return Success(summary, structured);
         <h3><span class="badge b-p0">Wave 1 &middot; Ưu tiên Tuyệt đối (P0)</span> Dập tắt 16 Bẫy Thất bại Tất định &amp; Khóa rủi ro Bắn nhầm <code>PublishAll</code></h3>
         <ul>
           <li><strong>C# Hints &amp; Prompts (6 điểm sửa nhỏ, rủi ro bằng 0):</strong>
-            (1) Bọc <code>payload={&quot;appmodules&quot;:&quot;&lt;AppModuleId&gt;&quot;}</code> trong <code>ManageAppTool.cs:44-45</code> (<strong>P0-01</strong>);
-            (2) Sửa hint <code>is_audit_enabled</code> + mảng <code>columns</code> ở <code>ManageTableTool.cs:542</code> &amp; <code>ManageColumnTool.cs:3355</code> (<strong>P0-02</strong>);
-            (3) Đổi <code>url=...</code> thành <code>input=...</code> ở <code>DevKitPrompts.cs:36, 65</code> (<strong>P0-09</strong>);
-            (4) Sửa ví dụ JSON <code>app undo</code> sang <code>payload.backup_path</code> ở <code>instructions_for_manage_app.md:194-195</code> (<strong>P0-07</strong>);
-            (5) Sửa <code>data_operations_guide.md:237</code> sang <code>query_data(mode='search_status')</code> (<strong>P0-08</strong>);
+            (1) <span class="badge b-good">DONE &middot; CP2</span> Bọc <code>payload={&quot;appmodules&quot;:&quot;&lt;AppModuleId&gt;&quot;}</code> trong <code>ManageAppTool.cs:44-45</code> (<strong>P0-01</strong>);
+            (2) <span class="badge b-good">DONE &middot; CP2</span> Sửa hint <code>is_audit_enabled</code> + mảng <code>columns</code> ở <code>ManageTableTool.cs:542</code> &amp; <code>ManageColumnTool.cs:3355</code> (<strong>P0-02</strong>);
+            (3) <span class="badge b-good">DONE &middot; CP2</span> Đổi <code>url=...</code> thành <code>input=...</code> ở <code>DevKitPrompts.cs:36, 65</code> (<strong>P0-09</strong>);
+            (4) <span class="badge b-good">DONE &middot; CP2</span> Sửa ví dụ JSON <code>app undo</code> sang <code>payload.backup_path</code> ở <code>instructions_for_manage_app.md:194-195</code> (<strong>P0-07</strong>);
+            (5) <span class="badge b-good">DONE &middot; CP2</span> Sửa <code>data_operations_guide.md:237</code> sang <code>query_data(mode='search_status')</code> (<strong>P0-08</strong>);
             (6) <span class="badge b-good">DONE &middot; CP1</span> <strong>P0-06 (Quyết định Q3):</strong> Đã mở hỗ trợ truyền <code>payload.layoutxml</code> trên <code>view</code> <code>create</code> &amp; <code>update</code> (rỗng thì tự sinh từ <code>fetchxml</code>; có truyền thì validate <code>ValidateLayoutXml</code> + <code>ValidateSync</code>), vá bug <code>ViewXmlHelper.MergeCellAttributes</code> (bảo toàn <code>&lt;controlDescriptions&gt;</code> + <code>&lt;grid&gt;</code>/<code>&lt;row&gt;</code> + cảnh báo thuộc tính bị rớt) và vá <code>ValidateLayoutXml</code> với PCF views; đồng bộ <code>McpInputSchemaEnricher.cs:383</code> &amp; <code>instructions_for_views.md:105, 173</code> (354/354 tests PASS).</li>
           <li><strong>Schema Descriptions (3 dòng trong <code>McpInputSchemaEnricher.cs</code>):</strong>
             Sửa mô tả DSL chấm phẩy cho <code>chart.filter</code> dòng <code>411</code> (<strong>P0-10</strong>); sửa ví dụ <code>snake_case</code> cho <code>command.location</code> dòng <code>503</code> + thêm alias normalize <code>maingrid</code>/<code>subgrid</code> (<strong>P0-13</strong>); đổi <code>publisher.prefix</code> dòng <code>720</code> thành <code>publisher create only</code> (<strong>P0-16</strong>).</li>
           <li><strong>C# Logic &amp; Undo Parity (6 điểm sửa gọn):</strong>
-            Truyền <code>attribute_name</code> vào <code>ManageRelationshipTool.HandleCreate1N</code> kèm validate prefix publisher (<strong>P0-03 &middot; Q2</strong>); thêm fallback <code>int.TryParse</code> cho <code>ManageChoiceTool</code> <code>remove_options</code> (<strong>P0-04</strong>); tách <code>pathLower</code> khỏi query string trong <code>ExecuteWebApiTool.GetBlocked</code> + trỏ <code>bulkdelete</code> sang <code>delete_job</code> (<strong>P0-05</strong>); tra cứu <code>systemform</code> theo GUID trước khi báo lỗi dashboard khi thiếu <code>entity_name</code> ở <code>ManageFormTool.cs:121-132</code> (<strong>P0-11</strong>); dùng <code>ViewBackupHelper.SaveBackup</code> trong <code>ViewCustomControlOperations.cs:154-165</code> (<strong>P0-12</strong>); nâng cấp <code>report undo</code> hỗ trợ đủ backup của <code>update</code> + <code>add_dataset</code>/<code>update_dataset</code> (Envelope v2/<code>.meta.json</code>) và bổ sung <code>action='undo'</code> cho <code>env_setting</code> (<strong>P0-14 &middot; Q4</strong>); cho phép <code>id</code> xem detail <code>plugins</code> không cần <code>download=true</code> + ưu tiên khớp tên chính xác trước <code>LIKE</code> trong <code>GetPluginsTool.cs:154, 291</code> (<strong>P0-15</strong>); ép strict semantics cho <code>manage_schema</code> <code>table</code>/<code>column</code> <code>action='create'|'update'</code> (<strong>Q5</strong>).</li>
+            <span class="badge b-good">DONE &middot; CP2</span> Truyền <code>attribute_name</code> vào <code>ManageRelationshipTool.HandleCreate1N</code> kèm validate prefix publisher (<strong>P0-03 &middot; Q2</strong>); <span class="badge b-good">DONE &middot; CP2</span> thêm fallback <code>int.TryParse</code> cho <code>ManageChoiceTool</code> <code>remove_options</code> (<strong>P0-04</strong>); tách <code>pathLower</code> khỏi query string trong <code>ExecuteWebApiTool.GetBlocked</code> + trỏ <code>bulkdelete</code> sang <code>delete_job</code> (<strong>P0-05</strong>); tra cứu <code>systemform</code> theo GUID trước khi báo lỗi dashboard khi thiếu <code>entity_name</code> ở <code>ManageFormTool.cs:121-132</code> (<strong>P0-11</strong>); dùng <code>ViewBackupHelper.SaveBackup</code> trong <code>ViewCustomControlOperations.cs:154-165</code> (<strong>P0-12</strong>); nâng cấp <code>report undo</code> hỗ trợ đủ backup của <code>update</code> + <code>add_dataset</code>/<code>update_dataset</code> (Envelope v2/<code>.meta.json</code>) và bổ sung <code>action='undo'</code> cho <code>env_setting</code> (<strong>P0-14 &middot; Q4</strong>); cho phép <code>id</code> xem detail <code>plugins</code> không cần <code>download=true</code> + ưu tiên khớp tên chính xác trước <code>LIKE</code> trong <code>GetPluginsTool.cs:154, 291</code> (<strong>P0-15</strong>); ép strict semantics cho <code>manage_schema</code> <code>table</code>/<code>column</code> <code>action='create'|'update'</code> (<strong>Q5</strong>).</li>
         </ul>
       </div>
 
@@ -1649,8 +1649,8 @@ return Success(summary, structured);
               <td>Triển khai đầy đủ cả <strong>3 Wave (P0 + P1 + P2)</strong>; ghi nhận Decision Log ngay trong file review HTML này (0 sửa code trong phiên review).</td>
               <td>Toàn bộ <code>DynamicsCrm.DevKit.Cli/Mcp/**</code></td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">D-02</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">D-02 &middot; CP2 DONE</span></td>
               <td><strong>P0-03 &middot; <code>create_1n</code> <code>payload.attribute_name</code></strong></td>
               <td>Sửa C# (<code>ManageRelationshipTool.HandleCreate1N</code>) để <strong>tôn trọng <code>payload.attribute_name</code></strong> khi có truyền (kèm validate prefix của publisher), giữ nguyên ví dụ chuẩn trong <code>manage_schema.json</code> và <code>schema_tools_guide.md</code>.</td>
               <td><code>ManageRelationshipTool.cs:161-218</code></td>
@@ -1707,7 +1707,7 @@ return Success(summary, structured);
 
       <h3>Tiến độ Thực thi theo Checkpoint (aP Review từng mốc)</h3>
       <div class="task-card" style="border-left: 4px solid var(--good);">
-        <h3><span class="badge b-good">Checkpoint 1 &middot; Đã xong &mdash; Chờ aP Review</span> <code>D-03 / P0-06</code>: Mở <code>view</code> <code>payload.layoutxml</code>, vá bug <code>MergeCellAttributes</code> &amp; bug <code>ValidateLayoutXml</code> với <code>&lt;controlDescriptions&gt;</code></h3>
+        <h3><span class="badge b-good">Checkpoint 1 &middot; Committed (<code>2f7c5adaa</code>, <code>5968506e8</code>)</span> <code>D-03 / P0-06</code>: Mở <code>view</code> <code>payload.layoutxml</code>, vá bug <code>MergeCellAttributes</code> &amp; bug <code>ValidateLayoutXml</code> với <code>&lt;controlDescriptions&gt;</code></h3>
         <ul>
           <li><strong>Phát hiện thêm bug thực tế khi chạy test:</strong> <code>ViewXmlHelper.ValidateLayoutXml</code> trước đây chạy thẳng <code>LayoutXml.xsd</code> lên <code>layoutxml</code> nên <strong>báo lỗi cứng <code>The element 'grid' has invalid child element 'controlDescriptions'</code></strong> trên mọi view đã gắn PCF / Power Apps One Grid (<code>bind_control</code>) mỗi khi chạy <code>action='update'</code>! Đã vá bằng <code>StripControlDescriptionsForXsd</code> trên bản copy validate XSD (không xóa khỏi XML lưu vào Dataverse).</li>
           <li><strong>Files mã nguồn &amp; tài liệu đã sửa (5 files):</strong>
@@ -1720,7 +1720,26 @@ return Success(summary, structured);
             <code>ManageViewFakeXrmEasyFullCoverageTests.cs</code> (cập nhật test <code>Update_LayoutXml</code>, thêm test <code>OutOfSync</code>, <code>Create_WithCustomLayoutXml</code>, <code>Update_FetchXmlOnly_PreservesControlDescriptionsAndEmitsDroppedAttrWarning</code>),
             <code>ViewAndRibbonHelperCoverageTests.cs</code> (thêm test <code>MergeLayoutCustomizations</code>),
             <code>ManageViewActionValidationCoverageTests.cs</code> &amp; <code>ManageViewHelperCoverageTests.cs</code> (cập nhật tham số reflection mới + coverage cho <code>LayoutXML (custom)</code>).</li>
-          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>dotnet test --filter &quot;ManageView|ViewAndRibbonHelperCoverageTests|ViewXmlHelperCoverageTests|McpInputSchemaEnricherTests|ReadInstructionToolTests&quot;</code> &rarr; <strong>Passed: 354 / 354 (Failed: 0, Skipped: 0, Duration: 13 s)</strong>. <em>(Chưa chạy build Release CLI &amp; chưa xóa <code>schema://sitemapxml</code> &mdash; chờ aP review Checkpoint 1 trước khi chuyển sang Checkpoint 2.)</em></li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>dotnet test --filter &quot;ManageView|ViewAndRibbonHelperCoverageTests|ViewXmlHelperCoverageTests|McpInputSchemaEnricherTests|ReadInstructionToolTests&quot;</code> &rarr; <strong>Passed: 354 / 354 (Failed: 0, Skipped: 0, Duration: 13 s)</strong>.</li>
+        </ul>
+      </div>
+
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">Checkpoint 2 &middot; Đã xong &mdash; Chờ aP Review</span> 7 lỗi P0 cốt lõi (<code>P0-01</code>, <code>P0-02</code>, <code>P0-03 / D-02</code>, <code>P0-04</code>, <code>P0-07</code>, <code>P0-08</code>, <code>P0-09</code>)</h3>
+        <ul>
+          <li><strong>Files mã nguồn &amp; tài liệu đã sửa (7 files):</strong>
+            <code>ManageAppTool.cs:44-45</code> (<strong>P0-01</strong>: bọc <code>payload={&quot;appmodules&quot;:&quot;&lt;AppModuleId&gt;&quot;}</code> chặn bắn nhầm <code>PublishAllAsync</code>),
+            <code>ManageTableTool.cs:542</code> &amp; <code>ManageColumnTool.cs:3355</code> (<strong>P0-02</strong>: sửa hint <code>is_audit_enabled</code> + mảng <code>columns</code>),
+            <code>ManageRelationshipTool.cs:161-235</code> (<strong>P0-03 / D-02</strong>: truyền <code>attribute_name</code> vào <code>HandleCreate1N</code> kèm validate publisher prefix),
+            <code>ManageChoiceTool.cs:272-287</code> (<strong>P0-04</strong>: hỗ trợ giá trị số nguyên trong <code>remove_options</code>),
+            <code>DevKitPrompts.cs:36, 65</code> (<strong>P0-09</strong>: đổi <code>url=...</code> sang <code>input=...</code>),
+            <code>instructions_for_manage_app.md:194-195</code> (<strong>P0-07</strong>: đổi <code>operations</code> sang <code>backup_path</code>),
+            <code>data_operations_guide.md:237</code> (<strong>P0-08</strong>: đổi <code>action='status'</code> sang <code>query_data(mode='search_status')</code>).</li>
+          <li><strong>Unit Tests đã bổ sung (3 files test):</strong>
+            <code>Wave2Phase2UxAndOpsTests.cs</code> (khóa <code>input=...</code> trên 2 prompts + <code>NotPublishedNextStep</code> + 2 guides),
+            <code>ManageRelationshipFakeXrmEasyFullCoverageTests.cs</code> (thêm test <code>Create1N_WithExplicitAttributeName</code> &amp; <code>WrongPrefixAttributeName</code>),
+            <code>ManageChoiceFakeXrmEasyFullCoverageTests.cs</code> (thêm test <code>Update_RemoveOptionByIntegerValue</code> &amp; <code>UnknownIntegerValue</code>).</li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>dotnet test --filter &quot;Wave2Phase2UxAndOpsTests|ManageRelationshipFakeXrmEasyFullCoverageTests|ManageChoiceFakeXrmEasyFullCoverageTests|ReadInstructionToolTests&quot;</code> &rarr; <strong>Passed: 193 / 193 (Failed: 0, Skipped: 0, Duration: 4 s)</strong>. <em>(Đã xong 8/16 lỗi P0 &mdash; chờ aP review Checkpoint 2 trước khi commit và sang Checkpoint 3.)</em></li>
         </ul>
       </div>
     </section>
