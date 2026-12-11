@@ -88,6 +88,22 @@ Check progress with `action='delete_job_status'` and pass the job GUID in top-le
 {"resource":"bulk","action":"delete_job_status","record_id":"11111111-1111-1111-1111-111111111111"}
 ```
 
+## `file_backup` — Back up and restore a file or image column
+
+`manage_data(resource='file', action='delete')` clears one column on one record. DevKit checks the existing value, then asks for confirmation. Before submitting the deletion, it saves the original binary and its Envelope v2 `.meta.json` sidecar under `.devkit/{env}/file/{entity_name}/`. For images it downloads the full-size version. If the full-size image is unavailable or DevKit cannot read, download, or save the backup, deletion stops. Dry-run shows the intended deletion without writing backup files.
+
+```json
+{"resource":"file","action":"delete","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","payload":{"column_name":"new_document"}}
+```
+
+Keep both `backupPath` (the binary) and `metaBackupPath` (the sidecar) returned in `[Detail]`. Use either path for `payload.backup_path` and keep the pair in the same directory. Undo checks the Dataverse environment host and the stored SHA-256, then uploads the saved bytes under the original filename to the original record and column. An undo can replace the column's current value. When Dataverse omits the original image filename, DevKit uses the same column-based filename as `file / download`.
+
+```json
+{"resource":"file","action":"undo","payload":{"backup_path":".devkit/default/file/account/11111111-1111-1111-1111-111111111111-20261211123000-new_document-example.pdf.meta.json"}}
+```
+
+For deleted records, use `manage_data(resource='deleted', action='undo')` when the records are available in Dataverse Recycle Bin.
+
 ## `field_formats` — manage_data(resource='record') -- Field Type Formats
 
 With `action='create'`, set `solution_name` to the display or unique name of an unmanaged solution to include a supported component record. Examples include `connectionreference`, `workflow` (cloud flow), and `role`. Supply the record fields in `fields_json` as usual.

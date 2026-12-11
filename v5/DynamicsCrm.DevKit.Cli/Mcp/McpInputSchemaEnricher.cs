@@ -633,6 +633,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["content_base64"] = Str("file upload. Inline base64-encoded data."),
                     ["file_name"] = Str("file upload. Name for inline data."),
                     ["full_size"] = Bool("file download. Request the full-size image.", false),
+                    ["backup_path"] = Str("file undo. Path to the Envelope v2 .meta.json or companion binary returned by file delete."),
                     ["name_filter"] = Str("deleted list. Filter by record name."),
                     ["max_records"] = Int("deleted list. Limit results.", 100),
                     ["turn"] = Str("deleted turn. Use on or off."),

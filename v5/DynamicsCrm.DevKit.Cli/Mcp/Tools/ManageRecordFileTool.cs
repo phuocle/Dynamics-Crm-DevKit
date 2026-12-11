@@ -8,6 +8,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -15,6 +16,8 @@ using System.Security.Cryptography;
 using System.ServiceModel;
 using System.Threading;
 using System.Threading.Tasks;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Data;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
@@ -27,6 +30,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         internal string _envFolder = "default";
+        internal string EnvironmentHost { get; init; }
+        internal bool BackupOnDelete { get; init; }
         private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromMinutes(5) };
 
         private const long MaxBase64UploadBytes = 1L * 1024 * 1024; // 1 MB
@@ -153,7 +158,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleInfo(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr)
         {
-            var record = RetrieveRecord(entityLogical, recordId, out var columnLogical, out var primaryName, fileAttr, imageAttr);
+            var (record, columnLogical, primaryName, _) = RetrieveRecord(entityLogical, recordId, fileAttr, imageAttr);
 
             var result = BaseResult("info", entityLogical, recordId, primaryName, columnLogical, fileAttr, imageAttr);
             if (fileAttr != null)
@@ -184,7 +189,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var thumbnail = record.GetAttributeValue<byte[]>(columnLogical);
                 var timestamp = record.GetAttributeValue<long?>(columnLogical + "_timestamp");
-                result.HasValue = thumbnail != null || timestamp.HasValue;
+                result.HasValue = HasImageValue(record, columnLogical);
                 result.FileSizeInBytes = thumbnail?.LongLength;
                 result.ImageUrl = record.GetAttributeValue<string>(columnLogical + "_url");
                 result.ImageTimestamp = timestamp;
@@ -256,12 +261,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
+            return UploadContent(entityLogical, recordId, fileAttr, imageAttr, resolvedFileName, data, sourceDescription);
+        }
+
+        private CallToolResult UploadContent(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr,
+            string fileName, byte[] data, string source, RecordFileBackup.RestoreContent backup = null)
+        {
+            var columnLogical = (fileAttr ?? (AttributeMetadata)imageAttr).LogicalName;
             if (imageAttr != null)
             {
-                var ext = Path.GetExtension(resolvedFileName)?.ToLowerInvariant() ?? "";
+                var ext = Path.GetExtension(fileName)?.ToLowerInvariant() ?? "";
                 if (!ImageExtensions.Contains(ext))
                     return Error(
-                        $"'{resolvedFileName}' is not a supported image type for image column '{columnLogical}'. Allowed: gif, jpeg, tiff, bmp, png.",
+                        $"'{fileName}' is not a supported image type for image column '{columnLogical}'. Allowed: gif, jpeg, tiff, bmp, png.",
                         "Rename the file to a supported extension or convert it before uploading.");
             }
             var maxSizeKb = fileAttr?.MaxSizeInKB ?? imageAttr?.MaxSizeInKB;
@@ -278,35 +290,66 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
-            var record = RetrieveRecord(entityLogical, recordId, out _, out var primaryName, fileAttr, imageAttr, idOnly: true);
+            var (_, _, primaryName, _) = RetrieveRecord(entityLogical, recordId, fileAttr, imageAttr, idOnly: true);
 
             var blockCount = (int)((data.LongLength + FileColumnTransferHelper.BlockSize - 1) / FileColumnTransferHelper.BlockSize);
-            var result = BaseResult("upload", entityLogical, recordId, primaryName, columnLogical, fileAttr, imageAttr);
-            result.FileName = resolvedFileName;
+            var result = BaseResult(backup == null ? "upload" : "undo", entityLogical, recordId, primaryName, columnLogical, fileAttr, imageAttr);
+            result.FileName = fileName;
             result.FileSizeInBytes = data.LongLength;
             result.BlockCount = blockCount;
+            result.Sha256 = backup?.Sha256;
             if (_options.DryRun)
             {
                 result.Status = "not_executed";
                 return DryRun(
-                    $"Would upload '{resolvedFileName}' ({data.LongLength:N0} bytes, {blockCount} block(s)) from {sourceDescription} to {entityLogical}.{columnLogical} on record {recordId}.",
+                    $"Would upload '{fileName}' ({data.LongLength:N0} bytes, {blockCount} block(s)) from {source} to {entityLogical}.{columnLogical} on record {recordId}.",
                     result);
             }
 
             var (fileId, blocks) = FileColumnTransferHelper.Upload(
-                _context, _orgService, new EntityReference(entityLogical, recordId), columnLogical, resolvedFileName, data);
-            result.Status = "uploaded";
+                _context, _orgService, new EntityReference(entityLogical, recordId), columnLogical, fileName, data);
+            result.Status = backup == null ? "uploaded" : "undone";
             result.FileId = fileId.ToString();
             result.BlockCount = blocks;
+            result.RestoredFromBackup = backup?.MetaPath;
             return Success(
-                $"Uploaded '{resolvedFileName}' ({data.LongLength:N0} bytes, {blocks} block(s)) to {entityLogical}.{columnLogical} on record {recordId}. FileId: {fileId}.",
+                $"{(backup == null ? "Uploaded" : "Restored")} '{fileName}' ({data.LongLength:N0} bytes, {blocks} block(s)) to {entityLogical}.{columnLogical} on record {recordId}. FileId: {fileId}.",
                 result);
+        }
+
+        internal async Task<CallToolResult> UndoAsync(McpServer server, string backupPath, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var workspace = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                var (backup, error) = RecordFileBackup.Load(backupPath, workspace, McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost));
+                if (error != null)
+                    return error;
+
+                var response = (RetrieveAttributeResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, new RetrieveAttributeRequest
+                {
+                    EntityLogicalName = backup.EntityName,
+                    LogicalName = backup.ColumnName
+                });
+                var fileAttr = response.AttributeMetadata as FileAttributeMetadata;
+                var imageAttr = response.AttributeMetadata as ImageAttributeMetadata;
+                if (backup.IsImage ? imageAttr?.CanStoreFullImage != true : fileAttr == null)
+                    return Error("The original column no longer supports restoring this backup. An image backup requires a full-size image column.");
+
+                cancellationToken.ThrowIfCancellationRequested();
+                return UploadContent(backup.EntityName, backup.RecordId, fileAttr, imageAttr,
+                    backup.FileName, backup.Bytes, backup.MetaPath, backup);
+            }
+            catch (Exception ex)
+            {
+                return ThrowExceptionFriendly(ex);
+            }
         }
 
         private CallToolResult HandleDownload(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr,
             bool fullSize, string workspaceFolder)
         {
-            var record = RetrieveRecord(entityLogical, recordId, out var columnLogical, out var primaryName, fileAttr, imageAttr);
+            var (record, columnLogical, primaryName, _) = RetrieveRecord(entityLogical, recordId, fileAttr, imageAttr);
 
             byte[] data;
             string downloadFileName;
@@ -316,9 +359,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!fileId.HasValue)
                     return Error($"File column '{columnLogical}' on {entityLogical}({recordId}) is empty — nothing to download.",
                         "Upload a value first with action='upload'.");
-                var (bytes, serverName) = FileColumnTransferHelper.Download(_orgService, new EntityReference(entityLogical, recordId), columnLogical);
-                data = bytes;
-                downloadFileName = FirstNonEmpty(serverName, record.GetAttributeValue<string>(columnLogical + "_name"), "file.bin");
+                (data, downloadFileName) = DownloadOriginal(entityLogical, recordId, record, columnLogical, isImage: false);
             }
             else if (fullSize)
             {
@@ -326,13 +367,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(
                         $"Image column '{columnLogical}' does not store the full-sized image (CanStoreFullImage=false).",
                         "Call again with full_size=false to download the thumbnail, or enable full-size storage on the column via manage_schema(resource='column').");
-                if (record.GetAttributeValue<byte[]>(columnLogical) == null &&
-                    record.GetAttributeValue<long?>(columnLogical + "_timestamp") == null)
+                if (!HasImageValue(record, columnLogical))
                     return Error($"Image column '{columnLogical}' on {entityLogical}({recordId}) is empty — nothing to download.",
                         "Upload a value first with action='upload'.");
-                var (bytes, serverName) = FileColumnTransferHelper.Download(_orgService, new EntityReference(entityLogical, recordId), columnLogical);
-                data = bytes;
-                downloadFileName = FirstNonEmpty(serverName, columnLogical + DetectImageExtension(data));
+                (data, downloadFileName) = DownloadOriginal(entityLogical, recordId, record, columnLogical, isImage: true);
             }
             else
             {
@@ -367,14 +405,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private async Task<CallToolResult> HandleDeleteAsync(string entityLogical, Guid recordId, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr, McpServer server = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var record = RetrieveRecord(entityLogical, recordId, out var columnLogical, out var primaryName, fileAttr, imageAttr);
+            var (record, columnLogical, primaryName, checkVersion) = RetrieveRecord(entityLogical, recordId, fileAttr, imageAttr,
+                includeVersion: BackupOnDelete && imageAttr != null && !_options.DryRun);
 
             var result = BaseResult("delete", entityLogical, recordId, primaryName, columnLogical, fileAttr, imageAttr);
             var askUser = AskUser ?? InteractiveConfirmation.FormHandler(server);
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            var fileId = fileAttr != null ? record.GetAttributeValue<Guid?>(columnLogical) : null;
             if (fileAttr != null)
             {
-                var fileId = record.GetAttributeValue<Guid?>(columnLogical);
                 if (!fileId.HasValue)
                     return Error($"File column '{columnLogical}' on {entityLogical}({recordId}) is empty — nothing to delete.",
                         "The column is already empty — check the current value with action='info'.");
@@ -395,14 +434,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     cancelledResult: result,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (blocked != null) return blocked;
-                cancellationToken.ThrowIfCancellationRequested();
-                DataverseMutationExecutor.Execute(_context, _orgService, new DeleteFileRequest { FileId = fileId.Value });
             }
             else
             {
-                var hasImage = record.GetAttributeValue<byte[]>(columnLogical) != null ||
-                               record.GetAttributeValue<long?>(columnLogical + "_timestamp") != null;
-                if (!hasImage)
+                if (!HasImageValue(record, columnLogical))
                     return Error($"Image column '{columnLogical}' on {entityLogical}({recordId}) is empty — nothing to delete.",
                         "The column is already empty — check the current value with action='info'.");
                 if (_options.DryRun)
@@ -420,24 +455,74 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     cancelledResult: result,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (blocked != null) return blocked;
-                cancellationToken.ThrowIfCancellationRequested();
-                DataverseMutationExecutor.Update(_context, _orgService, new Entity(entityLogical, recordId) { [columnLogical] = null });
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var rowVersion = GetRowVersion(record);
+            if (BackupOnDelete)
+            {
+                var host = McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost);
+                if (host == null)
+                    return Error("Cannot back up this column before deletion because the active Dataverse environment host could not be verified.");
+                if (imageAttr != null && imageAttr.CanStoreFullImage != true)
+                    return Error($"Cannot back up image column '{columnLogical}' before deletion because it does not store the full-sized image (CanStoreFullImage=false).");
+                if (checkVersion && string.IsNullOrWhiteSpace(rowVersion))
+                    return Error("Cannot safely clear the image column because Dataverse did not return the record version.");
+
+                try
+                {
+                    var workspace = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                    var (bytes, fileName) = DownloadOriginal(entityLogical, recordId, record, columnLogical, imageAttr != null);
+                    if (imageAttr != null && bytes.Length == 0)
+                        return Error($"Cannot back up image column '{columnLogical}' before deletion because Dataverse returned an empty full-sized image.");
+                    var (current, _, _, _) = RetrieveRecord(entityLogical, recordId, fileAttr, imageAttr, includeVersion: checkVersion);
+                    if (fileAttr != null ? current.GetAttributeValue<Guid?>(columnLogical) != fileId :
+                        !MatchesImage(record, current, columnLogical) || (checkVersion && GetRowVersion(current) != rowVersion))
+                        return Error($"Column '{columnLogical}' changed while preparing its backup. Retry deletion to read the current value.");
+
+                    (result.BackupPath, result.MetaBackupPath) = RecordFileBackup.Save(workspace, envName, host,
+                        entityLogical, recordId, columnLogical, fileName, imageAttr != null, bytes);
+                    result.FileName = fileName;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return Error($"Could not back up {entityLogical}.{columnLogical} on record {recordId} before deletion. {ex.Message}",
+                        "Check that the original content can be downloaded and that the workspace backup directory is writable, then retry.");
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (fileId.HasValue)
+                DataverseMutationExecutor.Execute(_context, _orgService, new DeleteFileRequest { FileId = fileId.Value });
+            else
+            {
+                var update = new Entity(entityLogical, recordId) { [columnLogical] = null };
+                if (checkVersion)
+                {
+                    update.RowVersion = rowVersion;
+                    DataverseMutationExecutor.Execute(_context, _orgService, new UpdateRequest
+                    {
+                        Target = update,
+                        ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
+                    });
+                }
+                else
+                    DataverseMutationExecutor.Update(_context, _orgService, update);
             }
             result.Status = "deleted";
-            return Success(
+            return McpToolResults.Success(
                 $"Deleted value of {(fileAttr != null ? "file" : "image")} column {entityLogical}.{columnLogical} on record {recordId}. The record itself was not deleted.",
-                result);
+                result, includeTextDetail: BackupOnDelete);
         }
 
         #endregion
 
         #region Helpers
 
-        private Entity RetrieveRecord(string entityLogical, Guid recordId, out string columnLogical, out string primaryName,
-            FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr, bool idOnly = false)
+        private (Entity Record, string Column, string PrimaryName, bool CheckVersion) RetrieveRecord(string entityLogical, Guid recordId,
+            FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr, bool idOnly = false, bool includeVersion = false)
         {
-            columnLogical = (fileAttr ?? (AttributeMetadata)imageAttr).LogicalName;
-            primaryName = null;
+            var columnLogical = (fileAttr ?? (AttributeMetadata)imageAttr).LogicalName;
             var metadata = (RetrieveEntityResponse)DataverseMutationExecutor.ExecuteReadOnly(
                 _orgService,
                 new RetrieveEntityRequest
@@ -446,6 +531,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     EntityFilters = EntityFilters.Entity | EntityFilters.Attributes
                 });
             var primaryNameAttr = metadata.EntityMetadata.PrimaryNameAttribute;
+            var checkVersion = includeVersion && metadata.EntityMetadata.IsOptimisticConcurrencyEnabled == true;
 
             ColumnSet columns;
             if (idOnly)
@@ -462,14 +548,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     .ToList();
                 if (!string.IsNullOrEmpty(primaryNameAttr) && !names.Contains(primaryNameAttr))
                     names.Add(primaryNameAttr);
+                if (checkVersion)
+                    names.Add("versionnumber");
                 columns = new ColumnSet(names.ToArray());
             }
 
             var record = _orgService.Retrieve(entityLogical, recordId, columns);
-            if (!idOnly && !string.IsNullOrEmpty(primaryNameAttr))
-                primaryName = record.GetAttributeValue<string>(primaryNameAttr);
-            return record;
+            var primaryName = !idOnly && !string.IsNullOrEmpty(primaryNameAttr) ? record.GetAttributeValue<string>(primaryNameAttr) : null;
+            return (record, columnLogical, primaryName, checkVersion);
         }
+
+        private (byte[] Data, string FileName) DownloadOriginal(string entityLogical, Guid recordId, Entity record, string columnLogical, bool isImage)
+        {
+            var (bytes, serverName) = FileColumnTransferHelper.Download(_orgService, new EntityReference(entityLogical, recordId), columnLogical);
+            var fileName = isImage
+                ? FirstNonEmpty(serverName, columnLogical + DetectImageExtension(bytes))
+                : FirstNonEmpty(serverName, record.GetAttributeValue<string>(columnLogical + "_name"), "file.bin");
+            return (bytes, fileName);
+        }
+
+        private static bool HasImageValue(Entity record, string columnLogical) =>
+            record.GetAttributeValue<byte[]>(columnLogical) != null || record.GetAttributeValue<long?>(columnLogical + "_timestamp").HasValue;
+
+        private static bool MatchesImage(Entity original, Entity current, string columnLogical) =>
+            original.GetAttributeValue<long?>(columnLogical + "_timestamp") == current.GetAttributeValue<long?>(columnLogical + "_timestamp") &&
+            original.GetAttributeValue<byte[]>(columnLogical).AsSpan().SequenceEqual(current.GetAttributeValue<byte[]>(columnLogical));
+
+        private static string GetRowVersion(Entity record) =>
+            record.RowVersion ?? record.GetAttributeValue<long?>("versionnumber")?.ToString(CultureInfo.InvariantCulture);
 
         private static ManageRecordFileResult BaseResult(string action, string entityLogical, Guid recordId, string primaryName,
             string columnLogical, FileAttributeMetadata fileAttr, ImageAttributeMetadata imageAttr)

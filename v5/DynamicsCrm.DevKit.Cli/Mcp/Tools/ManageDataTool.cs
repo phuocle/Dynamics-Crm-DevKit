@@ -63,21 +63,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "RESOURCES & ACTIONS:\n" +
             "- 'record': create | read | update | delete (supports payload.partition_id for Elastic Tables) | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare | remove_from_access_team | remove_from_queue\n" +
             "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 5,000 rows). delete — synchronous row-version checked transactions for standard tables or DeleteMultiple for Elastic Tables (optional payload.partition_id), up to 100 explicit GUIDs. delete_job (alias async_delete) — preview or submit a confirmed native asynchronous BulkDeleteRequest for large or filtered sets without sending record GUID arrays. delete_job_status — read job progress and counts.\n" +
-            "- 'file': info | upload | download | delete — Dataverse file and image columns\n" +
+            "- 'file': info | upload | download | delete | undo — Delete backs up the file or full-sized image locally before clearing the column. Undo takes payload.backup_path (.meta.json or companion binary) and restores to the original record on the same environment host.\n" +
             "- 'deleted': list (default) | detail | undo | status | turn | empty (org-wide EmptyRecycleBin, SysAdmin + 2FA) — Recycle Bin / soft-deleted records\n" +
             "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record share=record_share; record fields=field_formats; bulk upsert=bulk_upsert; bulk delete=bulk_delete; bulk delete job=bulk_delete_job\n" +
+            "- docs://data_operations_guide | sections: record share=record_share; record fields=field_formats; bulk upsert=bulk_upsert; bulk delete=bulk_delete; bulk delete job=bulk_delete_job; file delete and undo=file_backup\n" +
             "For read-only queries, use query_data.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Table display or logical name. For bulk delete_job and async_delete, supply the exact table logical name here.")] string? entity_name = null,
-            [Description("Record GUID for record and file actions or deleted detail. For bulk delete_job_status, supply the job GUID here.")]
+            [Description("Record GUID for record and file actions or deleted detail. File undo reads the target from the backup. For bulk delete_job_status, supply the job GUID here.")]
             string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Options for the selected resource and action. Pass a field object in fields_json. For bulk upsert, choose inline rows in records_json or a local JSON or CSV file in records_file_path. For record sharing, provide either user_id or team_id.")] JsonObject? payload = null,
+            [Description("Options for the selected resource and action. Pass a field object in fields_json. For bulk upsert, choose inline rows in records_json or a local JSON or CSV file in records_file_path. For record sharing, provide either user_id or team_id. For file undo, provide backup_path.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -102,6 +102,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "bulk" when normalizedAction is "delete_job" or "async_delete" => BulkDeleteJobKeys,
                 "bulk" when normalizedAction == "delete_job_status" => BulkDeleteJobStatusKeys,
                 "bulk" => BulkKeys,
+                "file" when normalizedAction == "undo" => ["backup_path"],
                 "file" => FileKeys,
                 "deleted" => DeletedKeys,
                 _ => DemoKeys
@@ -153,6 +154,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             if (normalizedResource == "demo" && !string.IsNullOrEmpty(normalizedAction) && normalizedAction != "generate")
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'demo'.", "Valid action: 'generate' (or omit action)."));
+            if (normalizedResource == "file" && normalizedAction == "undo" &&
+                (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(record_id) || !string.IsNullOrWhiteSpace(solution_name)))
+                return Task.FromResult(Error("File undo accepts payload.backup_path and reads the original target from the backup metadata."));
 
             string? recordsFilePath = null;
             if (p.HasKey("records_file_path"))
@@ -229,9 +233,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetBool("bypass_custom_logic", false),
                             p.GetJsonString("key_fields")).ConfigureAwait(false),
 
+                        "file" when normalizedAction == "undo" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context)
+                        {
+                            EnvironmentHost = conn.EnvironmentHost
+                        }.UndoAsync(server, p.GetString("backup_path"), cancellationToken).ConfigureAwait(false),
+
                         "file" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context)
                         {
                             _envFolder = conn.EnvFolderName,
+                            EnvironmentHost = conn.EnvironmentHost,
+                            BackupOnDelete = true,
                             AskUser = InteractiveConfirmation.FormHandler(server)
                         }.manage_record_file(
                             server,
