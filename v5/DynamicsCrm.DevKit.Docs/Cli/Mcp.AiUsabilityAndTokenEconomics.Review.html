@@ -686,11 +686,11 @@ footer {
               <td><code>McpInputSchemaEnricher.cs:503</code><br><code>ManageCommandTool.cs:97-111</code></td>
               <td><strong>Đã sửa ở Checkpoint 3:</strong> Liệt kê đúng toàn bộ 7 giá trị <code>snake_case</code> trong schema <code>command.location</code> và bổ sung alias normalize <code>maingrid</code>/<code>subgrid</code>/<code>associatedgrid</code>/<code>quickform</code>/<code>globalheader</code> trong <code>LocationFilterMap</code>.</td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">P0-14</span></td>
-              <td><code>manage_assets(report, undo)</code></td>
-              <td><code>ManageReportTool.cs:356-366, 1269, 1540-1556</code><br><code>Helper/ReportBackupHelper.cs:9-50</code><br><code>McpInputSchemaEnricher.cs:600</code></td>
-              <td><code>report</code> <code>update</code> sinh file <code>{id}-update.report.json</code> thuần và <code>add_dataset</code>/<code>update_dataset</code> sinh file <code>.rdl</code> trần rồi trả về <code>BackupPath</code>, nhưng <code>HandleUndo</code> gọi <code>LoadBinaryEnvelope</code> (chỉ đọc cặp <code>.rdl</code> + <code>.meta.json</code> của lệnh <code>delete</code>). Mọi nỗ lực <code>undo</code> bản backup từ <code>update</code>/dataset đều thất bại 100%.</td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">P0-14 &middot; DONE (CP4)</span></td>
+              <td><code>manage_assets(report, undo)</code> &amp; <code>manage_admin(env_setting, undo)</code></td>
+              <td><code>ReportBackupHelper.cs</code><br><code>ManageReportTool.cs:356-575</code><br><code>ManageAdminTool.cs</code><br><code>OrganizationSettings.cs</code>, <code>OrgDbSettings.cs</code>, <code>EnvironmentSettingDefinitions.cs</code></td>
+              <td><strong>Đã sửa ở Checkpoint 4 (D-04):</strong> Chuyển toàn bộ backup của <code>report</code> (<code>update</code>, <code>add_dataset</code>/<code>update_dataset</code>) và <code>env_setting</code> (<code>organization</code>, <code>orgdborgsettings</code>, <code>settingdefinition</code>) sang chuẩn <strong>Envelope v2</strong> (<code>McpUndoPipeline</code>); mở rộng <code>report undo</code> khôi phục đủ cả 3 loại (<code>delete</code>, <code>update</code>, local <code>.rdl</code> dataset) và bổ sung <code>manage_admin(resource='env_setting', action='undo')</code>. <em>(Test: 212/212 PASS.)</em></td>
             </tr>
             <tr style="background: #f2fbf7;">
               <td><span class="badge b-good">P0-15 &middot; DONE (CP3)</span></td>
@@ -1567,8 +1567,8 @@ return Success(summary, structured);
       <h2>7. Lộ trình Tối ưu hóa Đề xuất (Wave 1 &rarr; Wave 2 &rarr; Wave 3) &amp; Checklist Handoff</h2>
       <p>Để dễ kiểm soát rủi ro và giữ nguyên 100% tính ổn định của bộ 7,715+ unit tests hiện có, lộ trình khắc phục được chia thành 3 đợt độc lập, hoàn toàn không phá vỡ hợp đồng JSON hiện hữu:</p>
 
-      <div class="task-card p0-border">
-        <h3><span class="badge b-p0">Wave 1 &middot; Ưu tiên Tuyệt đối (P0)</span> Dập tắt 16 Bẫy Thất bại Tất định &amp; Khóa rủi ro Bắn nhầm <code>PublishAll</code></h3>
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">Wave 1 &middot; 16/16 P0 DONE (CP1&ndash;CP4)</span> Đã dập tắt toàn bộ 16 Bẫy Thất bại Tất định &amp; Khóa rủi ro Bắn nhầm <code>PublishAll</code></h3>
         <ul>
           <li><strong>C# Hints &amp; Prompts (6 điểm sửa nhỏ, rủi ro bằng 0):</strong>
             (1) <span class="badge b-good">DONE &middot; CP2</span> Bọc <code>payload={&quot;appmodules&quot;:&quot;&lt;AppModuleId&gt;&quot;}</code> trong <code>ManageAppTool.cs:44-45</code> (<strong>P0-01</strong>);
@@ -1580,7 +1580,7 @@ return Success(summary, structured);
           <li><strong>Schema Descriptions (3 dòng trong <code>McpInputSchemaEnricher.cs</code>):</strong>
             <span class="badge b-good">DONE &middot; CP3</span> Sửa mô tả DSL chấm phẩy cho <code>chart.filter</code> dòng <code>411</code> (<strong>P0-10</strong>); <span class="badge b-good">DONE &middot; CP3</span> sửa ví dụ <code>snake_case</code> cho <code>command.location</code> dòng <code>503</code> + thêm alias normalize <code>maingrid</code>/<code>subgrid</code> (<strong>P0-13</strong>); <span class="badge b-good">DONE &middot; CP3</span> đổi <code>publisher.prefix</code> dòng <code>720</code> thành <code>publisher create only</code> (<strong>P0-16</strong>).</li>
           <li><strong>C# Logic &amp; Undo Parity (6 điểm sửa gọn):</strong>
-            <span class="badge b-good">DONE &middot; CP2</span> Truyền <code>attribute_name</code> vào <code>ManageRelationshipTool.HandleCreate1N</code> kèm validate prefix publisher (<strong>P0-03 &middot; Q2</strong>); <span class="badge b-good">DONE &middot; CP2</span> thêm fallback <code>int.TryParse</code> cho <code>ManageChoiceTool</code> <code>remove_options</code> (<strong>P0-04</strong>); <span class="badge b-good">DONE &middot; CP3</span> tách <code>pathLower</code> khỏi query string trong <code>ExecuteWebApiTool.GetBlocked</code> + trỏ <code>bulkdelete</code> sang <code>delete_job</code> (<strong>P0-05</strong>); <span class="badge b-good">DONE &middot; CP3</span> tra cứu <code>systemform</code> theo GUID trước khi báo lỗi dashboard khi thiếu <code>entity_name</code> ở <code>ManageFormTool.cs:121-150</code> (<strong>P0-11</strong>); <span class="badge b-good">DONE &middot; CP3</span> dùng <code>ViewBackupHelper.SaveBackup</code> trong <code>ViewCustomControlOperations.cs:154-164</code> (<strong>P0-12</strong>); nâng cấp <code>report undo</code> hỗ trợ đủ backup của <code>update</code> + <code>add_dataset</code>/<code>update_dataset</code> (Envelope v2/<code>.meta.json</code>) và bổ sung <code>action='undo'</code> cho <code>env_setting</code> (<strong>P0-14 &middot; Q4</strong>); <span class="badge b-good">DONE &middot; CP3</span> cho phép <code>id</code> xem detail <code>plugins</code> không cần <code>download=true</code> + ưu tiên khớp tên chính xác trước <code>LIKE</code> trong <code>GetPluginsTool.cs:154, 281-315</code> (<strong>P0-15</strong>); ép strict semantics cho <code>manage_schema</code> <code>table</code>/<code>column</code> <code>action='create'|'update'</code> (<strong>Q5</strong>).</li>
+            <span class="badge b-good">DONE &middot; CP2</span> Truyền <code>attribute_name</code> vào <code>ManageRelationshipTool.HandleCreate1N</code> kèm validate prefix publisher (<strong>P0-03 &middot; Q2</strong>); <span class="badge b-good">DONE &middot; CP2</span> thêm fallback <code>int.TryParse</code> cho <code>ManageChoiceTool</code> <code>remove_options</code> (<strong>P0-04</strong>); <span class="badge b-good">DONE &middot; CP3</span> tách <code>pathLower</code> khỏi query string trong <code>ExecuteWebApiTool.GetBlocked</code> + trỏ <code>bulkdelete</code> sang <code>delete_job</code> (<strong>P0-05</strong>); <span class="badge b-good">DONE &middot; CP3</span> tra cứu <code>systemform</code> theo GUID trước khi báo lỗi dashboard khi thiếu <code>entity_name</code> ở <code>ManageFormTool.cs:121-150</code> (<strong>P0-11</strong>); <span class="badge b-good">DONE &middot; CP3</span> dùng <code>ViewBackupHelper.SaveBackup</code> trong <code>ViewCustomControlOperations.cs:154-164</code> (<strong>P0-12</strong>); <span class="badge b-good">DONE &middot; CP4</span> nâng cấp <code>report undo</code> hỗ trợ đủ backup của <code>update</code> + <code>add_dataset</code>/<code>update_dataset</code> (Envelope v2/<code>.meta.json</code>) và bổ sung <code>action='undo'</code> cho <code>env_setting</code> (<strong>P0-14 &middot; Q4</strong>); <span class="badge b-good">DONE &middot; CP3</span> cho phép <code>id</code> xem detail <code>plugins</code> không cần <code>download=true</code> + ưu tiên khớp tên chính xác trước <code>LIKE</code> trong <code>GetPluginsTool.cs:154, 281-315</code> (<strong>P0-15</strong>); ép strict semantics cho <code>manage_schema</code> <code>table</code>/<code>column</code> <code>action='create'|'update'</code> (<strong>Q5</strong>).</li>
         </ul>
       </div>
 
@@ -1665,8 +1665,8 @@ return Success(summary, structured);
               </td>
               <td><code>ManageViewTool.cs:180, 244, 576-580</code><br><code>ViewXmlHelper.cs:333-366</code><br><code>ManageUiTool.cs:39-43, 120</code><br><code>SchemaResources.cs:58</code><br><code>instructions_for_views.md:105, 173</code></td>
             </tr>
-            <tr>
-              <td><span class="badge b-p0">D-04</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">D-04 &middot; CP4 DONE</span></td>
               <td><strong>P0-14 &middot; Hợp đồng <code>undo</code> cho <code>report</code> &amp; <code>env_setting</code></strong></td>
               <td>Nâng cấp <code>manage_assets(resource='report', action='undo')</code> hỗ trợ đủ backup của <code>update</code>, <code>add_dataset</code> và <code>update_dataset</code> (ghi chuẩn Envelope v2 / <code>.meta.json</code>), và bổ sung <code>action='undo'</code> cho <code>manage_admin(resource='env_setting')</code> từ <code>backupPath</code> có sẵn.</td>
               <td><code>ManageReportTool.cs:356, 1269, 1540</code><br><code>ReportBackupHelper.cs:9-50</code><br><code>ManageAdminTool.cs</code> &amp; <code>Admin/*Settings*.cs</code></td>
@@ -1744,7 +1744,7 @@ return Success(summary, structured);
       </div>
 
       <div class="task-card" style="border-left: 4px solid var(--good);">
-        <h3><span class="badge b-good">Checkpoint 3 &middot; Đã xong &mdash; Chờ aP Review</span> 7 lỗi P0 tiếp theo (<code>P0-05</code>, <code>P0-10</code>, <code>P0-11</code>, <code>P0-12</code>, <code>P0-13</code>, <code>P0-15</code>, <code>P0-16</code>) &mdash; Đã đạt 15/16 P0</h3>
+        <h3><span class="badge b-good">Checkpoint 3 &middot; Committed (<code>a05514e41</code>, <code>2dbbf86be</code>)</span> 7 lỗi P0 tiếp theo (<code>P0-05</code>, <code>P0-10</code>, <code>P0-11</code>, <code>P0-12</code>, <code>P0-13</code>, <code>P0-15</code>, <code>P0-16</code>)</h3>
         <ul>
           <li><strong>Files mã nguồn đã sửa (6 files):</strong>
             <code>ExecuteWebApiTool.cs:396-446, 645-665</code> (<strong>P0-05</strong>: tách <code>pathSegments</code> trên <code>pathLower</code>, bỏ <code>restore</code> khỏi GET, redirect <code>POST BulkDelete</code> sang <code>delete_job</code>),
@@ -1756,7 +1756,22 @@ return Success(summary, structured);
           <li><strong>Unit Tests đã cập nhật &amp; bổ sung (2 files test):</strong>
             <code>ExecuteWebApiAdditionalCoverageTests.cs</code> (thêm 6 case kiểm chứng <code>P0-05</code> không chặn nhầm <code>$filter</code>/<code>$select</code>/custom table &amp; <code>BulkDelete</code> &rarr; <code>delete_job</code>),
             <code>GetPluginsFakeXrmEasySweepTests.cs</code> (cập nhật disambiguation prefix <code>&quot;Contoso&quot;</code> + thêm <code>AssemblyName_ExactMatchOverridesPrefixMatch_ReturnsDetail</code> và <code>AssemblyId_WithoutDownload_ReturnsDetail</code>).</li>
-          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>ExecuteWebApi</code> + <code>ManageViewCustomControl</code> + <code>GetPlugins</code> + <code>ManageCommand</code> + <code>McpInputSchemaEnricherTests</code> &rarr; <strong>530/531</strong> ở lượt đầu, sau khi cập nhật test <code>P0-15</code> chạy lại <code>GetPluginsFakeXrmEasySweepTests</code> &rarr; <strong>Passed: 17 / 17 (Failed: 0, Skipped: 0, Duration: 1 s)</strong> (tổng <strong>533 / 533 PASS</strong>). <em>(Còn duy nhất <code>P0-14 / D-04</code> cho Checkpoint 4 để khép lại 100% Wave 1!)</em></li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>ExecuteWebApi</code> + <code>ManageViewCustomControl</code> + <code>GetPlugins</code> + <code>ManageCommand</code> + <code>McpInputSchemaEnricherTests</code> &rarr; <strong>533 / 533 PASS</strong>.</li>
+        </ul>
+      </div>
+
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">Checkpoint 4 &middot; Đã xong &mdash; Chờ aP Review (16/16 P0 &middot; 100% Wave 1)</span> <code>P0-14 / D-04</code>: Hoàn thiện Undo Parity cho <code>report</code> &amp; <code>env_setting</code></h3>
+        <ul>
+          <li><strong>Files mã nguồn đã sửa (6 files):</strong>
+            <code>ReportBackupHelper.cs</code> (chuyển <code>SaveBackup</code> &amp; <code>SaveServerUpdateBackup</code> sang chuẩn Envelope v2 <code>McpUndoPipeline</code> có <code>environmentHost</code>),
+            <code>ManageReportTool.cs</code> (mở rộng <code>HandleUndo</code> với <code>HandleUndoServerUpdate</code> và <code>HandleUndoLocalDataset</code> để khôi phục đủ cả 3 loại <code>delete</code> / <code>update</code> / <code>update_dataset</code>),
+            <code>OrganizationSettings.cs</code>, <code>OrgDbSettings.cs</code>, <code>EnvironmentSettingDefinitions.cs</code> (chuyển toàn bộ backup <code>env_setting</code> sang Envelope v2 + thêm <code>UndoAsync</code>/<code>Undo</code> cho cả 3 nguồn),
+            <code>ManageAdminTool.cs</code> (mở <code>action='undo'</code> &amp; <code>EnvSettingUndoKeys</code> cho <code>resource='env_setting'</code>).</li>
+          <li><strong>Unit Tests đã cập nhật &amp; bổ sung (2 files test):</strong>
+            <code>OrganizationSettingsTests.cs</code> (cập nhật kiểm chứng Envelope v2 + thêm <code>EnvSetting_Undo_RestoresPreviousOrganizationValue</code>),
+            <code>ManageReportToolTests.cs</code> (thêm <code>ReportBackupHelper_And_HandleUndo_SupportsUpdateAndLocalDatasetBackups</code> kiểm chứng cả <code>update</code> server lẫn khôi phục file <code>.rdl</code> local).</li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>dotnet test --filter &quot;ManageReport|OrganizationSettings|OrgDbSettings|EnvironmentSetting|McpInputSchemaEnricherTests&quot;</code> &rarr; <strong>Passed: 212 / 212 (Failed: 0, Skipped: 0, Duration: 5 s)</strong>. <em>(Hoàn thành <strong>16 / 16 lỗi P0 của Wave 1</strong> &mdash; chờ aP review Checkpoint 4 trước khi commit và chuyển sang <strong>Wave 2 (P1)</strong>!)</em></li>
         </ul>
       </div>
     </section>
