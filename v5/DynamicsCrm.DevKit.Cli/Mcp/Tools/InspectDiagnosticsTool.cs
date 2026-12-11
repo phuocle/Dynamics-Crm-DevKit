@@ -38,10 +38,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'poa_report': count Activity POA rows by type and access source\n" +
             "- 'health_check': pre-release audit for active layers, missing dependencies, unfiltered Update plugins, empty env vars, and audit/trace summary\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record_access, poa_report")]
+            "- docs://data_operations_guide | sections: record_access, poa_report\n" +
+            "Cross-refs: Cloud Flow runs -> inspect_automation(resource='flows', id='<guid>', options={action:'runs'}); Audit config -> manage_admin(resource='audit', action='status').")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', or 'health_check'.")] string? resource = null,
-            [Description("Record GUID. Required for record_access. For audit record detail, also pass entity_name. For poa_report, optionally filter by one activity GUID.")] string? record_id = null,
+            [Description("Record/trace/job GUID. Required for record_access; optional detail selector for audit (+ entity_name), plugin_traces, system_jobs, or poa_report.")] string? record_id = null,
             [Description("Entity Display/logical name (required for record_access and for audit with record_id). For poa_report, omit to include all Activity types.")] string? entity_name = null,
             [Description("Lookback minutes (max 43200). Defaults: audit=1440, plugin_traces=60, system_jobs=1440.")] int? minutes_ago = null,
             [Description("List cap (default 50; max: audit/system_jobs/record_access=500, plugin_traces=200).")] int? max_records = null,

@@ -211,4 +211,49 @@ public class McpToolBasicCoverageTests
         Assert.IsTrue(result.IsError);
         StringAssert.Contains(result.GetText(), "logical_name is required");
     }
+
+    [TestMethod]
+    public async Task GetContext_ParseUrl_MakerAppTableAndEntityColonGuid_RunOfflineWithoutConnection()
+    {
+        var envId = Guid.NewGuid().ToString("D");
+        var appId = Guid.NewGuid().ToString("D");
+        var tableId = Guid.NewGuid().ToString("D");
+        var recId = Guid.NewGuid().ToString("D");
+
+        // Null connection resolver proves offline URLs never trigger OAuth/connection resolution.
+        var tool = new GetContextTool(null!);
+
+        var appResult = await tool.InvokeAsync("parse_url", $"https://make.powerapps.com/environments/{envId}/apps/{appId}");
+        Assert.IsFalse(appResult.IsError == true);
+        Assert.AreEqual("appmodule", appResult.StructuredContent!.Value.GetProperty("entityName").GetString());
+        Assert.AreEqual(appId, appResult.StructuredContent!.Value.GetProperty("recordId").GetString());
+        Assert.AreEqual(envId, appResult.StructuredContent!.Value.GetProperty("environmentId").GetString());
+
+        var tableResult = await tool.InvokeAsync("parse_url", $"https://make.powerapps.com/environments/{envId}/entities/{tableId}");
+        Assert.IsFalse(tableResult.IsError == true);
+        Assert.AreEqual("entity", tableResult.StructuredContent!.Value.GetProperty("entityName").GetString());
+        Assert.AreEqual(tableId, tableResult.StructuredContent!.Value.GetProperty("recordId").GetString());
+
+        var colonResult = await tool.InvokeAsync("parse_url", $"account:{recId}");
+        Assert.IsFalse(colonResult.IsError == true);
+        Assert.AreEqual("account", colonResult.StructuredContent!.Value.GetProperty("entityName").GetString());
+        Assert.AreEqual(recId, colonResult.StructuredContent!.Value.GetProperty("recordId").GetString());
+        Assert.AreEqual("entity:guid", colonResult.StructuredContent!.Value.GetProperty("source").GetString());
+
+        Assert.IsFalse(ParseRecordUrlTool.NeedsOrgService($"account:{recId}"));
+        Assert.IsTrue(ParseRecordUrlTool.NeedsOrgService($"https://org.crm.dynamics.com/api/data/v9.2/accounts({recId})"));
+        Assert.IsTrue(ParseRecordUrlTool.NeedsOrgService($"https://org.crm.dynamics.com/main.aspx?etc=1&id={recId}"));
+        Assert.IsFalse(ParseRecordUrlTool.NeedsOrgService($"https://org.crm.dynamics.com/main.aspx?etn=account&id={recId}"));
+    }
+
+    [TestMethod]
+    public void GetBusinessRules_StatusAll_IsAcceptedBeforeEntityCheck()
+    {
+        var tool = new GetBusinessRulesTool(null!);
+
+        var result = tool.get_business_rules(entity_name: "", status: "all");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "entity_name is required");
+    }
 }

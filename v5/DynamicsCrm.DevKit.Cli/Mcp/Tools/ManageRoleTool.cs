@@ -448,15 +448,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"Pass user_id (email or systemuserid GUID) to {actionWord} the role for a user, or team_id (team GUID or exact name) for a team.");
             if (string.IsNullOrWhiteSpace(roleId))
                 return Error($"role_id is required for '{actionWord}' action.",
-                    "Pass the roleid GUID. Use action='list' to find valid role IDs.");
-            if (!Guid.TryParse(roleId, out var roleGuid))
-                return Error($"'{roleId}' is not a valid GUID for role_id.",
-                    "Use action='list' to find valid role IDs.");
+                    "Pass the role GUID or exact root role name. Use action='list' to find valid roles.");
 
-            var role = RetrieveRole(roleGuid);
-            if (role == null)
-                return Error($"No security role found with ID '{roleId}'.",
-                    "Use action='list' to find valid role IDs.");
+            var (role, resolveError) = ResolveRoleForMutation(roleId, actionWord);
+            if (resolveError != null)
+                return resolveError;
+            var roleGuid = role.Id;
             var roleName = role.GetAttributeValue<string>("name") ?? "";
 
             string targetLogical;
@@ -623,14 +620,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!hasRoleChanges && solutionUniqueName == null)
                 return Error("Nothing to update. Provide role_name (rename) and/or privileges (JSON array).",
                     "Example privileges: [{\"entity\":\"account\",\"right\":\"Read\",\"depth\":\"Organization\"}]. Use depth 'None' to remove a privilege.");
-            if (!Guid.TryParse(roleId, out var id))
-                return Error($"'{roleId}' is not a valid GUID.",
-                    "Use action='list' to find valid role IDs.");
-
-            var existingRole = RetrieveRole(id);
-            if (existingRole == null)
-                return Error($"No security role found with ID '{roleId}'.",
-                    "Use action='list' to find valid role IDs.");
+            var (existingRole, resolveError) = ResolveRoleForMutation(roleId, "update");
+            if (resolveError != null)
+                return resolveError;
+            var id = existingRole.Id;
 
             var oldName = existingRole.GetAttributeValue<string>("name") ?? "";
             if (!hasRoleChanges)
@@ -936,15 +929,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(roleId))
                 return Error("role_id is required for 'delete' action.",
                     "Pass the roleid GUID of the role to delete. Use action='list' to find valid role IDs.");
-            if (!Guid.TryParse(roleId, out var id))
-                return Error($"'{roleId}' is not a valid GUID.",
-                    "Use action='list' to find valid role IDs.");
-
             cancellationToken.ThrowIfCancellationRequested();
-            var existingRole = RetrieveRole(id);
-            if (existingRole == null)
-                return Error($"No security role found with ID '{roleId}'.",
-                    "Use action='list' to find valid role IDs.");
+            var (existingRole, resolveError) = ResolveRoleForMutation(roleId, "delete");
+            if (resolveError != null)
+                return resolveError;
+            var id = existingRole.Id;
 
             var roleName = existingRole.GetAttributeValue<string>("name") ?? "";
             var isManaged = existingRole.GetAttributeValue<bool?>("ismanaged");
@@ -1031,14 +1020,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(roleName))
                 return Error("role_name is required for 'copy' action (name for the new role).",
                     "Pass role_name — the display name for the cloned role.");
-            if (!Guid.TryParse(roleId, out var sourceId))
-                return Error($"'{roleId}' is not a valid GUID.",
-                    "Use action='list' to find valid role IDs.");
-
-            var sourceRole = RetrieveRole(sourceId);
-            if (sourceRole == null)
-                return Error($"No security role found with ID '{roleId}'.",
-                    "Use action='list' to find valid role IDs.");
+            var (sourceRole, resolveError) = ResolveRoleForMutation(roleId, "copy");
+            if (resolveError != null)
+                return resolveError;
+            var sourceId = sourceRole.Id;
 
             var sourceRoleName = sourceRole.GetAttributeValue<string>("name") ?? "";
             var buRef = sourceRole.GetAttributeValue<EntityReference>("businessunitid");
@@ -1334,6 +1319,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Error(
                 $"Action '{action}' requires the '{requiredRoleName}' role. The calling user does not have it.",
                 $"Security role mutations change org-wide access. Ask a System Administrator to assign the '{requiredRoleName}' role to your user, then retry. Current roles on the calling user: {haveList}.");
+        }
+
+        private (Entity Role, CallToolResult ErrorResult) ResolveRoleForMutation(string roleReference, string actionName)
+        {
+            roleReference = roleReference?.Trim() ?? "";
+            if (Guid.TryParse(roleReference, out var parsedId))
+            {
+                var byId = RetrieveRole(parsedId);
+                if (byId == null)
+                    return (null, Error($"No security role found with ID '{roleReference}'.",
+                        "Use action='list' to find valid role IDs."));
+                return (byId, null);
+            }
+
+            if (_orgService == null)
+                return (null, Error($"'{roleReference}' is not a valid GUID.",
+                    "Pass a valid role GUID or exact root role name. Use action='list' to find valid roles."));
+
+            var nameMatches = FindRootRolesByNameContains(roleReference);
+            var exactMatches = nameMatches
+                .Where(r => string.Equals(r.GetAttributeValue<string>("name"), roleReference, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (exactMatches.Count == 1)
+                return (exactMatches[0], null);
+            if (exactMatches.Count > 1)
+            {
+                var ids = string.Join(", ", exactMatches.Select(r => $"{r.GetAttributeValue<string>("name")} ({r.Id:D})"));
+                return (null, Error($"Multiple root roles match '{roleReference}' for '{actionName}': {ids}.",
+                    "Pass the exact role GUID to disambiguate."));
+            }
+            if (nameMatches.Count == 1)
+                return (nameMatches[0], null);
+            if (nameMatches.Count > 1)
+            {
+                var ids = string.Join(", ", nameMatches.Take(10).Select(r => $"{r.GetAttributeValue<string>("name")} ({r.Id:D})"));
+                return (null, Error($"Multiple roles match '{roleReference}' for '{actionName}': {ids}.",
+                    "Pass the exact role name or role GUID."));
+            }
+
+            return (null, Error($"No security role found matching '{roleReference}'.",
+                "Pass a valid role GUID or exact root role name. Use action='list' to find valid roles."));
         }
 
         private (Entity Role, string Error, List<RoleEntry> AmbiguousRoles) ResolveRoleForDetail(string roleReference)

@@ -117,7 +117,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- docs://instructions_for_views | sections: query=fetchxml_query; quick_find; icons=custom_icons; pcf=view_pcf; state=set_state; delete=delete_view; share=share_personal_view; names=view_names; description_solution; structure, layoutxml, hidden_columns; safety=auto_backup, rollback, verify_fields, after_changes\n" +
             "- docs://instructions_for_manage_app | sections: create=create_app; update=update_app; nav=nav_positions, nav_examples; roles=app_roles; settings=app_settings; add_components=app_components, pages_bpf_wiring; golden_rules, read_before_write; notifications=in_app_notifications\n" +
             "- docs://schema_tools_guide | sections: chart\n" +
-            "XML schemas via resources/read: schema://formxml, schema://layoutxml. Use manage_commanding for command bars.")]
+            "XML schemas via resources/read: schema://formxml, schema://layoutxml. Use manage_commanding for command bars; inspect_metadata(resource='pages'|'custom_controls') to discover Custom Pages & PCF controls.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', or 'offline_profile'.")] string? resource = null,

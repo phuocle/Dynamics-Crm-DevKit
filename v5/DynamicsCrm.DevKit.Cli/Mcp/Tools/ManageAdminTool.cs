@@ -315,7 +315,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             if (normalizedAction is "effective_privileges" or "compare")
                                 return RoleDiagnosticsOperations.Run(conn.OrgService, normalizedAction, target, entity_name, p);
 
-                            var roleId = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("role_id");
+                            var roleId = normalizedAction == "user"
+                                ? p.GetString("role_id")
+                                : (!string.IsNullOrWhiteSpace(target) ? target : p.GetString("role_id"));
+                            var userId = !string.IsNullOrWhiteSpace(p.GetString("user_id"))
+                                ? p.GetString("user_id")
+                                : (normalizedAction == "user" && !string.IsNullOrWhiteSpace(target) ? target : "");
                             return await new ManageRoleTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 _envFolder = conn.EnvFolderName,
@@ -324,7 +329,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             }.manage_role(
                                 server,
                                 action ?? "",
-                                p.GetString("user_id"),
+                                userId,
                                 p.GetString("team_id"),
                                 roleId,
                                 p.GetString("role_name"),

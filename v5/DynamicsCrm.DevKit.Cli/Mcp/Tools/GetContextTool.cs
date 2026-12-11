@@ -61,6 +61,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }, cancellationToken);
 
                 case "parse_url":
+                    if (!ParseRecordUrlTool.NeedsOrgService(input ?? ""))
+                        return Task.FromResult(new ParseRecordUrlTool(null!).parse_record_url(input ?? ""));
                     return McpToolInvocation.InvokeAsync(connections, env, conn =>
                     {
                         var worker = new ParseRecordUrlTool(conn.OrgService);

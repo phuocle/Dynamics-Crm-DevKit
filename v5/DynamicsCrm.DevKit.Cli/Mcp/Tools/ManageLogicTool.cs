@@ -107,8 +107,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (normalizedResource is not ("custom_api" or "function"))
                 return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', 'bpf'."));
-            if (!string.IsNullOrWhiteSpace(id))
-                return Task.FromResult(Error("id is supported for automation state actions. Use name to select a Custom API or Power Fx function."));
+
+            var effectiveName = !string.IsNullOrWhiteSpace(name) ? name.Trim() : (id?.Trim() ?? "");
 
             var allowedKeys = normalizedResource == "custom_api" ? CustomApiKeys : FunctionKeys;
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide");
@@ -129,7 +129,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             WorkspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)
                         }.manage_custom_api_async(
                             action ?? "",
-                            name ?? "",
+                            effectiveName,
                             entity_name ?? "",
                             solution_name ?? "",
                             p.GetString("display_name"),
@@ -151,7 +151,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     return new ManageFunctionTool(conn.OrgService, conn.Options, conn.Context).manage_function(
                         action ?? "",
-                        name ?? "",
+                        effectiveName,
                         solution_name ?? "",
                         p.GetJsonString("definition_json"),
                         p.GetJsonString("arguments_json"),

@@ -67,6 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                           ?? TryParseWebApi(decoded)
                           ?? TryParseMakerPortal(decoded)
                           ?? TryParseLegacyUrls(decoded)
+                          ?? TryParseEntityColonGuid(decoded)
                           ?? TryParseRawGuid(decoded);
 
                 if (result == null)
@@ -161,6 +162,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Priority 3: Power Platform Maker Portal URLs ──────────────────────────
 
+        internal static bool NeedsOrgService(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return false;
+            var decoded = Uri.UnescapeDataString(input.Trim());
+            if (WebApiRegex.IsMatch(decoded))
+                return true;
+            if (decoded.IndexOf("main.aspx", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var qs = ExtractAndParseQueryString(decoded);
+                if (qs != null && string.IsNullOrEmpty(qs["etn"]) && !string.IsNullOrEmpty(qs["etc"]))
+                    return true;
+            }
+            return false;
+        }
+
         private static readonly Regex MakerFlowRunRegex = new(
             @"(?:make\.powerapps\.com|make\.powerautomate\.com)/environments/([0-9a-fA-F-]+)/flows/([0-9a-fA-F-]+)/runs/([0-9a-fA-F-]+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -171,6 +188,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly Regex MakerSolutionRegex = new(
             @"make\.powerapps\.com/environments/([0-9a-fA-F-]+)/solutions/([^\s/]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex MakerAppRegex = new(
+            @"make\.powerapps\.com/environments/([0-9a-fA-F-]+)/apps/([0-9a-fA-F-]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex MakerTableRegex = new(
+            @"make\.powerapps\.com/environments/([0-9a-fA-F-]+)/(?:entities|tables)/([^\s/?#]+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex AdminPortalRegex = new(
@@ -217,6 +242,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return FormatMakerResult("solution", solGuid.ToString().ToLowerInvariant(), envId, "make.powerapps.com (solution)");
                 else
                     return FormatMakerResult("solution", solRaw.ToLowerInvariant(), envId, "make.powerapps.com (solution, unique name - not a record GUID)");
+            }
+
+            // App
+            match = MakerAppRegex.Match(input);
+            if (match.Success)
+            {
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid) ||
+                    !Guid.TryParse(match.Groups[2].Value, out var appGuid))
+                    return null;
+                return FormatMakerResult("appmodule", appGuid.ToString().ToLowerInvariant(),
+                    envGuid.ToString().ToLowerInvariant(), "make.powerapps.com (app)");
+            }
+
+            // Table / Entity
+            match = MakerTableRegex.Match(input);
+            if (match.Success)
+            {
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid))
+                    return null;
+                var envId = envGuid.ToString().ToLowerInvariant();
+                var tableRaw = match.Groups[2].Value;
+                if (Guid.TryParse(tableRaw, out var tableGuid))
+                    return FormatMakerResult("entity", tableGuid.ToString().ToLowerInvariant(), envId, "make.powerapps.com (table)");
+                return FormatMakerResult("entity", tableRaw.ToLowerInvariant(), envId, "make.powerapps.com (table, logical name)");
             }
 
             // Admin portal
@@ -289,7 +338,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return null;
         }
 
-        // ── Priority 5: Raw GUID ──────────────────────────────────────────────────
+        // ── Priority 5: entity:guid shorthand & Raw GUID ──────────────────────────
+
+        private static readonly Regex EntityColonGuidRegex = new(
+            @"^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*\{?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\}?\s*$",
+            RegexOptions.Compiled);
+
+        private static ParsedRecordUrlResult TryParseEntityColonGuid(string input)
+        {
+            var match = EntityColonGuidRegex.Match(input);
+            if (!match.Success) return null;
+
+            return FormatResult(
+                match.Groups[1].Value.ToLowerInvariant(),
+                match.Groups[2].Value.ToLowerInvariant(),
+                "entity:guid");
+        }
 
         private static readonly Regex GuidRegex = new(
             @"\{?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\}?",
@@ -315,6 +379,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private string ResolveEntityTypeCode(int objectTypeCode)
         {
+            if (_orgService == null)
+                return null;
+
             var request = new RetrieveAllEntitiesRequest
             {
                 EntityFilters = EntityFilters.Entity,

@@ -167,13 +167,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         });
                 }
 
+                if (bypassCustomLogic && RoleGateHelper.EnsureBypassCustomLogicAllowed(conn.OrgService) is { } gateError)
+                    return gateError;
+
                 if (dryRun || conn.Options.DryRun)
                 {
-                    return McpToolResults.Success(
+                    return McpToolResults.DryRun(
                         $"DRY-RUN preview: '{logicalName}' ({recordId:D}) transition '{LabelOf(currentStateOpt)}/{LabelOf(currentStatusOpt)}' -> '{LabelOf(targetStateOpt)}/{LabelOf(targetStatusOpt)}'.",
                         new
                         {
-                            status = "dry_run",
+                            status = "not_executed",
                             dryRun = true,
                             table = logicalName,
                             recordId,

@@ -40,6 +40,8 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
         {
             if (req is WhoAmIRequest)
                 return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
+            if (req is RetrieveAllEntitiesRequest)
+                return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { entityMeta } } };
             if (req is RetrieveEntityRequest)
                 return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = entityMeta } };
             executed.Add(req);
@@ -131,6 +133,8 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
 
         fake.OnExecute = req =>
         {
+            if (req is RetrieveAllEntitiesRequest)
+                return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { entityMeta } } };
             if (req is RetrieveEntityRequest)
                 return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = entityMeta } };
             executed.Add(req);

@@ -32,7 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                 var target = !string.IsNullOrWhiteSpace(options.GetString("target"))
                     ? options.GetString("target").Trim()
                     : (name ?? "").Trim();
-                var includeActiveLayers = options.GetBool("include_active_layers", true);
+                var includeActiveLayers = options.GetBool("include_active_layers", false);
 
                 if (scope is not ("solution" or "table" or "env_vars" or "roles"))
                     return McpToolResults.Error(

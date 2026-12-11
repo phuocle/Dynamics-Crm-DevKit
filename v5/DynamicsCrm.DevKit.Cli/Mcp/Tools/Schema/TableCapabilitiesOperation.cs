@@ -62,7 +62,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         "Supported capabilities: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled.");
 
                 var orgService = connection.OrgService;
-                var logicalName = entityName.Trim().ToLowerInvariant();
+                var resolvedEntity = DisplayNameFirstResolver.ResolveEntity(orgService, entityName.Trim(), "manage_schema(resource='table', action='enable_capabilities')");
+                if (resolvedEntity.Status is ResolveStatus.Ambiguous or ResolveStatus.NotFound)
+                    return McpToolResults.Error(resolvedEntity.Error);
+                var logicalName = resolvedEntity.IsSuccess ? resolvedEntity.Value.LogicalName : entityName.Trim().ToLowerInvariant();
 
                 string? resolvedSolutionUniqueName = null;
                 if (!string.IsNullOrWhiteSpace(solutionName))

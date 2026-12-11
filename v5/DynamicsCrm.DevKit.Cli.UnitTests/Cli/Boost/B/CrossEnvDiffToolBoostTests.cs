@@ -230,7 +230,7 @@ public sealed class CrossEnvDiffToolBoostTests
             return new EntityCollection([new Entity("msdyn_componentlayer", Guid.NewGuid()) { ["msdyn_solutionname"] = "Base", ["msdyn_order"] = 1 }]);
         };
 
-        var r = await Run(a, b, "MySol", "{\"compare_env\":\"dst\"}");
+        var r = await Run(a, b, "MySol", "{\"compare_env\":\"dst\",\"include_active_layers\":true}");
         Assert.IsFalse(r.IsError == true, BoostB.Text(r));
         var d = BoostB.Data(r);
         Assert.AreEqual("solution", d.GetProperty("scope").GetString());
@@ -250,7 +250,7 @@ public sealed class CrossEnvDiffToolBoostTests
         b.Add("solution", Sol("S", "1.0"));
         b.Add("solutioncomponent", Enumerable.Range(0, 8).Select(_ => Comp(1, Guid.NewGuid())).ToArray());
         b.ThrowOn.Add("msdyn_componentlayer");
-        var r = await Run(a, b, "S", "{\"compare_env\":\"dst\"}");
+        var r = await Run(a, b, "S", "{\"compare_env\":\"dst\",\"include_active_layers\":true}");
         var d = BoostB.Data(r);
         Assert.IsTrue(d.GetProperty("versionMatches").GetBoolean());
         Assert.AreEqual(5, d.GetProperty("warnings").GetArrayLength());

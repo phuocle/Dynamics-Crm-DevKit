@@ -21,6 +21,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             string[]? StringParams = null);
 
         private static JsonObject Str(string desc, string? defaultValue = null) => Prop("string", desc, defaultValue);
+        private static JsonObject StrEnum(string desc, string[] values, string? defaultValue = null)
+        {
+            var obj = Prop("string", desc, defaultValue);
+            var arr = new JsonArray();
+            foreach (var v in values) arr.Add(v);
+            obj["enum"] = arr;
+            return obj;
+        }
         private static JsonObject Bool(string desc, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
         private static JsonObject Int(string desc, int? defaultValue = null) => Prop("integer", desc, defaultValue);
         private static JsonObject StrArray(string desc) => ArrayOf(desc, new JsonObject { ["type"] = "string" });
@@ -112,7 +120,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             ArrayOf(desc, ObjectWith("Function parameter.", new JsonObject
             {
                 ["name"] = Str("Parameter name."),
-                ["type"] = Str("Declared Power Fx parameter type."),
+                ["type"] = StrEnum("Declared Power Fx parameter type (MUST be lowercase).", ["boolean", "datetime", "decimal", "float", "integer", "string"]),
                 ["description"] = Str("Description.")
             }));
 
@@ -166,7 +174,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["object_id"] = Str("component_layers or dependencies. Component GUID."),
                     ["mode"] = Str("dependencies. Use for_delete, dependent, or required.", "for_delete"),
                     ["name_match"] = Str("custom_controls. How to match a PCF control name.", "contains"),
-                    ["kind"] = Str("custom_controls or pages. Filter by control or page kind."),
+                    ["kind"] = Str("custom_controls ('field'|'dataset') or pages ('all'|'custom_page'|'generative_page'|'canvas_app'). Filter by control or page kind."),
                     ["data_type"] = Str("custom_controls. Filter by supported column type."),
                     ["solution_name"] = Str("pages. Solution display or unique name."),
                     ["include_sdk_dependencies"] = Bool("impact. Include Dataverse SDK dependencies.", true),
@@ -227,21 +235,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectProperties: new()
                 {
                     ["user_filter"] = Str("audit. Filter by user name or GUID."),
-                    ["operation"] = Str("audit. Filter by operation."),
+                    ["operation"] = Str("audit. Filter by operation (Create, Update, Delete, Activate, Deactivate, Assign, Merge, Qualify, Disqualify, Cascade; Access/Share not supported)."),
                     ["attribute_name"] = Str("audit. Filter by column logical name."),
                     ["from_date"] = Str("audit. ISO 8601 start date."),
                     ["to_date"] = Str("audit. ISO 8601 end date."),
                     ["type_name"] = Str("plugin_traces. Filter by plug-in class name."),
                     ["message_name"] = Str("plugin_traces. Filter by SDK message name."),
                     ["mode"] = Str("plugin_traces. Filter synchronous or asynchronous execution using sync or async."),
-                    ["status"] = Str("system_jobs. Filter by job status.", "failed"),
-                    ["operation_type"] = Str("system_jobs. Filter by operation type."),
+                    ["status"] = StrEnum("system_jobs. Filter by job status (note single 'l' in 'canceled').", ["failed", "succeeded", "waiting", "in_progress", "canceled", "all"], "failed"),
+                    ["operation_type"] = StrEnum("system_jobs. Filter by operation type.", ["plugin", "workflow", "bulk_delete", "import", "goal_rollup", "solution", "all"]),
                     ["name_filter"] = Str("system_jobs. Filter by job name."),
                     ["user_id"] = Str("record_access. User GUID."),
                     ["team_id"] = Str("record_access. Team GUID."),
                     ["solution_name"] = Str("health_check. Solution display or unique name."),
-                    ["checks"] = StrArray("health_check. Check names to run."),
-                    ["severity_filter"] = Str("health_check. Filter findings by severity.", "all"),
+                    ["checks"] = StrArray("health_check. Check names to run: active_layers, missing_dependencies, plugin_filtering, env_vars, audit_summary."),
+                    ["severity_filter"] = StrEnum("health_check. Filter findings by severity.", ["all", "warning", "error"], "all"),
                 }),
 
             ["manage_schema"] = new(
@@ -309,6 +317,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["formula_definition"] = Str("column. Formula definition."),
                     ["formula_source_type"] = Str("column. Formula source type."),
                     ["can_store_full_image"] = Bool("column. Store the full-size image."),
+                    ["is_primary_image"] = Bool("column (Image). Set as the table's primary image column."),
                     ["auto_number_format"] = Str("column. Autonumber template."),
                     ["clear_auto_number"] = Bool("column. Remove the autonumber template."),
                     ["auto_number_seed"] = Int("column. Next autonumber sequence seed."),
@@ -544,20 +553,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 {
                     ["display_name"] = Str("custom_api. Display label."),
                     ["description"] = Str("custom_api. Description."),
-                    ["binding_type"] = Str("custom_api. Binding type."),
+                    ["binding_type"] = StrEnum("custom_api. Binding type.", ["Global", "Entity", "EntityCollection"]),
                     ["is_function"] = Bool("custom_api. Expose the API as a function."),
                     ["is_private"] = Bool("custom_api. Mark the API private."),
-                    ["allowed_custom_processing_step_type"] = Str("custom_api. Allowed custom processing step type."),
+                    ["allowed_custom_processing_step_type"] = StrEnum("custom_api. Allowed custom processing step type.", ["None", "AsyncOnly", "SyncAndAsync"]),
                     ["workflow_sdk_step_enabled"] = Bool("custom_api. Allow use as a workflow SDK step."),
                     ["execute_privilege_name"] = Str("custom_api. Privilege required for execution."),
                     ["request_parameters"] = CustomApiItems("custom_api. Request parameter definitions."),
                     ["response_properties"] = CustomApiItems("custom_api. Response property definitions."),
                     ["include_microsoft"] = Bool("custom_api list. Include Microsoft APIs.", false),
-                    ["status"] = Str("custom_api list. Filter by status.", "active"),
+                    ["status"] = StrEnum("custom_api list. Filter by status.", ["active", "inactive", "all"], "active"),
                     ["definition_json"] = ObjectWith("function validate. DevKit function definition.", new JsonObject
                     {
                         ["displayName"] = Str("Function display name."),
-                        ["formula"] = Str("Power Fx record expression."),
+                        ["formula"] = Str("Power Fx record expression (MUST start with '{', e.g. '{ Output: Input }')."),
                         ["description"] = Str("Function description."),
                         ["inputs"] = FunctionParameters("Declared inputs."),
                         ["outputs"] = FunctionParameters("Declared outputs."),
@@ -654,16 +663,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["turn"] = Str("deleted turn. Use on or off."),
                     ["retention_days"] = Int("deleted turn. Retention in days.", 30),
                     ["name_prefix"] = Str("deleted undo. Prefix for restored record names.", "[RESTORE] "),
-                    ["from_date"] = Str("demo. ISO 8601 start date."),
-                    ["to_date"] = Str("demo. ISO 8601 end date."),
-                    ["count"] = Int("demo. Number of rows to generate.", 10),
+                    ["from_date"] = Str("demo. REQUIRED — ISO 8601 start date (ask user if omitted)."),
+                    ["to_date"] = Str("demo. REQUIRED — ISO 8601 end date (ask user if omitted)."),
+                    ["count"] = Int("demo. Number of rows to generate (1-500).", 10),
                     ["fields"] = Str("demo. Comma-separated column logical names."),
                     ["seed"] = Int("demo. Seed for reproducible demo data."),
                     ["field_overrides"] = ArrayOf("demo. Value-generation rules per column.",
                         ObjectWith("Demo field override.", new JsonObject
                         {
                             ["logicalname"] = Str("Column logical name."),
-                            ["operator"] = Str("Generation operator, such as eq or in."),
+                            ["operator"] = StrEnum("Generation operator.", ["eq", "in", "startswith", "endswith", "contains", "regex"]),
                             ["values"] = ArrayOf("Values to use for the selected operator.", TypedValue("Value for the target Dataverse field."))
                         }), acceptString: true),
                 }),

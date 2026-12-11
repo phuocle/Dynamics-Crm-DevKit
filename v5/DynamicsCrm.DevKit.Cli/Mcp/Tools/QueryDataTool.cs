@@ -25,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'fetchxml': deterministic FetchXML query (single-page or bounded auto-paging)\n" +
             "- 'sql': Dataverse Web API SQL SELECT subset (JOINs, aggregates, WHERE, ORDER BY; no SELECT *)\n" +
             "- 'search': keyword relevance search across searchable tables (detail_level='full' saves raw payload under .devkit/{envId}/search/)\n" +
-            "- 'search_status': diagnose Dataverse Search provisioning and entity index readiness\n\n" +
+            "- 'search_status': diagnose Dataverse Search provisioning and entity index readiness (for table/Quick Find index config, use manage_admin(resource='search_index', action='status'))\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://data_operations_guide | sections: fetchxml=fetchxml_query; search=search_syntax\n" +
             "- docs://instructions_for_sql | sections: sql=inspect_schema, column_types, paging_limits, conversion_cheat_sheet\n" +

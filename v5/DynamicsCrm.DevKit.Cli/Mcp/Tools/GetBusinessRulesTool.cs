@@ -71,10 +71,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             try
             {
                 var normalizedStatus = (status ?? "").Trim().ToLowerInvariant();
+                if (normalizedStatus == "all")
+                    normalizedStatus = "";
                 if (normalizedStatus != "" && normalizedStatus != "active" && normalizedStatus != "draft"
                     && normalizedStatus != "inactivedraft" && normalizedStatus != "canceled")
                     return Error($"Invalid status '{status.Trim()}'.",
-                        "Use 'active', 'draft', 'inactivedraft', or 'canceled'. Omit status to return all.");
+                        "Use 'all', 'active', 'draft', 'inactivedraft', or 'canceled'. Omit status to return all.");
 
                 if (!string.IsNullOrWhiteSpace(rule_id) && !Guid.TryParse(rule_id.Trim(), out _))
                     return Error($"'{rule_id.Trim()}' is not a valid GUID.",

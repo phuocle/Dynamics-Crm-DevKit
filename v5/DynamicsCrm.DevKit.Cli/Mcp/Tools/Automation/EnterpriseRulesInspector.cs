@@ -64,7 +64,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Automation
 
                 var listQuery = new QueryExpression("sla") { ColumnSet = cols };
                 if (!string.IsNullOrWhiteSpace(entityName))
-                    listQuery.Criteria.AddCondition("objecttypecode", ConditionOperator.Equal, entityName.Trim().ToLowerInvariant());
+                {
+                    var resolved = Helper.DisplayNameFirstResolver.ResolveEntity(orgService, entityName.Trim(), "inspect_automation(resource='slas')");
+                    if (resolved.Status is Helper.ResolveStatus.Ambiguous or Helper.ResolveStatus.NotFound)
+                        return McpToolResults.Error(resolved.Error);
+                    var logicalEntity = resolved.IsSuccess ? resolved.Value.LogicalName : entityName.Trim().ToLowerInvariant();
+                    listQuery.Criteria.AddCondition("objecttypecode", ConditionOperator.Equal, logicalEntity);
+                }
                 if (!string.IsNullOrWhiteSpace(name))
                     listQuery.Criteria.AddCondition("name", ConditionOperator.Like, $"%{name.Trim()}%");
 
@@ -144,14 +150,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Automation
 
                 var listQuery = new QueryExpression("duplicaterule") { ColumnSet = cols };
                 if (!string.IsNullOrWhiteSpace(entityName))
-                    listQuery.Criteria.AddCondition("baseentityname", ConditionOperator.Equal, entityName.Trim().ToLowerInvariant());
+                {
+                    var resolved = Helper.DisplayNameFirstResolver.ResolveEntity(orgService, entityName.Trim(), "inspect_automation(resource='duplicate_rules')");
+                    if (resolved.Status is Helper.ResolveStatus.Ambiguous or Helper.ResolveStatus.NotFound)
+                        return McpToolResults.Error(resolved.Error);
+                    var logicalEntity = resolved.IsSuccess ? resolved.Value.LogicalName : entityName.Trim().ToLowerInvariant();
+                    listQuery.Criteria.AddCondition("baseentityname", ConditionOperator.Equal, logicalEntity);
+                }
                 if (!string.IsNullOrWhiteSpace(name))
                     listQuery.Criteria.AddCondition("name", ConditionOperator.Like, $"%{name.Trim()}%");
 
                 var st = (status ?? "all").Trim().ToLowerInvariant();
                 if (st is "active" or "published")
                     listQuery.Criteria.AddCondition("statecode", ConditionOperator.Equal, 1); // Published=1, Unpublished=0
-                else if (st is "inactive" or "unpublished")
+                else if (st is "draft" or "inactive" or "unpublished")
                     listQuery.Criteria.AddCondition("statecode", ConditionOperator.Equal, 0);
 
                 listQuery.AddOrder("name", OrderType.Ascending);

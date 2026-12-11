@@ -89,7 +89,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var entityLogical = entityName.Trim().ToLowerInvariant();
+                var resolvedEntity = DisplayNameFirstResolver.ResolveEntity(connection.OrgService, entityName.Trim(), "manage_schema(resource='key')");
+                if (resolvedEntity.Status is ResolveStatus.Ambiguous or ResolveStatus.NotFound)
+                    return McpToolResults.Error(resolvedEntity.Error);
+                var entityLogical = resolvedEntity.IsSuccess ? resolvedEntity.Value.LogicalName : entityName.Trim().ToLowerInvariant();
                 return normalizedAction switch
                 {
                     "list" => HandleList(connection.OrgService, entityLogical),

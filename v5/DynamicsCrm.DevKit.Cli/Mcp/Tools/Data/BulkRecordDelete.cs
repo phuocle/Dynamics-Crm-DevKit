@@ -84,11 +84,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             if (ids.Count == 0 && sequence == null)
                 return McpToolResults.Error("Specify payload.record_ids, payload.importsequencenumber, or both. An unfiltered bulk delete is blocked.");
 
-            var logicalName = entityName.Trim().ToLowerInvariant();
+            var orgService = connection.OrgService;
+            var resolvedEntity = DisplayNameFirstResolver.ResolveEntity(orgService, entityName.Trim(), "manage_data(resource='bulk', action='delete')");
+            if (resolvedEntity.Status is ResolveStatus.Ambiguous or ResolveStatus.NotFound)
+                return McpToolResults.Error(resolvedEntity.Error);
+            var logicalName = resolvedEntity.IsSuccess ? resolvedEntity.Value.LogicalName : entityName.Trim().ToLowerInvariant();
             var systemBlock = ProtectedSystemTables.CheckRecordMutation(logicalName, "bulk delete");
             if (systemBlock != null)
                 return McpToolResults.Error(systemBlock.Value.Message, systemBlock.Value.Hint);
-            var orgService = connection.OrgService;
             var environment = connection.EnvFolderName;
             var environmentHost = connection.ConnectionInfo.ConnectedOrgUri?.Host;
             var isDryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;

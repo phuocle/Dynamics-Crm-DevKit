@@ -72,6 +72,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 try
                 {
+                    var effectiveId = !string.IsNullOrWhiteSpace(id)
+                        ? id.Trim()
+                        : (Guid.TryParse(name?.Trim(), out _) ? name!.Trim() : "");
+                    var effectiveName = !string.IsNullOrWhiteSpace(name)
+                        ? name.Trim()
+                        : (!string.IsNullOrWhiteSpace(id) && !Guid.TryParse(id.Trim(), out _) ? id.Trim() : "");
+
                     if (normalizedResource == "webresource")
                     {
                         var includeContent = p.GetBool("include_content", false);
@@ -87,8 +94,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         return await worker.manage_webresource_async(
                             action ?? "",
-                            id ?? "",
-                            name ?? "",
+                            effectiveId,
+                            effectiveName,
                             p.GetString("display_name"),
                             p.GetString("description"),
                             p.GetString("file_path"),
@@ -101,7 +108,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             backup_path: p.GetString("backup_path")).ConfigureAwait(false);
                     }
 
-                    var nameFilter = p.HasKey("name_filter") ? p.GetString("name_filter") : (name ?? "");
+                    var nameFilter = p.HasKey("name_filter") ? p.GetString("name_filter") : effectiveName;
                     return await new ManageReportTool(conn.OrgServiceAsync, conn.Options, conn.Context, conn.ConnectionInfo)
                     {
                         _envFolder = conn.EnvFolderName,
@@ -109,9 +116,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }.manage_report(
                         server,
                         action ?? "",
-                        id ?? "",
+                        effectiveId,
                         p.GetString("file_path"),
-                        name ?? "",
+                        effectiveName,
                         p.GetString("description"),
                         p.GetString("language"),
                         solution_name ?? "",
