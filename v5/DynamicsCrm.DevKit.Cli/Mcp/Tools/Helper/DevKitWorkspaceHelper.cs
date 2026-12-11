@@ -109,16 +109,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string firstExtension,
             string secondExtension,
             Action<Stream> writeFirst,
-            Action<Stream> writeSecond)
+            Action<Stream> writeSecond) =>
+            CreateUniqueBackupPair(directory, (backupGuid == Guid.Empty ? Guid.NewGuid() : backupGuid).ToString("N"),
+                action, firstExtension, secondExtension, writeFirst, (stream, _) => writeSecond(stream));
+
+        internal static (string FirstPath, string SecondPath) CreateUniqueBackupPair(
+            string directory,
+            string backupId,
+            string name,
+            string firstExtension,
+            string secondExtension,
+            Action<Stream> writeFirst,
+            Action<Stream, string> writeSecond)
         {
             Directory.CreateDirectory(directory);
-            var effectiveGuid = backupGuid == Guid.Empty ? Guid.NewGuid() : backupGuid;
             var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
             for (var suffix = 1; ; suffix++)
             {
                 var stem = suffix == 1
-                    ? $"{effectiveGuid:N}-{timestamp}-{action}"
-                    : $"{effectiveGuid:N}-{timestamp}-{suffix}-{action}";
+                    ? $"{backupId}-{timestamp}-{name}"
+                    : $"{backupId}-{timestamp}-{suffix}-{name}";
                 var firstPath = Path.Combine(directory, $"{stem}{firstExtension}");
                 var secondPath = Path.Combine(directory, $"{stem}{secondExtension}");
 
@@ -156,7 +166,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     using (secondStream)
                     {
                         writeFirst(firstStream);
-                        writeSecond(secondStream);
+                        writeSecond(secondStream, firstPath);
                     }
                     return (firstPath, secondPath);
                 }

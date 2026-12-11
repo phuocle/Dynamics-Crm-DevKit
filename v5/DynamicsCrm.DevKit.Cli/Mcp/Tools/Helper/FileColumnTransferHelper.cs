@@ -129,6 +129,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         BlockLength = (int)Math.Min(BlockSize, init.FileSizeInBytes - offset),
                         Offset = offset
                     });
+                if (block.Data is not { Length: > 0 } || block.Data.LongLength > init.FileSizeInBytes - offset)
+                    throw new IOException($"Dataverse returned an invalid download block at offset {offset} of {init.FileSizeInBytes} bytes.");
                 Array.Copy(block.Data, 0, data, offset, block.Data.Length);
                 offset += block.Data.Length;
                 blockIndex++;

@@ -67,7 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         private static string SerializeTextDetail<T>(T value) =>
             JsonSerializer.Serialize(value, IsAntigravity ? AntigravityDetailJsonOptions : null);
 
-        internal static CallToolResult Success(string summary, object? structured, string? hint = null)
+        internal static CallToolResult Success(string summary, object? structured, string? hint = null, bool includeTextDetail = false)
         {
             var summaryLine = $"{SuccessPrefix} {StripPrefix(summary, SuccessPrefix)}";
             var normalizedHint = NormalizeHint(hint);
@@ -82,6 +82,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             }
             if (IsAntigravity && structured != null)
                 sb.Append(FormatAntigravitySuccessDetail(structured, payload));
+            else if (includeTextDetail && structured != null)
+                sb.Append($"\n[Detail] {SerializeTextDetail(payload)}");
             payload["summary"] = summaryLine;
             return new()
             {
