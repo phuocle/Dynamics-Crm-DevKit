@@ -1587,10 +1587,10 @@ return Success(summary, structured);
       <div class="task-card p1-border">
         <h3><span class="badge b-p1">Wave 2 &middot; Trải nghiệm Gọi Lượt Đầu &amp; Khử Bom Token Động (P1)</span></h3>
         <ul>
-          <li><strong>Khử 3 Bom Token Động:</strong>
-            (1) Đổi <code>summary</code> trong <code>ExecuteWebApiTool.cs:286</code> thành 1 dòng HTTP status (chấm dứt nhân bản 2.11x/4.33x);
-            (2) Xuất <strong>Markdown sạch, không escape JSON</strong> trực tiếp trong <code>Content[0].Text</code> cho <code>ReadInstructionTool</code> (giải quyết dứt điểm nhánh <code>antigravity</code> không đọc <code>structuredContent</code> mà không lặp <code>[Detail]</code>), kèm trần tối đa (<code>&le; 4</code> section keys hoặc <code>&le; 16 KB</code>/lượt &mdash; Gap G7, <strong>Q6</strong>);
-            (3) Bỏ lời xúi đọc XSD ở <code>SchemaResources.cs:23</code>, <strong>xóa bỏ hoàn toàn dead resource <code>schema://sitemapxml</code></strong> (giữ <code>schema://layoutxml</code> phục vụ <code>view.layoutxml</code>), và trỏ các lỗi cú pháp FetchXML về section <code>fetchxml_query</code> trước.</li>
+          <li><span class="badge b-good">DONE &middot; CP5</span> <strong>Khử 3 Bom Token Động:</strong>
+            (1) Đổi <code>summary</code> trong <code>ExecuteWebApiTool.cs:270-286</code> thành 1 dòng HTTP status + nhánh sạch <code>WebApiResult</code> trong <code>McpToolResults.cs</code> (chấm dứt nhân bản 2.11x/4.33x);
+            (2) Xuất <strong>Markdown sạch, không escape JSON</strong> trực tiếp trong <code>Content[0].Text</code> cho <code>ReadInstructionTool</code> (nhánh <code>ReadInstructionResult</code> trong <code>McpToolResults.cs</code>), normalize lowercase, trả <code>availableSections</code>/<code>availableGuides</code> khi báo lỗi, và áp trần tối đa (<code>&le; 4</code> section keys hoặc <code>&le; 16 KB</code>/lượt &mdash; Gap G7, <strong>Q6 / D-06</strong>);
+            (3) Làm mềm mô tả XSD ở <code>SchemaResources.cs:23, 37</code>, <strong>xóa bỏ hoàn toàn dead resource <code>schema://sitemapxml</code></strong> (giữ 3 schemas <code>formxml</code>, <code>layoutxml</code>, <code>fetchxml</code>).</li>
           <li><strong>Chuẩn hóa Error Hints &amp; Discovery:</strong>
             Đính kèm <code>availableSections</code> / <code>availableGuides</code> + normalize chữ thường trong <code>ReadInstructionTool.cs</code>; sửa <code>ManageCommandingTool.cs:133</code>, <code>ManageColumnTool.cs:287, 294</code>, <code>PublishCustomizationsTool.cs:154</code>, <code>HealthCheckInspector.cs:130-131, 289</code>; thay tên tool cũ (<code>upsert_records</code>, <code>build_ribbon_xml</code>) và các tên tham số phẳng cũ trong thông báo lỗi worker bằng đúng tên tham số trên 14 routers (<code>query</code>, <code>name</code>, <code>id</code>, <code>target</code>, <code>payload.*</code>, <code>options.*</code>).</li>
           <li><strong>Khép kín các Bẫy Tham số &amp; Điều hướng:</strong>
@@ -1677,8 +1677,8 @@ return Success(summary, structured);
               <td>Ép hành vi nghiêm ngặt cho <code>table</code> và <code>column</code>: <code>action='create'</code> báo lỗi nếu đối tượng đã tồn tại; <code>action='update'</code> báo lỗi nếu chưa tồn tại; chỉ <code>action='upsert'</code> (mặc định) mới tự động detect create/update.</td>
               <td><code>ManageSchemaTool.cs:189-294</code><br><code>ManageTableTool.cs</code>, <code>ManageColumnTool.cs</code></td>
             </tr>
-            <tr>
-              <td><span class="badge b-p1">D-06</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">D-06 &middot; CP5 DONE</span></td>
               <td><strong><code>read_instruction</code> Discovery, Trần Token &amp; Markdown Sạch cho Antigravity</strong></td>
               <td>
                 (1) Normalize chữ thường (<code>.ToLowerInvariant()</code>) cho <code>section</code> key.<br>
@@ -1761,7 +1761,7 @@ return Success(summary, structured);
       </div>
 
       <div class="task-card" style="border-left: 4px solid var(--good);">
-        <h3><span class="badge b-good">Checkpoint 4 &middot; Đã xong &mdash; Chờ aP Review (16/16 P0 &middot; 100% Wave 1)</span> <code>P0-14 / D-04</code>: Hoàn thiện Undo Parity cho <code>report</code> &amp; <code>env_setting</code></h3>
+        <h3><span class="badge b-good">Checkpoint 4 &middot; Committed (<code>637494339</code>, <code>0a5fe2417</code>) &middot; 16/16 P0 (100% Wave 1)</span> <code>P0-14 / D-04</code>: Hoàn thiện Undo Parity cho <code>report</code> &amp; <code>env_setting</code></h3>
         <ul>
           <li><strong>Files mã nguồn đã sửa (6 files):</strong>
             <code>ReportBackupHelper.cs</code> (chuyển <code>SaveBackup</code> &amp; <code>SaveServerUpdateBackup</code> sang chuẩn Envelope v2 <code>McpUndoPipeline</code> có <code>environmentHost</code>),
@@ -1771,7 +1771,23 @@ return Success(summary, structured);
           <li><strong>Unit Tests đã cập nhật &amp; bổ sung (2 files test):</strong>
             <code>OrganizationSettingsTests.cs</code> (cập nhật kiểm chứng Envelope v2 + thêm <code>EnvSetting_Undo_RestoresPreviousOrganizationValue</code>),
             <code>ManageReportToolTests.cs</code> (thêm <code>ReportBackupHelper_And_HandleUndo_SupportsUpdateAndLocalDatasetBackups</code> kiểm chứng cả <code>update</code> server lẫn khôi phục file <code>.rdl</code> local).</li>
-          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>dotnet test --filter &quot;ManageReport|OrganizationSettings|OrgDbSettings|EnvironmentSetting|McpInputSchemaEnricherTests&quot;</code> &rarr; <strong>Passed: 212 / 212 (Failed: 0, Skipped: 0, Duration: 5 s)</strong>. <em>(Hoàn thành <strong>16 / 16 lỗi P0 của Wave 1</strong> &mdash; chờ aP review Checkpoint 4 trước khi commit và chuyển sang <strong>Wave 2 (P1)</strong>!)</em></li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>dotnet test --filter &quot;ManageReport|OrganizationSettings|OrgDbSettings|EnvironmentSetting|McpInputSchemaEnricherTests&quot;</code> &rarr; <strong>Passed: 212 / 212 (Failed: 0, Skipped: 0, Duration: 5 s)</strong>.</li>
+        </ul>
+      </div>
+
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">Checkpoint 5 &middot; Đã xong &mdash; Chờ aP Review (Wave 2)</span> <code>D-06</code> + Khử 3 Bom Token Động (<code>ReadInstructionTool</code>, <code>ExecuteWebApiTool</code>, <code>schema://sitemapxml</code>)</h3>
+        <ul>
+          <li><strong>Files mã nguồn đã sửa (6 files):</strong>
+            <code>ReadInstructionTool.cs</code> (normalize lowercase cho <code>section</code>, trả <code>availableSections</code>/<code>availableGuides</code> khi báo lỗi, áp trần Gap G7 <code>&le; 4</code> sections &amp; <code>&le; 16 KB</code>, gỡ <code>schema://sitemapxml</code>),
+            <code>McpToolResults.cs</code> (xuất <strong>Markdown sạch trực tiếp</strong> cho <code>ReadInstructionResult</code> và 1 bản <code>[Response Body]</code> sạch cho <code>WebApiResult</code> trên Antigravity &mdash; không còn double-escape <code>[Detail]</code> JSON),
+            <code>ExecuteWebApiTool.cs</code> (bỏ nhồi 20,000 ký tự body vào <code>summary</code> &rarr; chấm dứt nhân bản <code>4.33x</code> trên wire),
+            <code>SchemaResources.cs</code>, <code>McpServerHost.cs</code>, <code>ManageUiTool.cs</code> (xóa bỏ hoàn toàn dead resource <code>schema://sitemapxml</code> [<code>7,413 tok</code>] và làm mềm mô tả XSD <code>schema://formxml</code> / <code>schema://layoutxml</code>).</li>
+          <li><strong>Unit Tests đã cập nhật &amp; bổ sung (5 files test):</strong>
+            <code>ReadInstructionToolTests.cs</code> (thêm test lowercase normalization, <code>availableSections</code>, Gap G7 <code>too_many_sections</code>, và Antigravity clean Markdown; cập nhật 3 schema resources),
+            <code>ExecuteWebApiFakeExecutorCoverageTests.cs</code> (xác nhận không lặp body trong <code>StructuredContent.summary</code> + test Antigravity single clean <code>[Response Body]</code>),
+            <code>SchemaResourcesTests.cs</code>, <code>McpServerHostGapWave2CoverageTests.cs</code>, <code>SmallToolGateCoverageWave3Tests.cs</code> (khóa số lượng 3 schema resources &amp; xác nhận gỡ <code>SiteMapXmlSchema</code>).</li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>dotnet test --filter &quot;ReadInstructionToolTests|SchemaResourcesTests|ExecuteWebApi|SmallToolGateCoverageWave3Tests|McpServerHost&quot;</code> &rarr; <strong>Passed: 242 / 242 (Failed: 0, Skipped: 0, Duration: 2 s)</strong>. <em>(Chờ aP review Checkpoint 5 trước khi commit và chuyển sang Checkpoint 6!)</em></li>
         </ul>
       </div>
     </section>
