@@ -356,6 +356,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleUndo(string backupPathInput, string solutionName, string workspaceFolder)
         {
             var currentHost = McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host);
+            if (!string.IsNullOrWhiteSpace(backupPathInput) &&
+                backupPathInput.Trim().EndsWith(".report.json", StringComparison.OrdinalIgnoreCase))
+            {
+                return HandleUndoServerUpdate(backupPathInput, workspaceFolder, currentHost);
+            }
+
             var (loaded, loadError) = McpUndoPipeline.LoadBinaryEnvelope(
                 backupPathInput,
                 workspaceFolder,
@@ -364,6 +370,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 defaultContentExtension: ".rdl");
             if (loadError != null || loaded == null)
                 return loadError!;
+
+            if (string.Equals(loaded.Envelope.Action, "update_dataset", StringComparison.OrdinalIgnoreCase))
+                return HandleUndoLocalDataset(loaded);
 
             var data = loaded.Envelope.Data;
             var backupId = McpUndoPipeline.GetGuid(data, "reportId") ?? Guid.Empty;
@@ -472,6 +481,100 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     AddToSolutionMethod = addMethod,
                     AddToSolutionWarning = addWarning,
                     Reports = [new ReportEntry { ReportId = createdId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText.Length }]
+                });
+        }
+
+        private CallToolResult HandleUndoServerUpdate(string backupPathInput, string workspaceFolder, string currentHost)
+        {
+            var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                backupPathInput,
+                workspaceFolder,
+                expectedResource: "report",
+                currentEnvironmentHost: currentHost);
+            if (loadError != null || loaded == null)
+                return loadError!;
+
+            var data = loaded.Envelope.Data;
+            var reportId = McpUndoPipeline.GetGuid(data, "reportId") ?? Guid.Empty;
+            if (reportId == Guid.Empty)
+                return Error("Report update backup is missing a valid reportId.");
+
+            var reportName = McpUndoPipeline.GetString(data, "name") ?? reportId.ToString("D");
+            var fileName = McpUndoPipeline.GetString(data, "fileName");
+            var languageCode = McpUndoPipeline.GetInt(data, "languageCode");
+            var description = McpUndoPipeline.GetString(data, "description");
+            var defaultFilter = McpUndoPipeline.GetString(data, "defaultFilter");
+            var bodyText = McpUndoPipeline.GetString(data, "bodyText");
+
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun(
+                    $"Would UNDO update on SSRS report '{reportName}' ({reportId:D}) from '{loaded.ResolvedPath}'.",
+                    new ManageReportResult
+                    {
+                        Action = "undo",
+                        Status = "not_executed",
+                        TotalCount = 1,
+                        BackupPath = loaded.ResolvedPath,
+                        Reports = [new ReportEntry { ReportId = reportId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText?.Length }]
+                    });
+
+            var update = new Entity("report", reportId);
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "name", out _)) update["name"] = reportName;
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "fileName", out _)) update["filename"] = fileName;
+            if (languageCode.HasValue) update["languagecode"] = languageCode.Value;
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "description", out _)) update["description"] = description;
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "defaultFilter", out _)) update["defaultfilter"] = defaultFilter;
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "bodyText", out _)) update["bodytext"] = bodyText;
+
+            DataverseMutationExecutor.Update(_context, _orgServiceAsync, update);
+
+            return Success(
+                $"Undid update on SSRS report '{reportName}' ({reportId:D}) from '{loaded.ResolvedPath}'.",
+                new ManageReportResult
+                {
+                    Action = "undo",
+                    Status = "undone",
+                    TotalCount = 1,
+                    BackupPath = loaded.ResolvedPath,
+                    Reports = [new ReportEntry { ReportId = reportId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText?.Length }]
+                });
+        }
+
+        private CallToolResult HandleUndoLocalDataset(LoadedBinaryBackup loaded)
+        {
+            var data = loaded.Envelope.Data;
+            var targetPath = McpUndoPipeline.GetString(data, "targetPath");
+            var datasetName = McpUndoPipeline.GetString(data, "datasetName");
+            if (string.IsNullOrWhiteSpace(targetPath))
+                return Error("Report dataset backup is missing 'targetPath' in metadata.");
+
+            var contentText = Encoding.UTF8.GetString(loaded.ContentBytes);
+            if (_options.DryRun || _context.MutationsBlocked)
+                return DryRun(
+                    $"Would UNDO local RDL dataset edit ('{datasetName ?? "unknown"}') by restoring '{targetPath}' from '{loaded.ResolvedContentPath}'.",
+                    new ManageReportResult
+                    {
+                        Action = "undo",
+                        Status = "not_executed",
+                        TotalCount = 1,
+                        DatasetName = datasetName,
+                        SavedPath = targetPath,
+                        BackupPath = loaded.ResolvedContentPath,
+                        MetaBackupPath = loaded.ResolvedMetaPath
+                    });
+
+            File.WriteAllText(targetPath, contentText, Encoding.UTF8);
+            return Success(
+                $"Undid local RDL dataset edit ('{datasetName ?? "unknown"}') — restored '{targetPath}' from '{loaded.ResolvedContentPath}'.",
+                new ManageReportResult
+                {
+                    Action = "undo",
+                    Status = "undone",
+                    TotalCount = 1,
+                    DatasetName = datasetName,
+                    SavedPath = targetPath,
+                    BackupPath = loaded.ResolvedContentPath,
+                    MetaBackupPath = loaded.ResolvedMetaPath
                 });
         }
 
@@ -1266,7 +1369,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var placeholder = document.Descendants(document.Root.GetDefaultNamespace() + "DataSet")
                 .FirstOrDefault(d => (string)d.Attribute("Name") == "__DATASET_NAME__");
             placeholder?.SetAttributeValue("Name", datasetName);
-            var backupPath = ReportBackupHelper.SaveBackup(resolvedPath, datasetName, workspaceFolder, _envFolder);
+            var backupPath = ReportBackupHelper.SaveBackup(
+                resolvedPath,
+                datasetName,
+                workspaceFolder,
+                _envFolder,
+                McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host));
             var output = document.ToString(SaveOptions.DisableFormatting);
             await FileHelper.ForceWriteAllTextAsync(resolvedPath, output);
             return Success($"Local RDL dataset action '{action}' completed for '{datasetName}' (see savedPath).",
@@ -1546,7 +1654,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 existing.GetAttributeValue<string>("defaultfilter"),
                 existing.GetAttributeValue<string>("bodytext"),
                 workspaceFolder,
-                _envFolder);
+                _envFolder,
+                McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host));
             DataverseMutationExecutor.Update(_context, _orgServiceAsync, update);
             return Success($"Updated report '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}. Backup saved. No publish needed for reports.", new ManageReportResult
             {

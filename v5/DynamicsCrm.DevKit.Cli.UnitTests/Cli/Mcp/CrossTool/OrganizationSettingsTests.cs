@@ -168,14 +168,18 @@ public sealed class OrganizationSettingsTests
         StringAssert.EndsWith(backupPath, $"-{key}.json");
 
         using var backupDoc = JsonDocument.Parse(await File.ReadAllTextAsync(backupPath));
-        var backup = backupDoc.RootElement;
+        var envelope = backupDoc.RootElement;
+        Assert.AreEqual(2, envelope.GetProperty("schemaVersion").GetInt32());
+        Assert.AreEqual("env_setting", envelope.GetProperty("resource").GetString());
+        Assert.IsTrue(envelope.GetProperty("undoSupported").GetBoolean());
+        Assert.IsFalse(string.IsNullOrWhiteSpace(envelope.GetProperty("backedUpAtUtc").GetString()));
+        var backup = envelope.GetProperty("data");
         Assert.AreEqual(probe.OrganizationId, backup.GetProperty("organizationId").GetGuid());
         Assert.AreEqual("sandbox", backup.GetProperty("env").GetString());
         Assert.AreEqual(key, backup.GetProperty("settingName").GetString());
         Assert.AreEqual(column, backup.GetProperty("columnName").GetString());
         Assert.IsTrue(backup.TryGetProperty("previousValue", out _));
         Assert.IsTrue(backup.TryGetProperty("requestedValue", out _));
-        Assert.IsFalse(string.IsNullOrWhiteSpace(backup.GetProperty("timestampUtc").GetString()));
 
         if (expectedHintSubstring != null)
         {
@@ -189,6 +193,24 @@ public sealed class OrganizationSettingsTests
         Assert.AreEqual(JsonValueKind.Null, noop.GetProperty("backupPath").ValueKind);
         Assert.HasCount(1, probe.Updates);
         Assert.AreEqual(1, probe.BackupFiles().Length);
+    }
+
+    [TestMethod]
+    public async Task EnvSetting_Undo_RestoresPreviousOrganizationValue()
+    {
+        using var probe = new Probe(dryRun: false);
+        var setResult = Result(await probe.Set("date_format_string", "\"dd/MM/yyyy\"", false), "updated");
+        var backupPath = setResult.GetProperty("backupPath").GetString()!;
+
+        var undoRaw = await probe.Tool.InvokeAsync(
+            resource: "env_setting",
+            action: "undo",
+            payload: new System.Text.Json.Nodes.JsonObject { ["backup_path"] = backupPath });
+        var undoResult = Result(undoRaw, "undone");
+        Assert.AreEqual("date_format_string", undoResult.GetProperty("name").GetString());
+        Assert.AreEqual("M/d/yyyy", undoResult.GetProperty("restoredValue").GetString());
+        Assert.HasCount(2, probe.Updates);
+        Assert.AreEqual("M/d/yyyy", probe.Updates[1]["dateformatstring"]);
     }
 
     [TestMethod]

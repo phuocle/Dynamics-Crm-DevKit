@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
@@ -221,8 +222,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var workspace = getWorkspace != null
                     ? await getWorkspace().ConfigureAwait(false)
                     : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
-                var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, organizationId,
-                    setting, effectiveBefore, desired, rawXml, updatedXml, cancellationToken).ConfigureAwait(false);
+                var backupPath = WriteBackup(workspace, connection.EnvFolderName,
+                    McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost),
+                    organizationId, setting, effectiveBefore, desired, rawXml, updatedXml);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 DataverseMutationExecutor.Update(connection.Context, orgService,
@@ -287,41 +289,78 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
         }
 
-        private static async Task<string> WriteBackupAsync(
+        internal static CallToolResult Undo(
+            ConnectionBundle connection,
+            LoadedBackupEnvelope loaded,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            var data = loaded.Envelope.Data;
+            var settingName = McpUndoPipeline.GetString(data, "settingName") ?? "orgdb_setting";
+            var xmlKey = McpUndoPipeline.GetString(data, "xmlKey");
+            var previousXml = McpUndoPipeline.GetString(data, "previousXml");
+            var previousValue = McpUndoPipeline.GetBool(data, "previousValue");
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO OrgDB setting '{settingName}' ({xmlKey}) back to {JsonSerializer.Serialize(previousValue)} from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", source = "orgdborgsettings", name = settingName, xmlKey, restoredValue = previousValue, backupPath = loaded.ResolvedPath });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var orgQuery = new QueryExpression("organization") { ColumnSet = new ColumnSet(OrgDbColumn), TopCount = 1 };
+            var organization = orgService.RetrieveMultiple(orgQuery).Entities.FirstOrDefault();
+            if (organization == null)
+                return McpToolResults.Error("Could not read the Dataverse organization record.");
+
+            var restoredXml = previousXml ?? (previousValue.HasValue && !string.IsNullOrWhiteSpace(xmlKey)
+                ? UpsertBoolean(organization.GetAttributeValue<string>(OrgDbColumn), xmlKey, previousValue.Value)
+                : null);
+
+            DataverseMutationExecutor.Update(connection.Context, orgService,
+                new Entity("organization", organization.Id) { [OrgDbColumn] = restoredXml });
+
+            return McpToolResults.Success(
+                $"Undid OrgDB setting '{settingName}' ({xmlKey}) from '{loaded.ResolvedPath}'.",
+                new { action = "undo", status = "undone", organizationId = organization.Id, source = "orgdborgsettings", name = settingName, xmlKey, restoredValue = previousValue, backupPath = loaded.ResolvedPath });
+        }
+
+        private static string WriteBackup(
             string workspace,
             string envFolder,
+            string? environmentHost,
             Guid organizationId,
             OrgDbSetting setting,
             bool previousValue,
             bool requestedValue,
             string? previousXml,
-            string requestedXml,
-            CancellationToken cancellationToken)
+            string requestedXml)
         {
-            var dir = Path.Combine(workspace, ".devkit", envFolder, "env_setting");
-            Directory.CreateDirectory(dir);
-            var timestampUtc = DateTime.UtcNow;
-            var baseName = $"{timestampUtc:yyyyMMddHHmmss}-{setting.Name}";
-            var path = Path.Combine(dir, $"{baseName}.json");
-            for (var suffix = 1; File.Exists(path); suffix++)
-                path = Path.Combine(dir, $"{baseName}-{suffix}.json");
-
-            var backup = new
-            {
-                organizationId,
-                env = envFolder,
-                settingName = setting.Name,
-                source = "orgdborgsettings",
-                xmlKey = setting.XmlKey,
-                previousValue,
-                requestedValue,
-                previousXml,
-                requestedXml,
-                timestampUtc = timestampUtc.ToString("O")
-            };
-            var json = JsonSerializer.Serialize(backup, BackupJsonOptions);
-            await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
-            return path;
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder: workspace,
+                envFolder: envFolder,
+                environmentHost: environmentHost,
+                tool: "manage_admin",
+                resource: "env_setting",
+                action: "set",
+                objectId: organizationId,
+                objectName: setting.Name,
+                undoSupported: true,
+                suffixWithExt: $"{setting.Name}.json",
+                data: new
+                {
+                    source = "orgdborgsettings",
+                    organizationId,
+                    env = envFolder,
+                    settingName = setting.Name,
+                    xmlKey = setting.XmlKey,
+                    previousValue,
+                    requestedValue,
+                    previousXml,
+                    requestedXml
+                });
         }
     }
 }

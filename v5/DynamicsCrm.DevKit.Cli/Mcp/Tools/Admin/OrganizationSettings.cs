@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
@@ -207,7 +208,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var workspace = getWorkspace != null
                     ? await getWorkspace().ConfigureAwait(false)
                     : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
-                var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, organizationId, change, before, desired!, cancellationToken).ConfigureAwait(false);
+                var backupPath = WriteBackup(workspace, connection.EnvFolderName,
+                    McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost),
+                    organizationId, change, before, desired!);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var storedValue = ToStoredValue(change, desired!, organization);
@@ -277,30 +280,103 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 _ => null
             };
 
-        private static async Task<string> WriteBackupAsync(string workspace, string envFolder, Guid organizationId,
-            Setting change, object? previousValue, object requestedValue, CancellationToken cancellationToken)
+        internal static async Task<CallToolResult> UndoAsync(
+            ConnectionBundle connection,
+            string? backupPathInput,
+            Func<Task<string>>? getWorkspace,
+            CancellationToken cancellationToken)
         {
-            var dir = Path.Combine(workspace, ".devkit", envFolder, "env_setting");
-            Directory.CreateDirectory(dir);
-            var timestampUtc = DateTime.UtcNow;
-            var baseName = $"{timestampUtc:yyyyMMddHHmmss}-{change.Name}";
-            var path = Path.Combine(dir, $"{baseName}.json");
-            for (var suffix = 1; File.Exists(path); suffix++)
-                path = Path.Combine(dir, $"{baseName}-{suffix}.json");
-
-            var backup = new
+            var orgService = connection.OrgService;
+            try
             {
-                organizationId,
-                env = envFolder,
-                settingName = change.Name,
-                columnName = change.Column,
-                previousValue,
-                requestedValue,
-                timestampUtc = timestampUtc.ToString("O")
-            };
-            var json = JsonSerializer.Serialize(backup, BackupJsonOptions);
-            await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
-            return path;
+                cancellationToken.ThrowIfCancellationRequested();
+                var workspace = getWorkspace != null
+                    ? await getWorkspace().ConfigureAwait(false)
+                    : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
+
+                var currentHost = McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost);
+                var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
+                    backupPathInput,
+                    workspace,
+                    expectedResource: "env_setting",
+                    currentEnvironmentHost: currentHost);
+                if (loadError != null || loaded == null)
+                    return loadError!;
+
+                var data = loaded.Envelope.Data;
+                var source = McpUndoPipeline.GetString(data, "source") ?? "organization";
+                if (string.Equals(source, "orgdborgsettings", StringComparison.OrdinalIgnoreCase))
+                    return OrgDbSettings.Undo(connection, loaded, cancellationToken);
+                if (string.Equals(source, "settingdefinition", StringComparison.OrdinalIgnoreCase))
+                    return EnvironmentSettingDefinitions.Undo(connection, loaded, cancellationToken);
+
+                var settingName = McpUndoPipeline.GetString(data, "settingName");
+                if (string.IsNullOrWhiteSpace(settingName))
+                    return McpToolResults.Error("env_setting backup is missing 'settingName'.");
+
+                var setting = Settings.FirstOrDefault(s => string.Equals(s.Name, settingName, StringComparison.OrdinalIgnoreCase));
+                if (setting == null)
+                    return McpToolResults.Error($"Unknown organization setting '{settingName}' in backup.");
+
+                var hasPrev = McpUndoPipeline.TryGetPropertyIgnoreCase(data, "previousValue", out var prevEl);
+                object? desired = null;
+                if (hasPrev && prevEl.ValueKind != JsonValueKind.Null && prevEl.ValueKind != JsonValueKind.Undefined)
+                {
+                    if (!TryReadInput(setting, prevEl, out desired))
+                        return McpToolResults.Error($"Backup previousValue for '{setting.Name}' must be {setting.InputDescription}.");
+                }
+
+                if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun(
+                        $"Would UNDO environment setting '{setting.Name}' back to {JsonSerializer.Serialize(desired)} from '{loaded.ResolvedPath}'.",
+                        new { action = "undo", status = "not_executed", name = setting.Name, restoredValue = desired, backupPath = loaded.ResolvedPath });
+
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                    return gate;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var organizationId = ((WhoAmIResponse)orgService.Execute(new WhoAmIRequest())).OrganizationId;
+                if (organizationId == Guid.Empty)
+                    return McpToolResults.Error("Dataverse did not return an organization ID for this connection.");
+                var organization = orgService.Retrieve("organization", organizationId, new ColumnSet(setting.Column));
+                var storedValue = desired == null ? null : ToStoredValue(setting, desired, organization);
+                DataverseMutationExecutor.Update(connection.Context, orgService,
+                    new Entity("organization", organizationId) { [setting.Column] = storedValue });
+
+                return McpToolResults.Success(
+                    $"Undid environment setting '{setting.Name}' — restored to {JsonSerializer.Serialize(desired)} from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "undone", organizationId, name = setting.Name, restoredValue = desired, backupPath = loaded.ResolvedPath });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static string WriteBackup(string workspace, string envFolder, string? environmentHost,
+            Guid organizationId, Setting change, object? previousValue, object requestedValue)
+        {
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder: workspace,
+                envFolder: envFolder,
+                environmentHost: environmentHost,
+                tool: "manage_admin",
+                resource: "env_setting",
+                action: "set",
+                objectId: organizationId,
+                objectName: change.Name,
+                undoSupported: true,
+                suffixWithExt: $"{change.Name}.json",
+                data: new
+                {
+                    source = "organization",
+                    organizationId,
+                    env = envFolder,
+                    settingName = change.Name,
+                    columnName = change.Column,
+                    previousValue,
+                    requestedValue
+                });
         }
 
         private static object ToStoredValue(Setting change, object desired, Entity organization) =>

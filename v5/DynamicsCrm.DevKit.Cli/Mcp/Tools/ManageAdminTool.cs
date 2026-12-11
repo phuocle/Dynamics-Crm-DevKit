@@ -49,6 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ConnectionRefKeys = ["unbound_only", "connection_id", "max_records", "backup_path"];
         private static readonly string[] EnvSettingSetKeys = ["value"];
         private static readonly string[] EnvSettingListDefinitionsKeys = ["filter", "max_records"];
+        private static readonly string[] EnvSettingUndoKeys = ["backup_path"];
         private static readonly string[] FieldSecurityProfileKeys = ["name", "description"];
         private static readonly string[] FieldSecurityPermissionKeys = ["permissions"];
         private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id"];
@@ -72,7 +73,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'role': list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | undo\n" +
             "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign | delete | undo\n" +
             "- 'env_var': list | detail | create | update | delete | clear | undo\n" +
-            "- 'env_setting': list (default) | detail (setting key, 'orgdb_raw', or 'setting:<UniqueName>') | set (typed value) | list_definitions (overridable settingdefinition catalog)\n" +
+            "- 'env_setting': list (default) | detail (setting key, 'orgdb_raw', or 'setting:<UniqueName>') | set (typed value) | list_definitions (overridable settingdefinition catalog) | undo (payload.backup_path)\n" +
             "- 'publisher': list (default) | detail | create | update | delete | undo\n" +
             "- 'solution': list (default) | detail | create | update | export | import (file_path .zip, Elicitation) | clone_patch | clone_solution | delete | undo | remove_active_layer (component GUID in target, Elicitation)\n" +
             "- 'connection_ref': list (default, optional solution_name/unbound_only) | detail | bind (payload.connection_id) | delete | undo\n" +
@@ -87,7 +88,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', or 'publish'.")] string? resource = null,
-            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'|'delete'|'undo'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'undo'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'|'undo'; env_setting='list' (default)|'detail'|'set'|'list_definitions'; publisher='list' (default)|'detail'|'create'|'update'|'delete'|'undo'; solution='list' (default)|'detail'|'create'|'update'|'export'|'import'|'clone_patch'|'clone_solution'|'delete'|'undo'|'remove_active_layer'; connection_ref='list' (default)|'detail'|'bind'|'delete'|'undo'; audit='status' (default)|'set_org'|'set_table'|'set_column'|'delete_record_history'|'purge_logs'; diagnostics='cleanup' (default); team='remove_members' (default); search_index='status' (default)|'set_org'|'set_table'|'set_find_columns'; publish='publish' (default).")] string? action = null,
+            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'|'delete'|'undo'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'undo'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'|'undo'; env_setting='list' (default)|'detail'|'set'|'list_definitions'|'undo'; publisher='list' (default)|'detail'|'create'|'update'|'delete'|'undo'; solution='list' (default)|'detail'|'create'|'update'|'export'|'import'|'clone_patch'|'clone_solution'|'delete'|'undo'|'remove_active_layer'; connection_ref='list' (default)|'detail'|'bind'|'delete'|'undo'; audit='status' (default)|'set_org'|'set_table'|'set_column'|'delete_record_history'|'purge_logs'; diagnostics='cleanup' (default); team='remove_members' (default); search_index='status' (default)|'set_org'|'set_table'|'set_find_columns'; publish='publish' (default).")] string? action = null,
             [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
@@ -120,6 +121,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "set" => EnvSettingSetKeys,
                     "list_definitions" => EnvSettingListDefinitionsKeys,
+                    "undo" => EnvSettingUndoKeys,
                     _ => Array.Empty<string>()
                 },
                 "publisher" => PublisherKeys,
@@ -193,10 +195,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "env_setting")
             {
                 var settingAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
-                if (settingAction is not ("list" or "detail" or "set" or "list_definitions"))
-                    return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'env_setting'.", "Valid actions: 'list', 'detail', 'set', 'list_definitions'."));
+                if (settingAction is not ("list" or "detail" or "set" or "list_definitions" or "undo"))
+                    return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'env_setting'.", "Valid actions: 'list', 'detail', 'set', 'list_definitions', 'undo'."));
                 if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
                     return Task.FromResult(Error("Environment settings apply to the selected environment. Omit entity_name and solution_name."));
+                if (settingAction == "undo")
+                {
+                    return McpToolInvocation.InvokeAsync(connections, env, conn => OrganizationSettings.UndoAsync(
+                        conn, p.GetNullableString("backup_path"),
+                        () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                        cancellationToken), cancellationToken);
+                }
                 if (settingAction is "list" or "list_definitions" && !string.IsNullOrWhiteSpace(target))
                     return Task.FromResult(Error($"Omit target for env_setting {settingAction}. Use detail to read one setting."));
                 var filter = p.GetString("filter");

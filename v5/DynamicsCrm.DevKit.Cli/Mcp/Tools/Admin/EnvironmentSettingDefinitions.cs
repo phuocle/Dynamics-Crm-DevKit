@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -291,8 +292,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var workspace = getWorkspace != null
                     ? await getWorkspace().ConfigureAwait(false)
                     : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
-                var backupPath = await WriteBackupAsync(workspace, connection.EnvFolderName, displayTarget,
-                    state, displayRequested, wireValue!, cancellationToken).ConfigureAwait(false);
+                var backupPath = WriteBackup(workspace, connection.EnvFolderName,
+                    McpUndoPipeline.ResolveHost(connection.OrgService, connection.EnvironmentHost),
+                    displayTarget, state, displayRequested, wireValue!);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var request = new OrganizationRequest("SaveSettingValue")
@@ -481,40 +483,105 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             _ => raw
         };
 
-        private static async Task<string> WriteBackupAsync(
+        internal static CallToolResult Undo(
+            ConnectionBundle connection,
+            LoadedBackupEnvelope loaded,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            var data = loaded.Envelope.Data;
+            var uniqueName = McpUndoPipeline.GetString(data, "uniqueName");
+            var displayTarget = McpUndoPipeline.GetString(data, "settingName") ?? uniqueName ?? "setting";
+            if (string.IsNullOrWhiteSpace(uniqueName))
+                return McpToolResults.Error("settingdefinition backup is missing 'uniqueName'.");
+
+            var previousEnvRaw = McpUndoPipeline.GetString(data, "previousEnvironmentRaw");
+            var previousDefaultRaw = McpUndoPipeline.GetString(data, "previousDefaultRaw");
+            var restoreRaw = previousEnvRaw ?? previousDefaultRaw;
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO environment setting '{displayTarget}' ({uniqueName}) back to '{restoreRaw ?? "(default)"}' from '{loaded.ResolvedPath}'.",
+                    new { action = "undo", status = "not_executed", source = "settingdefinition", name = displayTarget, uniqueName, restoredRaw = restoreRaw, backupPath = loaded.ResolvedPath });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (previousEnvRaw != null)
+            {
+                var request = new OrganizationRequest("SaveSettingValue")
+                {
+                    ["SettingName"] = uniqueName,
+                    ["Value"] = previousEnvRaw
+                };
+                DataverseMutationExecutor.Execute(connection.Context, orgService, request);
+            }
+            else
+            {
+                var defQuery = new QueryExpression("settingdefinition") { ColumnSet = new ColumnSet("settingdefinitionid"), TopCount = 1 };
+                defQuery.Criteria.AddCondition("uniquename", ConditionOperator.Equal, uniqueName);
+                var def = orgService.RetrieveMultiple(defQuery).Entities.FirstOrDefault();
+                var deletedOverride = false;
+                if (def != null)
+                {
+                    var ovQuery = new QueryExpression("organizationsetting") { ColumnSet = new ColumnSet("organizationsettingid"), TopCount = 2 };
+                    ovQuery.Criteria.AddCondition("settingdefinitionid", ConditionOperator.Equal, def.Id);
+                    foreach (var row in orgService.RetrieveMultiple(ovQuery).Entities)
+                    {
+                        DataverseMutationExecutor.Delete(connection.Context, orgService, "organizationsetting", row.Id);
+                        deletedOverride = true;
+                    }
+                }
+                if (!deletedOverride && previousDefaultRaw != null)
+                {
+                    var request = new OrganizationRequest("SaveSettingValue")
+                    {
+                        ["SettingName"] = uniqueName,
+                        ["Value"] = previousDefaultRaw
+                    };
+                    DataverseMutationExecutor.Execute(connection.Context, orgService, request);
+                }
+            }
+
+            return McpToolResults.Success(
+                $"Undid environment setting '{displayTarget}' ({uniqueName}) from '{loaded.ResolvedPath}'.",
+                new { action = "undo", status = "undone", source = "settingdefinition", name = displayTarget, uniqueName, restoredRaw = restoreRaw, backupPath = loaded.ResolvedPath });
+        }
+
+        private static string WriteBackup(
             string workspace,
             string envFolder,
+            string? environmentHost,
             string displayTarget,
             DefinitionState state,
             object? requestedValue,
-            string requestedStoredValue,
-            CancellationToken cancellationToken)
+            string requestedStoredValue)
         {
-            var dir = Path.Combine(workspace, ".devkit", envFolder, "env_setting");
-            Directory.CreateDirectory(dir);
-            var timestampUtc = DateTime.UtcNow;
             var safeName = string.Concat(displayTarget.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
-            var baseName = $"{timestampUtc:yyyyMMddHHmmss}-{safeName}";
-            var path = Path.Combine(dir, $"{baseName}.json");
-            for (var suffix = 1; File.Exists(path); suffix++)
-                path = Path.Combine(dir, $"{baseName}-{suffix}.json");
-
-            var backup = new
-            {
-                env = envFolder,
-                settingName = displayTarget,
-                uniqueName = state.UniqueName,
-                source = "settingdefinition",
-                dataType = state.DataType,
-                previousDefaultRaw = state.DefaultRaw,
-                previousEnvironmentRaw = state.EnvironmentRaw,
-                requestedValue,
-                requestedStoredValue,
-                timestampUtc = timestampUtc.ToString("O")
-            };
-            var json = JsonSerializer.Serialize(backup, BackupJsonOptions);
-            await File.WriteAllTextAsync(path, json, cancellationToken).ConfigureAwait(false);
-            return path;
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder: workspace,
+                envFolder: envFolder,
+                environmentHost: environmentHost,
+                tool: "manage_admin",
+                resource: "env_setting",
+                action: "set",
+                objectId: Guid.Empty,
+                objectName: safeName,
+                undoSupported: true,
+                suffixWithExt: $"{safeName}.json",
+                data: new
+                {
+                    source = "settingdefinition",
+                    env = envFolder,
+                    settingName = displayTarget,
+                    uniqueName = state.UniqueName,
+                    dataType = state.DataType,
+                    previousDefaultRaw = state.DefaultRaw,
+                    previousEnvironmentRaw = state.EnvironmentRaw,
+                    requestedValue,
+                    requestedStoredValue
+                });
         }
 
         private static CallToolResult RunFormFillAssistance(ConnectionBundle connection, string action, JsonElement? value,

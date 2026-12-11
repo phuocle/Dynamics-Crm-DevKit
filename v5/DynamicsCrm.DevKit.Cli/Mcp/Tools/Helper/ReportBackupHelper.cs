@@ -1,20 +1,40 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using System;
 using System.IO;
-using System.Text.Json;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
     internal static class ReportBackupHelper
     {
-        public static string SaveBackup(string resolvedRdlPath, string datasetName, string workspaceFolder, string envFolder = "default")
+        public static string SaveBackup(
+            string resolvedRdlPath,
+            string datasetName,
+            string workspaceFolder,
+            string envFolder = "default",
+            string environmentHost = null)
         {
-            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "report");
             var baseName = FileColumnTransferHelper.SanitizeFolderName(Path.GetFileNameWithoutExtension(resolvedRdlPath));
             var safeDatasetName = FileColumnTransferHelper.SanitizeFolderName(datasetName);
-            var suffix = $"{baseName}-{safeDatasetName}.rdl";
             var bytes = File.ReadAllBytes(resolvedRdlPath);
-            return DevKitWorkspaceHelper.CreateUniqueBackupFile(backupDir, Guid.NewGuid(), suffix, stream =>
-                stream.Write(bytes, 0, bytes.Length));
+            var (contentPath, _) = McpUndoPipeline.SaveEnvelopeBinaryBackup(
+                workspaceFolder: workspaceFolder,
+                envFolder: envFolder,
+                environmentHost: environmentHost,
+                tool: "manage_assets",
+                resource: "report",
+                action: "update_dataset",
+                objectId: Guid.NewGuid(),
+                objectName: $"{baseName}-{safeDatasetName}",
+                undoSupported: true,
+                contentExtension: ".rdl",
+                contentBytes: bytes,
+                metadata: new
+                {
+                    targetPath = resolvedRdlPath,
+                    datasetName,
+                    fileName = Path.GetFileName(resolvedRdlPath)
+                });
+            return contentPath;
         }
 
         public static string SaveServerUpdateBackup(
@@ -26,27 +46,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string defaultFilter,
             string bodyText,
             string workspaceFolder,
-            string envFolder = "default")
+            string envFolder = "default",
+            string environmentHost = null)
         {
-            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "report");
-            var snapshot = new
-            {
-                reportId = reportId.ToString(),
-                name = reportName,
-                fileName,
-                languageCode,
-                description,
-                defaultFilter,
-                bodyText,
-                timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
-                timestampUtc = DateTime.UtcNow.ToString("O")
-            };
-            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-            });
-            return DevKitWorkspaceHelper.WriteUniqueBackupText(backupDir, reportId, "update.report.json", json);
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder: workspaceFolder,
+                envFolder: envFolder,
+                environmentHost: environmentHost,
+                tool: "manage_assets",
+                resource: "report",
+                action: "update",
+                objectId: reportId,
+                objectName: reportName,
+                undoSupported: true,
+                suffixWithExt: "update.report.json",
+                data: new
+                {
+                    reportId = reportId.ToString(),
+                    name = reportName,
+                    fileName,
+                    languageCode,
+                    description,
+                    defaultFilter,
+                    bodyText
+                });
         }
     }
 }
