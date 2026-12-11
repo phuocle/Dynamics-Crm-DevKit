@@ -50,10 +50,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_ribbon", Title = "Manage classic Dataverse ribbon buttons and customizations",
-            Destructive = true, ReadOnly = false, Idempotent = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageRibbonResult)),
-        Description(
+        
+        [Description(
             "Classic RibbonDiffXml customization for Dataverse entities via 'devkit-ribbon' solution import. " +
             "Actions: list | buttons | detail | update | undo. update runs validate → backup → import → PublishAll async; undo restores from a backup file. The update result's backupPath points to the pre-import backup — pass it as ribbonxml to action='undo' to restore.\n\n" +
 

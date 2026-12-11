@@ -44,11 +44,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_choice",
-            Title = "Manage global option sets (choices)",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageChoiceResult)),
-        Description(
+        
+        [Description(
             "Manage GLOBAL option sets (choices). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete' (mutations). For local picklists → manage_schema(resource='column'). solution_name is REQUIRED for create and label-only add_options — ask the user if missing, never guess. If needsWait=true, wait pollAfterSeconds before detail.\n\n" +
             "Dataverse can store a global choice Name in lowercase even if the requested name uses mixed case. Create and detail report the Dataverse Name as schemaName and its lowercase form as logicalName.\n\n" +
             "WHEN TO USE:\n" +

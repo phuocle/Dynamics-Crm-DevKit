@@ -50,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "For read-only inspection of plugins, workflows, flows, BPFs, business rules, or SDK messages, use inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             [Description("Required: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', or 'bpf'.")] string? resource = null,
-            [Description("Action: custom_api='list'|'detail'|'create'|'update'|'delete'|'undo'; function='list'|'detail'|'validate'|'invoke'; flow/workflow/business_rule='activate'|'deactivate'|'delete'|'undo'; bpf='activate'|'deactivate'|'delete'.")] string? action = null,
+            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Target name: api_name or function_name (Display Name, unique name, or GUID).")] string? name = null,
             [Description("custom_api only: bound entity Display or logical name.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,

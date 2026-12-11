@@ -42,10 +42,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _options = options ?? throw new ArgumentNullException(nameof(options));
         }
 
-        [McpServerTool(Name = "search_records", Title = "Search records by keyword or check Relevance Search status",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(SearchRecordsResult)),
-        Description(
+        
+        [Description(
             "Search Dataverse records or inspect Dataverse Search provisioning status.\n\n" +
             "WHEN TO USE:\n" +
             "- Find records by keywords across one or more searchable tables\n" +

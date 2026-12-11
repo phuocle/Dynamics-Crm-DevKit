@@ -779,23 +779,19 @@ public sealed class Phase2RouterTests
     }
 
     [TestMethod]
-    [DataRow("abiz_NotificationAiUrl", null, "abiz_NotificationAiUrl")]
-    [DataRow("NotificationAiUrl", null, "abiz_NotificationAiUrl")]
-    [DataRow("ABIZ_NotificationAiUrl", null, "abiz_NotificationAiUrl")]
-    [DataRow("NotificationAiUrl_V2", " ", "abiz_NotificationAiUrl_V2")]
-    [DataRow(null, "NotificationAiUrl", "abiz_NotificationAiUrl")]
-    [DataRow("IgnoredName", "NotificationAiUrl", "abiz_NotificationAiUrl")]
-    [DataRow(null, null, "abiz_NotificationAIEndpointURL")]
-    [DataRow("", " ", "abiz_NotificationAIEndpointURL")]
-    public async Task ManageAdmin_EnvVarCreate_UsesExpectedSchemaName(string? variableName, string? target, string expectedSchemaName)
+    [DataRow("abiz_NotificationAiUrl", "abiz_NotificationAiUrl")]
+    [DataRow("NotificationAiUrl", "abiz_NotificationAiUrl")]
+    [DataRow("ABIZ_NotificationAiUrl", "abiz_NotificationAiUrl")]
+    [DataRow("NotificationAiUrl_V2", "abiz_NotificationAiUrl_V2")]
+    [DataRow(null, "abiz_NotificationAIEndpointURL")]
+    [DataRow(" ", "abiz_NotificationAIEndpointURL")]
+    public async Task ManageAdmin_EnvVarCreate_UsesExpectedSchemaName(string? target, string expectedSchemaName)
     {
         var service = NewFakeService();
         SeedNotificationSolution(service);
         var router = new ManageAdminTool(new FakeResolver(service, false, new StubWebApiExecutor()));
         const string displayName = "Notification AI Endpoint URL";
         var payload = new JsonObject { ["display_name"] = displayName, ["type"] = "string" };
-        if (variableName is not null)
-            payload["variable_name"] = variableName;
 
         var result = await router.InvokeAsync(resource: "env_var", action: "create", target: target,
             solution_name: "abiz_Notification", payload: payload);
@@ -812,11 +808,11 @@ public sealed class Phase2RouterTests
     }
 
     [TestMethod]
-    [DataRow("Notification-AiUrl", null, "Notification AI Endpoint URL")]
-    [DataRow("NotificationAiUrl\n", null, "Notification AI Endpoint URL")]
-    [DataRow(null, "abiz_NotificatiönAiUrl", "Notification AI Endpoint URL")]
-    [DataRow(null, null, "Notification AI-Endpoint URL")]
-    public async Task ManageAdmin_EnvVarCreate_RejectsInvalidSchemaName(string? variableName, string? target, string displayName)
+    [DataRow("Notification-AiUrl", "Notification AI Endpoint URL")]
+    [DataRow("NotificationAiUrl\n", "Notification AI Endpoint URL")]
+    [DataRow("abiz_NotificatiönAiUrl", "Notification AI Endpoint URL")]
+    [DataRow(null, "Notification AI-Endpoint URL")]
+    public async Task ManageAdmin_EnvVarCreate_RejectsInvalidSchemaName(string? target, string displayName)
     {
         var service = NewFakeService();
         SeedNotificationSolution(service);
@@ -825,7 +821,6 @@ public sealed class Phase2RouterTests
         var result = await router.InvokeAsync(resource: "env_var", action: "create", target: target,
             solution_name: "abiz_Notification", payload: new JsonObject
             {
-                ["variable_name"] = variableName,
                 ["display_name"] = displayName,
                 ["type"] = "string"
             });

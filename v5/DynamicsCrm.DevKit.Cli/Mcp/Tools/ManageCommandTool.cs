@@ -132,10 +132,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ["sub_grid"]  = (RibbonLocationFilters.SubGrid,      "MainTab.Actions", 2),
         };
 
-        [McpServerTool(Name = "manage_command", Title = "Manage modern command bar buttons (appaction) — ONLY for explicitly modern/Power Fx requests",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageCommandResult)),
-        Description(
+        
+        [Description(
             "Manage modern model-driven app command bar appactions, including buttons, dropdowns, split buttons, visibility and enable rules. Use only for explicitly modern/Power Fx/command designer requests; for classic or generic ribbon buttons use manage_commanding(resource='ribbon'). When in doubt → manage_commanding(resource='ribbon').\n\n" +
             "Commands can be app-, table-, or global-scoped. origin=default excludes auto-migrated commands from list results. hide/show on an OOB command creates an app-scoped override row; showing an OOB command again deletes the override. create, update and hide/show auto-publish the affected entity so changes are visible immediately; flyout/split operations do not publish — call manage_admin(resource='publish') afterward if changes are not visible. If an error identifies a classic ribbon button, stop and report it. Entity, app and web-resource names resolve display name first, then logical/unique/schema; ambiguous matches require disambiguation.\n\n" +
             "Actions cover list/detail/create/update/delete/hide/show and flyout/split operations. Use include_rules or include_children to inspect related records.\n" +

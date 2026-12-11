@@ -63,10 +63,13 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 payload: new JsonObject
                 {
                     ["webresource_name"] = "cnt_customtheme",
-                    ["base_palette_color"] = "#12783F",
                     ["font"] = "'Segoe UI', sans-serif",
-                    ["background"] = "#12783F",
-                    ["foreground"] = "#FFFFFF"
+                    ["colors"] = new JsonObject
+                    {
+                        ["base_palette_color"] = "#12783F",
+                        ["background"] = "#12783F",
+                        ["foreground"] = "#FFFFFF"
+                    }
                 });
 
             Assert.IsFalse(res.IsError == true);
@@ -81,7 +84,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             var badHex = await tool.InvokeAsync(
                 resource: "theme",
                 action: "apply_modern",
-                payload: new JsonObject { ["webresource_name"] = "cnt_bad", ["background"] = "not-a-hex" });
+                payload: new JsonObject
+                {
+                    ["webresource_name"] = "cnt_bad",
+                    ["colors"] = new JsonObject { ["background"] = "not-a-hex" }
+                });
             Assert.IsTrue(badHex.IsError == true);
         }
 

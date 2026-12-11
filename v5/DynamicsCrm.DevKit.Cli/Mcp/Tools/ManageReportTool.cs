@@ -55,10 +55,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private const string DiscoverReportsHint = "Use manage_assets(resource='report', action='list') to discover reports.";
 
-        [McpServerTool(Name = "manage_report", Title = "Manage SSRS reports",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageReportResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse SSRS reports and local RDL files: list/detail/download read Dataverse; update/delete mutate an existing unmanaged report (no publish needed). create, add_dataset and update_dataset operate on local RDL files only. To create a new live unmanaged report in Dataverse from an RDL, run 'devkit report --type upload --create --file <path.rdl> [--report <name>] [--language <lcid>] [--solution <solution>]' (or VSIX).\n\n" +
             "Before RDL or dataset work, read docs://instructions_for_manage_report for local paths, backups, FetchXML support, language selection and deployment behavior. Dataset actions require file_path, dataset_name and fetchxml; a system view name also requires entity_name.\n\n" +
             "Use inspect_metadata(resource='solution_components') to find solutions and query_data(mode='fetchxml') to query report records.")]

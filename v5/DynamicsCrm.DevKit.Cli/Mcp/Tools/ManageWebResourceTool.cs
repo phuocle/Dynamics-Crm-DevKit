@@ -75,11 +75,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ["resx"] = 12
         };
 
-        [McpServerTool(Name = "manage_webresource",
-            Title = "Manage web resources",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageWebResourceResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse web resources — list / detail / create / update / delete.\n" +
             "detail/update/delete need web_resource_id (GUID, Display Name, or unique name); " +
             "create needs name + file_path + type + solution_name.\n" +

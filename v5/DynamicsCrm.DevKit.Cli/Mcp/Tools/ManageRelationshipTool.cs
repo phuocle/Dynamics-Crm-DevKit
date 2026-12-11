@@ -43,10 +43,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_relationship", Title = "Manage Dataverse relationships",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageRelationshipResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse 1:N, N:N relationships and polymorphic lookup targets.\n" +
             "create_1n auto-creates the lookup column; create_nn auto-creates the intersect entity; " +
             "update adjusts cascade/menu/hierarchy; add_target/remove_target manage polymorphic lookup targets (remove_target deletes the target's data).\n" +

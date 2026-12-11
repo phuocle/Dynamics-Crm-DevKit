@@ -46,10 +46,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_record_file", Title = "Manage file and image columns",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageRecordFileResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse File and Image column data. Actions: 'info' (read-only) | 'upload', 'download', 'delete' (upload/delete are mutations).\n" +
             "- Upload always uses the SDK block protocol (4 MB blocks) — works for any size up to the column limit\n" +
             "- Image columns: only gif/jpeg/tiff/bmp/png; download returns the thumbnail by default, use full_size=true for the full-sized image (requires CanStoreFullImage)\n" +

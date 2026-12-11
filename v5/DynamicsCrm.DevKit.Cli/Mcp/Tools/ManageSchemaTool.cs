@@ -20,7 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "display_name", "display_collection_name", "description", "primary_attribute_name",
             "primary_attribute_display_name", "ownership_type", "table_type", "is_quick_create_enabled",
             "is_audit_enabled", "primary_attribute_max_length", "schema_name",
-            "logical_name", "primary_attribute_schema_name", "icon_vector_name",
+            "primary_attribute_schema_name", "icon_vector_name",
             "is_duplicate_detection_enabled", "is_access_teams_enabled", "is_document_management_enabled",
             "is_onenote_integration_enabled", "is_mail_merge_enabled", "is_custom_help_enabled",
             "custom_help_url", "is_mobile_offline_enabled", "is_available_offline",
@@ -30,7 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ColumnKeys =
         [
-            "logical_name", "attribute_type", "display_name", "description", "required_level",
+            "attribute_type", "display_name", "description", "required_level",
             "max_length", "min_value", "max_value", "precision", "format", "behavior",
             "precision_source", "options", "global_optionset_name", "lookup_target",
             "lookup_relationship_name", "true_label", "false_label", "add_options",
@@ -43,7 +43,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] RelationshipKeys =
         [
-            "relationship_name", "referenced_entity", "referencing_entity", "entity1", "entity2",
+            "referenced_entity", "referencing_entity", "entity1", "entity2",
             "intersect_entity_name", "attribute_name", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent", "cascade_share",
             "cascade_unshare", "menu_behavior", "menu_group", "menu_order",
@@ -52,14 +52,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ChoiceKeys =
         [
-            "optionset_name", "display_name", "filter", "description", "options",
+            "display_name", "filter", "description", "options",
             "add_options", "update_options", "remove_options", "option_colors", "backup_path"
         ];
 
-        private static readonly string[] ChoiceDeleteKeys =
-        [
-            "optionset_name"
-        ];
+        private static readonly string[] ChoiceDeleteKeys = [];
 
         private static readonly string[] ChoiceUndoKeys = ["backup_path"];
         private static readonly string[] ColumnUndoKeys = ["backup_path"];
@@ -70,19 +67,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled"
         ];
 
-        private static readonly string[] TableDeleteKeys =
-        [
-            "logical_name"
-        ];
+        private static readonly string[] TableDeleteKeys = [];
 
-        private static readonly string[] ColumnDeleteKeys =
-        [
-            "logical_name"
-        ];
+        private static readonly string[] ColumnDeleteKeys = [];
 
         private static readonly string[] KeyPayloadKeys =
         [
-            "display_name", "schema_name", "logical_name", "key_attributes", "backup_path"
+            "display_name", "schema_name", "key_attributes", "backup_path"
         ];
 
         [McpServerTool(
@@ -107,7 +98,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
-            [Description("Action: table='upsert' (default)|'create'|'update'|'delete'|'enable_capabilities'; column='upsert' (default)|'create'|'update'|'delete'|'undo'; relationship='create_1n'|'create_nn'|'update'|'delete'|'add_target'|'remove_target'; key='list' (default)|'detail'|'create'|'delete'|'undo'|'reactivate'; choice='list'|'detail'|'create'|'update'|'delete'|'undo'.")] string? action = null,
+            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Table Display or logical name (required for column and key; optional for table/relationship polymorphic).")] string? entity_name = null,
             [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
@@ -205,9 +196,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         case "table":
                         {
-                            var logicalName = !string.IsNullOrWhiteSpace(name)
-                                ? name
-                                : (!string.IsNullOrWhiteSpace(entity_name) ? entity_name : p.GetString("logical_name"));
+                            var logicalName = !string.IsNullOrWhiteSpace(name) ? name : (entity_name ?? "");
                             return new ManageTableTool(conn.OrgService, conn.Options, conn.Context) { RequestedAction = normalizedAction }.manage_table(
                                 p.GetString("display_name"),
                                 p.GetString("display_collection_name"),
@@ -242,7 +231,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         case "column":
                         {
-                            var logicalName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("logical_name");
+                            var logicalName = name ?? "";
                             var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections)
                             {
                                 _envFolder = conn.EnvFolderName,
@@ -296,7 +285,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         case "relationship":
                         {
-                            var relationshipName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("relationship_name");
+                            var relationshipName = name ?? "";
                             var relWorker = new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),
@@ -332,7 +321,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         default:
                         {
-                            var optionsetName = !string.IsNullOrWhiteSpace(name) ? name : p.GetString("optionset_name");
+                            var optionsetName = name ?? "";
                             var choiceWorker = new ManageChoiceTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),

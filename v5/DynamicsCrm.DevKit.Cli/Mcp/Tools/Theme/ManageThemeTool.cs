@@ -157,22 +157,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             if (string.IsNullOrWhiteSpace(wrName))
                 return McpToolResults.Error("payload.webresource_name is required for theme apply_modern (e.g. 'cnt_appheadercolors').");
 
-            var basePalette = payload.GetNullableString("base_palette_color")?.Trim();
-            if (basePalette != null) ValidateHex(basePalette, "base_palette_color");
             var font = payload.GetNullableString("font")?.Trim();
+            var colorMap = ReadColorMap(payload, out var colorMapError);
+            if (colorMapError != null)
+                return McpToolResults.Error(colorMapError);
 
+            string? basePalette = null;
             var headerColors = new List<(string XmlAttr, string Hex)>();
-            foreach (var (key, xmlAttr) in ModernHeaderColorFields)
+            var modernMap = ModernHeaderColorFields.ToDictionary(f => f.PayloadKey, f => f.XmlAttr, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (key, val) in colorMap)
             {
-                var val = payload.GetNullableString(key)?.Trim();
-                if (val == null) continue;
-                ValidateHex(val, key);
-                headerColors.Add((xmlAttr, val));
+                if (string.Equals(key, "base_palette_color", StringComparison.OrdinalIgnoreCase))
+                {
+                    ValidateHex(val, $"colors.{key}");
+                    basePalette = val;
+                    continue;
+                }
+                if (modernMap.TryGetValue(key, out var xmlAttr))
+                {
+                    ValidateHex(val, $"colors.{key}");
+                    headerColors.Add((xmlAttr, val));
+                    continue;
+                }
+                return McpToolResults.Error(
+                    $"Unknown modern theme color key '{key}' in payload.colors.",
+                    $"Valid keys: base_palette_color, {string.Join(", ", ModernHeaderColorFields.Select(f => f.PayloadKey))}.");
             }
 
             if (basePalette == null && font == null && headerColors.Count == 0)
                 return McpToolResults.Error(
-                    "apply_modern requires at least one color/font property (e.g. background, foreground, base_palette_color, font).");
+                    "apply_modern requires at least one color in payload.colors (e.g. background, foreground, base_palette_color) or payload.font.");
 
             var isFullCustomTheme = basePalette != null || font != null;
             var settingName = isFullCustomTheme ? "CustomThemeDefinition" : "OverrideAppHeaderColor";
@@ -320,11 +335,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 changed.Add("name");
             }
 
-            foreach (var (key, attr) in ClassicColorFields)
+            var colorMap = ReadColorMap(payload, out var colorMapError);
+            if (colorMapError != null)
+                return McpToolResults.Error(colorMapError);
+
+            var classicMap = ClassicColorFields.ToDictionary(f => f.PayloadKey, f => f.AttributeName, StringComparer.OrdinalIgnoreCase);
+            foreach (var (key, val) in colorMap)
             {
-                var val = payload.GetNullableString(key)?.Trim();
-                if (val == null) continue;
-                ValidateHex(val, key);
+                if (!classicMap.TryGetValue(key, out var attr))
+                    return McpToolResults.Error(
+                        $"Unknown classic theme color key '{key}' in payload.colors.",
+                        $"Valid keys: {string.Join(", ", ClassicColorFields.Select(f => f.PayloadKey))}.");
+                ValidateHex(val, $"colors.{key}");
                 update[attr] = val;
                 changed.Add(attr);
             }
@@ -591,6 +613,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             var q = new QueryExpression("theme") { ColumnSet = new ColumnSet(true), TopCount = 1 };
             q.Criteria.AddCondition("isdefaulttheme", ConditionOperator.Equal, true);
             return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
+        }
+
+        private static Dictionary<string, string> ReadColorMap(McpPayload payload, out string? error)
+        {
+            error = null;
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!payload.HasKey("colors"))
+                return map;
+
+            var elem = payload.GetJsonElement("colors");
+            if (elem == null || elem.Value.ValueKind == System.Text.Json.JsonValueKind.Null)
+                return map;
+
+            if (elem.Value.ValueKind != System.Text.Json.JsonValueKind.Object)
+            {
+                error = "payload.colors must be a JSON object mapping color names to #RRGGBB hex strings.";
+                return map;
+            }
+
+            foreach (var prop in elem.Value.EnumerateObject())
+            {
+                if (prop.Value.ValueKind == System.Text.Json.JsonValueKind.Null)
+                    continue;
+                if (prop.Value.ValueKind != System.Text.Json.JsonValueKind.String)
+                {
+                    error = $"payload.colors.{prop.Name} must be a #RRGGBB hex string.";
+                    return map;
+                }
+                var val = prop.Value.GetString()?.Trim();
+                if (!string.IsNullOrEmpty(val))
+                    map[prop.Name] = val;
+            }
+            return map;
         }
 
         private static void ValidateHex(string value, string field)

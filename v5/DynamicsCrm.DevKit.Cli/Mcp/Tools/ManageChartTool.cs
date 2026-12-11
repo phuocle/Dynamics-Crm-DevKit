@@ -69,10 +69,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_chart", Title = "Manage Dataverse system charts",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(UpsertChartResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse system charts: list/detail/create/update/rename/set_default/delete/undo. Chart FetchXML is built from entity metadata, without a view binding.\n\n" +
             "Create defaults to Pie with statecode and importsequencenumber/count unless measures alter the default. Pie or any create with measures/filter requires confirmation; inspect the plan and call again with confirmed=true only after user approval. A description-only update preserves the chart XML. Undo takes the update result backupPath in presentationdescription and checks chart_id against the backup when supplied.\n\n" +
             "Read docs://schema_tools_guide for chart defaults, multi-series and confirmation workflow.\n\n" +

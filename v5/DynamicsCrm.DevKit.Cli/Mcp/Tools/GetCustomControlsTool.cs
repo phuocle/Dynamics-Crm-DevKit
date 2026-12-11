@@ -25,9 +25,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _connections = connections;
         }
 
-        [McpServerTool(Name = "get_custom_controls", Title = "Discover installed PCF controls",
-            ReadOnly = true, Idempotent = true, Destructive = false, UseStructuredContent = true,
-            OutputSchemaType = typeof(CustomControlsResult))]
         [Description(
             "Find installed field or dataset PCF controls and read their manifest properties, datasets, and property sets.\n\n" +
             "WHEN TO USE:\n" +

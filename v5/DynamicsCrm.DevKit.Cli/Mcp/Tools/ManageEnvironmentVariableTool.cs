@@ -42,11 +42,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_environment_variable",
-            Title = "Manage environment variables",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageEnvironmentVariableResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse environment variables (definition + current value). Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete', 'clear', 'undo' (mutations). CREATE uses the publisher prefix from solution_name directly. 'create' REQUIRES solution_name+display_name+type. The schema name uses variable_name when supplied and derives the suffix from display_name otherwise. Create blocks reserved prefix 'new' and rejects duplicate display/schema names. Type immutable after create — delete+recreate to change. 'update' with empty value leaves the current value untouched — use 'clear' to remove it. 'clear' removes current value only (definition+default remain). Both 'delete' and 'clear' save a pre-change JSON backup (Secret-type values are masked as '(secret)' in all outputs and backups).\n\n" +
             "WHEN TO USE:\n" +
             "- Create or update env vars used by apps, flows, or integrations\n" +

@@ -40,10 +40,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context;
         }
 
-        [McpServerTool(Name = "whoami", Title = "Get current user and environment info",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(WhoAmIResult)),
-        Description(
+        
+        [Description(
             "Return the connected Dataverse identity, organization, direct roles, and DevKit runtime evidence.\n\n" +
             "WHEN TO USE:\n" +
             "- Verify the active environment and user before reading or changing data\n" +

@@ -31,10 +31,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _orgService = orgService;
         }
 
-        [McpServerTool(Name = "execute_fetchxml", Title = "Run a FetchXML query",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(FetchXmlResult)),
-        Description(
+        
+        [Description(
             "Run a FetchXML query in single-page or bounded auto-paging mode.\n\n" +
             "WHEN TO USE:\n" +
             "- Query Dataverse records with deterministic columns, filters, joins, or aggregates\n" +

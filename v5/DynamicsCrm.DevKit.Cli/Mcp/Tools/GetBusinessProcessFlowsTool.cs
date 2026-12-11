@@ -42,10 +42,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [7] = "Approval"
         };
 
-        [McpServerTool(Name = "get_business_process_flows", Title = "List business process flows and stages",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetBpfsResult)),
-        Description(
+        
+        [Description(
             "List Business Process Flow definitions or inspect one BPF and its stage definitions.\n\n" +
             "WHEN TO USE:\n" +
             "- Inspect stage categories and primary entities for a BPF\n" +

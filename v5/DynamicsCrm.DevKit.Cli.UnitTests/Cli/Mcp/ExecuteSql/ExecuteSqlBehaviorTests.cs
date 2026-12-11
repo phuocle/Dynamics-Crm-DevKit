@@ -538,14 +538,15 @@ public sealed class ExecuteSqlBehaviorTests
     [TestMethod]
     public async Task RegistrationDefaultsAndSuccessContract_ArePreserved()
     {
-        var method = typeof(ExecuteSqlTool).GetMethod(nameof(ExecuteSqlTool.InvokeAsync))!;
-        var tool = method.GetCustomAttribute<McpServerToolAttribute>()!;
-        Assert.AreEqual("execute_sql", tool.Name);
+        var routerMethod = typeof(QueryDataTool).GetMethod(nameof(QueryDataTool.InvokeAsync))!;
+        var tool = routerMethod.GetCustomAttribute<McpServerToolAttribute>()!;
+        Assert.AreEqual("query_data", tool.Name);
         Assert.IsTrue(tool.ReadOnly);
         Assert.IsTrue(tool.Idempotent);
         Assert.IsFalse(tool.Destructive);
         Assert.IsTrue(tool.UseStructuredContent);
-        Assert.AreEqual(typeof(SqlQueryResult), tool.OutputSchemaType);
+        var method = typeof(ExecuteSqlTool).GetMethod(nameof(ExecuteSqlTool.InvokeAsync))!;
+        Assert.IsNull(method.GetCustomAttribute<McpServerToolAttribute>(), "Internal worker ExecuteSqlTool must not carry a dead [McpServerTool] attribute (D-07)");
         var parameters = method.GetParameters().Where(p => p.ParameterType != typeof(System.Threading.CancellationToken)).ToArray();
         CollectionAssert.AreEqual(new[] { "sql", "max_records", "get_all", "env" }, parameters.Select(p => p.Name).ToArray());
         CollectionAssert.AreEqual(new object?[] { "", 5000, false, null }, parameters.Select(p => p.DefaultValue).ToArray());

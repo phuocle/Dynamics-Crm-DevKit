@@ -60,10 +60,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private const int MaxCount = 500;
         private const int LookupPoolSize = 100;
 
-        [McpServerTool(Name = "generate_demo_data", Title = "Generate demo data for an entity",
-            Destructive = false, ReadOnly = false, Idempotent = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GenerateDemoDataResult)),
-        Description(
+        
+        [Description(
             "Bogus-generated demo data for an entity → JSON file at {workspace}/.devkit/{envId}/demo_data/{entity}/ (workspace auto-resolved from MCP roots or server cwd) → pipe to manage_data(resource='bulk'). from_date/to_date REQUIRED (ISO 8601, ask user, never infer). Auto-selects creatable fields with smart mapping (email→Email, telephone→Phone…) and overriddencreatedon. Lookups: real GUIDs auto-fetched; polymorphic uses 'field@entity'.\n\n" +
             "WHEN TO USE:\n" +
             "- Generate demo/test data for an entity → pipe to manage_data(resource='bulk')\n" +

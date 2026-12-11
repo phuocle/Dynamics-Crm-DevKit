@@ -51,7 +51,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("tables: list/attribute filter. impact: optional column logical/display name.")] string? filter = null,
             [Description("tables detail only: 'compact' (default), 'standard' (includes picklist options, lookupTargets, maxLength, relationships), or 'full'.")] string? detail_level = null,
             [Description("tables/pages list cap: 1-500 (default 100).")] int? max_records = null,
-            [Description("Resource options. tables: {custom_only, include_intersect, names, table_type ('standard'|'virtual'|'elastic'|'activity')}. solution_components: {include_active_layers, active_layers_only}. component_layers: {component_type, object_id}. custom_controls: {name_match, kind, data_type}. dependencies: {component_type, object_id, mode}. pages: {kind, solution_name}. impact: {include_sdk_dependencies, include_forms, include_views, include_formulas, include_plugins, include_workflows, max_items_per_category}. env_diff: {compare_env, scope, target, include_active_layers}.")] JsonObject? options = null,
+            [Description("Resource-specific options JSON object (see options schema properties).")] JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

@@ -30,10 +30,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _orgService = orgService;
         }
 
-        [McpServerTool(Name = "get_business_rules", Title = "List business rules for an entity",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetBusinessRulesResult)),
-        Description(
+        
+        [Description(
             "Business rules (client-side logic) for an entity. rule_id empty = list; set = detail (DSL steps decompiled from XAML). " +
             "Rules run BEFORE form JS. Scope 'Entity' = all forms.\n\n" +
             "WHEN TO USE:\n" +

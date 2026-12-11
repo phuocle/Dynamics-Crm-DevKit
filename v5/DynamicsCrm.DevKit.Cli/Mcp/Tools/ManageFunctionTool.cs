@@ -33,11 +33,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_function",
-            Title = "Manage Dataverse Power Fx functions",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageFunctionResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse Power Fx functions — Custom APIs linked to an FxExpression. Actions: 'list', 'detail', 'validate' (read-only) | 'invoke' (executes the function; may change data; never retried automatically after timeout). Authoring actions ('create', 'update', 'delete') are gated: the public API cannot yet bind input parameters to the formula (the fxexpression.parameters serialization format is not a published contract), and deleting the Custom API orphans the expression — use the maker portal Functions area or solution ALM for authoring. 'invoke' passes arguments converted per the declared signature; unknown names, missing required inputs, and non-scalar types are rejected.\n\n" +
             "WHEN TO USE:\n" +
             "- Discover Power Fx functions and inspect formula, signature, binding, and compile state\n" +

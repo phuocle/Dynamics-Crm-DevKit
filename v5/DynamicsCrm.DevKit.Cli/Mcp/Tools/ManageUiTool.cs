@@ -63,7 +63,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] AppKeys =
         [
-            "app", "app_name", "display_name", "unique_name", "description", "icon_webresource",
+            "app", "display_name", "unique_name", "description", "icon_webresource",
             "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids",
             "page_ids", "bpf_ids", "backup_path"
         ];
@@ -76,15 +76,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ThemeKeys =
         [
-            "webresource_name", "base_palette_color", "font",
-            "background", "foreground", "background_hover", "foreground_hover",
-            "background_pressed", "foreground_pressed", "background_selected", "foreground_selected",
-            "app_unique_name", "new_name", "logo_webresource", "logo_tooltip",
-            "navbar_background_color", "navbar_shelf_color", "main_color", "accent_color",
-            "global_link_color", "header_color", "page_header_background_color",
-            "panel_header_background_color", "hover_link_effect", "selected_link_effect",
-            "process_control_color", "default_entity_color", "default_custom_entity_color",
-            "control_border", "control_shade", "background_color", "backup_path"
+            "webresource_name", "font", "colors", "app_unique_name",
+            "new_name", "logo_webresource", "logo_tooltip", "backup_path"
         ];
 
         private static readonly string[] AppRoleKeys = ["role_ids"];
@@ -121,15 +114,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', or 'offline_profile'.")] string? resource = null,
-            [Description(
-                "Actions by resource\n" +
-                "- form — list, detail, navigation_list, get_roles, set_roles, set_order, set_state, copy, delete, create, update, rename, undo\n" +
-                "- dashboard — list (default), detail, create, update, rename, set_default, delete, undo\n" +
-                "- theme — list (default), detail, apply_modern, clone, update, publish, delete, undo\n" +
-                "- view — list, detail, create, update, rename, copy, set_default, set_state, delete, share, unshare, bind_control, update_control, unbind_control, undo\n" +
-                "- chart — list, detail, create, update, rename, set_default, delete, undo\n" +
-                "- app — list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, undo, delete\n" +
-                "- offline_profile — list (default), detail, add_entity, remove_entity, publish, delete, undo")] string? action = null,
+            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Table display or logical name. Use the logical name for form set_order.")] string? entity_name = null,
             [Description("GUID of the existing UI artifact.")] string? id = null,
             [Description("Artifact display or unique name, list filter, or new name for create and rename where supported.")] string? name = null,
@@ -477,7 +462,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             var appSelector = !string.IsNullOrWhiteSpace(id)
                                 ? id
                                 : (!string.IsNullOrWhiteSpace(name) ? name : p.GetString("app"));
-                            var appNameFilter = p.HasKey("app_name") ? p.GetString("app_name") : (name ?? "");
+                            var appNameFilter = name ?? "";
                             return await new ManageAppTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 _envFolder = conn.EnvFolderName,

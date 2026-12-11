@@ -55,14 +55,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _options = options ?? throw new ArgumentNullException(nameof(options));
         }
 
-        [McpServerTool(Name = "manage_deleted_records",
-            Title = "List/detail/undo/check-status of soft-deleted Dataverse records",
-            Idempotent = false,
-            Destructive = false,
-            ReadOnly = false,
-            UseStructuredContent = true,
-            OutputSchemaType = typeof(ManageDeletedRecordsResult)),
-        Description(
+        
+        [Description(
             "Manage soft-deleted (recycle bin) records. Actions: 'list', 'detail', 'status' (read-only) | 'undo', 'turn', 'empty' (mutations). " +
             "Soft-deleted records stay recoverable up to the retention period (1-30 days, default 30), then are auto-purged. " +
             "Bin exposes record attributes only (no deletedon/deletedby; use modifiedOn as delete-time proxy).\n\n" +

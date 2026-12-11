@@ -53,7 +53,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Entity Display or logical name (e.g. 'account').")] string? entity_name = null,
             [Description("command only: appaction GUID (command_id).")] string? id = null,
             [Description("command only: unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. ribbon: {operations, ribbonxml}. command: {location, app_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, items, flyout_command_id, scope, uniquename}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object (see payload schema properties).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

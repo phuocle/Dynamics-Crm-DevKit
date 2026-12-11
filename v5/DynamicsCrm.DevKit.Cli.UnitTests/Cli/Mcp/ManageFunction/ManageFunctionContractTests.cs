@@ -29,15 +29,16 @@ public class ManageFunctionContractTests
     [TestMethod]
     public void ToolAttribute_HasExpectedFlagsAndName()
     {
-        var method = ToolType.GetMethod("InvokeAsync")!;
+        var method = typeof(DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageLogicTool).GetMethod("InvokeAsync")!;
         var attr = method.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>()!;
 
-        Assert.AreEqual("manage_function", attr.Name);
+        Assert.AreEqual("manage_logic", attr.Name);
         Assert.IsFalse(attr.ReadOnly, "manage_logic(resource='function') is a mixed tool and must stay in the Mutation category");
         Assert.IsTrue(attr.Destructive);
         Assert.IsFalse(attr.Idempotent);
         Assert.IsTrue(attr.UseStructuredContent);
-        Assert.AreEqual(typeof(DynamicsCrm.DevKit.Cli.Mcp.Tools.Models.ManageFunctionResult), attr.OutputSchemaType);
+        Assert.IsNull(ToolType.GetMethod("InvokeAsync")!.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>(),
+            "Internal worker ManageFunctionTool must not carry a dead [McpServerTool] attribute (D-07)");
     }
 
     [TestMethod]

@@ -34,15 +34,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _metadataService = metadataService ?? throw new ArgumentNullException(nameof(metadataService));
         }
 
-        [McpServerTool(
-            Name = "execute_sql",
-            Title = "Run a SQL SELECT query",
-            Idempotent = true,
-            Destructive = false,
-            ReadOnly = true,
-            UseStructuredContent = true,
-            OutputSchemaType = typeof(SqlQueryResult)),
-        Description(
+        
+        [Description(
             "Run a SQL SELECT query against Dataverse in single-page or auto-paging mode.\n\n" +
             "WHEN TO USE:\n" +
             "- Query Dataverse records with the Dataverse Web API SQL subset (JOINs, aggregates, WHERE, ORDER BY)\n" +

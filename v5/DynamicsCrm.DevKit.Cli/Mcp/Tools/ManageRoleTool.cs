@@ -43,11 +43,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
-        [McpServerTool(Name = "manage_role",
-            Title = "Manage security roles",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageRoleResult)),
-        Description(
+        
+        [Description(
             "Manage Dataverse security roles: list/detail/user, assign/unassign, create/update/delete/copy and undo. Mutations require System Administrator. list shows root roles; user includes direct and team-inherited roles.\n\n" +
             "update/delete save a pre-change backup; undo takes backup_path. Undoing a deleted role attempts to re-create it with its original role ID (falling back to a new role ID if rejected); delete backups also record assigned users/teams for manual re-assignment (never auto-reassigned). Managed roles cannot be deleted; copy them instead. Ambiguous role-name matches return candidates.\n\n" +
             "Use user with entity_name to inspect effective privileges; detail shows role privileges. Use get_context(action='whoami') for the current user.\n\n" +

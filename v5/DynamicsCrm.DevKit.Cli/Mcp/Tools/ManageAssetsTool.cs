@@ -45,11 +45,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'webresource' or 'report'.")] string? resource = null,
-            [Description("Action: webresource='list'|'detail'|'create'|'update'|'delete'|'undo'; report='list'|'detail'|'create'|'download'|'update'|'delete'|'undo'|'add_dataset'|'update_dataset'.")] string? action = null,
+            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Target selector: web_resource_id (GUID/Display/unique name) or report_id (GUID, name, or .rdl filename).")] string? id = null,
             [Description("webresource: unique name (create) or contains filter (list); report: new report name (create) or name_filter (list).")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. webresource: {display_name, description, file_path, type, type_filter, max_records, include_content, backup_path}. report: {file_path, description, language, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter, backup_path}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object (see payload schema properties).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

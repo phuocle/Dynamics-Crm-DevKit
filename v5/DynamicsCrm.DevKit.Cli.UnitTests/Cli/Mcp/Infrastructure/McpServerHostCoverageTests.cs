@@ -49,7 +49,7 @@ public sealed class McpServerHostCoverageTests
         StringAssert.Contains(groupInstructions, "Instance: devkit-codex-2");
         StringAssert.Contains(groupInstructions, "Fallback group: 1 (DEVKIT_1_*)");
         StringAssert.Contains(groupInstructions, "Connection source: project .env (DEVKIT_1_*)");
-        StringAssert.Contains(groupInstructions, "Connected to Dataverse environment: https://org-one.crm.dynamics.com/");
+        StringAssert.Contains(groupInstructions, "Connected to Dataverse environment: https://org-one.crm.dynamics.com |");
         StringAssert.Contains(groupInstructions, "Org: Org One (unq_one)");
         StringAssert.Contains(groupInstructions, "Available tools: 41.");
 

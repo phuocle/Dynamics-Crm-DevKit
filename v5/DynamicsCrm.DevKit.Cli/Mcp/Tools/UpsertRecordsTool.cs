@@ -112,10 +112,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private const string IsnLogicalName = "importsequencenumber";
         private const int IsnBaseline = 999990;
 
-        [McpServerTool(Name = "upsert_records", Title = "Create or update multiple records in parallel",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(BatchCreateResult)),
-        Description(
+        
+        [Description(
             "Bulk create or upsert up to 5000 Dataverse records in parallel from inline JSON, a .json file or a .csv file. Partial failures do not roll back successful records. Use manage_data(resource='record') for single-record CRUD.\n\n" +
             "records_json accepts inline JSON arrays (logical field names), .json file paths, or .csv file paths — CSV headers accept Display Names or logical names; unresolvable headers are skipped with a per-item warning. Field syntax: polymorphic lookups use field@targetentity (e.g. 'customerid@account'); activity party fields (to/from/cc/bcc/requiredattendees/organizer/customers/resources) are a JSON array of {\"id\":\"<guid>\",\"type\":\"<entity>\"} — a single object is auto-wrapped; do NOT supply participationtypemask. Read docs://data_operations_guide for field formats and batch details.\n\n" +
             "Per-record mode: without primary key (<entity>id) and without key_fields, runs CreateRequest (Dataverse generates GUID and stamps shared importSequenceNumber); with primary key (<entity>id as GUID), runs UpsertRequest with Entity(logicalName, id) to create with that exact GUID or update if it exists; with key_fields (comma-separated or JSON array of alternate key columns), runs UpsertRequest using KeyAttributeCollection. Statecode and statuscode accept integer values or labels; non-active states/status reasons are applied via a follow-up parallel ExecuteMultiple UpdateRequest batch (check each item's stateUpdate and top-level stateUpdated).\n\n" +

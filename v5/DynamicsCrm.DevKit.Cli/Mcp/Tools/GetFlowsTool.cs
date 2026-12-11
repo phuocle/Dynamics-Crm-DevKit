@@ -44,10 +44,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [8] = "Failed"
         };
 
-        [McpServerTool(Name = "get_flows", Title = "List Power Automate cloud flows and run history",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetFlowsResult)),
-        Description(
+        
+        [Description(
             "Power Automate cloud flows + run history. Modes: no flow_id = list (filtered); flow_id + action='list' = detail + last 5 runs; flow_id + action='runs' = extended run history. For classic (category=0) workflows use inspect_automation(resource='workflows').\n\n" +
 
             "WHEN TO USE:\n" +

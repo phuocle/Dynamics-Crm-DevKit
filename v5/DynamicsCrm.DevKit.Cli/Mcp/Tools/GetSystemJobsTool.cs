@@ -39,10 +39,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "plugin", "workflow", "bulk_delete", "import", "goal_rollup", "solution", "all"
         };
 
-        [McpServerTool(Name = "get_system_jobs", Title = "List and inspect system jobs",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetSystemJobsResult)),
-        Description(
+        
+        [Description(
             "List asynchronous system jobs or inspect one job with its diagnostic messages.\n\n" +
             "WHEN TO USE:\n" +
             "- Debug async failures (list failed → detail for message + friendlyMessage)\n" +

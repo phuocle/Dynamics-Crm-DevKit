@@ -103,11 +103,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string Description { get; set; }
         }
 
-        [McpServerTool(Name = "manage_custom_api",
-            Title = "Manage custom API definitions",
-            Destructive = true, ReadOnly = false, Idempotent = false,
-            UseStructuredContent = true, OutputSchemaType = typeof(ManageCustomApiResult)),
-        Description(
+        
+        [Description(
             "Manage modern Dataverse Custom API definitions, request parameters, and response properties. Actions: 'list', 'detail' (read-only) | 'create', 'update', 'delete' (mutations — confirm first). 'create' REQUIRES solution_name (unmanaged; validates publisher prefix consistency and blocks reserved prefix 'new') and display_name (api_name is optional and auto-derived if omitted). When supplied, solution_name applies to new records. Related writes are atomic. 'update' and 'delete' are blocked for managed APIs and APIs backing Power Fx functions. 'delete' is irreversible.\n\n" +
             "WHEN TO USE:\n" +
             "- Inspect a Custom API's request/response parameters and plugin binding before registering or invoking it\n" +

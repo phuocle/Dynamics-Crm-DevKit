@@ -41,10 +41,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "active", "draft", "all"
         };
 
-        [McpServerTool(Name = "get_workflows", Title = "List classic workflows",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetWorkflowsResult)),
-        Description(
+        
+        [Description(
             "Classic workflows (background async + realtime sync) for a Dataverse entity. workflow_id empty = list; set = detail. Classic only.\n\n" +
             "WHEN TO USE:\n" +
             "- Check if a field triggers any workflow (trigger_field + entity_name)\n" +

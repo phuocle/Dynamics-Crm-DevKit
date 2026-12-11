@@ -28,10 +28,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _orgService = orgService;
         }
 
-        [McpServerTool(Name = "parse_record_url", Title = "Parse a Dynamics 365 URL to entity and record ID",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(ParsedRecordUrlResult)),
-        Description(
+        
+        [Description(
             "Parse a Dataverse/Power Platform URL or raw GUID into record and environment identifiers.\n\n" +
             "WHEN TO USE:\n" +
             "- Call first when the user pastes a model-driven app, Web API, maker, admin, or legacy URL\n" +

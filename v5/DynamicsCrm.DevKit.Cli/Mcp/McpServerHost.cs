@@ -132,8 +132,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ? GetDisabledResourceNames()
                 : null;
 
-            var icons = CreateServerIcons();
-
             if (options.ToolCollection != null)
             {
                 if (allowedToolNames != null)
@@ -146,43 +144,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 }
 
                 foreach (var tool in options.ToolCollection)
-                {
                     McpInputSchemaEnricher.Enrich(tool.ProtocolTool);
-                    if (icons != null)
-                        tool.ProtocolTool.Icons ??= icons;
-                }
             }
 
-            if (options.ResourceCollection != null)
+            if (options.ResourceCollection != null && disabledResourceNames is { Count: > 0 })
             {
-                if (disabledResourceNames is { Count: > 0 })
-                {
-                    var toRemove = options.ResourceCollection
-                        .Where(r => r.ProtocolResource != null && disabledResourceNames.Contains(r.ProtocolResource.Name))
-                        .ToList();
-                    foreach (var resource in toRemove)
-                        options.ResourceCollection.Remove(resource);
-                }
-
-                if (icons != null)
-                {
-                    foreach (var resource in options.ResourceCollection)
-                    {
-                        if (resource.ProtocolResource != null)
-                            resource.ProtocolResource.Icons ??= icons;
-                        if (resource.ProtocolResourceTemplate != null)
-                            resource.ProtocolResourceTemplate.Icons ??= icons;
-                    }
-                }
-            }
-
-            if (icons != null && options.PromptCollection != null)
-            {
-                foreach (var prompt in options.PromptCollection)
-                {
-                    if (prompt.ProtocolPrompt != null)
-                        prompt.ProtocolPrompt.Icons ??= icons;
-                }
+                var toRemove = options.ResourceCollection
+                    .Where(r => r.ProtocolResource != null && disabledResourceNames.Contains(r.ProtocolResource.Name))
+                    .ToList();
+                foreach (var resource in toRemove)
+                    options.ResourceCollection.Remove(resource);
             }
         }
 
@@ -333,11 +304,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ? (usedFallback ? "project .env" : "command-line arguments (fallback not used)")
                 : connectionSource;
 
+            var envBaseUrl = connectedOrgUriActual != null && connectedOrgUriActual.IsAbsoluteUri
+                ? connectedOrgUriActual.GetLeftPart(UriPartial.Authority)
+                : connectedOrgUriActual?.ToString() ?? "";
+
             return
                 $"Instance: {resolvedName} | " +
                 $"Fallback group: {fallbackGroupText} | " +
                 $"Connection source: {sourceText} | " +
-                $"Connected to Dataverse environment: {connectedOrgUriActual} | " +
+                $"Connected to Dataverse environment: {envBaseUrl} | " +
                 $"Org: {connectedOrgFriendlyName} ({connectedOrgUniqueName}) | " +
                 $"Version: {connectedOrgVersion} | " +
                 $"Available tools: {toolCount}. " +

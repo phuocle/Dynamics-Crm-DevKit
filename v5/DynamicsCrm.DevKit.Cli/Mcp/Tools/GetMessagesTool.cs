@@ -47,10 +47,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [4] = "Org"
         };
 
-        [McpServerTool(Name = "get_messages", Title = "List SDK messages and custom actions",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetMessagesResult)),
-        Description(
+        
+        [Description(
             "List SDK messages and legacy workflow Custom Actions, or inspect one message/action in detail.\n\n" +
             "WHEN TO USE:\n" +
             "- Discover available SDK messages for an entity before writing plugin registration\n" +

@@ -27,10 +27,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _orgService = orgService;
         }
 
-        [McpServerTool(Name = "get_plugin_trace_logs", Title = "List and inspect plugin trace logs",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetPluginTraceLogsResult)),
-        Description(
+        
+        [Description(
             "List recent plugin trace logs or inspect one trace with diagnostic details.\n\n" +
             "WHEN TO USE:\n" +
             "- Diagnose synchronous or asynchronous plugin execution\n" +

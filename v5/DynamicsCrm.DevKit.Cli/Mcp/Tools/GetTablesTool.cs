@@ -27,10 +27,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _metadataService = metadataService;
         }
 
-        [McpServerTool(Name = "get_tables", Title = "Inspect table metadata, columns, and relationships",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetTablesResult)),
-        Description(
+        
+        [Description(
             "Dataverse entity metadata. entity_name empty = list; set = detail (attributes, relationships, alternate keys).\n\n" +
             "WHEN TO USE:\n" +
             "- Discover entity/attribute names before building FetchXML or calling other tools\n" +

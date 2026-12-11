@@ -20,18 +20,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal Func<CancellationToken, Task<string>>? WorkspaceResolver { get; init; }
         private static readonly string[] RoleKeys =
         [
-            "user_id", "team_id", "role_id", "role_name", "business_unit_id",
+            "user_id", "team_id", "role_name", "business_unit_id",
             "privileges", "backup_path", "max_records", "compare_role", "only_differences"
         ];
 
         private static readonly string[] EnvVarKeys =
         [
-            "variable_name", "display_name", "type", "default_value", "value", "description", "max_records", "backup_path"
+            "display_name", "type", "default_value", "value", "description", "max_records", "backup_path"
         ];
 
         private static readonly string[] PublishKeys =
         [
-            "entities", "optionset_names", "include_ribbons", "dashboards", "webresources",
+            "optionset_names", "include_ribbons", "dashboards", "webresources",
             "include_global_optionset", "include_sitemap", "appmodules"
         ];
 
@@ -88,11 +88,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', or 'publish'.")] string? resource = null,
-            [Description("Action: field_security='list' (default)|'detail'|'create'|'update'|'set_permissions'|'assign'|'unassign'|'delete'|'undo'; role='list'|'detail'|'user'|'effective_privileges'|'compare'|'assign'|'unassign'|'create'|'update'|'delete'|'copy'|'undo'; env_var='list'|'detail'|'create'|'update'|'delete'|'clear'|'undo'; env_setting='list' (default)|'detail'|'set'|'list_definitions'|'undo'; publisher='list' (default)|'detail'|'create'|'update'|'delete'|'undo'; solution='list' (default)|'detail'|'create'|'update'|'export'|'import'|'clone_patch'|'clone_solution'|'delete'|'undo'|'remove_active_layer'; connection_ref='list' (default)|'detail'|'bind'|'delete'|'undo'; audit='status' (default)|'set_org'|'set_table'|'set_column'|'delete_record_history'|'purge_logs'; diagnostics='cleanup' (default); team='remove_members' (default); search_index='status' (default)|'set_org'|'set_table'|'set_find_columns'; publish='publish' (default).")] string? action = null,
-            [Description("Primary target: field_security profile GUID, role GUID/name, variable_name for env_var, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
+            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
+            [Description("Primary target: field_security profile GUID, role GUID/name, env_var schema name, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
             [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
-            [Description("Resource-specific JSON object. publisher: {unique_name, display_name, description, prefix, option_value_prefix, max_records, include_microsoft}. solution lifecycle: {unique_name, display_name, description, version, publisher, managed, include_managed, max_records, output_path, target_version}. solution remove_active_layer: {component_type}.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object (see payload schema properties for the selected resource).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -315,9 +315,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             if (normalizedAction is "effective_privileges" or "compare")
                                 return RoleDiagnosticsOperations.Run(conn.OrgService, normalizedAction, target, entity_name, p);
 
-                            var roleId = normalizedAction == "user"
-                                ? p.GetString("role_id")
-                                : (!string.IsNullOrWhiteSpace(target) ? target : p.GetString("role_id"));
+                            var roleId = normalizedAction == "user" ? "" : (target ?? "");
                             var userId = !string.IsNullOrWhiteSpace(p.GetString("user_id"))
                                 ? p.GetString("user_id")
                                 : (normalizedAction == "user" && !string.IsNullOrWhiteSpace(target) ? target : "");
@@ -344,7 +342,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         case "env_var":
                         {
-                            var varName = !string.IsNullOrWhiteSpace(target) ? target : p.GetString("variable_name");
+                            var varName = target ?? "";
                             var envVarWorker = new ManageEnvironmentVariableTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),
@@ -369,9 +367,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         default:
                         {
-                            var entities = !string.IsNullOrWhiteSpace(target)
-                                ? target
-                                : (!string.IsNullOrWhiteSpace(entity_name) ? entity_name : p.GetString("entities"));
+                            var entities = !string.IsNullOrWhiteSpace(target) ? target : (entity_name ?? "");
                             return new PublishCustomizationsTool(conn.OrgService, conn.Options, conn.Context).publish_customizations(
                                 entities,
                                 p.GetString("optionset_names"),

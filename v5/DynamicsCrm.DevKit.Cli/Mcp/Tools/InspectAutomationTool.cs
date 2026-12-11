@@ -18,7 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] PluginOptionKeys =
         [
             "message_name", "type_name", "stage", "mode", "active_only",
-            "include_images", "include_config", "download", "assembly_id", "package_id", "package_name"
+            "include_images", "include_config", "download", "package_id", "package_name"
         ];
         private static readonly string[] WorkflowOptionKeys = ["mode", "trigger_field"];
         private static readonly string[] FlowOptionKeys = ["action", "owner_filter", "status_filter", "minutes_ago", "include_definition"];
@@ -56,7 +56,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Name filter/selector (plugins: assembly_name; workflows/flows: name_filter; bpfs: bpf_name; messages: message_name → detail).")] string? name = null,
             [Description("State filter. Defaults: workflows='active', flows='active', bpfs='all', business_rules='' (all).")] string? status = null,
             [Description("List cap. Defaults: plugins/messages=100, others=50.")] int? max_records = null,
-            [Description("Resource-specific options. plugins: {message_name, type_name, stage, mode, active_only, include_images, include_config, download, assembly_id, package_id, package_name}. workflows: {mode, trigger_field}. flows: {action ('list'|'runs'), owner_filter, status_filter, minutes_ago, include_definition (Boolean, detail by id only, default false)}. bpfs: {include_stages}. messages: {include_custom_actions}.")] JsonObject? options = null,
+            [Description("Resource-specific options JSON object (see options schema properties).")] JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
@@ -112,7 +112,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetBool("active_only", true),
                             max_records ?? 100,
                             payload.GetBool("download", false),
-                            payload.GetString("assembly_id", id ?? ""),
+                            id ?? "",
                             server,
                             payload.GetString("package_id", ""),
                             payload.GetString("package_name", "")).ConfigureAwait(false),

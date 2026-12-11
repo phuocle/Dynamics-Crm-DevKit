@@ -56,10 +56,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return ActionNameMap.TryGetValue(operation.Trim(), out var value) ? value : null;
         }
 
-        [McpServerTool(Name = "get_audit_history", Title = "Get record audit history",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetAuditHistoryResult)),
-        Description(
+        
+        [Description(
             "Browse audit events or inspect field-level changes for one Dataverse record.\n\n" +
             "WHEN TO USE:\n" +
             "- Identify who changed a record, when, and which logical fields changed\n" +

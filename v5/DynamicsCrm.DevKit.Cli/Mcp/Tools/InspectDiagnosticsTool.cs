@@ -47,7 +47,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Lookback minutes (max 43200). Defaults: audit=1440, plugin_traces=60, system_jobs=1440.")] int? minutes_ago = null,
             [Description("List cap (default 50; max: audit/system_jobs/record_access=500, plugin_traces=200).")] int? max_records = null,
             [Description("GUID to trace one request across plugin_traces or system_jobs.")] string? correlation_id = null,
-            [Description("Resource filters. audit: {user_filter, operation, attribute_name, from_date, to_date}. plugin_traces: {type_name, message_name, mode}. system_jobs: {status, operation_type, name_filter}. record_access: {user_id or team_id}. health_check: {solution_name, checks, severity_filter}.")] JsonObject? options = null,
+            [Description("Resource-specific options JSON object (see options schema properties).")] JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

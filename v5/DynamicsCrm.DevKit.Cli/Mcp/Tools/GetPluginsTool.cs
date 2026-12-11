@@ -87,10 +87,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [2] = "Both"
         };
 
-        [McpServerTool(Name = "get_plugins", Title = "List plugin registrations and steps",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetPluginsResult)),
-        Description(
+        
+        [Description(
             "Plugin assemblies, types, steps. No filters = assembly list. assembly_name (1 match) = detail (types+steps+images). entity_name = steps on entity (wins over assembly_name). " +
             "Stages: PreValidation/PreOperation/PostOperation/MainOperation (Custom API/DataProvider). include_config=true only for secure config inspection.\n\n" +
             "download=true with assembly_name (one match) or assembly_id saves the DLL to {workspace}/.devkit/{envId}/plugin/{assemblyId}/. Use package_name (one match) or package_id instead to save the original .nupkg including dependencies under .devkit/{envId}/plugin/packages/{packageId}/. Workspace resolves from MCP roots or server cwd. Returns savedPath, fileName, sizeBytes and sha256.\n\n" +

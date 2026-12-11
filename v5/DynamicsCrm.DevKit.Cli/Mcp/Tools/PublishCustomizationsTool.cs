@@ -55,10 +55,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return sb.Append("</importexportxml>").ToString();
         }
 
-        [McpServerTool(Name = "publish_customizations", Title = "Publish customizations to make changes visible",
-            Destructive = true, ReadOnly = false, Idempotent = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(PublishResult)),
-        Description(
+        
+        [Description(
             "Publish Dataverse customizations. Pass at least one target (entities/optionset_names/dashboards/webresources/appmodules/include_ribbons/include_sitemap/include_global_optionset) for targeted PublishXml; pass nothing for PublishAll (async, org-wide lock). Targeted results report the resolved dashboard and web resource GUIDs, their counts, and named option sets when supplied.\n\n" +
             "WHEN TO USE:\n" +
             "- After metadata mutations with auto_publish=false, or when changes are not showing up\n" +

@@ -72,13 +72,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
-            [Description(
-                "Actions by resource\n" +
-                "- record — create, read, update, delete, associate, disassociate, share, unshare, set_state, add_to_solution, remove_from_solution, list_solutions, add_solution_component, remove_from_access_team, remove_from_queue\n" +
-                "- bulk — upsert (default), delete, delete_job (alias async_delete), delete_job_status\n" +
-                "- file — info, upload, download, delete\n" +
-                "- deleted — list (default), detail, undo, status, turn, empty\n" +
-                "- demo — generate (default)")] string? action = null,
+            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Table display or logical name. For bulk delete_job and async_delete, supply the exact table logical name here.")] string? entity_name = null,
             [Description("Record GUID for record and file actions or deleted detail. For bulk delete_job_status, supply the job GUID here.")]
             string? record_id = null,

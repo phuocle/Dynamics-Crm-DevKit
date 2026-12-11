@@ -30,10 +30,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _orgService = orgService;
         }
 
-        [McpServerTool(Name = "get_solution_components", Title = "List all components inside a solution",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetSolutionComponentsResult)),
-        Description(
+        
+        [Description(
             "List components in a Dataverse solution. Returns: solution info + count-per-type summary + detail (componentType, objectId, name). Full Entity components (rootComponentBehavior=0) listed as-is — use inspect_metadata(resource='tables') for sub-components. solution_name resolves Display Name contains first, then unique name contains; ambiguity returns IsError=true with candidates.\n\n" +
 
             "WHEN TO USE:\n" +

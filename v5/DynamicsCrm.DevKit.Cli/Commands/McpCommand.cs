@@ -507,6 +507,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             {
                 var prompt = prompts[index];
                 Console.WriteLine($"  {index + 1,3}. {prompt.Name,-30} {prompt.Title}");
+                if (!string.IsNullOrWhiteSpace(prompt.Description))
+                    Console.WriteLine($"       {prompt.Description}");
             }
 
             Console.WriteLine();

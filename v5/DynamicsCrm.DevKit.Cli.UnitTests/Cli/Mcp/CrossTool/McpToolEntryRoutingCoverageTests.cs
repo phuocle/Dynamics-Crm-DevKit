@@ -154,11 +154,18 @@ public sealed class McpToolEntryRoutingCoverageTests
 
     private static MethodInfo EntryMethod(object tool, string toolName)
     {
-        return tool.GetType().GetMethods()
+        var byAttr = tool.GetType().GetMethods()
             .Select(m => (Method: m, Attr: m.GetCustomAttribute(typeof(ModelContextProtocol.Server.McpServerToolAttribute), false) as ModelContextProtocol.Server.McpServerToolAttribute))
             .Where(x => x.Attr != null && string.Equals(x.Attr.Name, toolName, StringComparison.Ordinal))
             .OrderByDescending(x => x.Method.GetParameters().Length)
             .Select(x => x.Method)
+            .FirstOrDefault();
+        if (byAttr != null)
+            return byAttr;
+
+        return tool.GetType().GetMethods()
+            .Where(m => string.Equals(m.Name, "InvokeAsync", StringComparison.Ordinal) || string.Equals(m.Name, toolName, StringComparison.Ordinal))
+            .OrderByDescending(m => m.GetParameters().Length)
             .FirstOrDefault()
             ?? throw new InvalidOperationException("Entry method not found: " + tool.GetType().Name + " (" + toolName + ")");
     }
