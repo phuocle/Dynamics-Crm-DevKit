@@ -42,6 +42,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "^\\s*(`{3,}|~{3,})",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+        private const int MaxSectionsPerCall = 4;
+        private const int MaxCombinedBytesPerCall = 16 * 1024;
+
         private static readonly char[] SectionDelimiters = [' ', '\t', '\r', '\n', ',', ';'];
 
         private static readonly Dictionary<string, string> SchemaUriMap = new(StringComparer.OrdinalIgnoreCase)
@@ -55,9 +58,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ["fetchxml_schema"] = "schema://fetchxml",
             ["schema://fetchxml"] = "schema://fetchxml",
             ["fetchxml"] = "schema://fetchxml",
-            ["sitemapxml_schema"] = "schema://sitemapxml",
-            ["schema://sitemapxml"] = "schema://sitemapxml",
-            ["sitemapxml"] = "schema://sitemapxml",
         };
 
         internal static readonly GuideEntry[] GuideEntries =
@@ -173,13 +173,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     details: new { code = "section_required", name = normalizedName });
             }
 
-            // Deduplicate preserving first-appearance order.
+            // Normalize to lowercase and deduplicate preserving first-appearance order.
             var requestedKeys = new List<string>(rawTokens.Length);
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var token in rawTokens)
+            foreach (var rawToken in rawTokens)
             {
-                if (seen.Add(token))
+                var token = rawToken.Trim().ToLowerInvariant();
+                if (token.Length > 0 && seen.Add(token))
                     requestedKeys.Add(token);
+            }
+
+            if (requestedKeys.Count > MaxSectionsPerCall)
+            {
+                return McpToolResults.Error(
+                    $"Too many section keys requested ({requestedKeys.Count}). Maximum is {MaxSectionsPerCall} sections per call.",
+                    $"Request at most {MaxSectionsPerCall} targeted section keys needed for your current action.",
+                    details: new { code = "too_many_sections", name = normalizedName, maxSections = MaxSectionsPerCall, requestedCount = requestedKeys.Count });
             }
 
             // Validate ALL requested keys before returning any content (all-or-nothing).
@@ -197,10 +206,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var entry = FindGuide(normalizedName);
             if (entry == null)
             {
+                var availableGuides = GuideEntries.Select(g => g.Uri).ToArray();
                 return McpToolResults.Error(
                     $"Instruction guide '{name}' not found.",
-                    "Use a docs:// guide name listed in a tool description (for example: docs://data_operations_guide, docs://schema_tools_guide).",
-                    details: new { code = "guide_not_found", name = normalizedName });
+                    $"Available guides: {string.Join(", ", availableGuides)}.",
+                    details: new { code = "guide_not_found", name = normalizedName, availableGuides });
             }
 
             var fullContent = await entry.Load();
@@ -218,14 +228,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 .ToList();
             if (missingKeys.Count > 0)
             {
+                var availableSections = sections.Select(s => s.Key).ToArray();
                 return McpToolResults.Error(
                     $"Section key(s) not found in '{entry.Name}': {string.Join(", ", missingKeys)}.",
-                    "Check the target tool's description for exact section keys supported by this guide.",
-                    details: new { code = "section_not_found", name = entry.Name, uri = entry.Uri, missingKeys });
+                    $"Available sections in '{entry.Name}': {string.Join(", ", availableSections)}.",
+                    details: new { code = "section_not_found", name = entry.Name, uri = entry.Uri, missingKeys, availableSections });
             }
 
             var matched = requestedKeys.Select(k => sectionMap[k]).ToList();
             var combined = string.Join("\n\n", matched.Select(m => m.Content));
+            var combinedBytes = System.Text.Encoding.UTF8.GetByteCount(combined);
+            if (matched.Count > 1 && combinedBytes > MaxCombinedBytesPerCall)
+            {
+                return McpToolResults.Error(
+                    $"Combined guide payload ({combinedBytes:N0} bytes) exceeds the {MaxCombinedBytesPerCall:N0}-byte limit for multi-section calls.",
+                    "Request fewer section keys per call.",
+                    details: new { code = "section_size_limit_exceeded", name = entry.Name, uri = entry.Uri, maxBytes = MaxCombinedBytesPerCall, actualBytes = combinedBytes, requestedKeys });
+            }
             var matchedLines = CountLines(combined);
             var matchedKeys = matched.Select(m => m.Key).ToList();
 

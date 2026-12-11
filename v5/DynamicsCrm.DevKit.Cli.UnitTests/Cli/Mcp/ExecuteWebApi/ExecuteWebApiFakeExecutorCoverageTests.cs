@@ -81,7 +81,30 @@ public sealed class ExecuteWebApiFakeExecutorCoverageTests
         Assert.AreEqual(200, json.GetProperty("statusCode").GetInt32());
         Assert.IsTrue(json.GetProperty("isSuccess").GetBoolean());
         StringAssert.Contains(json.GetProperty("responseBody").GetString(), "Contoso");
-        StringAssert.Contains(result.GetText(), "[Response Body]");
+        // Body must NOT be duplicated inside StructuredContent.summary (eliminates 4.33x wire duplication)
+        Assert.IsFalse(json.GetProperty("summary").GetString()!.Contains("Contoso"),
+            "StructuredContent.summary must not duplicate responseBody.");
+        StringAssert.Contains(result.GetText(), "Status: 200 OK");
+    }
+
+    [TestMethod]
+    public void Get_Success_AntigravityReceivesSingleCleanResponseBodyWithoutJsonDetailDuplication()
+    {
+        var previousClient = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.McpToolResults.ClientName;
+        try
+        {
+            DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.McpToolResults.ClientName = "antigravity";
+            var result = NewTool().execute_webapi("GET", "accounts?$top=1");
+            Assert.IsFalse(result.IsError == true, result.GetText());
+            var text = result.GetText();
+            StringAssert.Contains(text, "[Response Body]");
+            StringAssert.Contains(text, "Contoso");
+            Assert.IsFalse(text.Contains("[Detail]"), "Antigravity WebApi response must not double-wrap in [Detail] JSON.");
+        }
+        finally
+        {
+            DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.McpToolResults.ClientName = previousClient;
+        }
     }
 
     [TestMethod]

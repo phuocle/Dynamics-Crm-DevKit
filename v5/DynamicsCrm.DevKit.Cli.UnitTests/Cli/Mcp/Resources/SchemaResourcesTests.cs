@@ -127,18 +127,9 @@ public class SchemaResourcesTests
     }
 
     [TestMethod]
-    public async Task SiteMapXmlSchema_ContainsMarkdownStructure()
+    public void SiteMapXmlSchema_RemovedAsDeadResource()
     {
-        var instance = Activator.CreateInstance(ResourceType)!;
-        var method = ResourceType.GetMethod("SiteMapXmlSchema")!;
-        var task = (Task<string>)method.Invoke(instance, null)!;
-        var result = await task;
-
-        Assert.IsNotNull(result);
-        Assert.IsTrue(result.Contains("# Dataverse SiteMap Definition"));
-        Assert.IsTrue(result.Contains("## CRITICAL: Backup Before ANY Modification"));
-        Assert.IsTrue(result.Contains("## Schema 1 - SiteMap.xsd"));
-        Assert.IsTrue(result.Contains("## Schema 2 - SiteMapType.xsd"));
-        Assert.IsTrue(result.Contains("## SubArea Types"));
+        Assert.IsNull(ResourceType.GetMethod("SiteMapXmlSchema"),
+            "schema://sitemapxml was removed because no MCP tool accepts raw SiteMap XML.");
     }
 }

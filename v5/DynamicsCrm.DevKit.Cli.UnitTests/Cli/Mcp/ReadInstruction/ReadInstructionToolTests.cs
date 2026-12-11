@@ -236,7 +236,6 @@ public sealed class ReadInstructionToolTests
     [DataRow("null")]
     [DataRow("default")]
     [DataRow("toc")]
-    [DataRow("Bulk_Upsert")]
     [DataRow("bulk-upsert")]
     [DataRow("123_abc")]
     [DataRow("bulk__upsert")]
@@ -268,15 +267,51 @@ public sealed class ReadInstructionToolTests
         Assert.AreEqual("section_not_found", ErrorCode(result));
         var text = Text(result);
         Assert.IsFalse(text.Contains("5,000"), "Valid section content must not be leaked when another key is missing.");
-        Assert.IsFalse(text.Contains("Available sections:"), "Must not leak full TOC on section_not_found.");
+        StringAssert.Contains(text, "Available sections in 'data_operations_guide':");
+        Assert.IsNotNull(Structured(result)["details"]?["availableSections"]);
         Assert.IsNull(Structured(result)["content"]);
+    }
+
+    [TestMethod]
+    public async Task UppercaseSectionKey_NormalizedToLowercase_ResolvesCleanly()
+    {
+        var result = await CallAsync("docs://data_operations_guide", "Bulk_Upsert");
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        StringAssert.Contains(Structured(result)["content"]!.GetValue<string>(), "5,000");
+    }
+
+    [TestMethod]
+    public async Task TooManySections_RejectedByGapG7Cap()
+    {
+        var result = await CallAsync("docs://data_operations_guide", "record_access, record_share, poa_report, bulk_upsert, bulk_delete");
+        Assert.IsTrue(result.IsError ?? false);
+        Assert.AreEqual("too_many_sections", ErrorCode(result));
+    }
+
+    [TestMethod]
+    public async Task AntigravityClient_ReceivesCleanMarkdownWithoutDetailJsonEscaping()
+    {
+        var previousClient = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.McpToolResults.ClientName;
+        try
+        {
+            DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.McpToolResults.ClientName = "antigravity";
+            var result = await CallAsync("docs://data_operations_guide", "bulk_upsert");
+            Assert.IsFalse(result.IsError ?? false, Text(result));
+            var text = Text(result);
+            StringAssert.Contains(text, "## `bulk_upsert`");
+            Assert.IsFalse(text.Contains("[Detail]"), "Antigravity must receive raw Markdown directly, not escaped [Detail] JSON.");
+            Assert.IsNotNull(Structured(result)["content"], "StructuredContent must remain populated for structured clients.");
+        }
+        finally
+        {
+            DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.McpToolResults.ClientName = previousClient;
+        }
     }
 
     [TestMethod]
     [DataRow("schema://formxml")]
     [DataRow("schema://layoutxml")]
     [DataRow("schema://fetchxml")]
-    [DataRow("schema://sitemapxml")]
     [DataRow("fetchxml_schema")]
     public async Task SchemaUris_RejectedByReadInstruction_DirectedToResourcesRead(string name)
     {
@@ -300,7 +335,7 @@ public sealed class ReadInstructionToolTests
         var text = Text(result);
         StringAssert.StartsWith(text, "[Error] XML schema '");
         StringAssert.Contains(text, "not found.");
-        StringAssert.Contains(text, "schema://formxml, schema://layoutxml, schema://fetchxml, schema://sitemapxml");
+        StringAssert.Contains(text, "schema://formxml, schema://layoutxml, schema://fetchxml");
         StringAssert.Contains(text, "resources/read");
         Assert.IsNull(Structured(result)["content"]);
     }
@@ -356,8 +391,8 @@ public sealed class ReadInstructionToolTests
             .ToList();
         Assert.AreEqual(0, docResourceMethods.Count);
 
-        Assert.AreEqual(4, McpServerHost.GetResourceCount(),
-            "Only the 4 schema:// XML resources should be registered.");
+        Assert.AreEqual(3, McpServerHost.GetResourceCount(),
+            "Only the 3 schema:// XML resources should be registered.");
     }
 
     [TestMethod]
@@ -400,7 +435,7 @@ public sealed class ReadInstructionToolTests
         Assert.IsFalse(uris.Any(u => u != null && u.StartsWith("docs://", StringComparison.OrdinalIgnoreCase)),
             "No root docs:// resource may be registered in ResourceCollection.");
         CollectionAssert.AreEquivalent(
-            new[] { "schema://formxml", "schema://layoutxml", "schema://fetchxml", "schema://sitemapxml" },
+            new[] { "schema://formxml", "schema://layoutxml", "schema://fetchxml" },
             uris);
     }
 
@@ -460,11 +495,14 @@ public sealed class ReadInstructionToolTests
     {
         var entries = DescriptionIndexEntries();
 
-        foreach (var (toolName, guide, sectionArgument, _) in entries)
+        foreach (var (toolName, guide, _, keys) in entries)
         {
-            var res = await CallAsync(guide, sectionArgument);
-            Assert.IsFalse(res.IsError ?? false,
-                $"Tool '{toolName}' references '{guide}' section '{sectionArgument}' which failed: {Text(res)}");
+            foreach (var key in keys)
+            {
+                var res = await CallAsync(guide, key);
+                Assert.IsFalse(res.IsError ?? false,
+                    $"Tool '{toolName}' references '{guide}' section '{key}' which failed: {Text(res)}");
+            }
         }
 
         Assert.IsTrue(entries.Count >= 20, $"Expected to verify >= 20 tool description guide entries, checked {entries.Count}.");

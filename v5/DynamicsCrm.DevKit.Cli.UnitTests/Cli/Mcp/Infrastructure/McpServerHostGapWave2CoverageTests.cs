@@ -18,7 +18,7 @@ public sealed class McpServerHostGapWave2CoverageTests
         var catalog = McpServerHost.GetToolCatalog();
         var resourceCount = McpServerHost.GetResourceCount();
         Assert.IsTrue(catalog.Any(tool => tool.Name == "query_data"));
-        Assert.AreEqual(4, resourceCount);
+        Assert.AreEqual(3, resourceCount);
 
         try
         {

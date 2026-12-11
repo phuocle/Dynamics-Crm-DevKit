@@ -267,10 +267,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         structuredBody = structuredBody.Substring(0, MaxResponseChars);
                         note = $"(truncated, showing first {MaxResponseChars} chars of {responseBody.Length} total)";
                     }
-                    sb.AppendLine();
-                    sb.AppendLine("[Response Body]");
-                    sb.AppendLine(structuredBody);
-                    if (note != null) sb.AppendLine(note);
+                    sb.Append($" ({structuredBody.Length:N0} chars)");
+                    if (note != null) sb.Append($" {note}");
                 }
 
                 var structured = new WebApiResult

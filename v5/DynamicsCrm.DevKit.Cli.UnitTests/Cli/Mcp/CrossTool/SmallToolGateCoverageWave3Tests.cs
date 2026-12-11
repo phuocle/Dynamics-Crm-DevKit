@@ -61,7 +61,7 @@ public sealed class SmallToolGateCoverageWave3Tests
             Assert.IsFalse(string.IsNullOrWhiteSpace(Text(result)), $"{uri}#{section} returned no content.");
         }
 
-        foreach (var schemaUri in new[] { "schema://formxml", "schema://layoutxml", "schema://fetchxml", "schema://sitemapxml" })
+        foreach (var schemaUri in new[] { "schema://formxml", "schema://layoutxml", "schema://fetchxml" })
         {
             var schemaResult = await tool.read_instruction(schemaUri, "table");
             Assert.IsTrue(schemaResult.IsError == true, $"{schemaUri} should be rejected by read_instruction.");

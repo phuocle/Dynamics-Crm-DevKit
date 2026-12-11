@@ -43,7 +43,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         internal static readonly Dictionary<string, string[]> ToolResourceMap = new()
         {
             [nameof(Tools.QueryDataTool)] = new[] { "fetchxml_schema" },
-            [nameof(Tools.ManageUiTool)] = new[] { "formxml_schema", "layoutxml_schema", "sitemapxml_schema" },
+            [nameof(Tools.ManageUiTool)] = new[] { "formxml_schema", "layoutxml_schema" },
         };
 
         public async Task RunAsync(bool dryRun = false, string instanceName = null,

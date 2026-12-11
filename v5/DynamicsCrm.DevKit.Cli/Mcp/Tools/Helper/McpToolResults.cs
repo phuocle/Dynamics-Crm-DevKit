@@ -92,6 +92,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         private static string FormatAntigravitySuccessDetail(object structured, JsonObject payload)
         {
+            if (structured is ReadInstructionResult instruction && !string.IsNullOrEmpty(instruction.Content))
+                return $"\n\n{instruction.Content}";
+
+            if (structured is WebApiResult webApi)
+                return string.IsNullOrWhiteSpace(webApi.ResponseBody)
+                    ? string.Empty
+                    : $"\n[Response Body]\n{webApi.ResponseBody}";
+
             if (structured is UpsertViewResult { Action: "detail", IncludeLayoutJson: false,
                 LayoutXml: not null, LayoutJson: not null })
             {
