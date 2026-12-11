@@ -93,11 +93,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true, OutputSchemaType = typeof(ReadInstructionResult)),
         Description(
             "Read one or more exact H2 sections from a docs:// instruction guide listed in a tool description. " +
-            "Both name and section are required. Separate multiple section keys with space, comma, or semicolon. " +
+            "Both name and section are required. Separate multiple section keys with space, comma, or semicolon (max 4 sections, 16 KB combined per call). " +
             "No full-guide, catalog, or TOC mode; read schema:// XML schemas via resources/read.")]
         public Task<CallToolResult> read_instruction(
             [Description("Guide URI or name listed in a tool description, e.g. 'docs://data_operations_guide' or 'data_operations_guide'. Required.")] JsonNode name = null,
-            [Description("One or more exact snake_case section keys listed in a tool description (separated by space, comma, or semicolon), e.g. 'bulk_upsert' or 'table, column'. Reserved values (all, null, default, toc) are rejected. Required.")] JsonNode section = null)
+            [Description("One or more exact snake_case section keys listed in a tool description (separated by space, comma, or semicolon; max 4 sections, 16 KB combined per call), e.g. 'bulk_upsert' or 'table, column'. Reserved values (all, null, default, toc) are rejected. Required.")] JsonNode section = null)
         {
             // Both arguments bind as JsonNode so a wrong JSON type gets the [Error]/[Hint]/[Detail] shape
             // below instead of the SDK's generic "An error occurred invoking" text. McpInputSchemaEnricher

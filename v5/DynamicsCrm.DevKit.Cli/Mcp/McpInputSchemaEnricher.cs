@@ -32,6 +32,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         private static JsonObject Bool(string desc, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
         private static JsonObject Int(string desc, int? defaultValue = null) => Prop("integer", desc, defaultValue);
         private static JsonObject StrArray(string desc) => ArrayOf(desc, new JsonObject { ["type"] = "string" });
+        private static JsonObject StrEnumArray(string desc, string[] values)
+        {
+            var arr = new JsonArray();
+            foreach (var v in values) arr.Add(v);
+            return ArrayOf(desc, new JsonObject { ["type"] = "string", ["enum"] = arr });
+        }
         private static JsonObject ArrayOf(string desc, JsonObject items, bool acceptString = false) => new()
         {
             ["type"] = acceptString ? new JsonArray("array", "string") : JsonValue.Create("array"),
@@ -104,17 +110,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ["color"] = Str("Optional hex color (#RRGGBB) for column choice or statuscode options.")
             }), acceptString: true);
 
-        private static JsonObject CustomApiItems(string desc) =>
-            ArrayOf(desc, ObjectWith("Custom API parameter or property.", new JsonObject
+        private static JsonObject CustomApiItems(string desc, bool includeIsOptional = true)
+        {
+            var props = new JsonObject
             {
                 ["name"] = Str("Unique name."),
                 ["display_name"] = Str("Display label."),
                 ["type"] = StringOrInt("Dataverse type name or code."),
                 ["logical_entity_name"] = Str("Logical name for an entity reference or entity value."),
-                ["is_optional"] = Bool("Whether a request parameter is optional."),
-                ["description"] = Str("Description."),
-                ["action"] = Str("Change to make to an existing item.")
-            }));
+            };
+            if (includeIsOptional)
+                props["is_optional"] = Bool("Whether a request parameter is optional.");
+            props["description"] = Str("Description.");
+            props["action"] = StrEnum("Change to make to an existing item.", ["add", "update", "remove"]);
+            return ArrayOf(desc, ObjectWith("Custom API parameter or property.", props));
+        }
 
         private static JsonObject FunctionParameters(string desc) =>
             ArrayOf(desc, ObjectWith("Function parameter.", new JsonObject
@@ -167,13 +177,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["custom_only"] = Bool("tables. Include only custom tables.", false),
                     ["include_intersect"] = Bool("tables. Include many-to-many intersect tables.", false),
                     ["names"] = Str("tables. Comma-separated table logical names."),
-                    ["table_type"] = Str("tables. Filter by standard, virtual, elastic, or activity."),
+                    ["table_type"] = StrEnum("tables. Filter by table type.", ["standard", "virtual", "elastic", "activity"]),
                     ["include_active_layers"] = Bool("solution_components or env_diff. Inspect unmanaged active layers.", false),
                     ["active_layers_only"] = Bool("solution_components. Return only components with an active layer.", false),
                     ["component_type"] = Int("component_layers or dependencies. Positive component type code."),
                     ["object_id"] = Str("component_layers or dependencies. Component GUID."),
-                    ["mode"] = Str("dependencies. Use for_delete, dependent, or required.", "for_delete"),
-                    ["name_match"] = Str("custom_controls. How to match a PCF control name.", "contains"),
+                    ["mode"] = StrEnum("dependencies. Dependency inspection mode.", ["for_delete", "dependent", "required"], "for_delete"),
+                    ["name_match"] = StrEnum("custom_controls. How to match a PCF control name.", ["contains", "prefix", "exact"], "contains"),
                     ["kind"] = Str("custom_controls ('field'|'dataset') or pages ('all'|'custom_page'|'generative_page'|'canvas_app'). Filter by control or page kind."),
                     ["data_type"] = Str("custom_controls. Filter by supported column type."),
                     ["solution_name"] = Str("pages. Solution display or unique name."),
@@ -185,7 +195,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_workflows"] = Bool("impact. Include workflow references.", true),
                     ["max_items_per_category"] = Int("impact. Limit results per category.", 50),
                     ["compare_env"] = Str("env_diff. Destination environment group ID or alias."),
-                    ["scope"] = Str("env_diff. Use solution, table, env_vars, or roles."),
+                    ["scope"] = StrEnum("env_diff. Comparison scope.", ["solution", "table", "env_vars", "roles"], "solution"),
                     ["target"] = Str("env_diff. Solution, table, or role selector for the selected scope."),
                 }),
 
@@ -200,8 +210,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 {
                     ["message_name"] = Str("plugins. Filter steps by SDK message name."),
                     ["type_name"] = Str("plugins. Filter by plug-in class name."),
-                    ["stage"] = StringOrInt("plugins. Filter by pipeline stage name or numeric code."),
-                    ["mode"] = Str("plugins or workflows. Select the resource's inspection mode."),
+                    ["stage"] = StrEnum("plugins. Filter by pipeline stage name.", ["prevalidation", "preoperation", "postoperation", "mainoperation"]),
+                    ["mode"] = StrEnum("plugins: 'sync' or 'async'; workflows: 'background' or 'realtime'.", ["sync", "async", "background", "realtime"]),
                     ["active_only"] = Bool("plugins. Include only active steps.", true),
                     ["include_images"] = Bool("plugins. Include step images.", true),
                     ["include_config"] = Bool("plugins. Include step configuration.", false),
@@ -217,7 +227,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["description"] = "flows. List flows or inspect runs by flow GUID."
                     },
                     ["owner_filter"] = Str("flows. Filter by owner."),
-                    ["status_filter"] = Str("flows. Filter runs by status."),
+                    ["status_filter"] = StrEnum("flows. Filter runs by status (note double 'l' in 'cancelled').", ["succeeded", "failed", "running", "cancelled", "waiting", "paused", "skipped", "suspended"]),
                     ["minutes_ago"] = Int("flows. Run lookback in minutes.", 1440),
                     ["include_definition"] = Bool("flows. Include the full definition for detail by GUID.", false),
                     ["include_stages"] = Bool("bpfs. Include process stage details.", false),
@@ -233,21 +243,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "options",
                 ObjectProperties: new()
                 {
-                    ["user_filter"] = Str("audit. Filter by user name or GUID."),
-                    ["operation"] = Str("audit. Filter by operation (Create, Update, Delete, Activate, Deactivate, Assign, Merge, Qualify, Disqualify, Cascade; Access/Share not supported)."),
+                    ["user_filter"] = Str("audit. Filter by user display name or email."),
+                    ["operation"] = StrEnum("audit. Filter by operation (Access/Share not supported).", ["Create", "Update", "Delete", "Activate", "Deactivate", "Assign", "Merge", "Cascade", "SetState"]),
                     ["attribute_name"] = Str("audit. Filter by column logical name."),
                     ["from_date"] = Str("audit. ISO 8601 start date."),
                     ["to_date"] = Str("audit. ISO 8601 end date."),
                     ["type_name"] = Str("plugin_traces. Filter by plug-in class name."),
                     ["message_name"] = Str("plugin_traces. Filter by SDK message name."),
-                    ["mode"] = Str("plugin_traces. Filter synchronous or asynchronous execution using sync or async."),
+                    ["mode"] = StrEnum("plugin_traces. Filter synchronous or asynchronous execution.", ["sync", "async"]),
                     ["status"] = StrEnum("system_jobs. Filter by job status (note single 'l' in 'canceled').", ["failed", "succeeded", "waiting", "in_progress", "canceled", "all"], "failed"),
                     ["operation_type"] = StrEnum("system_jobs. Filter by operation type.", ["plugin", "workflow", "bulk_delete", "import", "goal_rollup", "solution", "all"]),
                     ["name_filter"] = Str("system_jobs. Filter by job name."),
                     ["user_id"] = Str("record_access. User GUID."),
                     ["team_id"] = Str("record_access. Team GUID."),
                     ["solution_name"] = Str("health_check. Solution display or unique name."),
-                    ["checks"] = StrArray("health_check. Check names to run: active_layers, missing_dependencies, plugin_filtering, env_vars, audit_summary."),
+                    ["checks"] = StrEnumArray("health_check. Check names to run.", ["active_layers", "missing_dependencies", "plugin_filtering", "env_vars", "audit_summary"]),
                     ["severity_filter"] = StrEnum("health_check. Filter findings by severity.", ["all", "warning", "error"], "all"),
                 }),
 
@@ -271,8 +281,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["primary_attribute_display_name"] = Str("table. Primary column display label."),
                     ["primary_attribute_max_length"] = Int("table. Primary text column maximum length."),
                     ["primary_attribute_schema_name"] = Str("table. Primary column schema name."),
-                    ["ownership_type"] = Str("table. Record ownership model."),
-                    ["table_type"] = Str("table. Dataverse table type."),
+                    ["ownership_type"] = StrEnum("table. Record ownership model.", ["User", "Organization"], "User"),
+                    ["table_type"] = StrEnum("table. Dataverse table type.", ["Standard", "Elastic", "Activity"], "Standard"),
                     ["schema_name"] = Str("Table, column, or key schema name (for key create, pass exact prefixed snake_case name such as 'prefix_my_key' to avoid auto-derivation from display_name)."),
                     ["icon_vector_name"] = Str("table. SVG web resource name."),
                     ["is_quick_create_enabled"] = Bool("table. Enable Quick Create."),
@@ -290,14 +300,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_visible_in_mobile_client"] = Bool("table. Show the table in the mobile client."),
                     ["is_read_only_in_mobile_client"] = Bool("table. Make the table read-only on mobile."),
                     ["is_retention_enabled"] = Bool("table. Enable long-term retention."),
-                    ["attribute_type"] = Str("column. Dataverse column data type."),
-                    ["required_level"] = Str("column. Requirement level such as None, Recommended, or ApplicationRequired."),
+                    ["attribute_type"] = StrEnum("column. Dataverse column data type.", ["string", "memo", "integer", "bigint", "decimal", "money", "float", "boolean", "datetime", "lookup", "customer", "picklist", "multipicklist", "image", "file"]),
+                    ["required_level"] = StrEnum("column. Requirement level.", ["None", "Recommended", "ApplicationRequired"]),
                     ["max_length"] = Int("column. Maximum text length."),
                     ["min_value"] = Prop("number", "column. Minimum numeric value."),
                     ["max_value"] = Prop("number", "column. Maximum numeric value."),
                     ["precision"] = Int("column. Number of decimal places."),
                     ["format"] = Str("column. Text, numeric, or date/time format."),
-                    ["behavior"] = Str("column. Date/time behavior."),
+                    ["behavior"] = StrEnum("column. Date/time behavior.", ["UserLocal", "DateOnly", "TimeZoneIndependent"]),
                     ["precision_source"] = Int("column. Money precision source code."),
                     ["options"] = ChoiceOptions("Initial options. For a column use an array; for a global choice use semicolon-separated labels or value:label pairs."),
                     ["global_optionset_name"] = Str("column. Global choice unique name."),
@@ -312,8 +322,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_secured"] = Bool("column. Enable field-level security."),
                     ["is_sortable"] = Bool("column. Allow sorting where supported."),
                     ["default_value"] = TypedValue("column. Default value in the format accepted for the selected column type."),
-                    ["formula_definition"] = Str("column. Formula definition."),
-                    ["formula_source_type"] = Str("column. Formula source type."),
+                    ["formula_definition"] = Str("column. Clone reference 'source_table:source_column' (e.g. 'account:new_total') to copy an existing calculated/rollup/PowerFx formula. For new formulas use formula_expression or raw_formula_definition."),
+                    ["formula_source_type"] = StrEnum("column. Formula source type.", ["powerfx", "calculated", "rollup"]),
                     ["can_store_full_image"] = Bool("column. Store the full-size image."),
                     ["is_primary_image"] = Bool("column (Image). Set as the table's primary image column."),
                     ["auto_number_format"] = Str("column. Autonumber template."),
@@ -327,15 +337,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["entity2"] = Str("relationship create_nn. Second participating table."),
                     ["intersect_entity_name"] = Str("relationship create_nn. Intersect table name."),
                     ["attribute_name"] = Str("relationship. Lookup column logical name."),
-                    ["cascade_preset"] = Str("relationship. Preset for cascading operations."),
-                    ["cascade_assign"] = Str("relationship. Cascade behavior for assign."),
-                    ["cascade_delete"] = Str("relationship. Cascade behavior for delete."),
-                    ["cascade_merge"] = Str("relationship. Cascade behavior for merge."),
-                    ["cascade_reparent"] = Str("relationship. Cascade behavior for reparent."),
-                    ["cascade_share"] = Str("relationship. Cascade behavior for share."),
-                    ["cascade_unshare"] = Str("relationship. Cascade behavior for unshare."),
-                    ["menu_behavior"] = Str("relationship. Associated menu behavior."),
-                    ["menu_group"] = Str("relationship. Associated menu group."),
+                    ["cascade_preset"] = StrEnum("relationship. Preset for cascading operations.", ["Parental", "Referential", "ReferentialRestrictDelete"]),
+                    ["cascade_assign"] = StrEnum("relationship. Cascade behavior for assign.", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_delete"] = StrEnum("relationship. Cascade behavior for delete.", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_merge"] = StrEnum("relationship. Cascade behavior for merge.", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_reparent"] = StrEnum("relationship. Cascade behavior for reparent.", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_share"] = StrEnum("relationship. Cascade behavior for share.", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_unshare"] = StrEnum("relationship. Cascade behavior for unshare.", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["menu_behavior"] = StrEnum("relationship. Associated menu behavior.", ["UseCollectionName", "UseLabel", "DoNotDisplay"]),
+                    ["menu_group"] = StrEnum("relationship. Associated menu group.", ["Details", "Sales", "Service", "Marketing"]),
                     ["menu_order"] = Int("relationship. Associated menu order.", 10000),
                     ["lookup_display_name"] = Str("relationship. Display label for the generated lookup."),
                     ["is_hierarchical"] = Bool("relationship. Enable hierarchy.", false),
@@ -380,7 +390,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["role_ids"] = StrArray("form or app set_roles. Desired role GUIDs. An empty form array selects Everyone."),
                     ["is_fallback"] = Bool("form set_roles. Set whether the form is available as a fallback."),
                     ["form_ids"] = StrArray("form set_order or app components. Form GUIDs, ordered for set_order."),
-                    ["state"] = Str("form or view set_state. Use active or inactive."),
+                    ["state"] = StrEnum("form or view set_state.", ["active", "inactive"]),
                     ["new_name"] = Str("form or view copy, or theme clone. Name of the new artifact."),
                     ["description"] = Str("Description of the UI artifact."),
                     ["is_personal_view"] = Bool("view. Use a personal view instead of a system view.", false),
@@ -408,15 +418,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     {
                         ["EnableEditing"] = Str("Example Power Apps grid parameter.")
                     }),
-                    ["chart_type"] = Str("chart. Series type such as column, bar, or pie."),
+                    ["chart_type"] = StrEnum("chart. Series type.", ["Column", "Bar", "Line", "Pie", "Doughnut", "Funnel", "Area", "Bubble", "Radar"]),
                     ["group_by_column"] = Str("chart. Logical name of the grouping column."),
                     ["aggregate_column"] = Str("chart. Logical name of the aggregate column."),
-                    ["aggregate_type"] = Str("chart. Aggregation such as count, sum, avg, min, or max."),
+                    ["aggregate_type"] = StrEnum("chart. Aggregation type.", ["count", "countcolumn", "sum", "avg", "min", "max"]),
                     ["measures"] = Str("chart. Semicolon-separated column:aggregate_type[:label] definitions."),
                     ["filter"] = Str("chart. Semicolon-separated filter clauses (e.g. 'statecode=0; estimatedvalue>100000')."),
                     ["presentationdescription"] = Str("chart. Presentation XML override (create/update). For undo, use backup_path."),
                     ["validate"] = Bool("chart. Validate the chart before writing.", true),
                     ["confirmed"] = Bool("chart create. Confirm the planned write.", false),
+                    ["app"] = Str("app. Alternative app selector (GUID, unique name, or display name) when top-level id/name is omitted."),
                     ["display_name"] = Str("app create or update. Display name."),
                     ["unique_name"] = Str("app create. Unique name."),
                     ["icon_webresource"] = Str("app. Icon web resource name."),
@@ -428,12 +439,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["setting_name"] = Str("app settings. Setting unique name."),
                     ["value"] = SettingValue("app set_setting. JSON value matching the setting type."),
                     ["max_records"] = Int("app or offline_profile. Limit results. Default 100 for apps and 50 for offline profiles."),
-                    ["kind"] = Str("dashboard. standard, interactive_multi, interactive_single, or all for list.", "standard"),
-                    ["layout"] = Str("dashboard. Layout preset for the tile builder."),
+                    ["kind"] = StrEnum("dashboard. Dashboard kind ('all' for list).", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),
+                    ["layout"] = StrEnum("dashboard. Layout preset for the tile builder.", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
                     ["tiles"] = ArrayOf("dashboard. Tiles for the dashboard layout.",
                         ObjectWith("Dashboard tile.", new JsonObject
                         {
-                            ["kind"] = Str("Use chart, view, webresource, or iframe."),
+                            ["kind"] = StrEnum("Tile kind.", ["chart", "view", "webresource", "iframe"]),
                             ["label"] = Str("Tile label."),
                             ["column"] = Int("Layout column index."),
                             ["rowspan"] = Int("Number of rows to span."),
@@ -462,7 +473,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["app_unique_name"] = Str("theme apply_modern. Target app unique name."),
                     ["logo_webresource"] = Str("classic theme. Logo web resource name."),
                     ["logo_tooltip"] = Str("classic theme. Logo tooltip."),
-                    ["criteria"] = StringOrInt("offline_profile add_entity. Record download criterion."),
+                    ["criteria"] = StrEnum("offline_profile add_entity. Record download criterion ('custom_filter' requires filter_xml).", ["related_only", "all_records", "other", "custom_filter"], "all_records"),
                     ["filter_xml"] = Str("offline_profile. FetchXML for the custom filter criterion."),
                 }),
 
@@ -481,13 +492,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["operations"] = Operations("ribbon update. RibbonDiffXml operations (optional guide: docs://instructions_for_manage_ribbon section 'operation_contract')."),
+                    ["operations"] = ArrayOf(
+                        "ribbon update. RibbonDiffXml operations (call read_instruction(docs://instructions_for_manage_ribbon, 'operation_contract') for per-operation fields).",
+                        ObjectWith("Operation parameters depend on the action.", new JsonObject
+                        {
+                            ["action"] = StrEnum("Ribbon operation to perform.", ["add_button", "update_button", "hide_button", "show_button", "add_split_button", "update_split_button", "add_flyout_static", "update_flyout_static", "hide_flyout_item", "show_flyout_item"])
+                        }),
+                        acceptString: true),
                     ["ribbonxml"] = Str("ribbon update. Inline RibbonDiffXml or file path."),
                     ["backup_path"] = Str("ribbon or command undo. Path to the Envelope v2 backup file."),
-                    ["location"] = Str("command. Command bar location: form, main_grid, sub_grid, associated_grid, quick_form, global_header, or dashboard."),
+                    ["location"] = StrEnum("command. Command bar location.", ["form", "main_grid", "sub_grid", "associated_grid", "quick_form", "global_header", "dashboard"]),
                     ["app_id"] = Str("command. Model-driven app GUID."),
                     ["label"] = Str("command. Button label."),
-                    ["onclick_type"] = Str("command. On-click implementation type."),
+                    ["onclick_type"] = StrEnum("command. On-click implementation type.", ["none", "javascript", "formula"]),
                     ["javascript_webresource"] = Str("command. JavaScript web resource name."),
                     ["javascript_function"] = Str("command. JavaScript function name."),
                     ["font_icon"] = Str("command. Font icon name."),
@@ -497,8 +514,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["sequence"] = Int("command. Position on the command bar."),
                     ["hidden"] = Bool("command. Hide the command."),
                     ["app_name"] = Str("command. Model-driven app display or unique name."),
-                    ["origin"] = Str("command list. Filter by command origin."),
-                    ["action_type"] = Str("command list. Filter by action type."),
+                    ["origin"] = StrEnum("command list. Filter by command origin.", ["default", "migrated", "enhanced_migrated", "all"]),
+                    ["action_type"] = StrEnum("command list. Filter by action type.", ["none", "formula", "javascript"]),
                     ["name_filter"] = Str("command list. Filter by command name."),
                     ["include_rules"] = Bool("command. Include command rules.", false),
                     ["include_children"] = Bool("command. Include flyout children.", false),
@@ -507,12 +524,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ObjectWith("Command item.", new JsonObject
                         {
                             ["label"] = Str("Menu item label."),
-                            ["onclick_type"] = Str("On-click implementation type."),
+                            ["onclick_type"] = StrEnum("On-click implementation type.", ["none", "javascript", "formula"]),
                             ["javascript_webresource"] = Str("JavaScript web resource name."),
-                            ["javascript_function"] = Str("JavaScript function name.")
+                            ["javascript_function"] = Str("JavaScript function name."),
+                            ["sequence"] = StringOrInt("Optional item sequence number (e.g. 10000, 20000).")
                         }), acceptString: true),
                     ["flyout_command_id"] = Str("command. Parent flyout command GUID."),
-                    ["scope"] = Str("command. Command scope."),
+                    ["scope"] = StrEnum("command. Command scope.", ["app", "table", "global"]),
                     ["uniquename"] = Str("command. Command unique name."),
                 }),
 
@@ -535,8 +553,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["workflow_sdk_step_enabled"] = Bool("custom_api. Allow use as a workflow SDK step."),
                     ["execute_privilege_name"] = Str("custom_api. Privilege required for execution."),
                     ["request_parameters"] = CustomApiItems("custom_api. Request parameter definitions."),
-                    ["response_properties"] = CustomApiItems("custom_api. Response property definitions."),
-                    ["include_microsoft"] = Bool("custom_api list. Include Microsoft APIs.", false),
+                    ["response_properties"] = CustomApiItems("custom_api. Response property definitions.", includeIsOptional: false),
+                    ["include_microsoft"] = Bool("custom_api list. Include managed APIs (Microsoft and 3rd-party).", false),
                     ["status"] = StrEnum("custom_api list. Filter by status.", ["active", "inactive", "all"], "active"),
                     ["definition_json"] = ObjectWith("function validate. DevKit function definition.", new JsonObject
                     {
@@ -570,8 +588,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["display_name"] = Str("webresource. Display label."),
                     ["description"] = Str("Web resource or report description."),
                     ["file_path"] = Str("Local source file path for the web resource or report."),
-                    ["type"] = Str("webresource. Type such as js, html, css, xml, png, or svg."),
-                    ["type_filter"] = Str("webresource list. Filter by resource type."),
+                    ["type"] = StrEnum("webresource. Web resource type.", ["html", "css", "js", "xml", "png", "jpg", "gif", "xap", "xsl", "ico", "svg", "resx"]),
+                    ["type_filter"] = StrEnum("webresource list. Filter by resource type.", ["html", "css", "js", "xml", "png", "jpg", "gif", "xap", "xsl", "ico", "svg", "resx"]),
                     ["max_records"] = Int("List result limit.", 50),
                     ["include_content"] = Bool("webresource detail. Include the stored content.", false),
                     ["language"] = Str("report update. Report language."),
@@ -615,7 +633,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["user_id"] = Str("record share, unshare, or remove_from_access_team. Target user GUID."),
                     ["team_id"] = Str("record share or unshare. Target team GUID."),
                     ["team_template_id"] = Str("record remove_from_access_team. Access Team Template GUID."),
-                    ["access_rights"] = StrArray("record share. Access rights such as Read or Write. Defaults to Read."),
+                    ["access_rights"] = StrEnumArray("record share. Access rights (defaults to Read).", ["Read", "Write", "Append", "AppendTo", "Delete", "Assign", "Share"]),
                     ["state"] = StringOrInt("record set_state. Desired Dataverse state label or integer code."),
                     ["status"] = StringOrInt("record set_state. Desired status reason label or integer code."),
                     ["key_fields"] = StrArray("bulk upsert. Logical names of alternate-key columns."),
@@ -623,20 +641,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["preview"] = Bool("bulk delete or delete_job. Preview without deleting.", true),
                     ["fetchxml"] = Str("bulk delete_job. FetchXML selecting the matching rows."),
                     ["job_name"] = Str("bulk delete_job. Asynchronous bulk delete job name."),
-                    ["batch_size"] = Int("bulk delete. Rows per batch.", 25),
-                    ["max_parallelism"] = Int("bulk upsert or delete. Parallelism limit. Bulk delete defaults to 4."),
+                    ["batch_size"] = Int("bulk delete. Rows per batch (1-100).", 25),
+                    ["max_parallelism"] = Int("bulk upsert or delete. Parallelism limit (bulk delete: 1-4, default 4; bulk upsert: 0 for server hint or 1-52)."),
                     ["importsequencenumber"] = Int("bulk delete. Positive import sequence number."),
                     ["send_email"] = Bool("bulk delete_job. Send an email when the job completes.", false),
                     ["bypass_recycle_bin"] = Bool("bulk delete_job. Permanently bypass Recycle Bin (BulkDeleteOptions.CanRecoverDeletedRecords=false). Requires System Administrator and 2FA.", false),
                     ["column_name"] = Str("file. File or image column logical name."),
-                    ["file_path"] = Str("file. Local path for upload."),
-                    ["content_base64"] = Str("file upload. Inline base64-encoded data."),
+                    ["file_path"] = Str("file. Local path (absolute or workspace-relative) or http(s):// URL for upload."),
+                    ["content_base64"] = Str("file upload. Inline base64-encoded data (< 1 MB; requires file_name)."),
                     ["file_name"] = Str("file upload. Name for inline data."),
                     ["full_size"] = Bool("file download. Request the full-size image.", false),
                     ["name_filter"] = Str("deleted list. Filter by record name."),
                     ["max_records"] = Int("deleted list. Limit results.", 100),
-                    ["turn"] = Str("deleted turn. Use on or off."),
-                    ["retention_days"] = Int("deleted turn. Retention in days.", 30),
+                    ["turn"] = StrEnum("deleted turn. Enable or disable Recycle Bin.", ["on", "off"]),
+                    ["retention_days"] = Int("deleted turn. Retention in days (1-30).", 30),
                     ["name_prefix"] = Str("deleted undo. Prefix for restored record names.", "[RESTORE] "),
                     ["from_date"] = Str("demo. REQUIRED — ISO 8601 start date (ask user if omitted)."),
                     ["to_date"] = Str("demo. REQUIRED — ISO 8601 end date (ask user if omitted)."),
@@ -675,27 +693,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ObjectWith("Security privilege.", new JsonObject
                         {
                             ["entity"] = Str("Table logical name."),
-                            ["right"] = Str("Access right such as Read."),
-                            ["depth"] = Str("Privilege depth such as User.")
+                            ["right"] = StrEnum("Access right.", ["Create", "Read", "Write", "Delete", "Append", "AppendTo", "Assign", "Share", "*"]),
+                            ["depth"] = StrEnum("Privilege depth.", ["User", "BusinessUnit", "Parent:ChildBU", "Organization", "None"])
                         }), acceptString: true),
-                    ["user_id"] = Str("role or field_security. User GUID."),
-                    ["team_id"] = Str("role or field_security. Team GUID."),
+                    ["user_id"] = Str("role (GUID or email), field_security, or team remove_members. User GUID."),
+                    ["team_id"] = Str("role (GUID or exact name), field_security, or team remove_members. Team GUID."),
                     ["role_name"] = Str("role. Name for a new or renamed role, or a name filter. Use top-level target to select an existing role when supported."),
                     ["business_unit_id"] = Str("role. Business unit GUID."),
                     ["backup_path"] = Str("undo. Path to the Envelope v2 backup file."),
                     ["compare_role"] = Str("role compare. Second role GUID or name."),
                     ["only_differences"] = Bool("role compare. Return only differences.", true),
                     ["display_name"] = Str("Display label for the variable, publisher, or solution."),
-                    ["type"] = Str("env_var. Environment variable type."),
+                    ["type"] = StrEnum("env_var. Environment variable type.", ["string", "number", "boolean", "json", "datasource", "secret"]),
                     ["default_value"] = TypedValue("env_var. Default value matching the variable type."),
                     ["description"] = Str("Description of the selected component."),
                     ["optionset_names"] = Str("publish. Comma-separated Global choice unique names."),
                     ["include_ribbons"] = Bool("publish. Include ribbons."),
                     ["dashboards"] = Str("publish. Comma-separated Dashboard GUIDs."),
-                    ["webresources"] = Str("publish. Comma-separated Web resource GUIDs."),
+                    ["webresources"] = Str("publish. Comma-separated Web resource GUIDs or logical names."),
                     ["include_global_optionset"] = Bool("publish. Include global choices."),
                     ["include_sitemap"] = Bool("publish. Include the sitemap."),
-                    ["appmodules"] = Str("publish. Comma-separated Model-driven app GUIDs."),
+                    ["appmodules"] = Str("publish. Comma-separated Model-driven app GUIDs, display names, or unique names."),
                     ["component_type"] = Int("solution remove_active_layer. Solution component type code."),
                     ["unique_name"] = Str("publisher or solution. Unique name when creating. Use top-level target to select an existing publisher or solution."),
                     ["prefix"] = Str("publisher create only. Customization prefix (immutable on update)."),
@@ -730,11 +748,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["record_id"] = Str("audit delete_record_history. Record GUID whose audit history will be purged."),
                     ["older_than_days"] = Int("audit purge_logs or diagnostics cleanup. Delete rows older than N days (>= 1)."),
                     ["before_date"] = Str("audit purge_logs. ISO 8601 UTC cutoff date in the past."),
-                    ["mode"] = Str("audit purge_logs. 'bulk_delete' (default, BulkDeleteRequest on audit) or 'partitions' (DeleteAuditDataRequest by EndDate for partition-based/CMK audit purge).", "bulk_delete"),
+                    ["mode"] = StrEnum("audit purge_logs. 'bulk_delete' (BulkDeleteRequest) or 'partitions' (DeleteAuditDataRequest by EndDate).", ["bulk_delete", "partitions"], "bulk_delete"),
                     ["preview"] = Bool("audit purge_logs or diagnostics cleanup. Preview without submitting a BulkDelete job.", true),
                     ["job_name"] = Str("audit purge_logs or diagnostics cleanup. Optional asynchronous BulkDelete job name."),
-                    ["target_type"] = Str("diagnostics cleanup. Target log table: plugin_traces, system_jobs, bulk_delete_jobs, or import_files."),
-                    ["status_filter"] = Str("diagnostics cleanup (system_jobs/bulk_delete_jobs). completed_all (default), succeeded, failed, or canceled."),
+                    ["target_type"] = StrEnum("diagnostics cleanup. Target log table.", ["plugin_traces", "system_jobs", "bulk_delete_jobs", "import_files"]),
+                    ["status_filter"] = StrEnum("diagnostics cleanup (system_jobs/bulk_delete_jobs). Defaults to completed_all.", ["completed_all", "succeeded", "failed", "canceled"]),
                     ["user_ids"] = StrArray("team remove_members. Array of SystemUser GUIDs to remove from the team."),
                     ["columns"] = StrArray("audit set_column or search_index set_find_columns. Column logical names."),
                     ["add_columns"] = StrArray("search_index set_find_columns. Columns to add."),
@@ -821,7 +839,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 var rowProperties = RowProperties();
                 rowProperties["@odata.type"] = Str("Optional OData type annotation.");
                 properties["body"] = ObjectWith(Tools.ExecuteWebApiTool.BodyDescription, rowProperties);
-                properties["headers"] = ObjectWith("Extra HTTP headers. Accepts a header map or serialized JSON.", new JsonObject
+                properties["headers"] = ObjectWith("Extra HTTP headers: accepts a JSON object (e.g. {\"Prefer\":\"return=representation\"}) or serialized JSON. Default empty.", new JsonObject
                 {
                     ["Prefer"] = Str("OData preference, for example return=representation."),
                     ["If-Match"] = Str("ETag precondition for an update or delete."),

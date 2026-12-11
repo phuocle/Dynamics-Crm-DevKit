@@ -261,3 +261,11 @@ Action: `cleanup` (default).
 Action: `remove_members` (default).
 - Removes one or more users from an Owner or AAD team via `RemoveMembersTeamRequest` (`target` or `payload.team_id`, plus `payload.user_id` or `payload.user_ids`).
 - Fast-fails on missing teams (404), default Business Unit teams (`isdefault=true`), and Access Teams (`teamtype=1`, use `manage_data(resource='record', action='remove_from_access_team')` instead). Follows MCP Elicitation confirmation and emits progress notifications.
+
+## `search_index` — Dataverse Search & Quick Find Columns (`resource='search_index'`)
+
+Actions: `status` (default), `set_org`, `set_table`, `set_find_columns`.
+- `status`: inspects organization Dataverse Search state and per-table search/Quick Find status (optional `target`/`entity_name` table selector, or `payload.custom_only=true`).
+- `set_org`: enables or disables Dataverse Search at the organization level via `payload.enabled` (disabling requires MCP Elicitation confirmation).
+- `set_table`: enables or disables search indexing (`issearchable`) on a table via `target` or `entity_name` and `payload.enabled` (optional `payload.publish=true`).
+- `set_find_columns`: updates Quick Find View (`querytype=4`) Find Columns for `target` or `entity_name` using `payload.columns` (replace all), `payload.add_columns`, or `payload.remove_columns` (optional `payload.publish=true`).

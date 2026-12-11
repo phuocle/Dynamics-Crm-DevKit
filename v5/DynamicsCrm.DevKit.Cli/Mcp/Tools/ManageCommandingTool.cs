@@ -49,7 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'ribbon' (classic RibbonDiffXml — DEFAULT for buttons) or 'command' (modern Power Fx appaction ONLY when explicitly requested).")] string? resource = null,
-            [Description("Action for the selected resource (ribbon: list|buttons|detail|update|undo; command: list|detail|create|update|delete|undo|hide|show|add_flyout|update_flyout|add_flyout_item|remove_flyout_item|add_split_button|update_split_button).")] string? action = null,
+            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Entity Display or logical name (e.g. 'account').")] string? entity_name = null,
             [Description("command only: appaction GUID (command_id).")] string? id = null,
             [Description("command only: unmanaged solution Display or unique name.")] string? solution_name = null,

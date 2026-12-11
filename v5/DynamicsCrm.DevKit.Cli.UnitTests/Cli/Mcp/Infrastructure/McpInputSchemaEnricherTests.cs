@@ -414,4 +414,149 @@ public sealed class McpInputSchemaEnricherTests
         Assert.IsFalse(text.Contains("Unknown option/payload key", StringComparison.OrdinalIgnoreCase),
             $"manage_ui(view, update) must accept payload.publish, got: {text}");
     }
+
+    [TestMethod]
+    public void Phase1_QuickWinSchemaFixes_AreReflectedInEnrichedSchemas()
+    {
+        var tools = BuildEnrichedTools();
+
+        var manageUi = tools["manage_ui"];
+        var uiDesc = manageUi.Description ?? "";
+        foreach (var expectedToken in new[] { "apply_modern", "add_entity", "update_navigation", "bind_control", "| form |", "| theme |", "| offline_profile |" })
+            StringAssert.Contains(uiDesc, expectedToken);
+        var uiPayload = ParseSchema(manageUi)["properties"]!["payload"]!["properties"]!.AsObject();
+        Assert.IsTrue(uiPayload.ContainsKey("app"), "manage_ui.payload should declare 'app'.");
+
+        var manageAssets = tools["manage_assets"];
+        var assetsDesc = manageAssets.Description ?? "";
+        StringAssert.Contains(assetsDesc, "local .rdl");
+        StringAssert.Contains(assetsDesc, "devkit report --type upload --create");
+
+        var autoOpts = ParseSchema(tools["inspect_automation"])["properties"]!["options"]!["properties"]!.AsObject();
+        var stage = autoOpts["stage"]!.AsObject();
+        Assert.AreEqual("string", stage["type"]!.GetValue<string>());
+        CollectionAssert.AreEquivalent(
+            new[] { "prevalidation", "preoperation", "postoperation", "mainoperation" },
+            GetStringArray(stage, "enum"));
+
+        var diagOpts = ParseSchema(tools["inspect_diagnostics"])["properties"]!["options"]!["properties"]!.AsObject();
+        var userFilterDesc = diagOpts["user_filter"]!["description"]!.GetValue<string>();
+        StringAssert.Contains(userFilterDesc, "email");
+        Assert.IsFalse(userFilterDesc.Contains("GUID", StringComparison.Ordinal));
+        var opEnum = GetStringArray(diagOpts["operation"]!.AsObject(), "enum");
+        CollectionAssert.Contains(opEnum, "SetState");
+        CollectionAssert.DoesNotContain(opEnum, "Qualify");
+        CollectionAssert.DoesNotContain(opEnum, "Disqualify");
+
+        var schemaPayload = ParseSchema(tools["manage_schema"])["properties"]!["payload"]!["properties"]!.AsObject();
+        var formulaDefDesc = schemaPayload["formula_definition"]!["description"]!.GetValue<string>();
+        StringAssert.Contains(formulaDefDesc, "source_table:source_column");
+
+        var logicPayload = ParseSchema(tools["manage_logic"])["properties"]!["payload"]!["properties"]!.AsObject();
+        var reqProps = logicPayload["request_parameters"]!["items"]!["properties"]!.AsObject();
+        var resProps = logicPayload["response_properties"]!["items"]!["properties"]!.AsObject();
+        Assert.IsTrue(reqProps.ContainsKey("is_optional"), "request_parameters should include is_optional.");
+        Assert.IsFalse(resProps.ContainsKey("is_optional"), "response_properties must not include is_optional.");
+    }
+
+    [TestMethod]
+    public async Task Phase2_ClosedSetEnumsAndOrphanResourceGuides_AreReflectedInEnrichedSchemas()
+    {
+        var tools = BuildEnrichedTools();
+
+        var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "standard", "virtual", "elastic", "activity" }, GetStringArray(metaOpts["table_type"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "for_delete", "dependent", "required" }, GetStringArray(metaOpts["mode"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "contains", "prefix", "exact" }, GetStringArray(metaOpts["name_match"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "solution", "table", "env_vars", "roles" }, GetStringArray(metaOpts["scope"]!.AsObject(), "enum"));
+
+        var autoOpts = ParseSchema(tools["inspect_automation"])["properties"]!["options"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "sync", "async", "background", "realtime" }, GetStringArray(autoOpts["mode"]!.AsObject(), "enum"));
+        CollectionAssert.Contains(GetStringArray(autoOpts["status_filter"]!.AsObject(), "enum"), "cancelled");
+
+        var diagOpts = ParseSchema(tools["inspect_diagnostics"])["properties"]!["options"]!["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(diagOpts["operation"]!.AsObject(), "enum"), "SetState");
+        CollectionAssert.AreEquivalent(new[] { "sync", "async" }, GetStringArray(diagOpts["mode"]!.AsObject(), "enum"));
+        CollectionAssert.Contains(GetStringArray(diagOpts["checks"]!["items"]!.AsObject(), "enum"), "active_layers");
+
+        var schemaPayload = ParseSchema(tools["manage_schema"])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "User", "Organization" }, GetStringArray(schemaPayload["ownership_type"]!.AsObject(), "enum"));
+        CollectionAssert.Contains(GetStringArray(schemaPayload["attribute_type"]!.AsObject(), "enum"), "multipicklist");
+        CollectionAssert.AreEquivalent(new[] { "Parental", "Referential", "ReferentialRestrictDelete" }, GetStringArray(schemaPayload["cascade_preset"]!.AsObject(), "enum"));
+
+        var uiPayload = ParseSchema(tools["manage_ui"])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "active", "inactive" }, GetStringArray(uiPayload["state"]!.AsObject(), "enum"));
+        CollectionAssert.Contains(GetStringArray(uiPayload["chart_type"]!.AsObject(), "enum"), "Doughnut");
+        CollectionAssert.AreEquivalent(new[] { "related_only", "all_records", "other", "custom_filter" }, GetStringArray(uiPayload["criteria"]!.AsObject(), "enum"));
+        CollectionAssert.Contains(GetStringArray(uiPayload["layout"]!.AsObject(), "enum"), "focal_left");
+
+        var cmdPayload = ParseSchema(tools["manage_commanding"])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(cmdPayload["location"]!.AsObject(), "enum"), "main_grid");
+        CollectionAssert.AreEquivalent(new[] { "none", "javascript", "formula" }, GetStringArray(cmdPayload["onclick_type"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "app", "table", "global" }, GetStringArray(cmdPayload["scope"]!.AsObject(), "enum"));
+
+        var logicPayload = ParseSchema(tools["manage_logic"])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "add", "update", "remove" }, GetStringArray(logicPayload["request_parameters"]!["items"]!["properties"]!["action"]!.AsObject(), "enum"));
+
+        var assetsPayload = ParseSchema(tools["manage_assets"])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(assetsPayload["type"]!.AsObject(), "enum"), "resx");
+
+        var dataPayload = ParseSchema(tools["manage_data"])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "on", "off" }, GetStringArray(dataPayload["turn"]!.AsObject(), "enum"));
+        CollectionAssert.Contains(GetStringArray(dataPayload["access_rights"]!["items"]!.AsObject(), "enum"), "AppendTo");
+
+        var adminPayload = ParseSchema(tools["manage_admin"])["properties"]!["payload"]!["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(adminPayload["privileges"]!["items"]!["properties"]!["depth"]!.AsObject(), "enum"), "Parent:ChildBU");
+        CollectionAssert.Contains(GetStringArray(adminPayload["type"]!.AsObject(), "enum"), "secret");
+        CollectionAssert.AreEquivalent(new[] { "bulk_delete", "partitions" }, GetStringArray(adminPayload["mode"]!.AsObject(), "enum"));
+
+        // Verify orphan resource guides resolve cleanly via read_instruction
+        var reader = new ReadInstructionTool();
+        var appSections = await reader.read_instruction(
+            JsonValue.Create("docs://instructions_for_manage_app"),
+            JsonValue.Create("theme, offline_profile"));
+        Assert.IsFalse(appSections.IsError == true);
+        var adminSections = await reader.read_instruction(
+            JsonValue.Create("docs://instructions_for_manage_admin"),
+            JsonValue.Create("search_index"));
+        Assert.IsFalse(adminSections.IsError == true);
+    }
+
+    [TestMethod]
+    public async Task Phase3_AiExperiencePolishAndFlyoutSequence_AreReflected()
+    {
+        var tools = BuildEnrichedTools();
+
+        var cmdPayload = ParseSchema(tools["manage_commanding"])["properties"]!["payload"]!["properties"]!.AsObject();
+        var ribbonOpActions = GetStringArray(cmdPayload["operations"]!["items"]!["properties"]!["action"]!.AsObject(), "enum");
+        Assert.AreEqual(10, ribbonOpActions.Length);
+        CollectionAssert.Contains(ribbonOpActions, "add_button");
+        CollectionAssert.Contains(ribbonOpActions, "show_flyout_item");
+        var flyoutItemProps = cmdPayload["items"]!["items"]!["properties"]!.AsObject();
+        Assert.IsTrue(flyoutItemProps.ContainsKey("sequence"), "manage_commanding.payload.items[] should declare 'sequence'.");
+
+        var readInstrDesc = tools["read_instruction"].Description ?? "";
+        StringAssert.Contains(readInstrDesc, "4 sections");
+        StringAssert.Contains(readInstrDesc, "16 KB");
+
+        var dataPayload = ParseSchema(tools["manage_data"])["properties"]!["payload"]!["properties"]!.AsObject();
+        StringAssert.Contains(dataPayload["file_path"]!["description"]!.GetValue<string>(), "http(s)://");
+        StringAssert.Contains(dataPayload["content_base64"]!["description"]!.GetValue<string>(), "< 1 MB");
+        StringAssert.Contains(dataPayload["max_parallelism"]!["description"]!.GetValue<string>(), "1-4");
+
+        var logicPayload = ParseSchema(tools["manage_logic"])["properties"]!["payload"]!["properties"]!.AsObject();
+        StringAssert.Contains(logicPayload["include_microsoft"]!["description"]!.GetValue<string>(), "3rd-party");
+
+        var webApiDesc = tools["execute_webapi"].Description ?? "";
+        StringAssert.Contains(webApiDesc, "asyncoperations");
+        StringAssert.Contains(webApiDesc, "workflows");
+        var maxLinesDesc = ParseSchema(tools["execute_webapi"])["properties"]!["max_response_lines"]!["description"]!.GetValue<string>();
+        StringAssert.Contains(maxLinesDesc, "20,000 chars");
+
+        var logicTool = new ManageLogicTool(null!);
+        var bpfUndo = await logicTool.InvokeAsync(resource: "bpf", action: "undo");
+        Assert.IsTrue(bpfUndo.IsError == true);
+        var bpfText = string.Join("\n", bpfUndo.Content.OfType<TextContentBlock>().Select(b => b.Text));
+        StringAssert.Contains(bpfText, "BPF action must be");
+    }
 }

@@ -169,8 +169,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var itemOnclickType = GetJsonString(item, "onclick_type");
                 var itemJsWebResource = GetJsonString(item, "javascript_webresource");
                 var itemJsFunction = GetJsonString(item, "javascript_function");
-                var itemSeqStr = GetJsonString(item, "sequence");
-                var itemSeq = int.TryParse(itemSeqStr, out var parsedSeq) ? parsedSeq : (i + 1) * 10000;
+                var itemSeq = GetJsonInt(item, "sequence", (i + 1) * 10000);
 
                 var createResult = CreateFlyoutItem(entityLogical, locationValue, resolvedAppId.Value, appUniqueName,
                     publisherPrefix, entityId, groupId, safeLabel, locPrefix,
@@ -526,8 +525,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var itemOnclickType = GetJsonString(item, "onclick_type");
                 var itemJsWebResource = GetJsonString(item, "javascript_webresource");
                 var itemJsFunction = GetJsonString(item, "javascript_function");
-                var itemSeqStr = GetJsonString(item, "sequence");
-                var itemSeq = int.TryParse(itemSeqStr, out var parsedSeq) ? parsedSeq : (i + 1) * 10000;
+                var itemSeq = GetJsonInt(item, "sequence", (i + 1) * 10000);
 
                 var createResult = CreateFlyoutItem(entityLogical, locationValue, resolvedAppId.Value, appUniqueName,
                     publisherPrefix, entityId, groupId, safeLabel, locPrefix,

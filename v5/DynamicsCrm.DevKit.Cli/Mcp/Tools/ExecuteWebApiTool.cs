@@ -59,6 +59,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             "RELATED TOOLS:\n" +
             "- get_context(action='whoami') → current connection identity (GET WhoAmI is redirected here)\n" +
+            "- inspect_diagnostics(resource='system_jobs') → asyncoperations\n" +
+            "- inspect_automation(resource='workflows') → workflows / processes\n" +
             "- inspect_metadata(resource='tables') / manage_schema → tables, columns, relationships, choices\n" +
             "- manage_ui → forms, views, charts, model-driven apps & sitemap\n" +
             "- manage_commanding → classic ribbon & modern command bar\n" +
@@ -74,7 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description(BodyDescription)] JsonNode? body = null,
             [Description("Extra HTTP headers: accepts a JSON object directly (e.g. {\"Prefer\":\"return=representation\"}) or a JSON string. Default empty.")] JsonNode? headers = null,
             [Description("Include response headers in text output. Default false.")] bool? include_headers = null,
-            [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200.")] int? max_response_lines = null,
+            [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200 (also capped at 20,000 chars).")] int? max_response_lines = null,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string? env = null,
             McpServer? server = null,
             System.Threading.CancellationToken cancellationToken = default)

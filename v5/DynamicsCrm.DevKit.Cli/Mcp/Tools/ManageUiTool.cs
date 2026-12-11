@@ -96,19 +96,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Manage model-driven app UI artifacts. Select a resource and its action.\n\n" +
-            "| Resource | Top-level parameters by action |\n" +
-            "| --- | --- |\n" +
-            "| form | Use entity_name for table forms and set_order. Use id alone for roles, set_state and delete. Copy uses id and payload.new_name. Detail accepts id or name. |\n" +
-            "| dashboard | Use name for create, id or name for detail, and id for other item actions. Rename also takes the new name. Interactive single-table create requires entity_name. |\n" +
-            "| theme | Use id or name for existing classic themes. apply_modern uses payload.webresource_name and may use solution_name. |\n" +
-            "| view | Use entity_name for list, create and standard editing. Create also takes name. Use id for copy, delete, sharing and grid binding. Detail accepts id or name. |\n" +
-            "| chart | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
-            "| app | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
-            "| offline_profile | Use id or name for an existing profile. add_entity and remove_entity also require entity_name. |\n\n" +
+            "| Resource | Actions | Top-level parameters by action |\n" +
+            "| --- | --- | --- |\n" +
+            "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | Use entity_name for table forms and set_order. Use id alone for roles, set_state and delete. Copy uses id and payload.new_name. Detail accepts id or name. |\n" +
+            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | Use name for create, id or name for detail, and id for other item actions. Rename also takes the new name. Interactive single-table create requires entity_name. |\n" +
+            "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | Use id or name for existing classic themes. apply_modern uses payload.webresource_name and may use solution_name. |\n" +
+            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | Use entity_name for list, create and standard editing. Create also takes name. Use id for copy, delete, sharing and grid binding. Detail accepts id or name. |\n" +
+            "| chart | list, detail, create, update, rename, set_default, delete, undo | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
+            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, delete, undo | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
+            "| offline_profile | list (default), detail, add_entity, remove_entity, publish, delete, undo | Use id or name for an existing profile. add_entity and remove_entity also require entity_name. |\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_formxml | sections: create=create_form; roles=read_roles, set_roles; order=set_order; state=set_state; delete=delete_form; update=operation_contract, tabs_sections, tab_section_positioning, manage_fields, manage_subgrid, form_webresource, form_pcf, related_navigation, libraries_events, specialized_controls; safety=backup, rollback, verify_fields, before_changes, after_changes; conventions=naming_conventions, placement_rules; reference=structure_reference, control_classids; dashboards\n" +
             "- docs://instructions_for_views | sections: query=fetchxml_query; quick_find; icons=custom_icons; pcf=view_pcf; state=set_state; delete=delete_view; share=share_personal_view; names=view_names; description_solution; structure, layoutxml, hidden_columns; safety=auto_backup, rollback, verify_fields, after_changes\n" +
-            "- docs://instructions_for_manage_app | sections: create=create_app; update=update_app; nav=nav_positions, nav_examples; roles=app_roles; settings=app_settings; add_components=app_components, pages_bpf_wiring; golden_rules, read_before_write; notifications=in_app_notifications\n" +
+            "- docs://instructions_for_manage_app | sections: create=create_app; update=update_app; nav=nav_positions, nav_examples; roles=app_roles; settings=app_settings; add_components=app_components, pages_bpf_wiring; golden_rules, read_before_write; notifications=in_app_notifications; theme, offline_profile\n" +
             "- docs://schema_tools_guide | sections: chart\n" +
             "XML schemas via resources/read: schema://formxml, schema://layoutxml. Use manage_commanding for command bars; inspect_metadata(resource='pages'|'custom_controls') to discover Custom Pages & PCF controls.")]
         public Task<CallToolResult> InvokeAsync(
@@ -144,7 +144,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" when normalizedAction == "undo" => (FormUndoKeys, "docs://instructions_for_formxml"),
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
                 "dashboard" => (DashboardKeys, "docs://instructions_for_formxml"),
-                "theme" => (ThemeKeys, (string?)null),
+                "theme" => (ThemeKeys, "docs://instructions_for_manage_app"),
                 "view" when normalizedAction is "list" or "detail" => (ViewReadKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "copy" => (ViewCopyKeys, "docs://instructions_for_views"),
@@ -158,7 +158,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "app" when normalizedAction == "get_settings" => (AppGetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "set_setting" => (AppSetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "delete" => (AppDeleteKeys, "docs://instructions_for_manage_app"),
-                "offline_profile" => (OfflineProfileKeys, (string?)null),
+                "offline_profile" => (OfflineProfileKeys, "docs://instructions_for_manage_app"),
                 _ => (AppKeys, "docs://instructions_for_manage_app")
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_ui({normalizedResource})", docUri);

@@ -149,6 +149,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return "";
         }
 
+        private static int GetJsonInt(JsonElement el, string key, int fallback)
+        {
+            if (el.TryGetProperty(key, out var prop))
+            {
+                if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var num))
+                    return num;
+                if (prop.ValueKind == JsonValueKind.String && int.TryParse(prop.GetString(), out var parsed))
+                    return parsed;
+            }
+            return fallback;
+        }
+
         // ── Resolution helpers ──────────────────────────────────
 
         private Guid? ResolveAppId(string appId, string appName, out string errorMessage)

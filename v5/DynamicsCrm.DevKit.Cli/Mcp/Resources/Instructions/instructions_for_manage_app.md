@@ -200,3 +200,13 @@ Undo:
 
 ## `in_app_notifications` — In-App Notifications Setting
 To enable or disable In-App Notifications for a Model-Driven App, call `manage_ui(resource='app', action='set_setting', id='<app_id>', payload={"setting_name": "AllowNotificationsEarlyAccess", "value": true})`.
+
+## `theme` — Classic & Modern Themes (`manage_ui(resource='theme')`)
+- Actions: `list` (default), `detail`, `apply_modern`, `clone`, `update`, `publish`, `delete`, `undo`.
+- **Modern theme (`apply_modern`):** pass `payload.webresource_name` (custom theme XML web resource), optional `payload.font`, `payload.colors` (9 Modern keys: `base_palette_color`, `background`, `foreground`, `background_hover`, `foreground_hover`, `background_pressed`, `foreground_pressed`, `background_selected`, `foreground_selected`), `payload.app_unique_name`, and `solution_name`.
+- **Classic theme (`detail`, `clone`, `update`, `publish`, `delete`):** select by top-level `id` or `name`. `clone` takes `payload.new_name`; `update` accepts `payload.colors` (16 Classic keys: `navbar_background_color`, `navbar_shelf_color`, `main_color`, `accent_color`, `global_link_color`, `header_color`, `page_header_background_color`, `panel_header_background_color`, `hover_link_effect`, `selected_link_effect`, `process_control_color`, `default_entity_color`, `default_custom_entity_color`, `control_border`, `control_shade`, `background_color`), `payload.logo_webresource`, `payload.logo_tooltip`. `undo` takes `payload.backup_path`.
+
+## `offline_profile` — Mobile Offline Profiles (`manage_ui(resource='offline_profile')`)
+- Actions: `list` (default), `detail`, `add_entity`, `remove_entity`, `publish`, `delete`, `undo`.
+- Select an existing profile by top-level `id` or `name` (optional `payload.max_records`, default 50, on `list`).
+- `add_entity` and `remove_entity` require top-level `entity_name`. `add_entity` accepts `payload.criteria`: `'related_only'`, `'all_records'` (default), `'other'`, or `'custom_filter'` (requires `payload.filter_xml` FetchXML). `undo` takes `payload.backup_path`.

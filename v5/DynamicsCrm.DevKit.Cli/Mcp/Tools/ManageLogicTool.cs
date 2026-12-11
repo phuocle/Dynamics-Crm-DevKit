@@ -42,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Custom API definitions, Dataverse Power Fx functions, and automation activation.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'custom_api': list | detail | create | update | delete | undo\n" +
-            "- 'function': list | detail | validate | invoke (create/update/delete gated)\n\n" +
+            "- 'function': list | detail | validate | invoke (create/update/delete gated)\n" +
             "- 'flow' | 'workflow' | 'business_rule': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
             "- 'bpf': activate | deactivate | delete (JSON backup only; undo not supported due to backing-entity lifecycle)\n\n" +
             "Optional read_instruction (name | sections):\n" +
@@ -68,6 +68,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource is "flow" or "workflow" or "business_rule" or "bpf")
             {
                 var stateAction = action?.Trim().ToLowerInvariant();
+                if (normalizedResource == "bpf" && stateAction == "undo")
+                    return Task.FromResult(Error("BPF action must be 'activate', 'deactivate', or 'delete'."));
                 if (stateAction == "undo")
                 {
                     if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))

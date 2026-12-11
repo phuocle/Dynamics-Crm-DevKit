@@ -73,8 +73,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             McpServer? server = null,
             [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Table display or logical name. For bulk delete_job and async_delete, supply the exact table logical name here.")] string? entity_name = null,
-            [Description("Record GUID for record and file actions or deleted detail. For bulk delete_job_status, supply the job GUID here.")]
+            [Description("Table display or logical name. For bulk delete_job and async_delete, supply the exact table logical name. Omit (or pass 'queueitem') for record remove_from_queue; omit for record add_solution_component.")] string? entity_name = null,
+            [Description("Record GUID for record and file actions or deleted detail. For record remove_from_queue, supply the queueitem GUID; for record add_solution_component, supply the component GUID; for bulk delete_job_status, supply the job GUID.")]
             string? record_id = null,
             [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
             [Description("Options for the selected resource and action. Pass a field object in fields_json. For bulk upsert, choose inline rows in records_json or a local JSON or CSV file in records_file_path. For record sharing, provide either user_id or team_id.")] JsonObject? payload = null,

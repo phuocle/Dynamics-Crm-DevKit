@@ -83,15 +83,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; Elicitation when disabling org search)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; env_setting=env_settings; publisher, connection_ref; solution=solution_lifecycle; remove_active_layer, audit, diagnostics, team, publish\n" +
+            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; env_setting=env_settings; publisher, connection_ref; solution=solution_lifecycle; remove_active_layer, audit, diagnostics, team, search_index, publish\n" +
             "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'role', 'field_security', 'env_var', 'env_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', or 'publish'.")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Primary target: field_security profile GUID, role GUID/name, env_var schema name, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), publisher GUID/name/prefix, solution GUID/name (or component object GUID for solution remove_active_layer), or comma-separated entities for publish.")] string? target = null,
-            [Description("role: filter privileges by entity (detail/user); publish: fallback entity list when target is empty.")] string? entity_name = null,
-            [Description("Unmanaged solution Display or unique name (role create/update/copy, env_var list/create).")] string? solution_name = null,
+            [Description("Primary target: field_security profile GUID, role GUID/name, env_var schema name, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), publisher GUID/name/prefix, solution GUID/name (or component GUID for solution remove_active_layer), connection_ref GUID/name, team GUID, audit/search_index table name, diagnostics target_type, or comma-separated entities for publish.")] string? target = null,
+            [Description("role (detail/user/effective_privileges/compare), audit (set_table/set_column/status), search_index (status/set_table/set_find_columns), or publish (fallback entity list when target is empty).")] string? entity_name = null,
+            [Description("Unmanaged solution Display or unique name (role create/update/copy/undo, env_var list/create/undo, connection_ref list/undo, solution fallback target).")] string? solution_name = null,
             [Description("Resource-specific JSON object (see payload schema properties for the selected resource).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
@@ -133,8 +133,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "search_index" => SearchIndexKeys,
                 _ => PublishKeys
             };
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})",
-                normalizedResource == "search_index" ? null : "docs://instructions_for_manage_admin");
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})", "docs://instructions_for_manage_admin");
             if (keyError != null)
                 return Task.FromResult(keyError);
 
