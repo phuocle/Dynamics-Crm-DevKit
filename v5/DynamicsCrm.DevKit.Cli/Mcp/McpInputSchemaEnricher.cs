@@ -29,6 +29,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             obj["enum"] = arr;
             return obj;
         }
+        private static JsonObject IntEnum(string desc, int[] values, int? defaultValue = null)
+        {
+            var obj = Prop("integer", desc, defaultValue);
+            var arr = new JsonArray();
+            foreach (var v in values) arr.Add(v);
+            obj["enum"] = arr;
+            return obj;
+        }
         private static JsonObject Bool(string desc, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
         private static JsonObject Int(string desc, int? defaultValue = null) => Prop("integer", desc, defaultValue);
         private static JsonObject StrArray(string desc) => ArrayOf(desc, new JsonObject { ["type"] = "string" });
@@ -184,7 +192,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["object_id"] = Str("component_layers or dependencies. Component GUID."),
                     ["mode"] = StrEnum("dependencies. Dependency inspection mode.", ["for_delete", "dependent", "required"], "for_delete"),
                     ["name_match"] = StrEnum("custom_controls. How to match a PCF control name.", ["contains", "prefix", "exact"], "contains"),
-                    ["kind"] = Str("custom_controls ('field'|'dataset') or pages ('all'|'custom_page'|'generative_page'|'canvas_app'). Filter by control or page kind."),
+                    ["kind"] = StrEnum("custom_controls ('field'|'dataset') or pages ('all'|'custom_page'|'generative_page'|'canvas_app'). Filter by control or page kind.", ["field", "dataset", "all", "custom_page", "generative_page", "canvas_app"]),
                     ["data_type"] = Str("custom_controls. Filter by supported column type."),
                     ["solution_name"] = Str("pages. Solution display or unique name."),
                     ["include_sdk_dependencies"] = Bool("impact. Include Dataverse SDK dependencies.", true),
@@ -306,9 +314,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["min_value"] = Prop("number", "column. Minimum numeric value."),
                     ["max_value"] = Prop("number", "column. Maximum numeric value."),
                     ["precision"] = Int("column. Number of decimal places."),
-                    ["format"] = Str("column. Text, numeric, or date/time format."),
+                    ["format"] = StrEnum("column. Format by type — string: Text/Email/Url/Phone/TextArea/TickerSymbol/RichText; memo: Text/TextArea/RichText; integer: None/Duration/TimeZone/Language/Locale; datetime: DateOnly/DateAndTime.", ["Text", "Email", "Url", "Phone", "TextArea", "TickerSymbol", "RichText", "None", "Duration", "TimeZone", "Language", "Locale", "DateOnly", "DateAndTime"]),
                     ["behavior"] = StrEnum("column. Date/time behavior.", ["UserLocal", "DateOnly", "TimeZoneIndependent"]),
-                    ["precision_source"] = Int("column. Money precision source code."),
+                    ["precision_source"] = IntEnum("column (money). Precision source: 0=Attribute (default), 1=Organization, 2=Currency.", [0, 1, 2]),
                     ["options"] = ChoiceOptions("Initial options. For a column use an array; for a global choice use semicolon-separated labels or value:label pairs."),
                     ["global_optionset_name"] = Str("column. Global choice unique name."),
                     ["lookup_target"] = Str("column. Target table logical name."),
@@ -381,7 +389,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["form_type"] = Int("form. 2 Main, 6 Quick View, 7 Quick Create, or 11 Card. Use dashboard for dashboards."),
+                    ["form_type"] = IntEnum("form. 2 Main, 4 Preview, 5 Mobile, 6 Quick View, 7 Quick Create, 8 Dialog, 11 Card, 12 MainInteractive. Use dashboard for dashboards.", [2, 4, 5, 6, 7, 8, 11, 12]),
                     ["include_formxml"] = Bool("form or dashboard. Include raw FormXML. Typically true for detail and false for list."),
                     ["formxml"] = Str("form or dashboard. Inline FormXML."),
                     ["backup_path"] = Str("undo. Path to the Envelope v2 backup file (or .fetchxml.xml for view update pair)."),
@@ -402,7 +410,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["team_id"] = Str("view share or unshare. Team GUID. Provide one principal."),
                     ["publish"] = Bool("view or chart. Publish the customization when the action supports it.", true),
                     ["custom_control_name"] = Str("view grid binding. PCF control name."),
-                    ["form_factors"] = ArrayOf("view grid binding. Device codes 0 Phone, 1 Tablet, 2 Web.", new JsonObject { ["type"] = "integer" }),
+                    ["form_factors"] = ArrayOf("view grid binding. Device codes: 0 Phone, 1 Tablet, 2 Web.", new JsonObject { ["type"] = "integer", ["enum"] = new JsonArray(0, 1, 2) }),
                     ["enable_editing"] = Bool("view grid binding. Enable inline editing."),
                     ["enable_filtering"] = Bool("view grid binding. Enable filtering."),
                     ["enable_grouping"] = Bool("view grid binding. Enable grouping."),

@@ -559,4 +559,32 @@ public sealed class McpInputSchemaEnricherTests
         var bpfText = string.Join("\n", bpfUndo.Content.OfType<TextContentBlock>().Select(b => b.Text));
         StringAssert.Contains(bpfText, "BPF action must be");
     }
+
+    [TestMethod]
+    public void ClosedSetEnums_FinalFiveFields_HaveExpectedEnums()
+    {
+        var tools = BuildEnrichedTools();
+
+        var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
+        CollectionAssert.AreEquivalent(
+            new[] { "field", "dataset", "all", "custom_page", "generative_page", "canvas_app" },
+            GetStringArray(metaOpts["kind"]!.AsObject(), "enum"));
+
+        var schemaPayload = ParseSchema(tools["manage_schema"])["properties"]!["payload"]!["properties"]!.AsObject();
+        var formatEnum = GetStringArray(schemaPayload["format"]!.AsObject(), "enum");
+        Assert.AreEqual(14, formatEnum.Length);
+        CollectionAssert.Contains(formatEnum, "TickerSymbol");
+        CollectionAssert.Contains(formatEnum, "Duration");
+        CollectionAssert.Contains(formatEnum, "DateOnly");
+
+        var precEnum = schemaPayload["precision_source"]!["enum"]!.AsArray().Select(x => x!.GetValue<int>()).ToArray();
+        CollectionAssert.AreEquivalent(new[] { 0, 1, 2 }, precEnum);
+
+        var uiPayload = ParseSchema(tools["manage_ui"])["properties"]!["payload"]!["properties"]!.AsObject();
+        var formTypeEnum = uiPayload["form_type"]!["enum"]!.AsArray().Select(x => x!.GetValue<int>()).ToArray();
+        CollectionAssert.AreEquivalent(new[] { 2, 4, 5, 6, 7, 8, 11, 12 }, formTypeEnum);
+
+        var ffEnum = uiPayload["form_factors"]!["items"]!["enum"]!.AsArray().Select(x => x!.GetValue<int>()).ToArray();
+        CollectionAssert.AreEquivalent(new[] { 0, 1, 2 }, ffEnum);
+    }
 }
