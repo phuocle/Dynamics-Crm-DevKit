@@ -1,5 +1,3 @@
-> **Consolidated MCP Routing:** Modern Power Fx command bar operations use manage_commanding(resource='command', action=..., entity_name=..., id=..., solution_name=..., payload={location, app_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, items, flyout_command_id, scope, uniquename}).
-
 # Modern command bar commands with `manage_commanding(resource='command')`
 
 ## `create` — Create

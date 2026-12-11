@@ -1,5 +1,3 @@
-> **Consolidated MCP Routing:** SSRS report operations use manage_assets(resource='report', action='list'|'detail'|'create'|'download'|'update'|'delete'|'add_dataset'|'update_dataset', id=..., name=..., solution_name=..., payload={file_path, description, language, name_filter, max_records, dataset_name, fetchxml, entity_name, output_folder, prefilter}).
-
 # manage_assets(resource='report'): SSRS reports and RDL datasets
 
 ## `actions` — Actions, reading Dataverse and deployment

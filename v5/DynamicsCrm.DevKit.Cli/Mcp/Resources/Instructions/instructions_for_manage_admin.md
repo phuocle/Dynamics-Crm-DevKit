@@ -2,7 +2,7 @@
 
 ## `role` — Role
 
-For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `payload.user_id` and optionally filter by `entity_name`. For `effective_privileges`, pass a User GUID/email/domain name in `target` (or `payload.user_id`) and optional `entity_name` to compute merged Max Depth across direct and team roles with `grantedBy`. For `compare`, pass Role A in `target` and Role B in `payload.compare_role` (optional `entity_name`, `payload.only_differences` default `true`). The router uses `payload.role_id` as a fallback when `target` is empty.
+For `list`, optional payload filters are `role_name` (contains), `business_unit_id`, and integer `max_records`. For `detail`, select a role by GUID or name in `target` and optionally filter its privileges by `entity_name`. For `user`, pass an email or GUID in `target` (or `payload.user_id`) and optionally filter by `entity_name`. For `effective_privileges`, pass a User GUID/email/domain name in `target` (or `payload.user_id`) and optional `entity_name` to compute merged Max Depth across direct and team roles with `grantedBy`. For `compare`, pass Role A in `target` and Role B in `payload.compare_role` (optional `entity_name`, `payload.only_differences` default `true`).
 
 Create
 
@@ -31,18 +31,18 @@ Role mutations require System Administrator. Live role deletion fast-fails on ma
 
 ## `env_var` — Environment variable
 
-For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target` or `payload.variable_name`. `clear` removes the current value so the default can take effect (returning `no_changes` if no override value exists). Live `delete` fast-fails on managed definitions and `RetrieveDependenciesForDelete` blockers (component type `380`) before touching any value record; both `delete` and `clear` follow the MCP Elicitation confirmation policy, save a fail-closed JSON backup (`backupPath`, masking Secret values), and emit MCP progress notifications. Optional `payload.description` is a string on create or update.
+For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target`. `clear` removes the current value so the default can take effect (returning `no_changes` if no override value exists). Live `delete` fast-fails on managed definitions and `RetrieveDependenciesForDelete` blockers (component type `380`) before touching any value record; both `delete` and `clear` follow the MCP Elicitation confirmation policy, save a fail-closed JSON backup (`backupPath`, masking Secret values), and emit MCP progress notifications. Optional `payload.description` is a string on create or update.
 
 Create
 
 ```json
 {"resource":"env_var","action":"create","solution_name":"MySolution",
- "payload":{"variable_name":"ReviewEnabled","display_name":"Review Feature Enabled","type":"boolean","default_value":"false","value":"true"}}
+ "target":"ReviewEnabled","payload":{"display_name":"Review Feature Enabled","type":"boolean","default_value":"false","value":"true"}}
 ```
 
 `type` accepts `string`, `number`, `boolean`, `json`, `datasource`, and `secret`. Use strings for `default_value` and `value`.
 
-On `create`, `payload.variable_name` overrides the schema name derived from `display_name`. You can also supply the name in top-level `target`, which takes precedence when both are set. The tool adds the solution publisher prefix followed by `_` when missing, checks for an existing prefix case-insensitively, and preserves the exact casing of the name after the prefix. Schema names may contain only ASCII letters, digits, and underscores. When both inputs are omitted or blank, the tool derives the schema name from the publisher prefix and `display_name` with spaces removed. `display_name` remains required.
+On `create`, top-level `target` overrides the schema name derived from `display_name`. The tool adds the solution publisher prefix followed by `_` when missing, checks for an existing prefix case-insensitively, and preserves the exact casing of the name after the prefix. Schema names may contain only ASCII letters, digits, and underscores. When `target` is omitted or blank, the tool derives the schema name from the publisher prefix and `display_name` with spaces removed. `display_name` remains required.
 
 Update
 
@@ -234,7 +234,7 @@ Live removal requires System Administrator and follows the MCP Elicitation confi
 
 ## `publish` — Publish
 
-Use `resource='publish'` with `action='publish'` or omit the action. Payload target lists (`entities`, `optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll.
+Use `resource='publish'` with `action='publish'` or omit the action. Pass comma-separated table logical names in top-level `target` (or `entity_name`). Payload target lists (`optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll.
 
 ```json
 {"resource":"publish","target":"account,contact","payload":{"webresources":"prefix_/review.js"}}

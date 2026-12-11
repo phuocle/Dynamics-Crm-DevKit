@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** Form operations use manage_ui(resource='form', action='list'|'detail'|'navigation_list'|'get_roles'|'set_roles'|'set_order'|'set_state'|'copy'|'delete'|'create'|'update'|'rename'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={form_type, include_formxml, formxml, operations}).
-
-
 # FormXML Manipulation Rules
 
 ## `read_roles` — Read Main Form security roles and fallback

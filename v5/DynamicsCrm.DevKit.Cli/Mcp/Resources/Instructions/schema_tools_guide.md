@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** All schema writes go through manage_schema(resource='table'|'column'|'relationship'|'key'|'choice', action=..., entity_name=..., name=..., solution_name=..., payload={...}). Read-only metadata inspection → inspect_metadata(resource='tables'|'solution_components'|'component_layers'|'dependencies'|'custom_controls', ...). Publish changes → manage_admin(resource='publish', ...).
-
-
 # Schema Tools Guide
 
 Reference for `manage_schema(resource='table')`, `manage_schema(resource='column')`, `manage_schema(resource='relationship')`, `manage_schema(resource='key')`, and `manage_schema(resource='choice')`. Delete supports unmanaged custom tables, columns, relationships, and keys.
@@ -450,7 +447,7 @@ Use `cascade_assign`, `cascade_delete`, `cascade_merge`, `cascade_reparent`, `ca
 
 Global choice options are strings. Local column picklist options use the arrays shown above.
 
-For `list`, pass an optional contains filter in `payload.filter`. For `detail`, use top-level `name` or `payload.optionset_name` to select the choice.
+For `list`, pass an optional contains filter in `payload.filter`. For `detail`, use top-level `name` to select the choice.
 
 ### Create
 

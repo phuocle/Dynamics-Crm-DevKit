@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** Single-record CRUD, associations, solution membership, and sharing → manage_data(resource='record', ...). Bulk upsert → manage_data(resource='bulk', entity_name=..., payload={records_json or records_file_path, max_parallelism, bypass_custom_logic, key_fields}). Files/images → manage_data(resource='file', ...). Deleted records → manage_data(resource='deleted', ...). Demo data → manage_data(resource='demo', ...). Read-only queries → query_data(mode='fetchxml'|'sql'|'search'|'search_status', ...).
-
-
 # Data Operations Guide
 
 Reference for `manage_data`, `query_data`, and record access diagnostics.

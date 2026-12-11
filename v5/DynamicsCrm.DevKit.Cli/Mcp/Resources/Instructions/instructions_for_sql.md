@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** Dataverse SQL queries use query_data(mode='sql', query='SELECT ...', max_records=5000, get_all=false).
-
-
 # Dataverse SQL Query Rules
 
 ## `inspect_schema` — CRITICAL: Inspect Table Schema Before Composing SQL

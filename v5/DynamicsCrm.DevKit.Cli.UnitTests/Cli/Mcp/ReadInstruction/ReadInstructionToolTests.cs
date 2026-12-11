@@ -601,4 +601,68 @@ public sealed class ReadInstructionToolTests
                 $"Guide '{entry.Name}': the line under the H1 must be one short plain sentence, not guidance: {tagline}");
         }
     }
+
+    [TestMethod]
+    public async Task AllTwelveGuides_HaveNoDeadPreH1RoutingCallouts()
+    {
+        foreach (var entry in ReadInstructionTool.GuideEntries)
+        {
+            var text = (await entry.Load()).TrimStart();
+            Assert.IsTrue(text.StartsWith("# ", StringComparison.Ordinal),
+                $"Guide '{entry.Name}' should start directly with its '# ' H1 heading (no dead pre-H1 routing callout).");
+        }
+    }
+
+    [TestMethod]
+    public async Task AllTwelveGuides_JsonRouterExamples_HaveNoRemovedLegacyPayloadKeys()
+    {
+        var removedLegacyKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "assembly_id", "logical_name", "relationship_name", "optionset_name",
+            "app_name", "role_id", "variable_name", "entities"
+        };
+        var fenceRegex = new Regex(@"```json\s*\r?\n([\s\S]*?)```", RegexOptions.CultureInvariant);
+        var violations = new List<string>();
+
+        foreach (var entry in ReadInstructionTool.GuideEntries)
+        {
+            var content = await entry.Load();
+            foreach (Match match in fenceRegex.Matches(content))
+            {
+                var block = match.Groups[1].Value.Trim();
+                if (!block.StartsWith("{", StringComparison.Ordinal))
+                    continue;
+                try
+                {
+                    using var doc = JsonDocument.Parse(block);
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("resource", out var resProp))
+                        continue;
+
+                    var resource = resProp.GetString() ?? "";
+                    foreach (var bagName in new[] { "payload", "options" })
+                    {
+                        if (!root.TryGetProperty(bagName, out var bag) || bag.ValueKind != JsonValueKind.Object)
+                            continue;
+                        foreach (var prop in bag.EnumerateObject())
+                        {
+                            // Note: manage_commanding(command) legitimately has payload.app_name (not a removed legacy key).
+                            if (string.Equals(resource, "command", StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(prop.Name, "app_name", StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            if (removedLegacyKeys.Contains(prop.Name))
+                                violations.Add($"{entry.Name} ({resource}.{bagName}.{prop.Name})");
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Non-strict illustrative snippet with comments/ellipses — skip JSON parsing.
+                }
+            }
+        }
+
+        Assert.AreEqual(0, violations.Count,
+            "Found removed D-07 legacy keys in guide JSON examples: " + string.Join(", ", violations));
+    }
 }

@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** Classic ribbon operations use manage_commanding(resource='ribbon', action='list'|'buttons'|'detail'|'update'|'undo', entity_name=..., payload={operations, ribbonxml}).
-
-
 # manage_commanding(resource='ribbon'): classic RibbonDiffXml operations
 
 ## `operation_contract` — Operation contract

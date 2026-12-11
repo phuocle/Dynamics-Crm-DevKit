@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** View operations use manage_ui(resource='view', action='list'|'detail'|'create'|'update'|'rename'|'copy'|'set_default'|'set_state'|'delete'|'share'|'unshare'|'bind_control'|'update_control'|'unbind_control'|'undo', entity_name=..., id=..., name=..., solution_name=..., payload={is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, state, publish, user_id, team_id}).
-
-
 # View (SavedQuery) Manipulation Rules
 
 ## `auto_backup` — CRITICAL: Auto Backup

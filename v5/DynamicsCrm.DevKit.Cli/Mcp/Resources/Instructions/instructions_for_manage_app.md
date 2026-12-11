@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** Model-driven app operations use manage_ui(resource='app', action='list'|'detail'|'create'|'update'|'update_navigation'|'add_components'|'remove_components'|'get_roles'|'set_roles'|'get_settings'|'set_setting'|'validate'|'undo'|'delete', id=..., name=..., entity_name=..., solution_name=..., payload={app, app_name, display_name, unique_name, description, icon_webresource, operations, max_records, view_ids, form_ids, dashboard_ids, chart_ids}). For set_roles use payload={role_ids}. For get_roles omit payload. For get_settings use optional payload={setting_name,max_records}. For set_setting use payload={setting_name,value}.
-
-
 # Instructions for manage_ui(resource='app')
 
 Use `manage_ui(resource='app')` for model-driven app metadata, navigation, security roles, settings, and table, system view, form, chart, and dashboard membership.
@@ -19,7 +16,7 @@ Both actions accept `id` or `name`. `get_roles` returns all explicit app role as
 
 Results include `roles` (current assignments), `requestedRoles`, `rolesAdded`, `rolesRemoved`, `rolesKept`, and `systemRolesPreserved`. `requestedRoles` includes the preserved system roles. Server dry-run returns the proposed difference and `status="not_executed"` when changes are needed. Repeating an already applied list returns `status="no_changes"`. Writes use a single transaction through `appmoduleroles_association` and then read back the assignments. Failed post-write verification reports that changes were saved and directs the caller to `get_roles`.
 
-User and Team role assignments use `manage_admin(resource='role', action='assign'|'unassign', payload={user_id or team_id, role_id})`. App role associations govern App access alongside Dataverse's other access rules. [Microsoft app role documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/create-manage-model-driven-apps-using-code), [system role templates](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles).
+User and Team role assignments use `manage_admin(resource='role', action='assign'|'unassign', target=<role GUID or name>, payload={user_id or team_id})`. App role associations govern App access alongside Dataverse's other access rules. [Microsoft app role documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/create-manage-model-driven-apps-using-code), [system role templates](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles).
 
 ## `app_settings` — App Settings
 

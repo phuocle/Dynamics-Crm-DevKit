@@ -1,6 +1,3 @@
-> **Consolidated MCP Routing:** Read-only inspection → inspect_automation(resource='plugins'|'workflows'|'flows'|'bpfs'|'business_rules'|'slas'|'duplicate_rules'|'messages', entity_name=..., id=..., name=..., status=..., max_records=..., options={...}). Mutations → manage_logic(resource='custom_api'|'function'|'flow'|'workflow'|'business_rule'|'bpf', action=..., name=..., id=..., entity_name=..., solution_name=..., payload={...}).
-
-
 # Server-Side Logic Guide
 
 Reference for automation inspection and activation, Custom APIs, and Power Fx functions.
@@ -73,7 +70,7 @@ Activation can enable triggers and can provision the instance table for a BPF. D
 
 ### Download a Plugin DLL
 
-Call `inspect_automation(resource='plugins')` with `options.download=true` and either top-level `name` (must match exactly one assembly) or `id` (the assembly GUID from list mode). `options.assembly_id` is an alternate GUID selector. Choose one selector and omit entity/step filters. `max_records` does not bypass download disambiguation.
+Call `inspect_automation(resource='plugins')` with `options.download=true` and either top-level `name` (must match exactly one assembly) or `id` (the assembly GUID from list mode). Choose one selector and omit entity/step filters. `max_records` does not bypass download disambiguation.
 
 The DLL is saved to `{workspace}/.devkit/{envId}/plugin/{assemblyId:N}/{assemblyName}_{timestamp}.dll`. Workspace resolves from MCP roots, then the server working directory. Names are sanitized and previous downloads are never overwritten. The result has `mode="download"`, assembly metadata, `savedPath`, `fileName`, `sizeBytes`, and `sha256`; binary/Base64 content is not returned in the response.
 
