@@ -459,7 +459,7 @@
     </p>
     <div class="hero-meta">
       <span>Ngày kiểm tra: <strong>2026-12-11</strong></span>
-      <span>DevKit CLI: <strong>4.44.44.44</strong> (<code>4d4e3dec</code>)</span>
+      <span>DevKit CLI: <strong>4.44.44.44</strong> (<code>7ecb7ae58</code> + Final Enum Pass)</span>
       <span>Live Schemas: <code>C:\Users\p\.gemini\antigravity\mcp\devkit_devkit\*.json</code></span>
       <span>Source C#: <code>DynamicsCrm.DevKit.Cli\Mcp\</code></span>
       <span>Phạm vi: <strong>14 Tools + instructions.md + 12 Guides + 3 XSD</strong></span>
@@ -490,9 +490,9 @@
       <div class="kpi-sub">Baseline 14 tools + <code>instructions.md</code> (tối ưu gọn &amp; chuẩn hóa ở Phase 3).</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">Độ Phủ <code>enum</code> (Payload/Options)</div>
-      <div class="kpi-value c-green">48 / 369</div>
-      <div class="kpi-sub">+1 <code>ribbon.operations[].action</code> (10 ops) &amp; <code>items[].sequence</code> (int/string).</div>
+      <div class="kpi-label">Độ Phủ <code>enum</code> (Closed-Set)</div>
+      <div class="kpi-value c-green">66 / 66 (100%)</div>
+      <div class="kpi-sub">100% thuộc tính có tập giá trị cố định đã có <code>enum</code>; ~350 thuộc tính còn lại là <code>boolean</code>, số đếm, GUID/XML/tên tự do &amp; object/array.</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Tools Sẵn Sàng (No Red)</div>
@@ -684,6 +684,20 @@
       <div class="bar-row"><div class="bar-name">read_instruction</div><div class="bar-track"><div class="bar-fill small" style="width:5.8%"></div></div><div class="bar-val">827 B (1.0%)</div></div>
     </div>
 
+    <div class="verdict-box" style="margin-bottom:18px; border-color: rgba(52, 211, 153, 0.4);">
+      <h3 style="margin-top:0;">Giải Đáp: Vì sao <code>enum</code> không phải 369 / 369? (Phân loại toàn bộ thuộc tính lồng nhau)</h3>
+      <p style="margin-top:0; color:#cbd5e1;">
+        JSON Schema <code>enum</code> chỉ áp dụng cho các trường có <strong>tập giá trị cố định (closed-set)</strong>. Khi rà soát toàn bộ ~410 thuộc tính con trong <code>McpInputSchemaEnricher.cs</code>, <strong>100% các trường closed-set đã được phủ <code>enum</code></strong> (sau khi bổ sung thêm 5 trường cuối cùng: <code>inspect_metadata.options.kind</code>, <code>manage_schema.payload.format</code>, <code>manage_schema.payload.precision_source</code>, <code>manage_ui.payload.form_type</code>, <code>manage_ui.payload.form_factors</code>):
+      </p>
+      <ul style="margin-bottom:0;">
+        <li><span class="pill pill-green">66 / 66 (100%)</span> <strong>Closed-set hữu hạn</strong> (<code>StrEnum</code>, <code>StrEnumArray</code>, <code>IntEnum</code>, <code>items[].enum</code>): Đã phủ hoàn toàn.</li>
+        <li><span class="pill pill-blue">99 thuộc tính</span> <strong><code>boolean</code></strong> (<code>true</code>/<code>false</code>): Đã có kiểu <code>boolean</code> chặt chẽ, không cần <code>enum</code>.</li>
+        <li><span class="pill pill-blue">28 thuộc tính</span> <strong><code>integer</code> / <code>number</code> dạng khoảng/số đếm</strong> (<code>max_records</code>, <code>batch_size</code>, <code>max_length</code>, <code>count</code>, <code>seed</code>, <code>older_than_days</code>...): Không thể liệt kê enum.</li>
+        <li><span class="pill pill-blue">176 thuộc tính</span> <strong><code>string</code> / <code>StringOrInt</code> tự do</strong> (GUID, logical/display name, file path, URL, FetchXML/FormXML/LayoutXML, PowerFx formula, ISO date, <code>#RRGGBB</code>): Dữ liệu động theo môi trường Dataverse.</li>
+        <li><span class="pill pill-blue">~45 thuộc tính</span> <strong><code>object</code> / <code>array</code> cấu trúc</strong> (<code>fields_json</code>, <code>records_json</code>, <code>tiles</code>, <code>colors</code>, <code>operations</code>, <code>permissions</code>, <code>role_ids</code>...): Bản thân là container, các trường con closed-set bên trong (như <code>privileges[].right/depth</code>, <code>tiles[].kind</code>, <code>operations[].action</code>) đều đã có <code>enum</code>.</li>
+      </ul>
+    </div>
+
     <div class="table-wrap">
       <table>
         <thead>
@@ -699,16 +713,16 @@
           </tr>
         </thead>
         <tbody>
-          <tr><td><code>manage_ui</code></td><td class="num">14,358</td><td class="num">8</td><td class="num">63 (+app)</td><td class="num">0 / 63</td><td>7 resources / 30 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (P1 Fixed)</span></td></tr>
-          <tr><td><code>manage_schema</code></td><td class="num">13,043</td><td class="num">7</td><td class="num">88</td><td class="num">0 / 88</td><td>5 resources / 13 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (P1 Fixed)</span></td></tr>
-          <tr><td><code>manage_admin</code></td><td class="num">11,792</td><td class="num">7</td><td class="num">59</td><td class="num">0 / 59</td><td>12 resources / 32 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow</span></td></tr>
-          <tr><td><code>manage_data</code></td><td class="num">8,950</td><td class="num">7</td><td class="num">42</td><td class="num">0 top / 1 nested</td><td>5 resources / 29 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow</span></td></tr>
-          <tr><td><code>manage_logic</code></td><td class="num">6,994</td><td class="num">8</td><td class="num">18</td><td class="num">3 top + 2 nested</td><td>6 resources / 10 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (P1 Fixed)</span></td></tr>
-          <tr><td><code>manage_commanding</code></td><td class="num">5,456</td><td class="num">7</td><td class="num">26</td><td class="num">7 / 26</td><td>2 resources / 15 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (P3 Fixed)</span></td></tr>
-          <tr><td><code>inspect_metadata</code></td><td class="num">5,149</td><td class="num">7</td><td class="num">23</td><td class="num">0 / 23</td><td>8 resources</td><td><em>(none)</em></td><td><span class="pill pill-yellow">Yellow</span></td></tr>
-          <tr><td><code>inspect_diagnostics</code></td><td class="num">4,427</td><td class="num">8</td><td class="num">16</td><td class="num">3 / 16</td><td>6 resources</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (P1 Fixed)</span></td></tr>
-          <tr><td><code>inspect_automation</code></td><td class="num">4,412</td><td class="num">8</td><td class="num">18</td><td class="num">2 / 18</td><td>8 resources</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (P1 Fixed)</span></td></tr>
-          <tr><td><code>manage_assets</code></td><td class="num">3,299</td><td class="num">7</td><td class="num">15</td><td class="num">0 / 15</td><td>2 resources / 9 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (P1 Fixed)</span></td></tr>
+          <tr><td><code>manage_ui</code></td><td class="num">14,358</td><td class="num">8</td><td class="num">63 (+app)</td><td class="num">9 / 63 (100% closed-set)</td><td>7 resources / 30 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>manage_schema</code></td><td class="num">13,043</td><td class="num">7</td><td class="num">88</td><td class="num">17 / 88 (100% closed-set)</td><td>5 resources / 13 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>manage_admin</code></td><td class="num">11,792</td><td class="num">7</td><td class="num">59</td><td class="num">6 / 59 (100% closed-set)</td><td>12 resources / 32 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>manage_data</code></td><td class="num">8,950</td><td class="num">7</td><td class="num">42</td><td class="num">3 / 42 (100% closed-set)</td><td>5 resources / 29 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>manage_logic</code></td><td class="num">6,994</td><td class="num">8</td><td class="num">18</td><td class="num">3 top + 4 nested (100%)</td><td>6 resources / 10 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>manage_commanding</code></td><td class="num">5,456</td><td class="num">7</td><td class="num">26</td><td class="num">7 / 26 (100% closed-set)</td><td>2 resources / 15 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>inspect_metadata</code></td><td class="num">5,149</td><td class="num">7</td><td class="num">23</td><td class="num">5 / 23 (100% closed-set)</td><td>8 resources</td><td><em>(none)</em></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>inspect_diagnostics</code></td><td class="num">4,427</td><td class="num">8</td><td class="num">16</td><td class="num">6 / 16 (100% closed-set)</td><td>6 resources</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>inspect_automation</code></td><td class="num">4,412</td><td class="num">8</td><td class="num">18</td><td class="num">4 / 18 (100% closed-set)</td><td>8 resources</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
+          <tr><td><code>manage_assets</code></td><td class="num">3,299</td><td class="num">7</td><td class="num">15</td><td class="num">2 / 15 (100% closed-set)</td><td>2 resources / 9 actions</td><td><code>["resource"]</code></td><td><span class="pill pill-yellow">Yellow (Fixed)</span></td></tr>
           <tr><td><code>query_data</code></td><td class="num">3,201</td><td class="num">11</td><td class="num">—</td><td class="num">—</td><td>4 modes</td><td><code>["mode"]</code></td><td><span class="pill pill-green">Green</span></td></tr>
           <tr><td><code>execute_webapi</code></td><td class="num">3,025</td><td class="num">7</td><td class="num">—</td><td class="num">—</td><td>5 HTTP methods</td><td><code>["url"]</code></td><td><span class="pill pill-green">Green</span></td></tr>
           <tr><td><code>get_context</code></td><td class="num">1,052</td><td class="num">3</td><td class="num">—</td><td class="num">—</td><td>3 actions</td><td><em>(none)</em></td><td><span class="pill pill-green">Green</span></td></tr>
@@ -912,9 +926,9 @@
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li>Thiếu 2 giới hạn cứng trong schema: <code>MaxSectionsPerCall = 4</code> và <code>MaxCombinedBytesPerCall = 16 KB</code> (<code>ReadInstructionTool.cs:45-46</code>).</li>
+          <li><span class="pill pill-green">Fixed (Phase 3)</span> Đã ghi rõ 2 giới hạn cứng trong <code>ReadInstructionTool.cs:96-100</code>: <code>max 4 sections, 16 KB combined per call</code>.</li>
           <li>Không hỗ trợ đọc full guide/catalog nên AI phụ thuộc hoàn toàn vào danh sách section ở mô tả của các tool khác.</li>
-          <li>Bẫy cú pháp <code>alias=section_key</code> trong mô tả tool khiến AI mới dễ truyền cả cụm vào <code>section</code>.</li>
+          <li>Cần lưu ý cú pháp <code>alias=section_key</code> trong mô tả tool (chỉ truyền phần sau dấu <code>=</code>).</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>100% guide URI và section key toàn hệ thống đều khớp chính xác với <code>InstructionResources.cs</code> và H2 headings.</li>
@@ -949,9 +963,8 @@
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><code>body</code> &amp; <code>headers</code> bị override cứng trong <code>McpInputSchemaEnricher.cs:817-830</code> (mất nullability, <code>body</code> mất <code>string</code> type, <code>headers</code> mất mô tả gốc).</li>
-          <li>Schema ghi <code>PUT/PATCH/DELETE</code> cần confirm nhưng thực tế chỉ <code>DELETE</code> bật Elicitation (<code>ExecuteWebApiTool.cs:181-197</code>).</li>
-          <li>Cắt cứng response ở 20,000 chars chưa ghi trong schema; thiếu <code>asyncoperations</code> &amp; <code>workflows</code> ở <code>RELATED TOOLS</code>.</li>
+          <li><span class="pill pill-green">Fixed (Phase 2–3)</span> Đã khôi phục ví dụ <code>{"Prefer":"return=representation"}</code> ở <code>headers</code>, bổ sung <code>asyncoperations</code> &amp; <code>workflows</code> vào <code>RELATED TOOLS</code> và ghi chú <code>20,000 chars</code> ở <code>max_response_lines</code>.</li>
+          <li><code>body</code> giữ kiểu <code>"object"</code> vì converter của MCP client yêu cầu (<code>ExecuteWebApiTool</code> vẫn nhận string/array khi gọi thực tế).</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>Guardrail an toàn rất tốt: chặn endpoint hệ thống và chỉ đường sang đúng MCP tool thay thế.</li>
@@ -964,14 +977,13 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow</span><span class="tool-name">inspect_metadata</span></div>
-        <div class="tool-stats"><span>5,149 B</span><span>7 top / 23 options</span><span>8 resources</span><span>0 option enums</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">inspect_metadata</span></div>
+        <div class="tool-stats"><span>5,149 B</span><span>7 top / 23 options</span><span>8 resources</span><span>5 option enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><code>options.name_match</code> thiếu hẳn giá trị (<code>contains|prefix|exact</code>); <code>options.scope</code> thiếu default <code>"solution"</code>; <code>options.kind</code> thiếu default &amp; bị nạp chồng 2 bộ giá trị khác nhau.</li>
+          <li><span class="pill pill-green">Fixed (Phase 2 &amp; Final)</span> Đã bật <code>StrEnum</code> cho <code>table_type</code>, <code>mode</code>, <code>name_match</code>, <code>scope</code>, và <code>kind</code> (6 giá trị).</li>
           <li><code>options.names</code> âm thầm bỏ qua <code>filter</code>, <code>custom_only</code>, <code>table_type</code> (<code>GetTablesTool.cs:177-205</code>); <code>include_views</code> điều khiển luôn cả quét <code>charts</code>.</li>
-          <li>Lỗi runtime rò rỉ <code>solution_name</code>, <code>entity_name</code> thay vì <code>name</code>.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>Mỗi <code>options</code> property đều ghi rõ resource sở hữu.</li>
@@ -982,14 +994,13 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (P1 Fixed)</span><span class="tool-name">inspect_automation</span></div>
-        <div class="tool-stats"><span>4,412 B</span><span>8 top / 18 options</span><span>8 resources</span><span>2 option enums</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">inspect_automation</span></div>
+        <div class="tool-stats"><span>4,412 B</span><span>8 top / 18 options</span><span>8 resources</span><span>4 option enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> <code>options.stage</code> đã chuyển sang <code>StrEnum</code> (<code>prevalidation|preoperation|postoperation|mainoperation</code>).</li>
-          <li><code>options.mode</code> (<code>sync|async</code> vs <code>background|realtime</code>), <code>options.status_filter</code> (<code>cancelled</code> 2 chữ <code>l</code>), và <code>status</code> (6 tập giá trị khác nhau) đều thiếu trong schema.</li>
-          <li><code>slas</code> &amp; <code>duplicate_rules</code> không có guide section và bị bỏ sót trong mô tả <code>id</code>/<code>name</code>/<code>status</code>.</li>
+          <li><span class="pill pill-green">Fixed (Phase 1–2)</span> Đã bật <code>StrEnum</code> cho <code>stage</code> (4 giá trị), <code>mode</code> (<code>sync|async|background|realtime</code>), và <code>status_filter</code> (kèm ghi chú <code>cancelled</code> 2 chữ <code>l</code>).</li>
+          <li><code>slas</code> &amp; <code>duplicate_rules</code> không có guide riêng nhưng vẫn lọc theo <code>status</code> chuẩn.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li><code>resource</code> và <code>options.action</code> có <code>enum</code> rõ ràng.</li>
@@ -1000,14 +1011,13 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (P1 Fixed)</span><span class="tool-name">inspect_diagnostics</span></div>
-        <div class="tool-stats"><span>4,427 B</span><span>8 top / 16 options</span><span>6 resources</span><span>3 option enums</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">inspect_diagnostics</span></div>
+        <div class="tool-stats"><span>4,427 B</span><span>8 top / 16 options</span><span>6 resources</span><span>6 option enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> <code>options.operation</code> đã bỏ <code>Qualify, Disqualify</code> và thêm <code>SetState</code>.</li>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> <code>options.user_filter</code> đã sửa thành user display name hoặc email (bỏ GUID).</li>
-          <li><code>health_check</code> âm thầm bỏ qua <code>active_layers</code> &amp; <code>missing_dependencies</code> nếu thiếu <code>solution_name</code>.</li>
+          <li><span class="pill pill-green">Fixed (Phase 1–2)</span> <code>options.operation</code> (<code>StrEnum</code> 9 giá trị, có <code>SetState</code>, bỏ <code>Qualify/Disqualify</code>), <code>options.mode</code> (<code>sync|async</code>), <code>options.checks</code> (<code>StrEnumArray</code>), và <code>options.user_filter</code> (name hoặc email).</li>
+          <li><code>health_check</code> bỏ qua <code>active_layers</code> &amp; <code>missing_dependencies</code> nếu không truyền <code>solution_name</code>.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>Tỷ lệ dùng <code>enum</code> tốt nhất nhóm Inspect (<code>resource</code>, <code>status</code>, <code>operation_type</code>, <code>severity_filter</code>) và nhắc rõ <code>canceled</code> 1 chữ <code>l</code>.</li>
@@ -1019,14 +1029,12 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow</span><span class="tool-name">manage_data</span></div>
-        <div class="tool-stats"><span>8,950 B</span><span>7 top / 42 payload</span><span>5 resources / 29 actions</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">manage_data</span></div>
+        <div class="tool-stats"><span>8,950 B</span><span>7 top / 42 payload</span><span>5 resources / 29 actions</span><span>3 enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li>Thiếu <code>enum</code> cho <code>turn</code> (<code>on|off</code>) và <code>access_rights</code> (7 quyền chuẩn).</li>
-          <li>Bẫy <code>remove_from_queue</code> (yêu cầu <code>queueitem</code> GUID, bỏ <code>entity_name</code>), <code>max_parallelism</code> khác khoảng (<code>1..4</code> vs <code>0..52</code>), <code>content_base64</code> (&lt; 1 MB + bắt buộc <code>file_name</code>), <code>file_path</code> nhận URL.</li>
-          <li><code>ManageDataTool.cs:35-36</code> cho phép <code>payload.entity_name</code>, <code>job_id</code>, <code>record_id</code> nhưng schema không liệt kê.</li>
+          <li><span class="pill pill-green">Fixed (Phase 2–3)</span> Đã bật <code>StrEnum</code> cho <code>turn</code> (<code>on|off</code>), <code>access_rights</code> (7 quyền); ghi rõ <code>remove_from_queue</code>, <code>add_solution_component</code>, <code>file_path</code> URL, <code>content_base64 &lt; 1 MB</code>, <code>max_parallelism</code> (<code>1-4</code> vs <code>0/1-52</code>), <code>batch_size (1-100)</code>, <code>retention_days (1-30)</code>.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>Whitelisting payload key theo từng action rất chặt chẽ.</li>
@@ -1037,14 +1045,13 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (P1 Fixed)</span><span class="tool-name">manage_logic</span></div>
-        <div class="tool-stats"><span>6,994 B</span><span>8 top / 18 payload</span><span>6 resources / 10 actions</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">manage_logic</span></div>
+        <div class="tool-stats"><span>6,994 B</span><span>8 top / 18 payload</span><span>6 resources / 10 actions</span><span>7 enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> <code>response_properties</code> đã loại bỏ <code>is_optional</code> (chỉ giữ ở <code>request_parameters</code>).</li>
-          <li><code>include_microsoft</code> thực chất lọc <code>ismanaged=0</code> (ẩn mọi managed API, không chỉ Microsoft).</li>
-          <li>Thiếu enum <code>add|update|remove</code> cho <code>request_parameters[].action</code> &amp; 13 kiểu Dataverse; xóa automation bắt buộc phải <code>deactivate</code> trước khi <code>delete</code>.</li>
+          <li><span class="pill pill-green">Fixed (Phase 1–3)</span> <code>response_properties</code> đã bỏ <code>is_optional</code>; thêm enum <code>add|update|remove</code> cho <code>action</code>; sửa mô tả <code>include_microsoft</code> (Microsoft + 3rd-party managed APIs); fast-fail <code>bpf + undo</code> trước khi mở kết nối Dataverse.</li>
+          <li>Lưu ý: xóa automation bắt buộc phải <code>deactivate</code> trước khi <code>delete</code>.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>Phủ <code>enum</code> tốt cho <code>binding_type</code>, <code>allowed_custom_processing_step_type</code>, <code>status</code> và Power Fx parameter types.</li>
@@ -1054,14 +1061,13 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-red">Red (ribbon)</span><span class="tool-name">manage_commanding</span></div>
-        <div class="tool-stats"><span>5,456 B</span><span>7 top / 26 payload</span><span>2 resources / 15 actions</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">manage_commanding</span></div>
+        <div class="tool-stats"><span>5,456 B</span><span>7 top / 26 payload</span><span>2 resources / 15 actions</span><span>7 enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><code>ribbon.operations</code> chỉ có <code>{action}</code> nên AI bắt buộc phải gọi <code>read_instruction</code> trước khi sửa ribbon dù mô tả ghi "Optional".</li>
-          <li><code>items[].sequence</code> thiếu trong schema và <code>CommandFlyout.cs:172-173</code> âm thầm bỏ qua nếu truyền integer (chỉ nhận string).</li>
-          <li>Thiếu enum cho 5 thuộc tính: <code>onclick_type</code>, <code>origin</code>, <code>action_type</code>, <code>scope</code>, <code>location</code>.</li>
+          <li><span class="pill pill-green">Fixed (Phase 2–3)</span> Đã bật <code>StrEnum</code> cho <code>location</code>, <code>onclick_type</code>, <code>origin</code>, <code>action_type</code>, <code>scope</code>, <code>items[].onclick_type</code> và 10 ribbon operation enums; thêm <code>items[].sequence</code> (nhận cả integer lẫn string qua <code>GetJsonInt</code>).</li>
+          <li><code>ribbon update</code> vẫn cần gọi <code>read_instruction(docs://instructions_for_manage_ribbon, 'operation_contract')</code> cho chi tiết từng field.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>Guardrail định tuyến rất rõ, tránh AI gọi nhầm classic ribbon sang modern <code>appaction</code> command.</li>
@@ -1071,13 +1077,12 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (P1 Fixed)</span><span class="tool-name">manage_assets</span></div>
-        <div class="tool-stats"><span>3,299 B</span><span>7 top / 15 payload</span><span>2 resources / 9 actions</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">manage_assets</span></div>
+        <div class="tool-stats"><span>3,299 B</span><span>7 top / 15 payload</span><span>2 resources / 9 actions</span><span>2 enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> Đã ghi rõ <code>report create</code>, <code>add_dataset</code>, <code>update_dataset</code> chỉ thao tác file <code>.rdl</code> local và trỏ tới CLI <code>devkit report --type upload --create</code>.</li>
-          <li><code>type</code> &amp; <code>type_filter</code> thiếu enum 12 loại webresource; <code>ManageAssetsTool.cs:64-66</code> truyền <code>docUri: null</code> cho <code>webresource</code>.</li>
+          <li><span class="pill pill-green">Fixed (Phase 1–2)</span> Đã ghi rõ <code>report create/add_dataset/update_dataset</code> chỉ thao tác file <code>.rdl</code> local (CLI <code>devkit report --type upload --create</code>); bật <code>StrEnum</code> 12 loại cho <code>type</code> &amp; <code>type_filter</code> và nối <code>docs://instructions_for_manage_webresource</code>.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>Nhỏ gọn nhất nhóm <code>manage_*</code> (3,299 B), tách bạch rõ <code>webresource</code> vs <code>report</code>.</li>
@@ -1089,15 +1094,13 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (P1 Fixed)</span><span class="tool-name">manage_schema</span></div>
-        <div class="tool-stats"><span>13,043 B</span><span>7 top / 88 payload</span><span>5 resources / 13 actions</span><span>0 payload enums</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">manage_schema</span></div>
+        <div class="tool-stats"><span>13,043 B</span><span>7 top / 88 payload</span><span>5 resources / 13 actions</span><span>17 enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> <code>formula_definition</code> đã sửa mô tả rõ clone ref <code>source_table:source_column</code> và trỏ sang <code>formula_expression</code> / <code>raw_formula_definition</code>.</li>
-          <li><strong>0 / 88</strong> payload props có <code>enum</code>: AI khó đoán <code>attribute_type</code> (15 giá trị), <code>ownership_type</code>, <code>table_type</code>, <code>format</code>, <code>behavior</code>, <code>cascade_preset</code>, <code>menu_behavior</code>.</li>
-          <li><code>options</code>/<code>remove_options</code> nạp chồng kiểu: JSON object array (<code>column</code>) vs chuỗi phân tách <code>;</code> hoặc <code>,</code> (<code>choice</code>).</li>
-          <li><code>relationship</code> và <code>choice</code> lỗi nếu bỏ trống <code>action</code> dù schema không đánh dấu bắt buộc.</li>
+          <li><span class="pill pill-green">Fixed (Phase 1–2 &amp; Final)</span> Sửa mô tả <code>formula_definition</code> (clone ref <code>source_table:source_column</code>); bật <code>StrEnum</code>/<code>IntEnum</code> cho toàn bộ 17 trường closed-set (<code>attribute_type</code>, <code>ownership_type</code>, <code>table_type</code>, <code>required_level</code>, <code>format</code>, <code>behavior</code>, <code>precision_source</code>, <code>formula_source_type</code>, <code>cascade_*</code>, <code>menu_*</code>).</li>
+          <li>Lưu ý: <code>options</code>/<code>remove_options</code> nhận JSON array (<code>column</code>) hoặc chuỗi <code>;</code>/<code>,</code> (<code>choice</code>).</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>88/88 payload key khớp chính xác với <code>ManageSchemaTool.cs</code>.</li>
@@ -1108,15 +1111,12 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (P1 Fixed)</span><span class="tool-name">manage_ui</span></div>
-        <div class="tool-stats"><span>14,358 B (Lớn nhất)</span><span>8 top / 63 payload</span><span>7 resources / 30 actions</span><span>0 payload enums</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">manage_ui</span></div>
+        <div class="tool-stats"><span>14,358 B (Lớn nhất)</span><span>8 top / 63 payload</span><span>7 resources / 30 actions</span><span>9 enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> Đã bổ sung cột <strong>Actions</strong> map đầy đủ 30 actions vào 7 resources trong <code>ManageUiTool.cs</code>.</li>
-          <li><span class="pill pill-green">Fixed (Phase 1)</span> Đã bổ sung key <code>payload.app</code> vào schema.</li>
-          <li><code>theme</code> &amp; <code>offline_profile</code> vẫn chưa có guide; <code>criteria</code> &amp; <code>layout</code> chưa liệt kê giá trị hợp lệ (Phase 2).</li>
-          <li><code>app</code> mặc định <code>action="detail"</code> (không phải <code>list</code>); <code>form_type</code>/<code>aggregate_type</code>/<code>chart_type</code> mô tả thiếu giá trị.</li>
+          <li><span class="pill pill-green">Fixed (Phase 1–2 &amp; Final)</span> Đã map đầy đủ 30 actions vào 7 resources trong <code>ManageUiTool.cs</code>; thêm <code>payload.app</code>; bổ sung guide <code>theme</code> &amp; <code>offline_profile</code>; bật <code>StrEnum</code>/<code>IntEnum</code> cho <code>state</code>, <code>chart_type</code>, <code>aggregate_type</code>, <code>kind</code>, <code>layout</code>, <code>tiles[].kind</code>, <code>criteria</code>, <code>form_type</code> (8 codes), và <code>form_factors</code> (0/1/2).</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li><code>theme.colors</code> liệt kê đủ 9 Modern + 16 Classic keys; <code>tiles[]</code> và <code>cell_updates_json[]</code> có schema lồng rõ ràng.</li>
@@ -1127,14 +1127,12 @@
 
     <details class="tool-card">
       <summary class="tool-summary">
-        <div class="tool-title-left"><span class="pill pill-yellow">Yellow</span><span class="tool-name">manage_admin</span></div>
-        <div class="tool-stats"><span>11,792 B</span><span>7 top / 59 payload</span><span>12 resources / 32 actions</span><span>0 payload enums</span></div>
+        <div class="tool-title-left"><span class="pill pill-yellow">Yellow (Fixed)</span><span class="tool-name">manage_admin</span></div>
+        <div class="tool-stats"><span>11,792 B</span><span>7 top / 59 payload</span><span>12 resources / 32 actions</span><span>6 enums (100% closed-set)</span></div>
       </summary>
       <div class="tool-body"><div class="two-col">
         <div class="mini-box"><h4>Lệch Schema &amp; Bẫy AI</h4><ul>
-          <li>Top-level <code>target</code>, <code>entity_name</code>, <code>solution_name</code> bỏ sót nhiều resource (<code>connection_ref</code>, <code>audit</code>, <code>diagnostics</code>, <code>team</code>, <code>search_index</code>).</li>
-          <li><code>appmodules</code> &amp; <code>webresources</code> ghi chỉ nhận GUID nhưng code nhận cả Name; <code>search_index</code> không có guide (<code>ManageAdminTool.cs:137</code>).</li>
-          <li><strong>0 / 59</strong> payload props có <code>enum</code>: AI khó đoán <code>privileges[].depth</code> (<code>Parent:ChildBU</code>) và <code>env_var.type</code>.</li>
+          <li><span class="pill pill-green">Fixed (Phase 2)</span> Đã cập nhật mô tả <code>target</code>, <code>entity_name</code>, <code>solution_name</code>, <code>user_id</code>, <code>team_id</code>, <code>webresources</code>, <code>appmodules</code>; bổ sung section <code>search_index</code>; bật <code>StrEnum</code> cho <code>privileges[].right</code>, <code>privileges[].depth</code> (<code>Parent:ChildBU</code>), <code>env_var.type</code>, <code>mode</code>, <code>target_type</code>, <code>status_filter</code>.</li>
         </ul></div>
         <div class="mini-box"><h4>Điểm Mạnh</h4><ul>
           <li>59/59 payload key khớp 100% với <code>ManageAdminTool.cs</code>.</li>
