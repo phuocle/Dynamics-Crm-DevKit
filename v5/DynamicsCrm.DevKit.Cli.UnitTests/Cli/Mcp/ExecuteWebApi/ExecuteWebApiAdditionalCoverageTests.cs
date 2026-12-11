@@ -52,6 +52,18 @@ public sealed class ExecuteWebApiAdditionalCoverageTests
         Assert.IsNotNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Post, "publishAllXml"));
         Assert.IsNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Get, "accounts?$select=name"));
         Assert.IsNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Post, "accounts"));
+
+        // P0-05: GET query params and custom entity sets containing redirect keywords must NOT be falsely blocked
+        Assert.IsNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Get, "accounts?$filter=contains(name,'restore')"));
+        Assert.IsNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Get, "contacts?$select=new_restoredate"));
+        Assert.IsNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Get, "new_onboardingprocesses?$top=5"));
+        Assert.IsNotNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Get, "workflows?$top=5"));
+        Assert.IsNotNull(InvokeStatic<object?>("GetBlocked", HttpMethod.Get, "EntityDefinitions(LogicalName='account')/Attributes"));
+
+        // P0-05: POST BulkDelete must redirect to action='delete_job'
+        var bulkDeleteBlocked = InvokeStatic<object?>("GetBlocked", HttpMethod.Post, "BulkDelete");
+        Assert.IsNotNull(bulkDeleteBlocked);
+        StringAssert.Contains(bulkDeleteBlocked!.ToString()!, "delete_job");
     }
 
     [TestMethod]

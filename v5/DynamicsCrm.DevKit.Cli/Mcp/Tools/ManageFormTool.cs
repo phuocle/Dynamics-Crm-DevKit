@@ -118,6 +118,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
                 var includeFormXml = include_formxml ?? (normalizedAction == "detail");
+                if (string.IsNullOrWhiteSpace(entity_name) &&
+                    normalizedAction is "detail" or "update" &&
+                    Guid.TryParse(form_id?.Trim(), out var lookupFormId) && lookupFormId != Guid.Empty)
+                {
+                    try
+                    {
+                        var formRecord = _orgService?.Retrieve("systemform", lookupFormId, new ColumnSet("objecttypecode", "type"));
+                        if (formRecord != null)
+                        {
+                            var actualType = formRecord.GetAttributeValue<OptionSetValue>("type")?.Value;
+                            var actualEntity = formRecord.GetAttributeValue<string>("objecttypecode");
+                            if (actualType is DashboardFormType or 10)
+                                return Error(
+                                    "System Dashboards moved to manage_ui(resource='dashboard').",
+                                    "Use manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo') instead.");
+                            if (!string.IsNullOrWhiteSpace(actualEntity) && !string.Equals(actualEntity, "none", StringComparison.OrdinalIgnoreCase))
+                            {
+                                entity_name = actualEntity;
+                                if (actualType.HasValue && form_type == 0)
+                                    form_type = actualType.Value;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Fall through to standard validation when form lookup is unavailable.
+                    }
+                }
                 var dashboard = string.IsNullOrWhiteSpace(entity_name) && form_type == DashboardFormType &&
                     normalizedAction is "list" or "detail" or "create" or "update";
                 if (dashboard)

@@ -151,8 +151,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             try
             {
                 // ── Validation ──────────────────────────────────────────────
-                if (!download && !string.IsNullOrWhiteSpace(assembly_id))
-                    return Error("assembly_id requires download=true.", "Use assembly_name for registration detail, or download=true to save the DLL.");
                 if (!download && (!string.IsNullOrWhiteSpace(package_id) || !string.IsNullOrWhiteSpace(package_name)))
                     return Error("package_id and package_name require download=true.", "Use download=true to save the original plugin .nupkg.");
 
@@ -278,14 +276,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Success(BuildStepsText(steps.Count, resolvedEntityName), structured);
                 }
 
-                // assembly_name → detail for matching assemblies
-                if (!string.IsNullOrWhiteSpace(assembly_name))
+                // assembly_id or assembly_name → detail for matching assemblies
+                if (!string.IsNullOrWhiteSpace(assembly_id) || !string.IsNullOrWhiteSpace(assembly_name))
                 {
-                    var asmName = assembly_name.Trim();
-                    var assemblies = FetchAssemblies(asmName, max_records);
+                    Guid? parsedAssemblyId = null;
+                    if (!string.IsNullOrWhiteSpace(assembly_id))
+                    {
+                        if (!Guid.TryParse(assembly_id.Trim(), out var idGuid) || idGuid == Guid.Empty)
+                            return Error($"Invalid id '{assembly_id}'.", "Pass a valid plugin assembly GUID from inspect_automation(resource='plugins').");
+                        parsedAssemblyId = idGuid;
+                    }
+                    var asmName = assembly_name?.Trim() ?? "";
+                    var assemblies = FetchAssemblies(string.IsNullOrWhiteSpace(asmName) ? null : asmName, max_records, parsedAssemblyId);
+                    if (parsedAssemblyId.HasValue)
+                        assemblies = assemblies.Where(a => Guid.TryParse(a.AssemblyId, out var g) && g == parsedAssemblyId.Value).ToList();
                     if (assemblies.Count == 0)
-                        return Error($"No plugin assembly matching '{asmName}' found.",
-                            "Use inspect_automation(resource='plugins') without assembly_name to list all available assemblies.");
+                        return Error(
+                            parsedAssemblyId.HasValue
+                                ? $"No plugin assembly found with id '{parsedAssemblyId.Value:D}'."
+                                : $"No plugin assembly matching '{asmName}' found.",
+                            "Use inspect_automation(resource='plugins') without id or name to list all available assemblies.");
+
+                    if (assemblies.Count > 1 && !string.IsNullOrWhiteSpace(asmName))
+                    {
+                        var exactMatches = assemblies
+                            .Where(a => string.Equals(a.Name, asmName, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+                        if (exactMatches.Count == 1)
+                            assemblies = exactMatches;
+                    }
 
                     // Multiple matches → disambiguation list
                     if (assemblies.Count > 1)

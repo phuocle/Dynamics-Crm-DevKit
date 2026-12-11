@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Xrm.Sdk;
@@ -151,18 +152,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
 
                 var workspaceFolder = await resolveWorkspace().ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                var backupDir = Path.Combine(workspaceFolder, ".devkit", connection.EnvFolderName, "view", entity);
-                Directory.CreateDirectory(backupDir);
-                var stamp = DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
-                var safeName = string.Concat(viewName.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
-                var layoutBackupPath = Path.Combine(backupDir, $"{safeName}_{viewId:N}_{stamp}.layoutxml.xml");
-                await File.WriteAllTextAsync(layoutBackupPath, layoutXml, cancellationToken).ConfigureAwait(false);
-                string? fetchBackupPath = null;
-                if (!string.IsNullOrWhiteSpace(fetchXml))
-                {
-                    fetchBackupPath = Path.Combine(backupDir, $"{safeName}_{viewId:N}_{stamp}.fetchxml.xml");
-                    await File.WriteAllTextAsync(fetchBackupPath, fetchXml, cancellationToken).ConfigureAwait(false);
-                }
+                var (fetchBackupPath, layoutBackupPath) = ViewBackupHelper.SaveBackup(
+                    entity,
+                    viewId,
+                    viewName,
+                    fetchXml ?? "",
+                    layoutXml,
+                    workspaceFolder,
+                    connection.EnvFolderName,
+                    action,
+                    McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost));
 
                 var update = new Entity("savedquery", viewId) { ["layoutxml"] = updatedLayoutXml };
                 DataverseMutationExecutor.Update(connection.Context, orgService, update);

@@ -429,21 +429,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "and returns records with modifiedOn ≈ delete time."),
 
             ("appactions", "manage_commanding(resource='command')",
-                "manage_commanding(resource='command') provides app-scoped list/detail with ribbon-style OOB+custom detection, visibility/enable rules, and flyout/split-button children."),
-
-            ("restore", "manage_data(resource='deleted')",
-                "Web API 'Restore' action works (returns 200 with restored id), " +
-                "but requires complex body with @odata.id/@odata.type. " +
-                "Use manage_data(resource='deleted', action='undo', entity_name='<entity>', record_id='<guid>') " +
-                "which uses the SDK OrganizationRequest('Restore') late-bound with a simple Entity param " +
-                "and returns full per-record status (success/failed with reason). " +
-                "Also supports batch via record_ids[].")
+                "manage_commanding(resource='command') provides app-scoped list/detail with ribbon-style OOB+custom detection, visibility/enable rules, and flyout/split-button children.")
         ];
 
         private static readonly (string UrlPattern, string RedirectTool, string Reason)[] BlockedPostEndpoints =
         [
             ("removeactivecustomization", "manage_admin(resource='solution', action='remove_active_layer')", "Active layer removal requires interactive user confirmation."),
-            ("bulkdelete", "manage_data(resource='bulk', action='delete')", "Bulk delete requires interactive user confirmation."),
+            ("bulkdelete", "manage_data(resource='bulk', action='delete_job')", "Bulk delete job requires interactive user confirmation."),
             ("deletemultiple", "manage_data(resource='bulk', action='delete')", "Bulk delete requires interactive user confirmation."),
             ("emptyrecyclebin", "manage_data(resource='deleted', action='empty')",
                 "Emptying the Recycle Bin permanently purges all soft-deleted records and requires System Administrator role and 2FA interactive user confirmation."),
@@ -648,10 +640,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Use query_data(mode='sql') instead — pass the SQL via its query parameter (without URL-encoding). " +
                         "query_data(mode='sql') validates syntax, handles paging, and returns tabular results. " +
                         "See query_data(mode='sql') or read_instruction(name='docs://instructions_for_sql', section='conversion_cheat_sheet') for Dataverse SQL rules.");
+                var pathSegments = pathLower
+                    .Split('/', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(seg =>
+                    {
+                        var paren = seg.IndexOf('(');
+                        return paren >= 0 ? seg[..paren] : seg;
+                    })
+                    .ToArray();
                 foreach (var (pattern, tool, message) in RedirectedGetEndpoints)
                 {
                     if (pattern == "__guid_url__") continue;
-                    if (urlLower.Contains(pattern))
+                    if (pattern == "deletionstatecode")
+                    {
+                        if (urlLower.Contains(pattern))
+                            return (message, $"Use {tool} instead.");
+                        continue;
+                    }
+                    if (pathSegments.Any(seg => string.Equals(seg, pattern, StringComparison.Ordinal)))
                         return (message, $"Use {tool} instead.");
                 }
             }

@@ -347,15 +347,43 @@ public sealed class GetPluginsFakeXrmEasySweepTests
         SeedTypeCount(assembly1, 3);
         SeedTypeCount(assembly2, 1, new EntityReference("pluginassembly", assembly2));
 
-        var result = await NewTool().get_plugins(assembly_name: "Contoso Assembly");
+        var result = await NewTool().get_plugins(assembly_name: "Contoso");
 
         Assert.IsFalse(result.IsError == true, Text(result));
-        StringAssert.Contains(Text(result), "2 plugin assemblies matching 'Contoso Assembly'.");
+        StringAssert.Contains(Text(result), "2 plugin assemblies matching 'Contoso'.");
 
         var payload = Payload(result);
         Assert.AreEqual("assemblies", payload.Mode);
         Assert.AreEqual(3, payload.Assemblies.Single(a => a.Name == "Contoso Assembly").TypeCount);
         Assert.AreEqual(1, payload.Assemblies.Single(a => a.Name == "Contoso Assembly Two").TypeCount);
+    }
+
+    [TestMethod]
+    public async System.Threading.Tasks.Task AssemblyName_ExactMatchOverridesPrefixMatch_ReturnsDetail()
+    {
+        SeedAssembly("Contoso Assembly", "1.0.0.0");
+        SeedAssembly("Contoso Assembly Two", "2.0.0.0");
+
+        var result = await NewTool().get_plugins(assembly_name: "Contoso Assembly");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var payload = Payload(result);
+        Assert.AreEqual("detail", payload.Mode);
+        Assert.AreEqual("Contoso Assembly", payload.Assemblies.Single().Name);
+    }
+
+    [TestMethod]
+    public async System.Threading.Tasks.Task AssemblyId_WithoutDownload_ReturnsDetail()
+    {
+        var assembly1 = SeedAssembly("Contoso Assembly", "1.0.0.0");
+        SeedAssembly("Contoso Assembly Two", "2.0.0.0");
+
+        var result = await NewTool().get_plugins(assembly_id: assembly1.ToString());
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var payload = Payload(result);
+        Assert.AreEqual("detail", payload.Mode);
+        Assert.AreEqual(assembly1.ToString(), payload.Assemblies.Single().AssemblyId);
     }
 
     [TestMethod]

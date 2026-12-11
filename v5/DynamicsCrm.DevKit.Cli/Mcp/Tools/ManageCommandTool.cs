@@ -98,10 +98,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             ["form"] = 0,
             ["main_grid"] = 1,
+            ["maingrid"] = 1,
             ["sub_grid"] = 2,
+            ["subgrid"] = 2,
             ["associated_grid"] = 3,
+            ["associatedgrid"] = 3,
             ["quick_form"] = 4,
+            ["quickform"] = 4,
             ["global_header"] = 5,
+            ["globalheader"] = 5,
             ["dashboard"] = 6
         };
 
