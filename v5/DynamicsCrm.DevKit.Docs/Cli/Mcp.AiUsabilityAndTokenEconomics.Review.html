@@ -376,7 +376,7 @@ footer {
   <p>Báo cáo kiểm toán độc lập toàn bộ bề mặt <code>DynamicsCrm.DevKit.Cli/Mcp/</code> (14 router tools, 12 <code>docs://</code> guides với 113 sections, 3 <code>schema://</code> XSD resources &mdash; đã gỡ <code>sitemapxml</code> ở CP5, 6 built-in prompts và runtime envelopes) đối chiếu 1:1 với bản xuất thực tế <code>devkit_devkit/*.json</code> để trả lời: (1) AI phổ thông bị lạc đường hoặc lặp lỗi ở đâu, (2) token tĩnh &amp; động đang tốn bao nhiêu, (3) còn dead link / content drift nào không, và (4) theo dõi trực tiếp tiến độ thực thi qua từng Checkpoint cho aP.</p>
   <div class="meta">
     <span>Server: DynamicsCrm.DevKit.Cli (net10.0 &middot; 4.44.44.44)</span>
-    <span>Baseline: d10b94126 &rarr; Live: CP1&ndash;CP7 (CP7 chờ commit)</span>
+    <span>Baseline: d10b94126 &rarr; Live: CP1&ndash;CP8 (CP8 chờ commit)</span>
     <span>Catalog: 14 Tools &middot; 12 docs:// (113 H2) &middot; 3 schema:// &middot; 6 Prompts</span>
     <span>Tokenizer: tiktoken o200k_base</span>
     <span>Updated: 2026-12-11</span>
@@ -401,7 +401,7 @@ footer {
     <!-- SECTION 1: OVERVIEW, KPI BASELINE & LIVE PROGRESS                     -->
     <!-- ===================================================================== -->
     <section id="overview">
-      <h2>1. Tổng quan, KPI Baseline &amp; Tiến độ Thực thi (CP1 &ndash; CP7)</h2>
+      <h2>1. Tổng quan, KPI Baseline &amp; Tiến độ Thực thi (CP1 &ndash; CP8)</h2>
 
       <div class="kpi-grid">
         <div class="kpi good">
@@ -414,37 +414,37 @@ footer {
           <div class="value">100% DONE</div>
           <div class="note">WebApi <code>4.33x&rarr;1.0x</code>, Clean MD, xóa <code>sitemapxml</code> (CP5); strict &amp; hints (CP6); cross-refs, enums &amp; UX (CP7)</div>
         </div>
-        <div class="kpi accent">
+        <div class="kpi good">
           <div class="label">Decision Log (/grill-me)</div>
-          <div class="value">6 / 7 DONE</div>
-          <div class="note">Đã hoàn tất <code>D-02..D-06</code>; còn duy nhất <code>D-07</code> (Clean-Slate Wave 3 / CP8)</div>
+          <div class="value">7 / 7 DONE</div>
+          <div class="note">Đã hoàn tất trọn bộ <code>D-01..D-07</code> (bao gồm <code>D-07</code> Clean-Slate ở CP8)</div>
         </div>
-        <div class="kpi mid">
-          <div class="label">Static Context / Lượt</div>
-          <div class="value">20,349 tok</div>
-          <div class="note">Baseline <code>92,951 B</code> (schema 80.3%); còn <code>~3,093 tok</code> (-15.4%) sẽ cắt ở CP8</div>
+        <div class="kpi good">
+          <div class="label">Token Tĩnh &amp; Wire (D-07)</div>
+          <div class="value">CP8 DONE</div>
+          <div class="note">Cắt lặp <code>action</code>/<code>options</code>/<code>Env</code>, 25 màu <code>theme&rarr;colors</code>, xóa 8 Legacy keys &amp; 40 <code>[McpServerTool]</code>, <code>-360 KB</code> wire icon</div>
         </div>
         <div class="kpi good">
           <div class="label">Focused Unit Tests</div>
-          <div class="value">2,140 PASS</div>
-          <div class="note">CP1(354) + CP2(193) + CP3(533) + CP4(212) + CP5(242) + CP6(266) + CP7(340) &mdash; 0 fail</div>
+          <div class="value">2,475 PASS</div>
+          <div class="note">CP1(354) + CP2(193) + CP3(533) + CP4(212) + CP5(242) + CP6(266) + CP7(340) + CP8(335) &mdash; 0 fail</div>
         </div>
       </div>
 
       <div class="callout good">
         <strong>Trạng thái đồng bộ &amp; triển khai thực tế:</strong>
-        Baseline kiểm toán tại HEAD <code>d10b94126</code> đã được xác thực khớp 100% từng ký tự giữa 14 file <code>devkit_devkit/*.json</code> + <code>instructions.md</code> với C# source. Tính đến hiện tại, <strong>CP1&ndash;CP6 đã được commit trên branch <code>v5.5</code></strong>, <strong>CP7 (hoàn tất 100% Wave 2) đang chờ aP review &amp; <code>/devkit-skill-commit</code></strong>. Còn duy nhất <strong>CP8 (Wave 3 &mdash; <code>D-07</code> Clean-Slate)</strong>, sau đó sẽ chạy <code>Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release</code> để cập nhật bản <code>devkit</code> cài đặt.
+        Baseline kiểm toán tại HEAD <code>d10b94126</code> đã được xác thực khớp 100% từng ký tự giữa 14 file <code>devkit_devkit/*.json</code> + <code>instructions.md</code> với C# source. Tính đến hiện tại, <strong>CP1&ndash;CP7 đã được commit trên branch <code>v5.5</code></strong>, <strong>CP8 (<code>D-07</code> Clean-Slate) đang chờ aP review &amp; <code>/devkit-skill-commit</code></strong>. Chỉ còn duy nhất <strong>1 checkpoint cuối (CP9: đồng bộ tài liệu guide + dọn preambles + nối <code>docUri</code> + unit test hợp đồng guide-JSON)</strong>, sau đó chạy <code>Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release</code> để cập nhật bản <code>devkit</code> cài đặt.
       </div>
 
-      <h3>Bảng Tổng quan Tiến độ 3 Wave (Baseline &rarr; Hiện tại sau CP1&ndash;CP7)</h3>
+      <h3>Bảng Tổng quan Tiến độ 3 Wave (Baseline &rarr; Hiện tại sau CP1&ndash;CP8)</h3>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th style="width:17%">Giai đoạn</th>
               <th style="width:15%">Tiến độ</th>
-              <th style="width:38%">Đã hoàn thành (CP1 &ndash; CP7)</th>
-              <th style="width:30%">Còn lại (CP8)</th>
+              <th style="width:38%">Đã hoàn thành (CP1 &ndash; CP8)</th>
+              <th style="width:30%">Còn lại (CP9 &mdash; mốc cuối)</th>
             </tr>
           </thead>
           <tbody>
@@ -456,15 +456,15 @@ footer {
             </tr>
             <tr>
               <td><strong>Wave 2 (P1)</strong><br><span class="small">Bom token động, Strict mode &amp; Ergonomics</span></td>
-              <td><span class="badge b-good">100% DONE</span><br><span class="small">CP5&ndash;CP6 (đã commit)<br>CP7 (chờ commit)</span></td>
+              <td><span class="badge b-good">100% DONE</span><br><span class="small">CP5&ndash;CP7 (đã commit)</span></td>
               <td><strong>CP5 (D-06):</strong> Gỡ nhân bản <code>4.33x</code> WebApi, render Clean Markdown trên Antigravity, lowercase + <code>availableSections</code> + Gap G7 cap (&le; 4 sections / 16 KB), xóa <code>schema://sitemapxml</code> (<code>-7,413 tok</code>).<br><strong>CP6 (D-05):</strong> Siết strict <code>create</code>/<code>update</code> cho <code>table</code>/<code>column</code>; vá broken hints &amp; dọn <code>upsert_records</code>/<code>build_ribbon_xml</code>.<br><strong>CP7:</strong> Thêm 6 cross-router pointers <code>inspect_*</code> &harr; <code>manage_*</code>; bổ sung <code>is_primary_image</code>, <code>demo</code> REQUIRED/1-500 &amp; enums cho 4 routers; đồng bộ <code>CrossEnvDiffTool</code> default; fallback <code>id ?? name</code> / <code>name ?? id</code> / <code>role</code> name resolution &amp; <code>target</code>; gắn <code>DisplayNameFirstResolver</code> ở 4 chỗ; vá <code>ParseRecordUrlTool</code> (offline lazy connect + Maker <code>/apps/</code>, <code>/entities/</code> + <code>entity:guid</code>) &amp; <code>RecordStateTransition</code> (<code>RoleGate</code> + <code>DryRun</code>).</td>
               <td>&mdash; Không còn hạng mục tồn đọng.</td>
             </tr>
             <tr>
               <td><strong>Wave 3 (P2)</strong><br><span class="small">Cắt token tĩnh, Wire hygiene &amp; Guide drift</span></td>
-              <td><span class="badge b-mid">0% (CHỜ CP8)</span><br><span class="small">Mốc cuối cùng</span></td>
-              <td>Đã chốt kiến trúc <strong>D-07 (Pre-Production Clean-Slate)</strong> tại Mục 8.</td>
-              <td><strong>CP8 (sắp làm):</strong> Cắt <code>~3,093 tok/lượt</code> tĩnh (khử trùng lặp prose <code>action</code>/<code>options</code>/<code>payload</code>/<code>EnvDescription</code>, gộp 32 color keys của <code>theme</code> &rarr; <code>colors</code> map, xóa sạch 10 <code>Legacy</code> alias keys ở cả schema &amp; C#); <code>IconDataUri</code> chỉ gắn <code>ServerInfo</code> (<code>-360 KB</code> wire); gỡ 40 <code>[McpServerTool]</code> thừa; dọn <code>5,218 B</code> preambles, sửa drift còn lại trong guide &amp; thêm unit test hợp đồng guide-JSON vs <code>AllowedKeys</code>.</td>
+              <td><span class="badge b-p1">~70% DONE</span><br><span class="small">CP8 (chờ commit)<br>Còn duy nhất CP9</span></td>
+              <td><strong>CP8 (D-07 Clean-Slate):</strong> Rút gọn <code>EnvDescription</code> (13x) + cắt lặp văn xuôi <code>action</code>/<code>options</code>/<code>payload</code> trên 9 routers; gộp 25 thuộc tính màu <code>theme</code> thành object map <code>colors</code> (0 legacy fallback); xóa sạch 8 khóa alias <code>Legacy</code> khỏi cả <code>McpInputSchemaEnricher</code> &amp; C# <code>AllowedKeys</code>; gắn <code>IconDataUri</code> chỉ ở <code>ServerInfo</code> (<code>-360 KB</code> wire); gỡ 40 attribute <code>[McpServerTool]</code> chết trên internal workers; dùng base URL sạch trong <code>ServerInstructions</code> &amp; in <code>Description</code> ở <code>devkit mcp --prompts</code>.</td>
+              <td><strong>CP9 (mốc cuối):</strong> Nối đủ <code>docUri</code> cho 10 resources còn <code>null</code>; dọn <code>5,218 B</code> pre-H2 preambles; vá ví dụ JSON/bảng tham số phẳng trong <code>schema_tools_guide.md</code>, <code>data_operations_guide.md</code>, <code>instructions_for_formxml.md</code>; bổ sung/chỉnh section còn thiếu &amp; viết unit test hợp đồng parse toàn bộ <code>```json</code> trong 12 guides đối chiếu <code>AllowedKeys</code>.</td>
             </tr>
           </tbody>
         </table>
@@ -474,10 +474,10 @@ footer {
       <ol>
         <li><strong>&ldquo;AI bình thường&rdquo; có bị lạc đường hay lặp lỗi khi gọi tool không? &rarr; <span class="badge b-bad">BASELINE: CÓ (3 TẦNG)</span> <span class="badge b-good">HIỆN TẠI: ĐÃ ĐÓNG CẢ 3 TẦNG (WAVE 1 + WAVE 2 = 100%)</span></strong><br>
           Kiến trúc gom <strong>14 router tools + <code>read_instruction</code> theo H2 section</strong> là nền tảng rất đúng hướng. Toàn bộ 3 tầng điểm mù lớn ở baseline đã được xử lý: (a) <strong>16/16 bẫy P0</strong> (<strong>CP1&ndash;CP4</strong>); (b) <strong>strict mode <code>table</code>/<code>column</code>, broken hints &amp; legacy tool leaks</strong> (<strong>CP6</strong>); (c) <strong>6 cross-router pointers <code>inspect_*</code> &harr; <code>manage_*</code>, enums/keys còn thiếu, <code>DisplayNameFirstResolver</code>, ergonomics <code>id ?? name</code> / role name, <code>ParseRecordUrlTool</code> offline &amp; <code>RecordStateTransition</code></strong> (<strong>CP7</strong>).</li>
-        <li><strong>Có tốn token lắm không? &rarr; <span class="badge b-good">BOM TOKEN ĐỘNG: ĐÃ GỠ (CP5)</span> <span class="badge b-mid">TOKEN TĨNH: CÒN ~3,093 TOK (CP8)</span></strong><br>
-          Toàn bộ <strong>bom token động</strong> đã được vô hiệu hóa ở <strong>CP5</strong>: <code>ExecuteWebApiTool</code> hết nhân bản body (<code>4.33x &rarr; 1.0x</code>), <code>ReadInstructionTool</code> trên Antigravity xuất Markdown sạch không double-escape kèm trần Gap G7 (&le; 4 sections / 16 KB), <code>schema://sitemapxml</code> vô dụng (<code>7,413 tok</code>) đã bị xóa, còn <code>schema://formxml</code> / <code>layoutxml</code> đã bỏ lời xúi đọc trước. Phần <strong>tĩnh 20,349 <code>o200k_base</code> tokens/lượt</strong> (80.3% ở <code>inputSchema</code>) còn <strong>~3,093 tok/lượt</strong> mỡ thừa và <code>~360 KB</code> icon trùng lặp trên wire &mdash; sẽ được cắt gọn theo chính sách Clean-Slate ở <strong>CP8 (D-07)</strong>.</li>
-        <li><strong>Có dead link hay dead guide không? &rarr; <span class="badge b-good">0 ORPHAN H2 &middot; ĐÃ VÁ HINTS &amp; SITEMAPXML</span> <span class="badge b-p1">CÒN PREAMBLES &amp; GUIDE DRIFT (CP8)</span></strong><br>
-          <strong>113/113 H2 sections</strong> đã khớp 2 chiều từ đợt 05/12. Qua <strong>CP2, CP5 và CP6</strong>, các lỗi nghiêm trọng nhất đã được xử lý: xóa <code>schema://sitemapxml</code>, sửa <code>Read {docUri}</code> ở <code>ManageCommandingTool</code>, sửa regex hỏng <code>name=detail_level='full'</code> ở <code>ManageColumnTool</code>, dọn tên tool cũ <code>upsert_records</code> / <code>build_ribbon_xml</code>, và vá drift P0 trong <code>instructions_for_manage_app.md</code> / <code>data_operations_guide.md</code>. Phần còn lại cho <strong>CP8</strong> là dọn <code>5,218 B</code> lời mở đầu trước H2, nối <code>docUri</code> cho 10 resource còn thiếu, sửa nốt ví dụ JSON drift trong các guide và khóa bằng unit test hợp đồng.</li>
+        <li><strong>Có tốn token lắm không? &rarr; <span class="badge b-good">BOM TOKEN ĐỘNG: ĐÃ GỠ (CP5)</span> <span class="badge b-good">TOKEN TĨNH &amp; WIRE D-07: ĐÃ CẮT GỌN (CP8)</span></strong><br>
+          Cả hai tầng chi phí đã được tối ưu xong: <strong>CP5</strong> vô hiệu hóa toàn bộ bom token động (<code>ExecuteWebApiTool</code> <code>4.33x &rarr; 1.0x</code>, Antigravity Clean Markdown + Gap G7 cap, xóa <code>schema://sitemapxml</code> <code>-7,413 tok</code>); <strong>CP8 (<code>D-07</code>)</strong> cắt gọn mỡ thừa tĩnh (<code>EnvDescription</code>, lặp <code>action</code>/<code>options</code>/<code>payload</code>, gộp 25 màu <code>theme &rarr; colors</code>, xóa 8 <code>Legacy</code> keys) và bỏ lặp icon 24x trên wire (<code>-360 KB</code>).</li>
+        <li><strong>Có dead link hay dead guide không? &rarr; <span class="badge b-good">0 ORPHAN H2 &middot; ĐÃ VÁ HINTS &amp; SITEMAPXML</span> <span class="badge b-p1">CÒN PREAMBLES &amp; GUIDE DRIFT (CP9)</span></strong><br>
+          <strong>113/113 H2 sections</strong> khớp 2 chiều; runtime hints, legacy tool leaks, <code>schema://sitemapxml</code> và drift P0 đã được đóng gọn qua CP2/CP5/CP6. Chỉ còn mốc cuối <strong>CP9</strong> để dọn <code>5,218 B</code> pre-H2 preambles, nối <code>docUri</code> còn thiếu, sửa nốt ví dụ JSON drift trong guide và khóa bằng unit test hợp đồng.</li>
       </ol>
 
       <div class="callout warn">
@@ -1633,11 +1633,11 @@ return Success(summary, structured);
       </div>
 
       <div class="task-card p2-border">
-        <h3><span class="badge b-p2">Wave 3 &middot; Tối ưu ~3,093 Static Tokens/Lượt, Vệ sinh Wire &amp; Kiểm thử Hợp đồng Guide (P2)</span></h3>
+        <h3><span class="badge b-p2">Wave 3 &middot; ~70% DONE (CP8 xong &middot; Còn CP9)</span> Tối ưu Static Tokens/Lượt, Vệ sinh Wire &amp; Kiểm thử Hợp đồng Guide (P2)</h3>
         <ul>
-          <li><strong>Cắt gọn ~3,093 Static Tokens/Lượt (~15.4%) &amp; Xóa sạch Legacy (Pre-Production Clean-Slate &middot; Q7):</strong> Rút gọn mô tả lặp của <code>action</code> (<code>899 tok</code>) và <code>options</code>/<code>payload</code> (<code>610 tok</code>); rút gọn <code>McpToolInvocation.EnvDescription</code> còn 1 câu ngắn (<code>~550 tok</code>); gom 32 thuộc tính màu <code>theme</code> thành object map <code>colors</code> gọn sạch (<strong>không giữ nhánh fallback 32 key phẳng</strong>, <code>586 tok</code>); <strong>xóa hoàn toàn 10 thuộc tính <code>&quot;Legacy...&quot;</code> khỏi cả <code>McpInputSchemaEnricher</code> lẫn <code>AllowedKeys</code>/code <code>if/else</code> C#</strong> (<code>257 tok</code>).</li>
-          <li><strong>Vệ sinh MCP Wire &amp; Codebase:</strong> Chỉ gắn <code>IconDataUri</code> vào <code>ServerInfo</code> trong <code>McpServerHost.cs:90</code> (bỏ lặp 24 lần trên tools/resources/prompts &rarr; giảm ~360 KB JSON wire); dọn 40 attribute <code>[McpServerTool]</code> chết trên các lớp worker nội bộ; dùng <code>GetBaseUrl</code> thay cho URL SOAP dài trong <code>ServerInstructions</code>; in thêm <code>Description</code> trong <code>devkit mcp --prompts</code> (<code>McpCommand.cs:509</code>).</li>
-          <li><strong>Đồng bộ Tài liệu &amp; Khóa bằng Unit Test:</strong> Nối đủ <code>docUri</code> cho 11 resources đang truyền <code>null</code>; dọn <code>5,218 B</code> preamble mồ côi trước H2; sửa bảng tham số phẳng trong <code>schema_tools_guide.md</code>, <code>data_operations_guide.md</code>, <code>instructions_for_formxml.md</code>; tách nhỏ 2 section lớn (<code>column</code> 11.7 KB, <code>env_settings</code> 9.5 KB); bổ sung guide section ngắn cho <code>search_index</code>, <code>demo</code>, <code>file</code>, <code>dashboard</code>, <code>theme</code>, <code>offline_profile</code>; và viết unit test parse mọi khối <code>```json</code> trong 12 guides đối chiếu tự động với <code>AllowedKeys</code> của 14 routers.</li>
+          <li><span class="badge b-good">DONE &middot; CP8</span> <strong>Cắt gọn Static Tokens/Lượt &amp; Xóa sạch Legacy (Pre-Production Clean-Slate &middot; Q7 / D-07):</strong> Rút gọn mô tả lặp của <code>action</code> và <code>options</code>/<code>payload</code> trên 9 routers; rút gọn <code>McpToolInvocation.EnvDescription</code> còn 1 câu ngắn (13x); gom 25 thuộc tính màu <code>theme</code> thành object map <code>colors</code> gọn sạch (<strong>không giữ nhánh fallback 25 key phẳng</strong>); <strong>xóa hoàn toàn 8 thuộc tính <code>&quot;Legacy...&quot;</code> khỏi cả <code>McpInputSchemaEnricher</code> lẫn <code>AllowedKeys</code>/code C#</strong>.</li>
+          <li><span class="badge b-good">DONE &middot; CP8</span> <strong>Vệ sinh MCP Wire &amp; Codebase:</strong> Chỉ gắn <code>IconDataUri</code> vào <code>ServerInfo</code> trong <code>McpServerHost.cs:90</code> (bỏ lặp 24 lần trên tools/resources/prompts &rarr; giảm ~360 KB JSON wire); dọn 40 attribute <code>[McpServerTool]</code> chết trên các lớp worker nội bộ; dùng base URL sạch trong <code>ServerInstructions</code>; in thêm <code>Description</code> trong <code>devkit mcp --prompts</code> (<code>McpCommand.cs:509</code>).</li>
+          <li><strong>[Còn lại &mdash; CP9] Đồng bộ Tài liệu &amp; Khóa bằng Unit Test:</strong> Nối đủ <code>docUri</code> cho 10 resources đang truyền <code>null</code>; dọn <code>5,218 B</code> preamble mồ côi trước H2; sửa bảng tham số phẳng trong <code>schema_tools_guide.md</code>, <code>data_operations_guide.md</code>, <code>instructions_for_formxml.md</code>; bổ sung guide section ngắn cho resources chưa có section; và viết unit test parse mọi khối <code>```json</code> trong 12 guides đối chiếu tự động với <code>AllowedKeys</code> của 14 routers.</li>
         </ul>
       </div>
 
@@ -1722,8 +1722,8 @@ return Success(summary, structured);
               </td>
               <td><code>ReadInstructionTool.cs:175-247</code><br><code>McpToolResults.cs:70-116</code></td>
             </tr>
-            <tr>
-              <td><span class="badge b-p2">D-07</span></td>
+            <tr style="background: #f2fbf7;">
+              <td><span class="badge b-good">D-07 &middot; CP8 DONE</span></td>
               <td><strong>Chính sách Pre-Production Clean-Slate (Không giữ <code>legacy if/else</code>)</strong></td>
               <td>
                 Vì DevKit MCP <strong>chưa release production lần nào</strong>, dọn dẹp triệt để mà <strong>không viết hay giữ lại code <code>if/else</code> tương thích ngược</strong>:<br>
@@ -1842,9 +1842,9 @@ return Success(summary, structured);
       </div>
 
       <div class="task-card" style="border-left: 4px solid var(--good);">
-        <h3><span class="badge b-good">Checkpoint 7 &middot; Đã xong &mdash; Chờ aP Review (Hoàn tất 100% Wave 2)</span> Cross-Router Links, Schema Enums/Keys, Ergonomics &amp; Offline <code>parse_url</code></h3>
+        <h3><span class="badge b-good">Checkpoint 7 &middot; Committed (<code>f1d05763c</code>, <code>b306f2c8d</code>) &middot; Hoàn tất 100% Wave 2</span> Cross-Router Links, Schema Enums/Keys, Ergonomics &amp; Offline <code>parse_url</code></h3>
         <ul>
-          <li><strong>Files mã nguồn đã sửa (18 files):</strong>
+          <li><strong>Files mã nguồn đã sửa (19 files):</strong>
             <code>InspectMetadataTool.cs</code>, <code>InspectAutomationTool.cs</code>, <code>InspectDiagnosticsTool.cs</code>, <code>QueryDataTool.cs</code>, <code>ManageUiTool.cs</code> (thêm đủ 6 cross-router pointers <code>inspect_*</code> &harr; <code>manage_*</code>, làm rõ <code>detail_level='standard'</code> và <code>record_id</code> cho <code>plugin_traces</code>/<code>system_jobs</code>);
             <code>McpInputSchemaEnricher.cs</code> (bổ sung <code>is_primary_image</code>, <code>demo.from_date</code>/<code>to_date</code> REQUIRED + cap <code>1-500</code> + 6 operators, <code>inspect_metadata.kind</code>, enums cho <code>inspect_diagnostics</code> [<code>status</code>/<code>operation_type</code>/<code>checks</code>/<code>severity_filter</code>] &amp; <code>manage_logic</code> [<code>binding_type</code>/<code>allowed_custom_processing_step_type</code>/<code>status</code>/<code>formula '{...}'</code>/lowercase types]);
             <code>CrossEnvDiffTool.cs:35</code> (đồng bộ default <code>include_active_layers=false</code>);
@@ -1857,7 +1857,27 @@ return Success(summary, structured);
             <code>McpToolBasicCoverageTests.cs</code> (thêm <code>GetContext_ParseUrl_MakerAppTableAndEntityColonGuid_RunOfflineWithoutConnection</code> &amp; <code>GetBusinessRules_StatusAll_IsAcceptedBeforeEntityCheck</code>),
             <code>CrossEnvDiffToolBoostTests.cs</code> (truyền <code>include_active_layers: true</code> cho 2 test kiểm tra active layers),
             <code>Phase1TableCapabilitiesAndKeysTests.cs</code> (mock <code>RetrieveAllEntitiesRequest</code> cho <code>DisplayNameFirstResolver</code>).</li>
-          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>ParseRecordUrl|GetContext|CrossEnvDiff|EnterpriseRules|TableCapabilities|ManageEntityKey|BulkRecordDelete|RecordStateTransition|ManageRole|ManageAssets|ManageLogic|GetBusinessRules|McpInputSchemaEnricher|McpToolBasicCoverageTests</code> &rarr; <strong>340 / 340 PASS (Failed: 0, Skipped: 0, Duration: 4 s)</strong>. <em>(Chờ aP review Checkpoint 7 trước khi commit và chuyển sang mốc cuối Checkpoint 8 &mdash; Wave 3 <code>D-07</code> Clean-Slate!)</em></li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <code>ParseRecordUrl|GetContext|CrossEnvDiff|EnterpriseRules|TableCapabilities|ManageEntityKey|BulkRecordDelete|RecordStateTransition|ManageRole|ManageAssets|ManageLogic|GetBusinessRules|McpInputSchemaEnricher|McpToolBasicCoverageTests</code> &rarr; <strong>340 / 340 PASS (Failed: 0, Skipped: 0, Duration: 4 s)</strong>.</li>
+        </ul>
+      </div>
+
+      <div class="task-card" style="border-left: 4px solid var(--good);">
+        <h3><span class="badge b-good">Checkpoint 8 &middot; Đã xong &mdash; Chờ aP Review (Wave 3A &middot; D-07 Clean-Slate)</span> Cắt Static Tokens, <code>theme.colors</code>, Xóa Legacy Keys, Wire Icon &amp; 40 Dead <code>[McpServerTool]</code></h3>
+        <ul>
+          <li><strong>Files mã nguồn đã sửa (53 files):</strong>
+            <code>McpToolInvocation.cs</code> (rút gọn <code>EnvDescription</code> 13x);
+            <code>McpServerHost.cs</code> (chỉ gắn <code>IconDataUri</code> ở <code>ServerInfo</code> &rarr; <code>-360 KB</code> wire + dùng base URL sạch trong <code>ServerInstructions</code>);
+            <code>McpCommand.cs</code> (in thêm <code>Description</code> ở <code>devkit mcp --prompts</code>);
+            <code>ManageUiTool.cs</code> &amp; <code>ManageThemeTool.cs</code> (gộp 25 khóa màu phẳng <code>theme</code> thành object map <code>payload.colors</code> không giữ legacy fallback + xóa legacy <code>app_name</code>);
+            <code>McpInputSchemaEnricher.cs</code> (thay 25 màu <code>theme</code> bằng 1 <code>colors</code> map + xóa toàn bộ 8 khóa <code>Legacy</code>);
+            <code>ManageSchemaTool.cs</code>, <code>ManageAdminTool.cs</code>, <code>InspectAutomationTool.cs</code>, <code>ManageDataTool.cs</code>, <code>ManageLogicTool.cs</code>, <code>ManageAssetsTool.cs</code>, <code>ManageCommandingTool.cs</code>, <code>InspectMetadataTool.cs</code>, <code>InspectDiagnosticsTool.cs</code> (xóa sạch 8 khóa <code>Legacy</code> khỏi <code>AllowedKeys</code>/C# + cắt gọn mô tả lặp <code>action</code>/<code>options</code>/<code>payload</code>);
+            và <strong>40 internal worker files</strong> dưới <code>Mcp/Tools/*.cs</code> (gỡ toàn bộ 40 attribute <code>[McpServerTool]</code> chết).</li>
+          <li><strong>Unit Tests đã cập nhật (6 files test):</strong>
+            <code>Phase3ThemeAndViewEnhancementsTests.cs</code> (cập nhật sang <code>payload.colors</code> map),
+            <code>Phase2RouterTests.cs</code> (cập nhật <code>env_var create</code> sang <code>target</code> thay vì legacy <code>variable_name</code>),
+            <code>McpServerHostCoverageTests.cs</code> (cập nhật base URL sạch),
+            <code>ManageFunctionContractTests.cs</code>, <code>ExecuteSqlBehaviorTests.cs</code>, <code>McpToolEntryRoutingCoverageTests.cs</code> (xác nhận internal workers không còn <code>[McpServerTool]</code> chết).</li>
+          <li><strong>Kết quả kiểm chứng tập trung:</strong> <strong>335 / 335 PASS (Failed: 0, Skipped: 0, Duration: 4 s)</strong>. <em>(Chờ aP review Checkpoint 8 trước khi commit và chuyển sang mốc cuối cùng Checkpoint 9!)</em></li>
         </ul>
       </div>
     </section>
