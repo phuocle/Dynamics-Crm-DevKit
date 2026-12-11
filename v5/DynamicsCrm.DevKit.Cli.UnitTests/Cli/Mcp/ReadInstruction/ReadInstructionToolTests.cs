@@ -147,6 +147,18 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
+    public async Task FileBackupSection_ListsBothPathsAndFullSizeImageBehavior()
+    {
+        var result = await CallAsync("docs://data_operations_guide", "file_backup");
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        var content = Structured(result)["content"]!.GetValue<string>();
+        StringAssert.Contains(content, "backupPath");
+        StringAssert.Contains(content, "metaBackupPath");
+        StringAssert.Contains(content, "payload.backup_path");
+        StringAssert.Contains(content, "full-size");
+    }
+
+    [TestMethod]
     [DataRow("bulk_upsert,bulk_delete,bulk_delete_job")]
     [DataRow("bulk_upsert, bulk_delete, bulk_delete_job")]
     [DataRow("bulk_upsert;bulk_delete;bulk_delete_job")]

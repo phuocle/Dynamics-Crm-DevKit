@@ -92,9 +92,14 @@ public sealed class McpInputSchemaEnricherTests
                 }
             }
 
-            var data = ParseSchema(response.Tools.Single(tool => tool.Name == "manage_data"))["properties"]!.AsObject();
+            var manageData = response.Tools.Single(tool => tool.Name == "manage_data");
+            var data = ParseSchema(manageData)["properties"]!.AsObject();
             CollectionAssert.Contains(GetStringArray(data["action"]!.AsObject(), "enum"), "async_delete");
+            CollectionAssert.Contains(GetStringArray(data["action"]!.AsObject(), "enum"), "undo");
+            StringAssert.Contains(manageData.Description, "'file': info | upload | download | delete | undo");
             var payload = data["payload"]!["properties"]!.AsObject();
+            Assert.AreEqual("string", payload["backup_path"]!["type"]!.GetValue<string>());
+            StringAssert.Contains(payload["backup_path"]!["description"]!.GetValue<string>(), "file undo");
             Assert.IsFalse(payload.ContainsKey("entity_name"));
             Assert.IsFalse(payload.ContainsKey("job_id"));
             Assert.IsFalse(payload.ContainsKey("record_id"));
