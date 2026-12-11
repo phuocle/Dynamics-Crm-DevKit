@@ -151,7 +151,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (dashboardList is null)
                     return Error(
                         $"dashboards '{dashboards}': contains a value that is not a valid GUID.",
-                        "Provide comma-separated system-form (dashboard) GUIDs, e.g. 'b52daa0a-996f-f111-ab0e-0022480a530f'. Use manage_ui(resource='form') or inspect_metadata(resource='solution_components') to find valid dashboard IDs.");
+                        "Provide comma-separated system-form (dashboard) GUIDs, e.g. 'b52daa0a-996f-f111-ab0e-0022480a530f'. Use manage_ui(resource='dashboard', action='list') or inspect_metadata(resource='solution_components') to find valid dashboard IDs.");
                 dashboardList ??= [];
 
                 // Web resource GUIDs or logical names

@@ -37,6 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IWebApiExecutor _webApi;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
+        internal string RequestedAction { get; init; } = "";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         private IOrganizationService _formulaSourceOrgService;
@@ -284,14 +285,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         return Error(
                             $"raw_formula_definition file not found: '{raw_formula_definition}'. If passing inline XAML, it must contain a valid Calculated or Rollup XAML definition (<Activity ...>).",
-                            "Pass an existing file path containing the XAML definition, or pass the inline <Activity ...> XML string from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition.");
+                            "Pass an existing file path containing the XAML definition, or pass the inline <Activity ...> XML string from inspect_metadata(resource='tables', name='<entity>', detail_level='full') rawFormulaDefinition.");
                     }
                 }
 
                 var xamlError = ValidateRawFormulaXaml(raw_formula_definition);
                 if (xamlError != null)
                     return Error(xamlError,
-                        "Copy rawFormulaDefinition from inspect_metadata(resource='tables', name=detail_level='full') for a Calculated or Rollup column (or pass a file path containing it) and ensure it is well-formed XML with an <Activity ...> root element.");
+                        "Copy rawFormulaDefinition from inspect_metadata(resource='tables', name='<entity>', detail_level='full') for a Calculated or Rollup column (or pass a file path containing it) and ensure it is well-formed XML with an <Activity ...> root element.");
             }
 
             // --- Early validation: attribute_type, required_level, format, behavior ---
@@ -477,6 +478,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (existingMetadata != null)
             {
+                if (string.Equals(RequestedAction, "create", StringComparison.OrdinalIgnoreCase))
+                    return Error(
+                        $"Column '{existingMetadata.LogicalName}' already exists on '{entity_name}'.",
+                        "Use action='update' or action='upsert' to modify an existing column.");
                 // --- UPDATE MODE ---
                 if (formula_expression != null)
                 {
@@ -534,6 +539,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     default_value, can_store_full_image,
                     autoNumberFormat, clearAutoNumber, autoNumberSeed, autoNumberWarnings, autoNumberMinLength,
                     is_primary_image, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (string.Equals(RequestedAction, "update", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    string.IsNullOrWhiteSpace(logical_name)
+                        ? $"name is required when action='update' on resource='column'."
+                        : $"Column '{logical_name}' not found on '{entity_name}'.",
+                    $"Use inspect_metadata(resource='tables', name='{entity_name}') to verify the column name, or use action='create'/'upsert' to create a new column.");
             }
 
             // --- CREATE MODE ---

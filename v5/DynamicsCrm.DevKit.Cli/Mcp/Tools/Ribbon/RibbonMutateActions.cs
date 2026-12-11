@@ -30,7 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (resolvedXml == null)
                 return Error(
                     "RibbonXml file not found.",
-                    $"Path: {ribbonxml}. Re-run build_ribbon_xml to regenerate the file.");
+                    $"Path: {ribbonxml}. Provide a valid RibbonDiffXml file path or inline XML via manage_commanding(resource='ribbon', action='update').");
             var targetDoc = ParseRibbonDiffXml(resolvedXml);
 
             // Step 2: Preserve existing RibbonDiffXml nodes that are not present in the supplied XML.

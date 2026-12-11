@@ -154,15 +154,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             try
             {
-                const string toolName = "upsert_records";
+                const string toolName = "manage_data(resource='bulk', action='upsert')";
 
                 if (string.IsNullOrWhiteSpace(entity_name))
                     return Error("entity_name is required.",
                         "Provide the entity Display Name or logical name, e.g. 'Account' or 'account'.");
 
                 if (string.IsNullOrWhiteSpace(records_json))
-                    return Error("records_json is required.",
-                        "Provide a JSON array, .json file path, or .csv file path.");
+                    return Error("records_json or records_file_path is required.",
+                        "Provide payload.records_json (JSON array) or payload.records_file_path (.json or .csv file path).");
 
                 if (!TryParseKeyFields(key_fields, out var rawKeyFields))
                     return Error("key_fields must be a comma-separated list or a JSON array of field names.",

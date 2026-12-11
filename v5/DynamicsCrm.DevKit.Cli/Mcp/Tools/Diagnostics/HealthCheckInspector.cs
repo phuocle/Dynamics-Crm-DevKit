@@ -127,8 +127,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                 var healthStatus = errorCount > 0 ? "critical" : (warningCount > 0 ? "warnings" : "healthy");
 
                 var scopeText = solutionUniqueName != null ? $"solution '{solutionUniqueName}'" : "organization";
+                var executedCount = Math.Max(0, activeChecks.Count - skipped.Count);
+                var skippedSuffix = skipped.Count > 0 ? $", skipped={skipped.Count}" : "";
                 var summary = $"Health check for {scopeText}: status={healthStatus} " +
-                              $"(errors={errorCount}, warnings={warningCount}, info={infoCount}, checksRun={activeChecks.Count}).";
+                              $"(errors={errorCount}, warnings={warningCount}, info={infoCount}, checksRun={executedCount}{skippedSuffix}).";
 
                 return McpToolResults.Success(summary, new
                 {
@@ -286,7 +288,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                         "plugin_filtering",
                         "warning",
                         $"Unfiltered Update plugin step: {stepName}",
-                        $"Active Update step on '{entityCode ?? "unknown"}' has empty filteringattributes and fires on every column update. Use inspect_metadata(resource='tables', detail_level='full') for formulaDependencies if targeting calculated/rollup/Power Fx fields.",
+                        $"Active Update step on '{entityCode ?? "unknown"}' has empty filteringattributes and fires on every column update. Use inspect_metadata(resource='tables', name='{entityCode ?? "<entity>"}', detail_level='full') for formulaDependencies if targeting calculated/rollup/Power Fx fields.",
                         new { stepId = step.Id, stepName, entity = entityCode }));
                 }
             }

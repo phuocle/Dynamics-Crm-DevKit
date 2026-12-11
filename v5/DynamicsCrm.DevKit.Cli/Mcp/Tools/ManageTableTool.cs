@@ -21,6 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
+        internal string RequestedAction { get; init; } = "";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -197,6 +198,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     if (existingEntity != null)
                     {
+                        if (string.Equals(RequestedAction, "create", StringComparison.OrdinalIgnoreCase))
+                            return Error(
+                                $"Table '{existingEntity.LogicalName}' already exists.",
+                                "Use action='update' or action='upsert' to modify an existing table.");
                         return UpdateExistingEntity(existingEntity.LogicalName, existingEntity,
                             display_name, display_collection_name, description,
                             is_quick_create_enabled, is_audit_enabled, is_search_enabled, is_duplicate_detection_enabled,
@@ -205,12 +210,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             resolvedSolutionUniqueName, icon_vector_name, tableOptions);
                     }
 
+                    if (string.Equals(RequestedAction, "update", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Error(
+                            $"Table '{logical_name}' not found.",
+                            "Use inspect_metadata(resource='tables') to verify the table name, or use action='create'/'upsert' to create a new table.");
+                    }
+
                     if (string.IsNullOrWhiteSpace(display_name) || string.IsNullOrWhiteSpace(display_collection_name))
                     {
                         return Error(
                             $"No existing entity found for logical_name '{logical_name}'. To CREATE a new table, also provide display_name + display_collection_name + solution_name. To UPDATE an existing table, double-check the logical name.",
                             "Use inspect_metadata(resource='tables') to list entities.");
                     }
+                }
+                else if (string.Equals(RequestedAction, "update", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Error(
+                        "name is required when action='update' on resource='table'.",
+                        "Pass top-level name (e.g. name='account') to update an existing table.");
                 }
                 else if (string.IsNullOrWhiteSpace(display_name))
                 {

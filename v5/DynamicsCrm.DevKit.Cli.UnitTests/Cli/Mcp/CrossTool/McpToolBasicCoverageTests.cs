@@ -32,7 +32,26 @@ public class McpToolBasicCoverageTests
         var result = await tool.upsert_records("account", "");
 
         Assert.IsTrue(result.IsError);
-        StringAssert.Contains(result.GetText(), "records_json is required");
+        StringAssert.Contains(result.GetText(), "records_json or records_file_path is required");
+        StringAssert.Contains(result.GetText(), "records_file_path");
+    }
+
+    [TestMethod]
+    public void ManageTable_StrictUpdate_WithoutName_ReturnsError()
+    {
+        var tool = new ManageTableTool(null!, DryRunOptions(), DryRunTestHelpers.BlockedContext()) { RequestedAction = "update" };
+        var result = tool.manage_table(display_name: "New Table", display_collection_name: "New Tables");
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "name is required when action='update'");
+    }
+
+    [TestMethod]
+    public async Task ManageSchema_InvalidColumnAction_HintIncludesUndo()
+    {
+        var tool = new ManageSchemaTool(null!);
+        var result = await tool.InvokeAsync(resource: "column", action: "bogus");
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "'undo'");
     }
 
     [TestMethod]

@@ -194,7 +194,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"Invalid action '{action?.Trim()}' for resource '{normalizedResource}'.",
                     normalizedResource == "table"
                         ? "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'enable_capabilities'."
-                        : "Valid values: 'upsert' (default), 'create', 'update', or 'delete'."));
+                        : "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'undo'."));
             }
 
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
@@ -208,7 +208,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             var logicalName = !string.IsNullOrWhiteSpace(name)
                                 ? name
                                 : (!string.IsNullOrWhiteSpace(entity_name) ? entity_name : p.GetString("logical_name"));
-                            return new ManageTableTool(conn.OrgService, conn.Options, conn.Context).manage_table(
+                            return new ManageTableTool(conn.OrgService, conn.Options, conn.Context) { RequestedAction = normalizedAction }.manage_table(
                                 p.GetString("display_name"),
                                 p.GetString("display_collection_name"),
                                 solution_name ?? "",
@@ -248,7 +248,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 _envFolder = conn.EnvFolderName,
                                 _environmentHost = conn.EnvironmentHost,
                                 _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
-                                AskUser = InteractiveConfirmation.FormHandler(server)
+                                AskUser = InteractiveConfirmation.FormHandler(server),
+                                RequestedAction = normalizedAction
                             };
                             return await worker.manage_column_async(
                                 entity_name ?? "",

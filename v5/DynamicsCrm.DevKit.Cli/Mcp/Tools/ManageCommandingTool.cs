@@ -130,7 +130,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
                 catch (ArgumentException ex)
                 {
-                    return Error(ex.Message, $"Check payload types and retry. Read {docUri} for details.");
+                    var sectionHint = normalizedResource == "ribbon"
+                        ? "Call read_instruction(name='docs://instructions_for_manage_ribbon', section='operation_contract')."
+                        : "Call read_instruction(name='docs://instructions_for_manage_command', section='create').";
+                    return Error(ex.Message, $"Check payload types and retry. {sectionHint}");
                 }
             }, cancellationToken);
         }

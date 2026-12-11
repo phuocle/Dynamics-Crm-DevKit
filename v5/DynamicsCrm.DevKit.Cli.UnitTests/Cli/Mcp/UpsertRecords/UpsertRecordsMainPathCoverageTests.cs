@@ -75,7 +75,7 @@ public class UpsertRecordsMainPathCoverageTests
         var tool = NewTool();
         var result = await tool.upsert_records("account", "   ", 1);
         Assert.IsTrue(result.IsError);
-        Assert.IsTrue(result.GetText().Contains("records_json is required"));
+        Assert.IsTrue(result.GetText().Contains("records_json or records_file_path is required"));
     }
 
     [TestMethod]
