@@ -185,6 +185,15 @@ namespace DynamicsCrm.DevKit.Cli
                           .WithExample(new[] { "new-item", "--type", TemplateCatalog.WorkflowId, "--name", "MyWorkflow", "--project", "Contoso.Server" })
                           .WithExample(new[] { "new-item", "--type", TemplateCatalog.DataverseTestId, "--project", "Contoso.DataverseTests", "--test-target", "Contoso.OnUpdate" });
 
+                    config.AddBranch("auth", auth =>
+                    {
+                        auth.SetDescription("Authentication and security utilities (certificate generation, connection helpers)");
+                        auth.AddCommand<AuthCertCommand>("cert")
+                            .WithDescription("Generate a self-signed X.509 certificate (.cer + .pfx) for Dataverse Certificate authentication")
+                            .WithExample(new[] { "auth", "cert", "--name", "DevKit-SPN", "--out", "./certs" })
+                            .WithExample(new[] { "auth", "cert", "--name", "DevKit-SPN", "--out", "./certs", "--years", "2", "--password", "MyPfxPassword", "--install" });
+                    });
+
                     var mcp = config.AddCommand<McpCommand>("mcp");
                     // --plain is consumed before parsing, but still selects args-only mode.
                     mcp.WithData(plainRequested);

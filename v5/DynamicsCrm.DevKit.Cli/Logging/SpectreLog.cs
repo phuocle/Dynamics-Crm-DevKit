@@ -81,6 +81,7 @@ namespace DynamicsCrm.DevKit.Cli
                   devkit --version
 
                 [green]Commands[/]
+                  [cyan]auth[/]                   Authentication and security utilities (e.g. devkit auth cert)
                   [cyan]generator[/]              Generate JavaScript/TypeScript and late-bound C# code
                   [cyan]mcp[/]                    Start an MCP server over stdio
                   [cyan]modelbuilder[/]           Generate early-bound entity classes using PAC ModelBuilder
@@ -92,11 +93,16 @@ namespace DynamicsCrm.DevKit.Cli
                   [cyan]webresource[/]            Upload or download web resources
 
                 [green]Connection options[/]
-                  --conn [cyan]STRING[/]             Dynamics 365 connection string (legacy)
+                  --conn [cyan]STRING[/]             Dataverse SDK connection string (raw passthrough; decrypts DevKit secrets)
                   --auth [cyan]TYPE[/]               Authentication type (see below)
                   --url [cyan]URL[/]                 Dynamics 365 environment URL
                   --clientid [cyan]GUID[/]           Application (client) ID
                   --clientsecret [cyan]SECRET[/]     Client secret (plain or encrypted)
+                  --tenantid [cyan]GUID_OR_DOMAIN[/] Optional Microsoft Entra Tenant ID
+                  --certthumbprint [cyan]HEX[/]      Certificate thumbprint in OS store (for Certificate auth)
+                  --certpath [cyan]FILE[/]           Path to .pfx/.p12/.pem certificate file (for Certificate auth)
+                  --certpassword [cyan]PASSWORD[/]   Optional password for certificate file (plain or encrypted)
+                  --certstore [cyan]NAME[/]          Certificate store name for thumbprint lookup (default: My)
                   --pacprofile [cyan]NAME_OR_INDEX[/] PAC CLI profile for FromPac (default is the active profile)
                   --username [cyan]USERNAME[/]       Account for OAuth or AD
                   --password [cyan]PASSWORD[/]       Password for OAuth or AD
@@ -106,6 +112,7 @@ namespace DynamicsCrm.DevKit.Cli
                   [cyan]Interactive[/]            Browser-based login (MFA supported)
                   [cyan]DeviceCode[/]             Device code flow for headless sessions
                   [cyan]ClientSecret[/]           App registration with a client secret
+                  [cyan]Certificate[/]            App registration with X.509 certificate (Thumbprint or .pfx/.pem)
                   [cyan]FromPac[/]                Use a PAC CLI auth profile
                   [cyan]OAuth[/]                  Username and password (legacy)
                   [cyan]AD[/]                     On-premises Active Directory
@@ -118,6 +125,7 @@ namespace DynamicsCrm.DevKit.Cli
                   --build [cyan]MODE[/]           TypeScript build for webresource --file (debug by default, or release)
 
                 [green]Examples[/]
+                  devkit [cyan]auth[/] [cyan]cert[/] [white]--name[/] [cyan]DevKit-SPN[/] [white]--out[/] [cyan]./certs[/] [white]--years[/] [cyan]2[/] [white]--install[/]
                   devkit [cyan]server[/] [white]--auth[/] [cyan]FromPac[/] [white]--pacprofile[/] [cyan]PAC_PROFILE_NAME[/] [white]--json[/] [cyan]cli.json[/] [white]--profile[/] [cyan]PROFILE_NAME[/]
                   devkit [cyan]webresource[/] [white]--file[/] [cyan]entities/Account.ts[/] [white]--build[/] [cyan]release[/] [white]--webresource[/] [cyan]contoso_/entities/Account.js[/]
                   devkit [cyan]webresource[/] [white]--file[/] [cyan]entities/Account.ts[/] [white]--build[/] [cyan]release[/] [white]-wid[/] [cyan]00000000-0000-0000-0000-000000000000[/]
@@ -138,6 +146,11 @@ namespace DynamicsCrm.DevKit.Cli
                   DEVKIT_URL             Environment URL
                   DEVKIT_CLIENT_ID       Application (client) ID
                   DEVKIT_CLIENT_SECRET   Client secret
+                  DEVKIT_TENANT_ID       Optional Microsoft Entra Tenant ID
+                  DEVKIT_CERT_THUMBPRINT Certificate thumbprint in OS store
+                  DEVKIT_CERT_PATH       Path to .pfx/.p12/.pem certificate file
+                  DEVKIT_CERT_PASSWORD   Optional password for certificate file
+                  DEVKIT_CERT_STORE      Certificate store name (default: My)
                   DEVKIT_PAC_PROFILE     PAC CLI profile
                   DEVKIT_NO_COLOR        Any non-empty value enables plain output when read from .env
 
