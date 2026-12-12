@@ -8,12 +8,8 @@
           "mcp",
           "devkit-zcode"
         ],
-        "timeoutMs": 600000
-      },
-      "temp-mcp-progress-test": {
-        "type": "stdio",
-        "command": "E:\\src\\github\\Dynamics-Crm-DevKit\\v5\\temp_mcp_progress_test\\bin\\Release\\net10.0\\TempMcpProgressTest.exe",
-        "args": []
+        "timeoutMs": 600000,
+        "enabled": false
       },
       "test-mcp": {
         "type": "stdio",

@@ -11,41 +11,41 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 
 | STT | Tính năng | Prompt | Cách test | Antigravity | Claude Desktop | Claude CLI | Codex App | Copilot (VS Ext) | ZCode |
 |---:|---|---|---|---|---:|---:|---:|---:|---:|
-| 1 | Capabilities | `test mcp capabilities` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 2 | Progress (Process) | `test mcp process` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 3 | Elicitation | `test mcp elicitation` | Manual (Form UI) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
-| 4 | MCP App (Dialog UI) | `test mcp app` | Manual (Iframe UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
-| 5 | MCP App Callback | `gọi test_mcp_app_last_result` | Manual (Click OK/Cancel) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
-| 6 | Logging | `test mcp logging` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 7 | Sampling | `test mcp sampling` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
-| 8 | Roots | `test mcp roots` | Auto | [-] | [ ] | [x] | [-] | [ ] | [ ] |
+| 1 | Capabilities | `test mcp capabilities` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 2 | Progress (Process) | `test mcp process` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 3 | Elicitation | `test mcp elicitation` | Manual (Form UI) | [x] | [ ] | [x] | [-] | [ ] | [x] |
+| 4 | MCP App (Dialog UI) | `test mcp app` | Manual (Iframe UI) | [x] | [ ] | [-] | [x] | [ ] | [x] |
+| 5 | MCP App Callback | `gọi test_mcp_app_last_result` | Manual (Click OK/Cancel) | [x] | [ ] | [-] | [x] | [ ] | [x] |
+| 6 | Logging | `test mcp logging` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 7 | Sampling | `test mcp sampling` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
+| 8 | Roots | `test mcp roots` | Auto | [-] | [ ] | [x] | [-] | [ ] | [-] |
 | 9 | Cancellation | `test mcp cancellation` | Manual (Click Stop) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
 | 10 | Annotations ReadOnly | `test mcp annotations readonly` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
 | 11 | Annotations Destructive | `test mcp annotations destructive` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
 | 12 | MCP Prompts | `test_mcp_prompt` | Manual (Slash cmd) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
 | 13 | Resource Static | `đọc resource test://info` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
 | 14 | Resource Template | `đọc resource test://echo/hello-mcp` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 15 | Elicitation (URL Mode) | `test mcp elicitation url` | Manual (URL prompt) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
-| 16 | Image Content Block | `test mcp image` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 17 | Output Schema | `test mcp output schema` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 15 | Elicitation (URL Mode) | `test mcp elicitation url` | Manual (URL prompt) | [x] | [ ] | [x] | [-] | [ ] | [-] |
+| 16 | Image Content Block | `test mcp image` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 17 | Output Schema | `test mcp output schema` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
 | 18 | MCP App (Side Pane / Global) | `test mcp app pane` | Manual (Pane/Sidebar UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
-| 19 | Audio Content Block | `test mcp audio` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
-| 20 | Resource Link & Embedded | `test mcp resource blocks` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 21 | Content Annotations | `test mcp content annotations` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 22 | Tool Error Handling | `test mcp error` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 23 | Dynamic List Changed | `test mcp list changed` | Auto | [x] | [ ] | [x] | [-] | [ ] | [ ] |
+| 19 | Audio Content Block | `test mcp audio` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
+| 20 | Resource Link & Embedded | `test mcp resource blocks` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 21 | Content Annotations | `test mcp content annotations` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 22 | Tool Error Handling | `test mcp error` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 23 | Dynamic List Changed | `test mcp list changed` | Auto | [x] | [ ] | [x] | [-] | [ ] | [-] |
 | 24 | Completions | `test mcp completions` | Manual (Prompt UI) | [-] | [ ] | [-] | [-] | [ ] | [ ] |
-| 25 | Resource Subscriptions | `test mcp subscribe` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 25 | Resource Subscriptions | `test mcp subscribe` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
 | 26 | Binary Blob Resource | `đọc resource test://logo.png` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
 | 27 | Server Instructions | `test mcp instructions` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
 | 28 | Tool & Resource Icons | `test mcp icons` | Manual (Visual UI) | [-] | [ ] | [-] | [x] | [ ] | [ ] |
-| 29 | Elicitation (Advanced) | `test mcp elicitation advanced` | Manual (Form UI) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
-| 30 | Elicitation (URL Error) | `test mcp elicitation url required` | Auto | [-] | [ ] | [x] | [-] | [ ] | [ ] |
-| 31 | Logging SetLevel | `test mcp logging setlevel` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 29 | Elicitation (Advanced) | `test mcp elicitation advanced` | Manual (Form UI) | [x] | [ ] | [x] | [-] | [ ] | [x] |
+| 30 | Elicitation (URL Error) | `test mcp elicitation url required` | Auto | [-] | [ ] | [x] | [-] | [ ] | [-] |
+| 31 | Logging SetLevel | `test mcp logging setlevel` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
 | 32 | Prompt (Multi-Message) | `test_mcp_prompt_multi` | Manual (Slash cmd) | [-] | [ ] | [x] | [-] | [ ] | [ ] |
 | 33 | MCP App (Extended) | `test mcp app extended` | Manual (Click UI btns) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
 | 34 | MCP App (File Entrypoint) | `test mcp app file` | Manual (File UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
-| 35 | MCP Tasks (SEP-2663) | `test mcp task` | Auto | [-] | [ ] | [x] | [-] | [ ] | [ ] |
+| 35 | MCP Tasks (SEP-2663) | `test mcp task` | Auto | [-] | [ ] | [x] | [-] | [ ] | [-] |
 | 36 | MCP Skills (SEP-2640) | `test mcp skills` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
 
 ---
@@ -656,39 +656,102 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 
 ## ZCode
 
-- [ ] **Capabilities** (`test mcp capabilities`)
-- [ ] **Progress (Process)** (`test mcp process`)
-- [ ] **Elicitation** (`test mcp elicitation`)
-- [ ] **MCP App (Dialog UI)** (`test mcp app`)
-- [ ] **MCP App Callback** (`gọi test_mcp_app_last_result`)
-- [ ] **Logging** (`test mcp logging`)
-- [ ] **Sampling** (`test mcp sampling`)
-- [ ] **Roots** (`test mcp roots`)
+- [x] **Capabilities** (`test mcp capabilities`)
+  ```text
+  Client: zcode (v0.18.4). Negotiated protocol 2026-07-28; declares elicitation FORM only (elicitationForm=true, elicitationUrl=false) and extension io.modelcontextprotocol/ui (mimeTypes: ["text/html;profile=mcp-app"]) — MCP App capability declared. Sampling=false, roots=false, no io.modelcontextprotocol/tasks or /skills. Server MRTR supported (isMrtrSupported=true).
+  ```
+- [x] **Progress (Process)** (`test mcp process`)
+  ```text
+  Client: zcode (v0.18.4). progressTokenPresent=true (token="3"), notificationsSent=7 over 3 determinate steps (delays 5305/6613/2933ms, elapsedMs=14886). ZCode supplied a progressToken and server notifications/progress were sent.
+  ```
+- [x] **Elicitation** (`test mcp elicitation`)
+  ```text
+  Client: zcode (v0.18.4). clientDeclaredCapability=true (form), supported=true. Attempt 1: form dialog appeared but no user input within the 600s connector deadline → tool call timed out (connection stayed alive afterwards). Attempt 2 with user watching: action=accept, isAccepted=true, content={"userName":"ABCD","confirmFlag":true,"sampleCount":6,"environment":"UAT"}. ZCode now renders and completes form elicitation end-to-end (the 2026-12-05 'UI does not surface elicitation' issue is fixed in this build).
+  ```
+- [x] **MCP App (Dialog UI)** (`test mcp app`)
+  ```text
+  Client: zcode (v0.18.4). test_mcp_app opened ui://test-mcp/dialog.html (mimeType text/html;profile=mcp-app); user confirmed the iframe dialog rendered with Textbox, Single Checkbox, Multiple Checkboxes, OK and Cancel buttons, and clicked OK. ZCode declares io.modelcontextprotocol/ui and renders MCP App dialogs.
+  ```
+- [x] **MCP App Callback** (`gọi test_mcp_app_last_result`)
+  ```text
+  Client: zcode (v0.18.4). After user clicked OK, test_mcp_app_last_result returned hasSubmission=true, Action="ok", TextValue="Hello MCP App", SingleCheckbox=true, MultiCheckboxes=["Option A - Progress","Option D - Sampling"], SubmittedAtUtc="2026-12-12T02:07:28.2715119Z" (first poll was too early and returned hasSubmission=false; submission arrived between polls via test_mcp_app_submit).
+  ```
+- [x] **Logging** (`test mcp logging`)
+  ```text
+  Client: zcode (v0.18.4). sentCount=4 across Debug, Info, Warning, Error (notifications/message sent successfully). currentLoggingLevel=null. Note: log notifications are host-side; no log lines surfaced into the model context, but the call completed without error.
+  ```
+- [-] **Sampling** (`test mcp sampling`)
+  ```text
+  Client: zcode (v0.18.4). clientDeclaredCapability=false, supported=false; InvalidOperationException: "Client does not support sampling." Consistent with initialize result (no sampling capability declared).
+  ```
+- [-] **Roots** (`test mcp roots`)
+  ```text
+  Client: zcode (v0.18.4). clientDeclaredCapability=false, supported=false; InvalidOperationException: "Client does not support roots." ZCode does not declare roots/list in client capabilities.
+  ```
 - [ ] **Cancellation** (`test mcp cancellation`)
 - [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
 - [ ] **Annotations Destructive** (`test mcp annotations destructive`)
 - [ ] **MCP Prompts** (`test_mcp_prompt`)
 - [ ] **Resource Static** (`đọc resource test://info`)
 - [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
-- [ ] **Elicitation (URL Mode)** (`test mcp elicitation url`)
-- [ ] **Image Content Block** (`test mcp image`)
-- [ ] **Output Schema** (`test mcp output schema`)
+- [-] **Elicitation (URL Mode)** (`test mcp elicitation url`)
+  ```text
+  Client: zcode (v0.18.4). clientDeclaredUrlCapability=false, supported=false; InvalidOperationException: "Client does not support URL mode elicitation requests." ZCode declares FORM elicitation only; failed fast with no hang (unlike the pre-restart build behavior).
+  ```
+- [x] **Image Content Block** (`test mcp image`)
+  ```text
+  Client: zcode (v0.18.4). Returned TextContentBlock + 64x64 teal PNG ImageContentBlock (mimeType: image/png); the image was attached to and rendered in the model context.
+  ```
+- [x] **Output Schema** (`test mcp output schema`)
+  ```text
+  Client: zcode (v0.18.4). Returned valid structuredContent matching outputSchema: {"status":"ok","itemCount":3,"tags":["mcp","outputSchema","structuredContent"],"generatedAtUtc":"2026-12-12T01:31:44.7112316Z"}.
+  ```
 - [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
-- [ ] **Audio Content Block** (`test mcp audio`)
-- [ ] **Resource Link & Embedded** (`test mcp resource blocks`)
-- [ ] **Content Annotations** (`test mcp content annotations`)
-- [ ] **Tool Error Handling** (`test mcp error`)
-- [ ] **Dynamic List Changed** (`test mcp list changed`)
+- [-] **Audio Content Block** (`test mcp audio`)
+  ```text
+  Client: zcode (v0.18.4). Tool ran without error; TextContentBlock ("Returned a 0.25s 440Hz WAV AudioContentBlock (2044 bytes, mimeType: audio/wav).") reached the model, but the binary AudioContentBlock was omitted — model context shows placeholder "[MCP audio content omitted: audio/wav]" instead of audio media input.
+  ```
+- [x] **Resource Link & Embedded** (`test mcp resource blocks`)
+  ```text
+  Client: zcode (v0.18.4). Received ResourceLinkBlock (test://info) serialized as JSON metadata (name/title/icons/uri/mimeType, type: resource_link) and inline EmbeddedResourceBlock (test://embedded/sample.txt: "Embedded resource content delivered inline inside CallToolResult."). Note: ResourceLinkBlock is delivered as metadata to the model, not auto-expanded or rendered as clickable link text.
+  ```
+- [x] **Content Annotations** (`test mcp content annotations`)
+  ```text
+  Client: zcode (v0.18.4). Received all three TextContentBlocks ([AUDIENCE=USER_ONLY, PRIORITY=1.0], [AUDIENCE=ASSISTANT_ONLY, PRIORITY=0.9], [AUDIENCE=BOTH, PRIORITY=0.5]). ZCode passes all blocks, including AUDIENCE=ASSISTANT_ONLY and USER_ONLY, into the model context without audience filtering.
+  ```
+- [x] **Tool Error Handling** (`test mcp error`)
+  ```text
+  Client: zcode (v0.18.4). mode="tool_error" (isError=true) surfaced cleanly to the model as "MCP tool returned an error: Simulated tool execution error (isError: true)..."; mode="protocol_error" (McpProtocolException InvalidParams) surfaced as "Simulated JSON-RPC protocol error (InvalidParams) from test_mcp_error." Both error paths delivered without crashing the connection.
+  ```
+- [-] **Dynamic List Changed** (`test mcp list changed`)
+  ```text
+  Client: zcode (v0.18.4). Server-side enable/disable worked (totalToolCount 29→30→29, dynamicToolPresent toggled, notifications/tools/list_changed emitted and confirmed via status action). However, while enabled, test_mcp_dynamic_ping never appeared in the model's callable tool surface — ZCode fixes the MCP tool list at session start and does not refresh it mid-session on list_changed notifications, so the dynamic tool could not be executed without restart.
+  ```
 - [ ] **Completions** (`test mcp completions`)
-- [ ] **Resource Subscriptions** (`test mcp subscribe`)
+- [-] **Resource Subscriptions** (`test mcp subscribe`)
+  ```text
+  Client: zcode (v0.18.4). test_mcp_counter_bump incremented counter=1 with notificationSent=true, but wasSubscribed=false; ZCode exposes no resources/subscribe client API to the model (server has resourcesSubscribe=true).
+  ```
 - [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
 - [ ] **Server Instructions** (`test mcp instructions`)
 - [ ] **Tool & Resource Icons** (`test mcp icons`)
-- [ ] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
-- [ ] **Elicitation (URL Error)** (`test mcp elicitation url required`)
-- [ ] **Logging SetLevel** (`test mcp logging setlevel`)
+- [x] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
+  ```text
+  Client: zcode (v0.18.4). clientDeclaredCapability=true, supported=true, action=accept (isAccepted=true). All 5 advanced form fields returned: contactEmail (format=email) "A@abco.com", targetDate (format=date) "2018-12-31", titledSingle (oneOf) "balanced", untitledMulti ["Tools","Resources"], titledMulti (anyOf) ["stdio"].
+  ```
+- [-] **Elicitation (URL Error)** (`test mcp elicitation url required`)
+  ```text
+  Client: zcode (v0.18.4). Tool's UrlElicitationRequiredException (-32042) passed through to the model as plain error text "URL-mode elicitation is required before this operation can proceed."; ZCode did not intercept the error code to offer a URL-opening prompt.
+  ```
+- [-] **Logging SetLevel** (`test mcp logging setlevel`)
+  ```text
+  Client: zcode (v0.18.4). serverCapabilitiesLogging=true, but configuredLoggingLevel='unset'; ZCode did not send logging/setLevel, server emitted all 4 levels (Debug, Info, Warning, Error).
+  ```
 - [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
 - [ ] **MCP App (Extended)** (`test mcp app extended`)
 - [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
-- [ ] **MCP Tasks (SEP-2663)** (`test mcp task`)
+- [-] **MCP Tasks (SEP-2663)** (`test mcp task`)
+  ```text
+  Client: zcode (v0.18.4). clientDeclaredTasksExtension=false (server declares io.modelcontextprotocol/tasks but ZCode does not); test_mcp_task (steps=2, delayMs=300) ran synchronously in 612ms via McpTaskExecutionMode.Optional fallback. No background task or task-notification surfaced.
+  ```
 - [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
