@@ -36,6 +36,9 @@ namespace DynamicsCrm.DevKit.Cli.Templates
         /// call with that content.
         /// </summary>
         private static readonly ConcurrentDictionary<string, Lazy<Task<CachedTemplate>>> CompiledTemplates = new(StringComparer.Ordinal);
+        private static readonly Regex LeadingUsingRegex = new("^using [^;\r\n]+;[ \t]*(?:\r?\n|$)", RegexOptions.Compiled | RegexOptions.Multiline);
+        private static readonly Regex WhitespaceOnlyLineRegex = new("^[ \t]+(?=\r?\n)", RegexOptions.Compiled | RegexOptions.Multiline);
+        private static readonly Regex UsingNameRegex = new("^using[ \t]+([^;\r\n]+);[ \t]*(?:\r?\n)?$", RegexOptions.Compiled);
 
         public async Task<string> TransformAsync(string t4Code, T4Context context)
         {
@@ -47,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Templates
             var code = ParameterDirective + t4Code;
             var lazy = CompiledTemplates.GetOrAdd(
                 code,
-                static key => new Lazy<Task<CachedTemplate>>(() => CompileAsync(key), LazyThreadSafetyMode.ExecutionAndPublication));
+                static key => new Lazy<Task<CachedTemplate>>(() => Task.Run(() => CompileAsync(key)), LazyThreadSafetyMode.ExecutionAndPublication));
             var cached = await lazy.Value.ConfigureAwait(false);
 
             // The gate serializes renders of one template: they share the
@@ -116,7 +119,7 @@ namespace DynamicsCrm.DevKit.Cli.Templates
         private static string CollapseWhitespaceOnlyLines(string output)
         {
             if (string.IsNullOrEmpty(output)) return output;
-            return WhitespaceOnlyLine().Replace(output, string.Empty);
+            return WhitespaceOnlyLineRegex.Replace(output, string.Empty);
         }
 
         /// <summary>
@@ -132,12 +135,12 @@ namespace DynamicsCrm.DevKit.Cli.Templates
 
             var directives = new System.Collections.Generic.List<string>();
             var position = 0;
-            var match = LeadingUsing().Match(output, position);
+            var match = LeadingUsingRegex.Match(output, position);
             while (match.Success && match.Index == position)
             {
                 directives.Add(match.Value);
                 position = match.Index + match.Length;
-                match = LeadingUsing().Match(output, position);
+                match = LeadingUsingRegex.Match(output, position);
             }
             if (directives.Count < 2) return output;
 
@@ -145,35 +148,10 @@ namespace DynamicsCrm.DevKit.Cli.Templates
             // precedes "Microsoft.Xrm.Sdk.Extensions" (prefix first; the
             // raw line's ';' would sort the other way).
             directives.Sort((left, right) => string.Compare(
-                UsingName().Match(left).Groups[1].Value,
-                UsingName().Match(right).Groups[1].Value,
+                UsingNameRegex.Match(left).Groups[1].Value,
+                UsingNameRegex.Match(right).Groups[1].Value,
                 StringComparison.OrdinalIgnoreCase));
             return string.Concat(directives) + output.Substring(position);
-        }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static Regex LeadingUsing()
-        {
-            // One leading using directive line, its line ending included
-            // (Multiline anchors ^ at every line start while the block scan
-            // advances through the output).
-            return new Regex("^using [^;\r\n]+;[ \t]*(?:\r?\n|$)", RegexOptions.Compiled | RegexOptions.Multiline);
-        }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static Regex WhitespaceOnlyLine()
-        {
-            // The indentation of a whitespace-only line, right before its
-            // line ending (Multiline ^ anchors at every line start; the
-            // lookahead keeps content lines — their spaces are followed by
-            // a non-whitespace character — untouched).
-            return new Regex("^[ \t]+(?=\r?\n)", RegexOptions.Compiled | RegexOptions.Multiline);
-        }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static Regex UsingName()
-        {
-            return new Regex("^using[ \t]+([^;\r\n]+);[ \t]*(?:\r?\n)?$", RegexOptions.Compiled);
         }
     }
 }
