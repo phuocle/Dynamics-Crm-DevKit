@@ -436,7 +436,7 @@ public class McpCommandCoverageTests
 
         Assert.AreEqual(1, exitCode);
         StringAssert.Contains(stderr, "Authentication type 'Future' is not supported");
-        StringAssert.Contains(stderr, "Interactive, DeviceCode, ClientSecret, FromPac, OAuth, AD");
+        StringAssert.Contains(stderr, "Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD");
     }
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> ExecuteWithConsoleAsync(McpCommandArgs args, bool useCurrentProject = false)

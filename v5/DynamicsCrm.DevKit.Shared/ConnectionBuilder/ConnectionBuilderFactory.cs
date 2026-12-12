@@ -32,12 +32,17 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
                 "CERTIFICATE" or "CLIENTCERTIFICATE" => new CertificateConnectionBuilder(),
                 "AD" => new ADConnectionBuilder(),
 
+                // Phase 3: Azure.Identity & Cloud
+                "DEFAULTAZURE" => new DefaultAzureConnectionBuilder(),
+                "MANAGEDIDENTITY" => new ManagedIdentityConnectionBuilder(),
+                "WORKLOADIDENTITY" => new WorkloadIdentityConnectionBuilder(),
+
                 // Phase 4: Integration
                 "FROMPAC" => new FromPacConnectionBuilder(),
 
                 _ => throw new NotSupportedException(
                     $"Connection type '{type}' is not supported. " +
-                    $"Supported types: Interactive, DeviceCode, ClientSecret, Certificate, OAuth, AD, FromPac.")
+                    $"Supported types: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, OAuth, AD, FromPac.")
             };
         }
 
@@ -55,6 +60,9 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
                 "OAUTH" => true,
                 "CLIENTSECRET" => true,
                 "CERTIFICATE" or "CLIENTCERTIFICATE" => true,
+                "DEFAULTAZURE" => true,
+                "MANAGEDIDENTITY" => true,
+                "WORKLOADIDENTITY" => true,
                 "AD" => true,
                 "FROMPAC" => true,
                 _ => false

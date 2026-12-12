@@ -31,7 +31,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string Url { get; set; } = string.Empty;
 
         [CommandOption("--auth")]
-        [Description("Authentication type (Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD)")]
+        [Description("Authentication type (Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD)")]
         public string AuthType { get; set; } = string.Empty;
 
         [CommandOption("--clientid")]
@@ -220,7 +220,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
                     && !string.IsNullOrWhiteSpace(ClientId)
                     && (!string.IsNullOrWhiteSpace(CertThumbprint) || !string.IsNullOrWhiteSpace(CertPath)),
                 "FROMPAC" => true, // An omitted profile selects the active PAC profile.
-                "INTERACTIVE" or "DEVICECODE" => !string.IsNullOrWhiteSpace(Url),
+                "INTERACTIVE" or "DEVICECODE" or "DEFAULTAZURE" or "MANAGEDIDENTITY" or "WORKLOADIDENTITY" => !string.IsNullOrWhiteSpace(Url),
                 "OAUTH" => !string.IsNullOrWhiteSpace(Url)
                     && !string.IsNullOrWhiteSpace(Username)
                     && !string.IsNullOrWhiteSpace(Password),

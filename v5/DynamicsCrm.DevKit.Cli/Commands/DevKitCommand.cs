@@ -229,7 +229,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 {
                     throw new DevKitConnectionException($"Authentication type '{settings.AuthType}' will be implemented in {phase}");
                 }
-                throw new DevKitConnectionException($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD");
+                throw new DevKitConnectionException($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD");
             }
 
             var builder = ConnectionBuilderFactory.GetBuilder(settings.AuthType);
@@ -293,6 +293,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         {
             return authType.Equals("ClientSecret", StringComparison.OrdinalIgnoreCase) ||
                    IsCertificateAuth(authType) ||
+                   authType.Equals("DefaultAzure", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("ManagedIdentity", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("WorkloadIdentity", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("Interactive", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("DeviceCode", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("OAuth", StringComparison.OrdinalIgnoreCase);

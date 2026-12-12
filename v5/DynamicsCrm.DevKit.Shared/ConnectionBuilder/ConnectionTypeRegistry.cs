@@ -40,9 +40,10 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             // Phase 7: Certificate (X.509 Service Principal)
             new CertificateTypeMetadata(),
 
-            // Future phases: Uncomment as implemented
-            // new ManagedIdentityTypeMetadata(),
-            // new DefaultAzureCredentialTypeMetadata(),
+            // Phase 8: Azure.Identity (DefaultAzure in VSIX + CLI/MCP; ManagedIdentity & WorkloadIdentity CLI/MCP only)
+            new DefaultAzureTypeMetadata(),
+            new ManagedIdentityTypeMetadata(),
+            new WorkloadIdentityTypeMetadata(),
         };
 
         /// <summary>

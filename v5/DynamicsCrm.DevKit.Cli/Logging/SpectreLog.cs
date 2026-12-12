@@ -113,6 +113,9 @@ namespace DynamicsCrm.DevKit.Cli
                   [cyan]DeviceCode[/]             Device code flow for headless sessions
                   [cyan]ClientSecret[/]           App registration with a client secret
                   [cyan]Certificate[/]            App registration with X.509 certificate (Thumbprint or .pfx/.pem)
+                  [cyan]DefaultAzure[/]           Azure.Identity credential chain (az login, VS, Managed Identity)
+                  [cyan]ManagedIdentity[/]        Azure Managed Identity (System or User-Assigned, CLI/MCP)
+                  [cyan]WorkloadIdentity[/]       Secretless OIDC for GitHub Actions / Azure DevOps (CLI/MCP)
                   [cyan]FromPac[/]                Use a PAC CLI auth profile
                   [cyan]OAuth[/]                  Username and password (legacy)
                   [cyan]AD[/]                     On-premises Active Directory

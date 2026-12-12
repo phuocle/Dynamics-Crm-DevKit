@@ -12,11 +12,14 @@
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\ADTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\CertificateTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\ClientSecretTypeMetadata.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\DefaultAzureTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\DeviceCodeTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\FromPacTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\IConnectionTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\InteractiveTypeMetadata.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\ManagedIdentityTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\OAuthTypeMetadata.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\WorkloadIdentityTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\PacProfileHelper.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Const.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)FileHelper.cs" />
@@ -100,11 +103,15 @@
     <!-- Phase 2: Modern Interactive Authentication -->
     <Compile Include="$(MSBuildThisFileDirectory)SecureTokenCache.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\IConnectionBuilder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\CloudAuthorityHelper.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\InteractiveConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\DeviceCodeConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\ConnectionBuilderFactory.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\ClientSecretConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\CertificateConnectionBuilder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\DefaultAzureConnectionBuilder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\ManagedIdentityConnectionBuilder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\WorkloadIdentityConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\OAuthConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\ADConnectionBuilder.cs" />
     <!-- Phase 4: Integration -->

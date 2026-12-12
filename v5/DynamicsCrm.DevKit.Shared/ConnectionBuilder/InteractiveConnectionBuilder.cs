@@ -27,13 +27,8 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
 
             var publicClientBuilder = PublicClientApplicationBuilder
                 .Create(clientId)
+                .WithAuthority(CloudAuthorityHelper.GetAuthorityUrl(connection.Url, connection.TenantId))
                 .WithRedirectUri("http://localhost");
-
-            // Add tenant if specified
-            if (!string.IsNullOrEmpty(connection.TenantId))
-            {
-                publicClientBuilder.WithTenantId(connection.TenantId);
-            }
 
             var publicClient = publicClientBuilder.Build();
 

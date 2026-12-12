@@ -81,8 +81,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             if (!ConnectionBuilderFactory.IsSupported(settings.AuthType))
             {
                 if (groupId != null)
-                    throw new Exception($"Environment group '{groupId}': Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD.");
-                throw new Exception($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD.");
+                    throw new Exception($"Environment group '{groupId}': Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD.");
+                throw new Exception($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD.");
             }
 
             var builder = ConnectionBuilderFactory.GetBuilder(settings.AuthType);

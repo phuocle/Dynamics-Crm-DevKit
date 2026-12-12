@@ -30,6 +30,10 @@ public sealed class ConnectionBuilderFactoryAndPacCacheTests
         Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("DeviceCode"), typeof(DeviceCodeConnectionBuilder));
         Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("OAuth"), typeof(OAuthConnectionBuilder));
         Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("ClientSecret"), typeof(ClientSecretConnectionBuilder));
+        Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("Certificate"), typeof(CertificateConnectionBuilder));
+        Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("DefaultAzure"), typeof(DefaultAzureConnectionBuilder));
+        Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("ManagedIdentity"), typeof(ManagedIdentityConnectionBuilder));
+        Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("WorkloadIdentity"), typeof(WorkloadIdentityConnectionBuilder));
         Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("AD"), typeof(ADConnectionBuilder));
         Assert.IsInstanceOfType(ConnectionBuilderFactory.GetBuilder("FromPac"), typeof(FromPacConnectionBuilder));
     }
@@ -41,13 +45,13 @@ public sealed class ConnectionBuilderFactoryAndPacCacheTests
         Assert.ThrowsExactly<ArgumentNullException>(() => ConnectionBuilderFactory.GetBuilder(string.Empty));
         var unknown = Assert.ThrowsExactly<NotSupportedException>(() => ConnectionBuilderFactory.GetBuilder("UnknownType"));
         StringAssert.Contains(unknown.Message, "UnknownType");
-        StringAssert.Contains(unknown.Message, "Supported types: Interactive, DeviceCode, ClientSecret, Certificate, OAuth, AD, FromPac");
+        StringAssert.Contains(unknown.Message, "Supported types: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, OAuth, AD, FromPac");
     }
 
     [TestMethod]
     public void IsSupported_MatchesTheFactoryMap()
     {
-        foreach (var type in new[] { "Interactive", "DeviceCode", "OAuth", "ClientSecret", "Certificate", "ClientCertificate", "AD", "FromPac" })
+        foreach (var type in new[] { "Interactive", "DeviceCode", "OAuth", "ClientSecret", "Certificate", "ClientCertificate", "DefaultAzure", "ManagedIdentity", "WorkloadIdentity", "AD", "FromPac" })
             Assert.IsTrue(ConnectionBuilderFactory.IsSupported(type), type);
 
         Assert.IsFalse(ConnectionBuilderFactory.IsSupported("UnknownType"));

@@ -39,6 +39,15 @@ namespace DynamicsCrm.DevKit.Shared
                 case "CLIENTCERTIFICATE":
                     return BuildCertificateArgs(connection, encryptSecrets);
 
+                case "DEFAULTAZURE":
+                    return BuildDefaultAzureArgs(connection);
+
+                case "MANAGEDIDENTITY":
+                    return BuildManagedIdentityArgs(connection);
+
+                case "WORKLOADIDENTITY":
+                    return BuildWorkloadIdentityArgs(connection);
+
                 case "INTERACTIVE":
                     return BuildInteractiveArgs(connection);
 
@@ -55,7 +64,7 @@ namespace DynamicsCrm.DevKit.Shared
                     return BuildADArgs(connection, encryptSecrets);
 
                 default:
-                    throw new NotSupportedException($"Connection type '{connection.Type}' is not supported. Supported types: ClientSecret, Certificate, OAuth, Interactive, DeviceCode, FromPac, AD.");
+                    throw new NotSupportedException($"Connection type '{connection.Type}' is not supported. Supported types: ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, OAuth, Interactive, DeviceCode, FromPac, AD.");
             }
         }
 
@@ -120,6 +129,40 @@ namespace DynamicsCrm.DevKit.Shared
                 }
             }
 
+            return sb.ToString();
+        }
+
+        private static string BuildDefaultAzureArgs(CrmConnection connection)
+        {
+            var sb = new StringBuilder();
+            sb.Append("--auth DefaultAzure");
+            sb.Append($" --url \"{connection.Url}\"");
+            if (!string.IsNullOrEmpty(connection.TenantId))
+                sb.Append($" --tenantid \"{connection.TenantId}\"");
+            if (!string.IsNullOrEmpty(connection.ClientId))
+                sb.Append($" --clientid \"{connection.ClientId}\"");
+            return sb.ToString();
+        }
+
+        private static string BuildManagedIdentityArgs(CrmConnection connection)
+        {
+            var sb = new StringBuilder();
+            sb.Append("--auth ManagedIdentity");
+            sb.Append($" --url \"{connection.Url}\"");
+            if (!string.IsNullOrEmpty(connection.ClientId))
+                sb.Append($" --clientid \"{connection.ClientId}\"");
+            return sb.ToString();
+        }
+
+        private static string BuildWorkloadIdentityArgs(CrmConnection connection)
+        {
+            var sb = new StringBuilder();
+            sb.Append("--auth WorkloadIdentity");
+            sb.Append($" --url \"{connection.Url}\"");
+            if (!string.IsNullOrEmpty(connection.TenantId))
+                sb.Append($" --tenantid \"{connection.TenantId}\"");
+            if (!string.IsNullOrEmpty(connection.ClientId))
+                sb.Append($" --clientid \"{connection.ClientId}\"");
             return sb.ToString();
         }
 

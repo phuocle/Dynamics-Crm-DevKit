@@ -113,6 +113,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                             || HasValue(environment, ProjectEnvironment.CertPath));
                 case "Interactive":
                 case "DeviceCode":
+                case "DefaultAzure":
+                case "ManagedIdentity":
+                case "WorkloadIdentity":
                     return HasValue(environment, ProjectEnvironment.Url);
                 case "OAuth":
                 case "AD":
@@ -147,6 +150,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     case "Url": connection.Url = value; break;
                     case "ClientId": connection.ClientId = value; break;
                     case "ClientSecret": connection.ClientSecret = value; break;
+                    case "TenantId": connection.TenantId = value; break;
                     case "CertificateThumbprint": connection.CertificateThumbprint = value; break;
                     case "CertificatePath": connection.CertificatePath = value; break;
                     case "CertificatePassword": connection.CertificatePassword = value; break;
@@ -193,6 +197,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 case "Url": return ProjectEnvironment.Url;
                 case "ClientId": return ProjectEnvironment.ClientId;
+                case "TenantId": return ProjectEnvironment.TenantId;
                 case "CertificateThumbprint": return ProjectEnvironment.CertThumbprint;
                 case "CertificatePath": return ProjectEnvironment.CertPath;
                 case "UserName": return ProjectEnvironment.Username;

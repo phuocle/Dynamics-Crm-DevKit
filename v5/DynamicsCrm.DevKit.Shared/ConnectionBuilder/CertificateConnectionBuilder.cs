@@ -61,7 +61,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             {
                 var confidentialClient = ConfidentialClientApplicationBuilder
                     .Create(connection.ClientId)
-                    .WithTenantId(connection.TenantId.Trim())
+                    .WithAuthority(CloudAuthorityHelper.GetAuthorityUrl(connection.Url, connection.TenantId))
                     .WithCertificate(cert)
                     .Build();
 

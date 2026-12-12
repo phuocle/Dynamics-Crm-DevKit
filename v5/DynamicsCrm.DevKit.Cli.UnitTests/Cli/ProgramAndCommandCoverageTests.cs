@@ -203,7 +203,7 @@ public sealed class ProgramAndCommandCoverageTests
             await invalid;
             Assert.Fail("Invalid legacy connection should fail.");
         }
-        catch (NullReferenceException)
+        catch (Exception ex) when (ex is ArgumentException || ex is NullReferenceException)
         {
             // ServiceClient rejects the malformed legacy string in this environment.
         }

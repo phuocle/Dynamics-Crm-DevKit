@@ -183,6 +183,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             return authType.Equals("ClientSecret", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("Certificate", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("ClientCertificate", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("DefaultAzure", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("ManagedIdentity", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("WorkloadIdentity", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("Interactive", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("DeviceCode", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("OAuth", StringComparison.OrdinalIgnoreCase);
@@ -456,6 +459,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 - FromPac uses PAC_PROFILE when specified. Omit it to use the active profile.
                 - ClientSecret uses URL, CLIENT_ID and CLIENT_SECRET (optional TENANT_ID).
                 - Certificate uses URL, CLIENT_ID and either CERT_THUMBPRINT (optional CERT_STORE) or CERT_PATH (optional CERT_PASSWORD, TENANT_ID).
+                - DefaultAzure uses URL (optional TENANT_ID, CLIENT_ID) via Azure.Identity DefaultAzureCredential (az login, VS, Managed Identity).
+                - ManagedIdentity uses URL (optional CLIENT_ID for User-Assigned MI; omit for System-Assigned MI).
+                - WorkloadIdentity uses URL (optional TENANT_ID, CLIENT_ID) for secretless OIDC in GitHub Actions / Azure DevOps.
                 - Interactive and DeviceCode use URL (optional TENANT_ID).
                 - OAuth (legacy) and AD (on-premises) use URL, USERNAME and PASSWORD.
                   AD also accepts an optional DOMAIN.

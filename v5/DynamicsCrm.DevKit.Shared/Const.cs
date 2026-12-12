@@ -64,5 +64,14 @@ namespace DynamicsCrm.DevKit.Shared
 
         /// <summary>Service Principal with X.509 Certificate (Thumbprint or file path)</summary>
         public const string Certificate = "Certificate";
+
+        /// <summary>Azure.Identity DefaultAzureCredential (az login, Visual Studio, Managed Identity, etc.)</summary>
+        public const string DefaultAzure = "DefaultAzure";
+
+        /// <summary>Azure Managed Identity (System-Assigned or User-Assigned, CLI/MCP only)</summary>
+        public const string ManagedIdentity = "ManagedIdentity";
+
+        /// <summary>Workload Identity Federation / OIDC for CI/CD pipelines (GitHub Actions, Azure DevOps, AKS)</summary>
+        public const string WorkloadIdentity = "WorkloadIdentity";
     }
 }

@@ -9,7 +9,7 @@ namespace DynamicsCrm.DevKit.Shared
     {
         public const string FileName = ".env";
         public const string ExampleFileName = ".env.example";
-        private const string AuthTypeHelpComment = "# Supported DEVKIT_AUTH_TYPE values: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD";
+        private const string AuthTypeHelpComment = "# Supported DEVKIT_AUTH_TYPE values: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD";
         public const string AuthType = "DEVKIT_AUTH_TYPE";
         public const string Connection = "DEVKIT_CONNECTION";
         public const string Url = "DEVKIT_URL";
