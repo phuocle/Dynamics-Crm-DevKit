@@ -3,6 +3,7 @@ using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -627,30 +628,58 @@ namespace DynamicsCrm.DevKit.Shared.Services
             return (T)aliased.Value;
         }
 
+        // Provider messages bind to distinct GUID columns, even when their plug-in
+        // step equivalents share validation rules (e.g. Update and UpdateMultiple).
+        private static readonly string[] DataProviderMessages =
+        [
+            "Retrieve", "RetrieveMultiple", "Create", "Update", "Delete",
+            "Upsert", "CreateMultiple", "UpdateMultiple", "DeleteMultiple", "UpsertMultiple"
+        ];
+        private IReadOnlyDictionary<string, AttributeMetadata> _dataProviderColumns;
+
+        internal async Task<IReadOnlyDictionary<string, AttributeMetadata>> GetDataProviderColumnsAsync()
+        {
+            if (_dataProviderColumns != null) return _dataProviderColumns;
+
+            var request = new RetrieveEntityRequest
+            {
+                LogicalName = "entitydataprovider",
+                EntityFilters = EntityFilters.Attributes
+            };
+            XrmHelper.COUNT_ExecuteAsync++;
+            var response = (RetrieveEntityResponse)await _orgServiceAsync.ExecuteAsync(request);
+            var attributes = response.EntityMetadata.Attributes
+                .Where(a => a.AttributeType == AttributeTypeCode.Uniqueidentifier && a.IsValidForRead == true)
+                .ToDictionary(a => a.LogicalName, StringComparer.OrdinalIgnoreCase);
+            var columns = new Dictionary<string, AttributeMetadata>(StringComparer.OrdinalIgnoreCase);
+            foreach (var message in DataProviderMessages)
+            {
+                if (attributes.TryGetValue(message + "plugin", out var column))
+                    columns.Add(message, column);
+            }
+            _dataProviderColumns = columns;
+            return columns;
+        }
+
         public async Task<Entity> GetEntityDataProviderIdAsync(string dataSource)
         {
-            var fetchData = new
-            {
-                datasourcelogicalname = dataSource
-            };
+            var columns = await GetDataProviderColumnsAsync();
+            var fields = string.Join("", columns.Values.Select(column => $"<attribute name='{column.LogicalName}' />"));
             var fetchXml = $@"
 <fetch>
   <entity name='entitydataprovider'>
     <attribute name='entitydataproviderid' />
-    <attribute name='retrievemultipleplugin' />
-    <attribute name='createplugin' />
-    <attribute name='deleteplugin' />
-    <attribute name='updateplugin' />
-    <attribute name='retrieveplugin' />
+    {fields}
     <filter>
-      <condition attribute='datasourcelogicalname' operator='eq' value='{fetchData.datasourcelogicalname}'/>
+      <condition attribute='datasourcelogicalname' operator='eq' value='{System.Security.SecurityElement.Escape(dataSource)}'/>
     </filter>
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
             var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
-            if (rows.Entities.Count != 1) return null;
-            return rows.Entities[0];
+            if (rows.Entities.Count > 1)
+                throw new InvalidOperationException($"Multiple data providers found for data source '{dataSource}'.");
+            return rows.Entities.FirstOrDefault();
         }
 
         public async Task<bool> IsVirtualTableSupportCRUDAsync()

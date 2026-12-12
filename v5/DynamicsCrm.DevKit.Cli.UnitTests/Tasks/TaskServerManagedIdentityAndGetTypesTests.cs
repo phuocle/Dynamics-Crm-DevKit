@@ -75,6 +75,7 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
                 {
                     Results = { ["EntityMetadata"] = _entities.ToArray() }
                 },
+                RetrieveEntityRequest { LogicalName: "entitydataprovider" } => TestMetadata.DataProvider(),
                 RetrieveVersionRequest => new RetrieveVersionResponse { Results = { ["Version"] = "9.2.0.0" } },
                 RetrieveMetadataChangesRequest => new RetrieveMetadataChangesResponse
                 {
@@ -461,6 +462,88 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
     }
 
     // ── DataProvider registration loop ──────────────────────────────────
+
+    private void CompileProviderHandlers(params (string Message, string Source)[] handlers)
+    {
+        // Mirror the project's three-argument attribute, which the CLI reads via CustomAttributeData.
+        var classes = handlers.Select((item, i) => $$"""
+            [CrmPluginRegistration("Provider{{i}}", "{{item.Message}}", PluginType.DataProvider, DataSource = "{{item.Source}}")]
+            public class Provider{{i}} : IPlugin
+            {
+                public void Execute(IServiceProvider serviceProvider) { }
+            }
+            """);
+        CompileDll($$"""
+            using System;
+            using Microsoft.Xrm.Sdk;
+            using DynamicsCrm.DevKit.Shared.Models;
+            namespace Providers
+            {
+                public class CrmPluginRegistrationAttribute : Attribute
+                {
+                    public CrmPluginRegistrationAttribute(string name, string message, PluginType type) { }
+                    public string DataSource { get; set; }
+                }
+                {{string.Join(Environment.NewLine, classes)}}
+            }
+            """, "Providers.dll");
+    }
+
+    [TestMethod]
+    public async Task RunAsync_TenHandlersWithDataSourceAliases_BindsEachTypeToItsOwnColumn()
+    {
+        string[] messages = ["Retrieve", "RetrieveMultiple", "Create", "Update", "Delete",
+            "Upsert", "CreateMultiple", "UpdateMultiple", "DeleteMultiple", "UpsertMultiple"];
+        CompileProviderHandlers(messages.Select((message, i) =>
+            (message, i % 2 == 0 ? "mydata" : " DEV_MYDATA ")).ToArray());
+        SeedHappyPath();
+        var ids = new Dictionary<string, Guid>();
+        var execute = _fake.OnExecute!;
+        _fake.OnExecute = request =>
+        {
+            var response = execute(request);
+            if (request is CreateRequest { Target.LogicalName: "plugintype" } create)
+                ids.Add((string)create.Target["typename"], ((CreateResponse)response).id);
+            return response;
+        };
+
+        await NewTask().RunAsync();
+
+        var provider = _executes.OfType<CreateRequest>().Single(r => r.Target.LogicalName == "entitydataprovider").Target;
+        Assert.AreEqual("dev_mydata", provider["datasourcelogicalname"]);
+        Assert.AreEqual(10, ids.Count);
+        for (int i = 0; i < messages.Length; i++)
+            Assert.AreEqual(ids[$"Providers.Provider{i}"], provider[messages[i].ToLowerInvariant() + "plugin"], messages[i]);
+        Assert.AreEqual(1, _executes.OfType<RetrieveEntityRequest>().Count());
+    }
+
+    [TestMethod]
+    [DataRow("Update", "dev_mydata")]
+    [DataRow("Upsert", " ")]
+    [DataRow("Unknown", "mydata")]
+    public async Task RunAsync_InvalidProvider_RejectsBeforeAnyWrites(string message, string source)
+    {
+        CompileProviderHandlers(("Update", "mydata"), (message, source));
+        SeedHappyPath();
+
+        await Assert.ThrowsExactlyAsync<DevKitDeploymentException>(() => NewTask().RunAsync());
+
+        Assert.IsFalse(_executes.Any(request => request is CreateRequest or UpdateRequest));
+    }
+
+    [TestMethod]
+    public async Task RunAsync_OnlyAssembly_SkipsDataProviderValidationAndRegistration()
+    {
+        CompileProviderHandlers(("UpsertMultiple", "mydata"));
+        SeedHappyPath();
+        var task = NewTask();
+        task.Arg.OnlyUpdateAssembly = true;
+
+        await task.RunAsync();
+
+        Assert.IsFalse(_executes.Any(request => request is RetrieveMetadataChangesRequest or RetrieveEntityRequest));
+        Assert.AreEqual("pluginassembly", _executes.OfType<CreateRequest>().Single().Target.LogicalName);
+    }
 
     private string CompileDataProviderDll()
     {

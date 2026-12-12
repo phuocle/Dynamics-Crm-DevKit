@@ -159,6 +159,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         SpectreLog.ActionError("See: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/dependent-assembly-plugins");
                         continue;
                     }
+                    var providerEvents = await PrepareDataProvidersAsync();
                     (IS_MANAGED_IDENTITY, ERROR) = IsNeedSignAssembly(fileNugetDll);
                     if (IS_MANAGED_IDENTITY && ERROR.Length == 0)
                     {
@@ -188,7 +189,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         continue;
                     }
                     // DeployDllAsync uses types from _AttributesCache, which was already populated by GetTypes above
-                    await DeployFileAsync(fileNugetDll, types, DeployFileType.Nuget);
+                    await DeployFileAsync(fileNugetDll, types, DeployFileType.Nuget, providerEvents);
                 }
                 else
                     SpectreLog.ActionError($"Not support file extension: {new FileInfo(file).Extension}");
@@ -640,7 +641,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         {
             var types = GetTypes(file);
             if (!await IsValidTypesAsync(file, types, deployFileType)) return;
-            await DeployFileAsync(file, types, deployFileType);
+            var providerEvents = await PrepareDataProvidersAsync();
+            await DeployFileAsync(file, types, deployFileType, providerEvents);
         }
         private readonly List<KeyValuePair<string, int>> _ObjectTypeCodesCache = new List<KeyValuePair<string, int>>();
         private readonly List<KeyValuePair<string, Entity>> _PluginTypesCache = new List<KeyValuePair<string, Entity>>();
@@ -925,7 +927,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
             }
         }
-        private async Task DeployFileAsync(string file, List<TypeInfo> types, DeployFileType deployFileType)
+        private async Task DeployFileAsync(string file, List<TypeInfo> types, DeployFileType deployFileType,
+            Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent> providerEvents)
         {
             if (!Arg.OnlyUpdateAssembly)
             {
@@ -936,7 +939,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 await LoadAll_SdkMessages_SdkMessageFilters_Async();
                 await LoadAllCustomApisAsync();
             }
-            var dataProviderEvents = new List<DataProviderEvent>();
             var pluginAssemblyId = await DeployAssemblyAsync(file, deployFileType);
             if (pluginAssemblyId == null) return;
             if (Arg.OnlyUpdateAssembly)
@@ -1012,13 +1014,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                             }
                             break;
                         case PluginType.DataProvider:
-                            dataProviderEvents.Add(new DataProviderEvent
-                            {
-                                PluginTypeId = pluginTypeId.Value,
-                                Message = attribute.Message,
-                                DataSource = attribute.DataSource
-                            });
-                            SpectreLog.ActionWithLevel3(CliAction.DO_NOTHING, $"{attribute.Message}", attribute.Name, new List<string> { "MainOperation", "Synchronous" });
+                            providerEvents[attribute].PluginTypeId = pluginTypeId.Value;
                             break;
                         case PluginType.CustomApi:
                             await DeployCustomApiStepAsync(pluginTypeId.Value, type.FullName, attribute);
@@ -1028,159 +1024,127 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     }
                 }
             }
-            if (dataProviderEvents.Count > 0)
-            {
-                var dataSources = from dataProviderEvent in dataProviderEvents
-                                  group dataProviderEvent by dataProviderEvent.DataSource into @group
-                                  select new { DataSource = @group.Key };
-                foreach (var dataSource in dataSources)
-                {
-                    if (dataSource.DataSource == null) continue;
-                    if (await IsValidDataProviderAsync(dataProviderEvents, dataSource.DataSource))
-                    {
-                        await RegisterDataProviderAsync(dataProviderEvents, dataSource.DataSource);
-                    }
-                }
-            }
+            foreach (var group in providerEvents.Values.GroupBy(item => item.DataSource))
+                await RegisterDataProviderAsync(group.ToList(), group.Key);
         }
-        private async Task<bool> IsValidDataProviderAsync(List<DataProviderEvent> dataProviderEvents, string dataSource)
+
+        private async Task<Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent>> PrepareDataProvidersAsync()
         {
-            var checkDataSource = dataSource.ToLower().StartsWith(SolutionPrefix.ToLower()) ? dataSource : $"{SolutionPrefix?.ToLower()}{dataSource}";
-            if (!await Metadata.IsExistDataSourceAsync($"{checkDataSource}"))
+            // Key by the actual attribute instance so equal registrations on different
+            // types are still detected as duplicates before uploading the DLL or package.
+            var events = new Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent>(ReferenceEqualityComparer.Instance);
+            if (Arg.OnlyUpdateAssembly) return events;
+
+            var prefix = (SolutionPrefix ?? string.Empty).ToLowerInvariant();
+            foreach (var (_, attributes) in _AttributesCache)
             {
-                SpectreLog.ActionError($"DataSource {dataSource} with prefix {SolutionPrefix.ToLower()} not exist ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                return false;
-            }
-            var countRetrieve = dataProviderEvents.Count(x => x.Message == "Retrieve" && x.DataSource == dataSource);
-            if (countRetrieve != 0 && countRetrieve != 1)
-            {
-                SpectreLog.ActionError($"Multiple message Retrieve found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                return false;
-            }
-            var countRetrieveMultiple = dataProviderEvents.Count(x => x.Message == "RetrieveMultiple" && x.DataSource == dataSource);
-            if (countRetrieveMultiple != 0 && countRetrieveMultiple != 1)
-            {
-                SpectreLog.ActionError($"Multiple message RetrieveMultiple found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                return false;
-            }
-            if (await Deployment.IsVirtualTableSupportCRUDAsync())
-            {
-                var countCreate = dataProviderEvents.Count(x => x.Message == "Create" && x.DataSource == dataSource);
-                if (countCreate != 0 && countCreate != 1)
+                if (attributes.Count == 0 || attributes[0].Unregister) continue;
+                foreach (var attribute in attributes.Where(a => a.PluginType == PluginType.DataProvider))
                 {
-                    SpectreLog.ActionError($"Multiple message Create found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
+                    if (string.IsNullOrWhiteSpace(attribute.DataSource))
+                        throw new DevKitDeploymentException($"DataSource is required for data provider message '{attribute.Message}'.");
+                    var name = attribute.DataSource.Trim().ToLowerInvariant();
+                    events.Add(attribute, new DataProviderEvent
+                    {
+                        DataSource = name.StartsWith(prefix, StringComparison.Ordinal) ? name : prefix + name,
+                        Message = attribute.Message
+                    });
+                }
+            }
+
+            foreach (var group in events.Values.GroupBy(item => item.DataSource))
+            {
+                if (!await IsValidDataProviderAsync(group.ToList(), group.Key))
+                    throw new DevKitDeploymentException($"Invalid data provider for '{group.Key}'.");
+            }
+            return events;
+        }
+
+        private async Task<bool> IsValidDataProviderAsync(List<DataProviderEvent> events, string dataSource)
+        {
+            if (!await Metadata.IsExistDataSourceAsync(dataSource))
+            {
+                SpectreLog.ActionError($"DataSource '{dataSource}' does not exist.");
+                return false;
+            }
+
+            var columns = await Deployment.GetDataProviderColumnsAsync();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in events)
+            {
+                if (string.IsNullOrWhiteSpace(item.Message) || !columns.TryGetValue(item.Message, out var column) ||
+                    (column.IsValidForCreate != true && column.IsValidForUpdate != true))
+                {
+                    SpectreLog.ActionError($"Data provider message '{item.Message}' is not supported for '{dataSource}' in this organization.");
                     return false;
                 }
-                var countUpdate = dataProviderEvents.Count(x => Helper.IsMessageUpdate(x.Message) && x.DataSource == dataSource);
-                if (countUpdate != 0 && countUpdate != 1)
+                if (!seen.Add(item.Message))
                 {
-                    SpectreLog.ActionError($"Multiple message Update found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                    return false;
-                }
-                var countDelete = dataProviderEvents.Count(x => x.Message == "Delete" && x.DataSource == dataSource);
-                if (countDelete != 0 && countDelete != 1)
-                {
-                    SpectreLog.ActionError($"Multiple message Delete found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Multiple handlers for '{item.Message}' found for data source '{dataSource}'.");
                     return false;
                 }
             }
             return true;
         }
-        private async Task RegisterDataProviderAsync(List<DataProviderEvent> dataProviderEvents, string dataSource)
+
+        // Microsoft.Crm.Common.ObjectModel.Plugin.ThrowSdkMessageNotImplementedPlugin
+        private static readonly Guid NotImplementedPluginId = new("c1919979-0021-4f11-a587-a8f904bdfdf9");
+
+        private async Task RegisterDataProviderAsync(List<DataProviderEvent> events, string dataSource)
         {
-            var events = string.Empty;
-            var logicalNameDataSource = dataSource.ToLower().StartsWith(SolutionPrefix.ToLower()) ? dataSource.ToLower() : $"{SolutionPrefix?.ToLower()}{dataSource}".ToLower();
-            var entity = new Entity("entitydataprovider");
-            entity.Attributes.Add("name", logicalNameDataSource);
-            entity.Attributes.Add("datasourcelogicalname", logicalNameDataSource);
-            entity.Attributes.Add("solutionid", SolutionId);
-            var retrieve = dataProviderEvents.Where(x => x.Message == "Retrieve" && x.DataSource == dataSource).FirstOrDefault();
-            if (retrieve == null)
-                entity.Attributes.Add("retrieveplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-            else
+            var columns = await Deployment.GetDataProviderColumnsAsync();
+            var existing = await Deployment.GetEntityDataProviderIdAsync(dataSource);
+            var handlers = events.ToDictionary(item => item.Message, StringComparer.OrdinalIgnoreCase);
+            var target = new Entity("entitydataprovider");
+            var messages = new List<string>();
+            foreach (var (message, column) in columns)
             {
-                entity.Attributes.Add("retrieveplugin", retrieve.PluginTypeId);
-                events += "Retrieve, ";
-            }
-            var retrievemultiple = dataProviderEvents.Where(x => x.Message == "RetrieveMultiple" && x.DataSource == dataSource).FirstOrDefault();
-            if (retrievemultiple == null)
-                entity.Attributes.Add("retrievemultipleplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-            else
-            {
-                entity.Attributes.Add("retrievemultipleplugin", retrievemultiple.PluginTypeId);
-                events += "RetrieveMultiple, ";
-            }
-            if (await Deployment.IsVirtualTableSupportCRUDAsync())
-            {
-                var create = dataProviderEvents.Where(x => x.Message == "Create" && x.DataSource == dataSource).FirstOrDefault();
-                if (create == null)
-                    entity.Attributes.Add("createplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-                else
+                if (!handlers.TryGetValue(message, out var handler))
                 {
-                    entity.Attributes.Add("createplugin", create.PluginTypeId);
-                    events += "Create, ";
+                    // A partial deployment must preserve handlers registered by other assemblies.
+                    if (existing == null && column.IsValidForCreate == true)
+                        target[column.LogicalName] = NotImplementedPluginId;
+                    continue;
                 }
-                var update = dataProviderEvents.Where(x => Helper.IsMessageUpdate(x.Message) && x.DataSource == dataSource).FirstOrDefault();
-                if (update == null)
-                    entity.Attributes.Add("updateplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-                else
-                {
-                    entity.Attributes.Add("updateplugin", update.PluginTypeId);
-                    events += "Update, ";
-                }
-                var delete = dataProviderEvents.Where(x => x.Message == "Delete" && x.DataSource == dataSource).FirstOrDefault();
-                if (delete == null)
-                    entity.Attributes.Add("deleteplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-                else
-                {
-                    entity.Attributes.Add("deleteplugin", delete.PluginTypeId);
-                    events += "Delete, ";
-                }
+
+                if (handler.PluginTypeId == Guid.Empty)
+                    throw new DevKitDeploymentException($"Missing plug-in type for '{message}' on data source '{dataSource}'.");
+                messages.Add(message);
+                if (existing != null && existing.GetAttributeValue<Guid?>(column.LogicalName) == handler.PluginTypeId)
+                    continue;
+                if ((existing == null ? column.IsValidForCreate : column.IsValidForUpdate) != true)
+                    throw new DevKitDeploymentException($"Cannot {(existing == null ? "create" : "update")} '{column.LogicalName}' for data source '{dataSource}'.");
+                target[column.LogicalName] = handler.PluginTypeId;
             }
-            events = events.TrimEnd(", ".ToCharArray());
-            events = string.Join(", ", events.Split(",".ToCharArray()).Select(x => x.Trim()).OrderBy(x => x)).Trim();
-            var entityDataProvider = await Deployment.GetEntityDataProviderIdAsync(logicalNameDataSource);
-            if (entityDataProvider == null)
+
+            messages.Sort(StringComparer.Ordinal);
+            if (existing == null)
             {
-                var request = new CreateRequest();
-                request.Parameters ??= [];
-                request.Target = entity;
+                target["name"] = dataSource;
+                target["datasourcelogicalname"] = dataSource;
+                target["solutionid"] = SolutionId;
+                var request = new CreateRequest { Target = target };
                 request.Parameters.Add("SuppressDuplicateDetection", true);
                 request.Parameters.Add("SolutionUniqueName", Json.solution);
-                SpectreLog.ActionWithLevel2(CliAction.REGISTERED, PluginType.DataSource.ToString(), logicalNameDataSource, events.Split(",".ToCharArray()).ToList().Select(x => x.Trim()).ToList());
                 XrmHelper.COUNT_ExecuteAsync++;
                 await OrgServiceAsync.ExecuteAsync(request);
+                SpectreLog.ActionWithLevel2(CliAction.REGISTERED, PluginType.DataSource.ToString(), dataSource, messages);
+            }
+            else if (target.Attributes.Count > 0)
+            {
+                target.Id = existing.Id;
+                var request = new UpdateRequest { Target = target };
+                request.Parameters.Add("SolutionUniqueName", Json.solution);
+                XrmHelper.COUNT_ExecuteAsync++;
+                await OrgServiceAsync.ExecuteAsync(request);
+                SpectreLog.ActionWithLevel2(CliAction.UPDATED, PluginType.DataSource.ToString(), dataSource, messages);
             }
             else
             {
-                var entitydataproviderid = entityDataProvider.GetAttributeValue<Guid?>("entitydataproviderid");
-                var retrieveplugin = entityDataProvider.GetAttributeValue<Guid?>("retrieveplugin");
-                var retrievemultipleplugin = entityDataProvider.GetAttributeValue<Guid?>("retrievemultipleplugin");
-                var createplugin = entityDataProvider.GetAttributeValue<Guid?>("createplugin");
-                var deleteplugin = entityDataProvider.GetAttributeValue<Guid?>("deleteplugin");
-                var updateplugin = entityDataProvider.GetAttributeValue<Guid?>("updateplugin");
-                if (retrievemultipleplugin != entity.GetAttributeValue<Guid>("retrievemultipleplugin") ||
-                    retrieveplugin != entity.GetAttributeValue<Guid>("retrieveplugin") ||
-                    createplugin != entity.GetAttributeValue<Guid>("createplugin") ||
-                    deleteplugin != entity.GetAttributeValue<Guid>("deleteplugin") ||
-                    updateplugin != entity.GetAttributeValue<Guid>("updateplugin")
-                    )
-                {
-                    entity.Attributes.Add("entitydataproviderid", entitydataproviderid.Value);
-                    var request = new UpdateRequest
-                    {
-                        Target = entity
-                    };
-                    SpectreLog.ActionWithLevel2(CliAction.UPDATED, PluginType.DataSource.ToString(), logicalNameDataSource, events.Split(",".ToCharArray()).ToList().Select(x => x.Trim()).ToList());
-                    XrmHelper.COUNT_ExecuteAsync++;
-                    await OrgServiceAsync.ExecuteAsync(request);
-                }
-                else
-                {
-                    SpectreLog.ActionWithLevel2(CliAction.DO_NOTHING, PluginType.DataSource.ToString(), logicalNameDataSource, events.Split(",".ToCharArray()).ToList().Select(x => x.Trim()).ToList());
-                }
+                SpectreLog.ActionWithLevel2(CliAction.DO_NOTHING, PluginType.DataSource.ToString(), dataSource, messages);
             }
         }
+
         private async Task DeployCustomApiStepAsync(Guid pluginTypeId, string pluginTypeName, CrmPluginRegistrationAttribute attribute)
         {
             var rows = _CustomApisCache.Where(x => x.Key == attribute.Message).Select(x => x.Value).ToList();

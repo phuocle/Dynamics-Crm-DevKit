@@ -1,4 +1,5 @@
 using FakeItEasy;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Shared.Services;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
@@ -19,6 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Shared;
 /// funnels through IOrganizationServiceAsync2, so a stubbed async service is enough.
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public sealed class DeploymentServiceTests
 {
     private IOrganizationServiceAsync2 _service = null!;
@@ -435,12 +437,26 @@ public sealed class DeploymentServiceTests
     [TestMethod]
     public async Task GetEntityDataProviderIdAsync_ReturnsSingleRowOrNull()
     {
+        _onExecute = _ => TestMetadata.DataProvider();
         var id = Guid.NewGuid();
         _onRetrieve = _ => new EntityCollection(new List<Entity> { new("entitydataprovider", id) });
-        Assert.AreEqual(id, (await CreateService().GetEntityDataProviderIdAsync("dev_ds")).Id);
+        var service = CreateService();
+        Assert.AreEqual(id, (await service.GetEntityDataProviderIdAsync("dev_ds")).Id);
+        foreach (var column in TestMetadata.DataProvider().EntityMetadata.Attributes)
+            StringAssert.Contains(_fetchQueries.Single(), $"<attribute name='{column.LogicalName}' />");
 
         _onRetrieve = _ => new EntityCollection();
-        Assert.IsNull(await CreateService().GetEntityDataProviderIdAsync("dev_missing"));
+        Assert.IsNull(await service.GetEntityDataProviderIdAsync("dev_missing"));
+        Assert.AreEqual(1, _requests.OfType<RetrieveEntityRequest>().Count());
+    }
+
+    [TestMethod]
+    public async Task GetEntityDataProviderIdAsync_RejectsAmbiguousProviderInsteadOfCreatingAnother()
+    {
+        _onExecute = _ => TestMetadata.DataProvider();
+        _onRetrieve = _ => new EntityCollection([new Entity("entitydataprovider", Guid.NewGuid()),
+            new Entity("entitydataprovider", Guid.NewGuid())]);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => CreateService().GetEntityDataProviderIdAsync("dev_ds"));
     }
 
     [TestMethod]

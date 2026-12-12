@@ -59,6 +59,8 @@ public sealed class TaskServerDataProviderAndManagedIdentityCoverageTests
         _fake.OnExecute = request =>
         {
             _executes.Add(request);
+            if (request is RetrieveEntityRequest { LogicalName: "entitydataprovider" })
+                return TestMetadata.DataProvider();
             if (request is Microsoft.Crm.Sdk.Messages.RetrieveVersionRequest)
             {
                 return new Microsoft.Crm.Sdk.Messages.RetrieveVersionResponse

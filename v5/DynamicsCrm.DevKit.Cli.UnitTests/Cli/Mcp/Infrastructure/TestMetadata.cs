@@ -1,4 +1,5 @@
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using System;
 using System.Collections.Generic;
@@ -38,6 +39,21 @@ public static class TestMetadata
             Set(meta, nameof(EntityMetadata.DisplayCollectionName), Lbl(displayName + "s"));
         }
         return meta;
+    }
+
+    public static RetrieveEntityResponse DataProvider(params string[] columns)
+    {
+        if (columns.Length == 0)
+            columns = ["retrieveplugin", "retrievemultipleplugin", "createplugin", "updateplugin", "deleteplugin",
+                "upsertplugin", "createmultipleplugin", "updatemultipleplugin", "deletemultipleplugin", "upsertmultipleplugin"];
+
+        var attributes = Array.ConvertAll(columns, name =>
+        {
+            var column = Finish(new UniqueIdentifierAttributeMetadata(), name, null, AttributeTypeCode.Uniqueidentifier);
+            Set<AttributeMetadata>(column, nameof(AttributeMetadata.IsValidForRead), true);
+            return column;
+        });
+        return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = Entity("entitydataprovider", null, attributes) } };
     }
 
     public static StringAttributeMetadata String(string logicalName, string? displayName = null, int maxLength = 200) =>

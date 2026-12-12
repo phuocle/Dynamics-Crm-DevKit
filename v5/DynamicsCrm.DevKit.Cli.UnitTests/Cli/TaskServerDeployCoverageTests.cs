@@ -1,4 +1,5 @@
 using FakeItEasy;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.Tasks;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
@@ -24,6 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli;
 /// IOrganizationServiceAsync2 (everything not found → everything registered).
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public sealed class TaskServerDeployCoverageTests
 {
     private IOrganizationServiceAsync2 _service = null!;
@@ -56,7 +58,7 @@ public sealed class TaskServerDeployCoverageTests
                         new("solution", Guid.NewGuid())
                         {
                             ["uniquename"] = "solution",
-                            ["p.customizationprefix"] = new AliasedValue("p", "customizationprefix", "dev")
+                            ["p.customizationprefix"] = new AliasedValue("p", "customizationprefix", "all")
                         }
                     }));
                 }
@@ -111,9 +113,11 @@ public sealed class TaskServerDeployCoverageTests
                 }
                 multipleResponse.Results["Responses"] = responses;
                 return multipleResponse;
+            case RetrieveEntityRequest { LogicalName: "entitydataprovider" }:
+                return TestMetadata.DataProvider();
             case RetrieveMetadataChangesRequest:
                 var changes = new RetrieveMetadataChangesResponse();
-                changes.Results["EntityMetadata"] = new EntityMetadataCollection();
+                changes.Results["EntityMetadata"] = new EntityMetadataCollection { TestMetadata.Entity("all_serversql") };
                 return changes;
             case RetrieveAllEntitiesRequest:
                 var all = new RetrieveAllEntitiesResponse();
@@ -137,7 +141,7 @@ public sealed class TaskServerDeployCoverageTests
         var task = new TaskServer(arg, json)
         {
             OrgServiceAsync = _service,
-            SolutionPrefix = "dev_",
+            SolutionPrefix = "all_",
             CurrentDirectory = Path.Combine(Path.GetTempPath(), "DevKitCli_TaskServer", Guid.NewGuid().ToString("N"))
         };
         Directory.CreateDirectory(task.CurrentDirectory);
@@ -171,6 +175,13 @@ public sealed class TaskServerDeployCoverageTests
         Assert.AreEqual("pluginassembly", _createRequests[0].LogicalName);
         Assert.IsTrue(_createRequests.Any(x => x.LogicalName == "plugintype"));
         Assert.IsTrue(_fetches.Any(x => x.Contains("pluginassembly")));
+        var provider = _createRequests.Single(e => e.LogicalName == "entitydataprovider");
+        Assert.AreEqual("all_serversql", provider["datasourcelogicalname"]);
+        var fallback = new Guid("c1919979-0021-4f11-a587-a8f904bdfdf9");
+        foreach (var key in new[] { "retrieveplugin", "retrievemultipleplugin", "createplugin", "updateplugin", "deleteplugin" })
+            Assert.AreNotEqual(fallback, provider[key], key);
+        foreach (var key in new[] { "upsertplugin", "createmultipleplugin", "updatemultipleplugin", "deletemultipleplugin", "upsertmultipleplugin" })
+            Assert.AreEqual(fallback, provider[key], key);
     }
 
     [TestMethod]

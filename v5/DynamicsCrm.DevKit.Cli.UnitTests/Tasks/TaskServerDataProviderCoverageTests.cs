@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.Tasks;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using FakeItEasy;
@@ -12,22 +13,30 @@ using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Tasks;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class TaskServerDataProviderCoverageTests
 {
     private static readonly BindingFlags InstancePrivate = BindingFlags.NonPublic | BindingFlags.Instance;
     private IOrganizationServiceAsync2 _service = null!;
     private string _tempDir = null!;
     private bool _dataSourceExistsInMetadata = false;
+    private RetrieveEntityResponse _metadata = null!;
+    private readonly List<OrganizationRequest> _requests = new();
+    private static readonly string[] Messages = ["Retrieve", "RetrieveMultiple", "Create", "Update", "Delete",
+        "Upsert", "CreateMultiple", "UpdateMultiple", "DeleteMultiple", "UpsertMultiple"];
 
     [TestInitialize]
     public void Setup()
     {
+        _requests.Clear();
+        _metadata = TestMetadata.DataProvider();
         _service = A.Fake<IOrganizationServiceAsync2>();
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit_tsrv_dp_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
@@ -37,6 +46,9 @@ public sealed class TaskServerDataProviderCoverageTests
             .ReturnsLazily(call =>
             {
                 var req = (OrganizationRequest)call.Arguments[0];
+                _requests.Add(req);
+                if (req is RetrieveEntityRequest { LogicalName: "entitydataprovider" })
+                    return Task.FromResult<OrganizationResponse>(_metadata);
                 if (req is RetrieveMetadataChangesRequest)
                 {
                     var changes = new RetrieveMetadataChangesResponse();
@@ -136,27 +148,32 @@ public sealed class TaskServerDataProviderCoverageTests
     }
 
     [TestMethod]
-    public async Task RegisterDataProviderAsync_RegistersAndMapsEvents()
+    public async Task RegisterDataProviderAsync_CreatesTenDistinctHandlers()
     {
-        var task = CreateTask("devkit");
-        var registerMethod = typeof(TaskServer).GetMethod("RegisterDataProviderAsync", InstancePrivate);
-        Assert.IsNotNull(registerMethod);
+        var task = CreateTask();
+        var events = Events(Messages);
+        A.CallTo(() => _service.RetrieveMultipleAsync(A<QueryBase>.Ignored)).Returns(new EntityCollection());
 
-        // EntityDataProvider query returns empty -> needs creation
-        A.CallTo(() => _service.RetrieveMultipleAsync(A<QueryBase>.Ignored))
-            .Returns(Task.FromResult(new EntityCollection()));
+        await RegisterAsync(task, events);
 
-        var events = new List<DataProviderEvent>
-        {
-            new() { Message = "Retrieve", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() },
-            new() { Message = "RetrieveMultiple", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() },
-            new() { Message = "Create", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() },
-            new() { Message = "Update", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() },
-            new() { Message = "Delete", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() }
-        };
-
-        await (Task)registerMethod.Invoke(task, [events, "dev_source"])!;
+        var request = _requests.OfType<CreateRequest>().Single();
+        Assert.AreEqual("devkit", request.Parameters["SolutionUniqueName"]);
+        Assert.AreEqual("entitydataprovider", request.Target.LogicalName);
+        foreach (var item in events)
+            Assert.AreEqual(item.PluginTypeId, request.Target.GetAttributeValue<Guid>(item.Message.ToLowerInvariant() + "plugin"), item.Message);
     }
+
+    private static List<DataProviderEvent> Events(params string[] messages) =>
+        messages.Select(message => new DataProviderEvent
+        {
+            Message = message, DataSource = "dev_source", PluginTypeId = Guid.NewGuid()
+        }).ToList();
+
+    private static Task RegisterAsync(TaskServer task, List<DataProviderEvent> events) =>
+        (Task)typeof(TaskServer).GetMethod("RegisterDataProviderAsync", InstancePrivate)!.Invoke(task, [events, "dev_source"])!;
+
+    private static Task<bool> ValidateAsync(TaskServer task, List<DataProviderEvent> events) =>
+        (Task<bool>)typeof(TaskServer).GetMethod("IsValidDataProviderAsync", InstancePrivate)!.Invoke(task, [events, "dev_source"])!;
 
     [TestMethod]
     public async Task DeployManagedIdentityAsync_CreatesWhenNotFound_AndSkipsWhenFound()
@@ -198,57 +215,105 @@ public sealed class TaskServerDataProviderCoverageTests
     }
 
     [TestMethod]
-    public async Task IsValidDataProviderAsync_RejectsDuplicateCrudEvents()
+    public async Task IsValidDataProviderAsync_SeparatesUpdateAndUpdateMultiple_RejectsRealDuplicates()
     {
         _dataSourceExistsInMetadata = true;
-        var task = CreateTask("devkit");
-        var method = typeof(TaskServer).GetMethod("IsValidDataProviderAsync", InstancePrivate)!;
-        foreach (var message in new[] { "Create", "Update", "Delete" })
-        {
-            var events = new List<DataProviderEvent>
-            {
-                new() { Message = message, DataSource = "dev_source" },
-                new() { Message = message, DataSource = "dev_source" }
-            };
-            var result = await (Task<bool>)method.Invoke(task, new object?[] { events, "dev_source" })!;
-            Assert.IsFalse(result, message);
-        }
-
-        var updateEvents = new List<DataProviderEvent>
-        {
-            new() { Message = "Update", DataSource = "dev_source" },
-            new() { Message = "UpdateMultiple", DataSource = "dev_source" }
-        };
-        Assert.IsFalse(await (Task<bool>)method.Invoke(task, new object?[] { updateEvents, "dev_source" })!);
+        var task = CreateTask();
+        Assert.IsTrue(await ValidateAsync(task, Events(Messages)));
+        foreach (var message in Messages)
+            Assert.IsFalse(await ValidateAsync(task, Events(message, message.ToLowerInvariant())), message);
+        Assert.IsFalse(await ValidateAsync(task, Events("OnExternalUpdated")));
+        Assert.IsFalse(await ValidateAsync(task, Events("")));
+        Assert.AreEqual(1, _requests.OfType<RetrieveEntityRequest>().Count());
     }
 
     [TestMethod]
-    public async Task RegisterDataProviderAsync_ExistingRowUpdatesThenNoOps()
+    public async Task RegisterDataProviderAsync_UpdatesOnlyChangedColumn_ThenSkipsAndPreservesOtherHandlers()
     {
-        var task = CreateTask("devkit");
-        var method = typeof(TaskServer).GetMethod("RegisterDataProviderAsync", InstancePrivate)!;
-        var retrieveId = Guid.NewGuid();
-        var events = new List<DataProviderEvent>
-        {
-            new() { Message = "Retrieve", DataSource = "dev_source", PluginTypeId = retrieveId },
-            new() { Message = "RetrieveMultiple", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() },
-            new() { Message = "Create", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() },
-            new() { Message = "Update", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() },
-            new() { Message = "Delete", DataSource = "dev_source", PluginTypeId = Guid.NewGuid() }
-        };
+        var task = CreateTask();
+        var existing = new Entity("entitydataprovider", Guid.NewGuid());
+        foreach (var message in Messages)
+            existing[message.ToLowerInvariant() + "plugin"] = Guid.NewGuid();
+        existing["entitydataproviderid"] = existing.Id;
+        var events = Events("UpdateMultiple");
+        A.CallTo(() => _service.RetrieveMultipleAsync(A<QueryBase>.Ignored)).Returns(new EntityCollection([existing]));
 
-        var existing = new Entity("entitydataprovider", Guid.NewGuid())
+        await RegisterAsync(task, events);
+        var request = _requests.OfType<UpdateRequest>().Single();
+        Assert.AreEqual("devkit", request.Parameters["SolutionUniqueName"]);
+        var update = request.Target;
+        Assert.AreEqual(existing.Id, update.Id);
+        Assert.AreEqual(events[0].PluginTypeId, update.GetAttributeValue<Guid>("updatemultipleplugin"));
+        CollectionAssert.AreEquivalent(new[] { "updatemultipleplugin" },
+            update.Attributes.Keys.Where(key => key.EndsWith("plugin")).ToArray());
+
+        existing["updatemultipleplugin"] = events[0].PluginTypeId;
+        await RegisterAsync(task, events);
+        Assert.AreEqual(1, _requests.OfType<UpdateRequest>().Count());
+        Assert.AreEqual(0, _requests.OfType<CreateRequest>().Count());
+    }
+
+    [TestMethod]
+    public async Task LegacyProject_DeploysFiveEventsWithoutResettingExistingExtendedHandlers()
+    {
+        var task = CreateTask();
+        var existing = new Entity("entitydataprovider", Guid.NewGuid());
+        foreach (var message in Messages)
+            existing[message.ToLowerInvariant() + "plugin"] = Guid.NewGuid();
+        A.CallTo(() => _service.RetrieveMultipleAsync(A<QueryBase>.Ignored)).Returns(new EntityCollection([existing]));
+        var events = Events("Retrieve", "RetrieveMultiple", "Create", "Update", "Delete");
+
+        await RegisterAsync(task, events);
+
+        var target = _requests.OfType<UpdateRequest>().Single().Target;
+        Assert.AreEqual(5, target.Attributes.Keys.Count(k => k.EndsWith("plugin")));
+        foreach (var handler in events)
+            Assert.AreEqual(handler.PluginTypeId, target[handler.Message.ToLowerInvariant() + "plugin"]);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task RegisterDataProviderAsync_RejectsColumnNotWritableForOperation(bool create)
+    {
+        var task = CreateTask();
+        var column = _metadata.EntityMetadata.Attributes.Single(a => a.LogicalName == "upsertplugin");
+        TestMetadata.Set(column, create ? nameof(AttributeMetadata.IsValidForCreate) : nameof(AttributeMetadata.IsValidForUpdate), false);
+        var rows = new EntityCollection();
+        if (!create) rows.Entities.Add(new Entity("entitydataprovider", Guid.NewGuid()));
+        A.CallTo(() => _service.RetrieveMultipleAsync(A<QueryBase>.Ignored)).Returns(rows);
+
+        var error = await Assert.ThrowsExactlyAsync<DevKitDeploymentException>(() => RegisterAsync(task, Events("Upsert")));
+
+        StringAssert.Contains(error.Message, "upsertplugin");
+        Assert.IsFalse(_requests.Any(r => r is CreateRequest or UpdateRequest));
+    }
+
+    [TestMethod]
+    public async Task LegacyOrganization_OnlyQueriesAndCreatesSupportedColumns()
+    {
+        _metadata = TestMetadata.DataProvider("retrieveplugin", "retrievemultipleplugin", "createplugin", "updateplugin", "deleteplugin");
+        _dataSourceExistsInMetadata = true;
+        var task = CreateTask();
+        Assert.IsFalse(await ValidateAsync(task, Events("Upsert")));
+        Assert.IsFalse(await ValidateAsync(task, Events("UpdateMultiple")));
+        var events = Events("Retrieve");
+        Assert.IsTrue(await ValidateAsync(task, events));
+        string? fetch = null;
+        A.CallTo(() => _service.RetrieveMultipleAsync(A<QueryBase>.Ignored)).ReturnsLazily((QueryBase query) =>
         {
-            ["entitydataproviderid"] = Guid.NewGuid(),
-            ["retrieveplugin"] = Guid.NewGuid(),
-            ["retrievemultipleplugin"] = Guid.NewGuid(),
-            ["createplugin"] = Guid.NewGuid(),
-            ["updateplugin"] = Guid.NewGuid(),
-            ["deleteplugin"] = Guid.NewGuid()
-        };
-        A.CallTo(() => _service.RetrieveMultipleAsync(A<QueryBase>.Ignored))
-            .Returns(Task.FromResult(new EntityCollection(new[] { existing })));
-        await (Task)method.Invoke(task, new object?[] { events, "dev_source" })!;
-        await (Task)method.Invoke(task, new object?[] { events, "dev_source" })!;
+            fetch = ((FetchExpression)query).Query;
+            return Task.FromResult(new EntityCollection());
+        });
+        await RegisterAsync(task, events);
+
+        var target = _requests.OfType<CreateRequest>().Single().Target;
+        Assert.AreEqual(events[0].PluginTypeId, target["retrieveplugin"]);
+        Assert.AreEqual(new Guid("c1919979-0021-4f11-a587-a8f904bdfdf9"), target["updateplugin"]);
+        Assert.AreEqual(5, target.Attributes.Keys.Count(key => key.EndsWith("plugin")));
+        Assert.IsNotNull(fetch);
+        StringAssert.Contains(fetch, "updateplugin");
+        Assert.IsFalse(fetch.Contains("updatemultipleplugin"));
+        Assert.IsFalse(fetch.Contains("upsertplugin"));
     }
 }
