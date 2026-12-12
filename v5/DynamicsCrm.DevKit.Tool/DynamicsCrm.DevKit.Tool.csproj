@@ -53,6 +53,11 @@
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\InteractiveConnectionBuilder.cs" Link="Lib\ConnectionBuilder\InteractiveConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\DeviceCodeConnectionBuilder.cs" Link="Lib\ConnectionBuilder\DeviceCodeConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\ClientSecretConnectionBuilder.cs" Link="Lib\ConnectionBuilder\ClientSecretConnectionBuilder.cs" />
+	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\CertificateConnectionBuilder.cs" Link="Lib\ConnectionBuilder\CertificateConnectionBuilder.cs" />
+	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\CloudAuthorityHelper.cs" Link="Lib\ConnectionBuilder\CloudAuthorityHelper.cs" />
+	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\DefaultAzureConnectionBuilder.cs" Link="Lib\ConnectionBuilder\DefaultAzureConnectionBuilder.cs" />
+	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\ManagedIdentityConnectionBuilder.cs" Link="Lib\ConnectionBuilder\ManagedIdentityConnectionBuilder.cs" />
+	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\WorkloadIdentityConnectionBuilder.cs" Link="Lib\ConnectionBuilder\WorkloadIdentityConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\OAuthConnectionBuilder.cs" Link="Lib\ConnectionBuilder\OAuthConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\ADConnectionBuilder.cs" Link="Lib\ConnectionBuilder\ADConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\FromPacConnectionBuilder.cs" Link="Lib\ConnectionBuilder\FromPacConnectionBuilder.cs" />
@@ -76,6 +81,7 @@
 	  <PackageReference Include="Spectre.Console" Version="0.57.2" />
 	  <PackageReference Include="Spectre.Console.Cli" Version="0.57.2" />
 	  <PackageReference Include="Microsoft.PowerPlatform.Dataverse.Client" Version="1.2.27" />
+	  <PackageReference Include="Azure.Identity" Version="1.21.0" />
 	  <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" Version="4.92.0" />
 	  <PackageReference Include="Mono.Cecil" Version="0.11.6" />
 	  <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
