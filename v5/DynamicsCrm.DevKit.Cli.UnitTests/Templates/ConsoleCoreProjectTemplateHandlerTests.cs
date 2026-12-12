@@ -561,27 +561,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
         /// Runs 'dotnet build' on a scaffolded project, draining both output
         /// pipes before WaitForExit (a full pipe deadlocks the child).
         /// </summary>
-        private static (int ExitCode, string Output) DotnetBuild(string projectPath)
-        {
-            using var buildGate = TemplateBuildGate.Enter();
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "dotnet",
-                Arguments = $"build \"{projectPath}\" --nologo --verbosity quiet -p:NuGetAudit=false",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using (var process = Process.Start(startInfo))
-            {
-                var stdout = process.StandardOutput.ReadToEndAsync();
-                var stderr = process.StandardError.ReadToEndAsync();
-                var output = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult();
-                process.WaitForExit();
-                return (process.ExitCode, output);
-            }
-        }
+        private static (int ExitCode, string Output) DotnetBuild(string projectPath) =>
+            TemplateBuildGate.DotnetBuild(projectPath);
 
         private static bool HasBom(string file)
         {

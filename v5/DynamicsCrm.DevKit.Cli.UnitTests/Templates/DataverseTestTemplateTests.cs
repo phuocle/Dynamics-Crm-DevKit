@@ -37,7 +37,6 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             _solution = Path.Combine(_root, "Contoso.slnx");
             File.WriteAllText(_solution, "<Solution />");
             _projectDirectory = Path.Combine(_root, "Test Projects", ProjectName);
-            TemplateHandlers.RegisterAll();
         }
 
         [TestCleanup]
@@ -306,21 +305,12 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 }
                 """);
 
-            using var buildGate = TemplateBuildGate.Enter();
-            var start = new ProcessStartInfo("dotnet")
-            {
-                WorkingDirectory = _projectDirectory, RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, CreateNoWindow = true
-            };
-            foreach (var argument in new[] { "test", ProjectName + ".csproj", "--nologo", "--logger", "trx;LogFileName=dataverse.trx" })
-                start.ArgumentList.Add(argument);
-            using var process = Process.Start(start);
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-            try { await process.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); throw; }
-            Assert.AreEqual(0, process.ExitCode, (await stdout) + (await stderr));
+            var (exitCode, output) = await TemplateBuildGate.DotnetTestAsync(
+                _projectDirectory,
+                ProjectName + ".csproj",
+                "dataverse.trx",
+                TimeSpan.FromMinutes(2));
+            Assert.AreEqual(0, exitCode, output);
             var trx = XDocument.Load(Path.Combine(_projectDirectory, "TestResults", "dataverse.trx"));
             var counters = trx.Descendants().Single(element => element.Name.LocalName == "Counters");
             Assert.AreEqual(4, (int)counters.Attribute("executed"));

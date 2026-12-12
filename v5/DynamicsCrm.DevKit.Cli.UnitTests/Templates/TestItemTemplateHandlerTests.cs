@@ -32,12 +32,10 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
     /// scaffold). The rendered class must parse cleanly (Roslyn).
     /// </summary>
     [TestClass]
-    [DoNotParallelize]
     public class TestItemTemplateHandlerTests
     {
         private string _directory;
         private string _testDirectory;
-        private System.Collections.Generic.List<Microsoft.Xrm.Sdk.Metadata.EntityMetadata> _originalMetadataCache;
 
         [TestInitialize]
         public void Initialize()
@@ -57,24 +55,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             File.WriteAllText(Path.Combine(_directory, "Contoso.Shared", "Contoso.Shared.shproj"), string.Empty);
             File.WriteAllText(Path.Combine(_testDirectory, "Dev.Contoso.Test.csproj"),
                 "<Project Sdk=\"Microsoft.NET.Sdk\">\r\n  <PropertyGroup>\r\n    <TargetFramework>net462</TargetFramework>\r\n  </PropertyGroup>\r\n</Project>");
-
-            // Offline tests never touch the org, but the handler reads the
-            // cache when a service is present — keep it empty and restore.
-            _originalMetadataCache = XrmHelper.EntitiesMetadata;
-            XrmHelper.EntitiesMetadata = new System.Collections.Generic.List<Microsoft.Xrm.Sdk.Metadata.EntityMetadata>();
-
-            ScaffoldingEngine.ClearHandlers();
-            TemplateManifests.Clear();
-            TemplateHandlers.RegisterAll();
         }
 
         [TestCleanup]
         public void Cleanup()
         {
-            XrmHelper.EntitiesMetadata = _originalMetadataCache ?? new System.Collections.Generic.List<Microsoft.Xrm.Sdk.Metadata.EntityMetadata>();
-            ScaffoldingEngine.ClearHandlers();
-            TemplateManifests.Clear();
-            TemplateHandlers.RegisterAll();
             Directory.Delete(_directory, true);
         }
 

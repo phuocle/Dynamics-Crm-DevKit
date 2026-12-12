@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class McpExclusiveConfigurationParserTests
 {
     private string _directory = null!;

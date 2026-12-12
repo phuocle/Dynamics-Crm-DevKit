@@ -13,6 +13,7 @@ namespace DynamicsCrm.DevKit2019.UnitTests
     [TestClass]
     public class FormReportMappingTests
     {
+        private static readonly object IconCopyLock = new object();
         private string tempDir;
 
         [TestInitialize]
@@ -26,9 +27,12 @@ namespace DynamicsCrm.DevKit2019.UnitTests
             var iconTarget = Path.Combine(assemblyDir, "icon32.png");
             var iconSource = FindRepoFile("DynamicsCrm.DevKit.Vsix.2019", "icon32.png");
             Assert.IsNotNull(iconSource, "The window-icon fixture must be present in the renamed VSIX 2019 project.");
-            if (!File.Exists(iconTarget))
+            lock (IconCopyLock)
             {
-                File.Copy(iconSource, iconTarget);
+                if (!File.Exists(iconTarget))
+                {
+                    File.Copy(iconSource, iconTarget);
+                }
             }
             Assert.IsTrue(File.Exists(iconTarget), "The window-icon fixture must be copied beside the product assembly.");
         }

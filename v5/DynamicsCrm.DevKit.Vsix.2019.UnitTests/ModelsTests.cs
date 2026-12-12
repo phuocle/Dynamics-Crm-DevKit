@@ -2,6 +2,8 @@ using System;
 using DynamicsCrm.DevKit.Shared.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+[assembly: Parallelize(Workers = 0, Scope = ExecutionScope.MethodLevel)]
+
 namespace DynamicsCrm.DevKit2019.UnitTests
 {
     [TestClass]

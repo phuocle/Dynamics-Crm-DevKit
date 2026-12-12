@@ -42,11 +42,14 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
     private AttributeMetadata? _retrievedAttributeByIdOverride;
     private OptionSetMetadata[] _globalOptionSets = Array.Empty<OptionSetMetadata>();
 
+    private int _previousWaitScalePercent;
+
     [TestInitialize]
     public void Setup()
     {
         // The fake service has no propagation delay — skip every metadata wait,
         // including the lock-retry backoff sleeps.
+        _previousWaitScalePercent = MetadataOperationWaitHelper.WaitScalePercent;
         MetadataOperationWaitHelper.WaitScalePercent = 0;
         _fake = new FakeSdkClient();
         _entities = new List<EntityMetadata>
@@ -88,7 +91,7 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
     public void Dispose()
     {
         _fake.Dispose();
-        MetadataOperationWaitHelper.WaitScalePercent = 100;
+        MetadataOperationWaitHelper.WaitScalePercent = _previousWaitScalePercent;
     }
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request)

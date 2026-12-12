@@ -43,11 +43,13 @@ public sealed class ManageCommandHideShowFakeSdkTests
     private readonly List<Entity> _updatedEntities = new();
     private readonly List<Guid> _deletedIds = new();
     private readonly List<Entity> _createdEntities = new();
+    private int _previousWaitScalePercent;
 
     [TestInitialize]
     public void Setup()
     {
         // Skip the 5s publish propagation wait — the fake service has no delay.
+        _previousWaitScalePercent = MetadataOperationWaitHelper.WaitScalePercent;
         MetadataOperationWaitHelper.WaitScalePercent = 0;
         _fake = new FakeSdkClient();
         _accountMeta = TestMetadata.Entity("account", "Account", TestMetadata.String("name", "Name"));
@@ -94,7 +96,7 @@ public sealed class ManageCommandHideShowFakeSdkTests
     public void Dispose()
     {
         _fake.Dispose();
-        MetadataOperationWaitHelper.WaitScalePercent = 100;
+        MetadataOperationWaitHelper.WaitScalePercent = _previousWaitScalePercent;
     }
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch

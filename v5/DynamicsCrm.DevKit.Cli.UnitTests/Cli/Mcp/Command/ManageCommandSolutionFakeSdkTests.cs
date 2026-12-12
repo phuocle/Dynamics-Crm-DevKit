@@ -38,10 +38,12 @@ public sealed class ManageCommandSolutionFakeSdkTests
     private static readonly Guid PublisherId = Guid.NewGuid();
     private readonly List<Entity> _componentDefinitions = new();
     private bool _throwOnAddSolutionComponent;
+    private int _previousWaitScalePercent;
 
     [TestInitialize]
     public void Setup()
     {
+        _previousWaitScalePercent = MetadataOperationWaitHelper.WaitScalePercent;
         MetadataOperationWaitHelper.WaitScalePercent = 0;
         _fake = new FakeSdkClient();
         _accountMeta = TestMetadata.Entity("account", "Account", TestMetadata.String("name", "Name"));
@@ -124,7 +126,7 @@ public sealed class ManageCommandSolutionFakeSdkTests
     public void Cleanup()
     {
         _fake.Dispose();
-        MetadataOperationWaitHelper.WaitScalePercent = 100;
+        MetadataOperationWaitHelper.WaitScalePercent = _previousWaitScalePercent;
     }
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch
