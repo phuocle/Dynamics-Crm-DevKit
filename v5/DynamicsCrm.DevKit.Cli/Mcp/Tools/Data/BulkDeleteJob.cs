@@ -279,7 +279,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
             {
                 var response = (RetrieveTotalRecordCountResponse)DataverseMutationExecutor.ExecuteReadOnly(orgService,
                     new RetrieveTotalRecordCountRequest { EntityNames = [logicalName] });
-                return (response.EntityRecordCountCollection.TryGetValue(logicalName, out var count) ? count : null, false);
+                if (!response.EntityRecordCountCollection.TryGetValue(logicalName, out var count))
+                    return (null, false);
+                if (count > 0)
+                    return (count, false);
+
+                // RetrieveTotalRecordCountRequest uses a cached Dataverse statistic that can return 0
+                // for recently populated tables; fall back to a live query before reporting no_matches.
+                var liveQuery = new QueryExpression(logicalName)
+                {
+                    ColumnSet = new ColumnSet(false),
+                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5, ReturnTotalRecordCount = true }
+                };
+                var liveMatches = orgService.RetrieveMultiple(liveQuery);
+                var liveCount = liveMatches.TotalRecordCount > 0
+                    ? liveMatches.TotalRecordCount
+                    : liveMatches.Entities.Count;
+                return (liveCount, liveMatches.TotalRecordCountLimitExceeded);
             }
 
             var countQuery = ConvertFetchXml(orgService, fetchXml, logicalName);
