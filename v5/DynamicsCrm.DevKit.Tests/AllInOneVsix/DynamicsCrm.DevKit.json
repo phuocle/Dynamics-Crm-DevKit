@@ -1,5 +1,5 @@
 ﻿{
-  "DefaultCrmConnection": "ClientSecret",
+  "DefaultCrmConnection": "DefaultAzure",
   "CrmConnections": [
     {
       "Name": "OAuth",
@@ -42,6 +42,13 @@
       "UseProjectEnvironment": true,
       "CreatedAt": "2026-06-24T03:19:53.6565252Z",
       "ModifiedAt": "2026-06-24T03:19:55.2809577Z"
+    },
+    {
+      "Name": "DefaultAzure",
+      "Type": "DefaultAzure",
+      "UseProjectEnvironment": true,
+      "CreatedAt": "2026-12-12T06:22:46.3783298Z",
+      "ModifiedAt": "2026-12-12T06:23:01.9338527Z"
     }
   ]
 }

@@ -17,7 +17,7 @@ DynamicsCrm.DevKit CLI is the `devkit` .NET global tool for Dataverse deployment
 
 - One command-line surface for project and item scaffolding, server deployments, web resources, reports, generated code, modelbuilder output, and solution packaging.
 - Modern Spectre.Console CLI with `devkit <command> --option value` syntax and compatibility with legacy `/option:value` arguments.
-- Connection support through `--conn`, explicit auth options, project `.env`, PAC profiles, and client secrets.
+- Connection support through `--conn` (raw SDK passthrough), explicit `--auth` options (including `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `OAuth`, `AD`), Sovereign Cloud auto-detection, cross-platform token caching, and project `.env`.
 - MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, and 6 built-in prompt playbooks for Dataverse data, metadata, customization, and administration.
 - Single-file web resource deployment using `--file` and `--webresource`, including TypeScript release output deployment when project build scripts are present.
 
@@ -49,6 +49,7 @@ dotnet tool update --global DynamicsCrm.DevKit.Cli
 | `uploadreport` | Compatibility | Redirects to `report --type upload`. |
 | `downloadwebresource` | Compatibility | Redirects to `webresource --type download`. |
 | `datasource` | Compatibility | Redirects to `server --type datasources`. |
+| `auth` | Active | Authentication utilities (`devkit auth cert` to generate self-signed `.cer`/`.pfx`/`.pem` certificates for `Certificate` auth). |
 | `mcp` | Active | Start the MCP server for Dataverse-aware AI agents. |
 | `plugin` | Compatibility | Redirects to server deployment behavior for plugin profiles. |
 | `workflow` | Compatibility | Redirects to server deployment behavior for workflow profiles. |
@@ -62,17 +63,28 @@ Normal commands use explicit CLI connection options and fill missing values from
 
 | Option | Project `.env` key | Purpose |
 |---|---|---|
-| `--conn` | `DEVKIT_CONNECTION` | Dataverse connection string. |
-| `--auth` | `DEVKIT_AUTH_TYPE` | `Interactive`, `DeviceCode`, `ClientSecret`, `FromPac`, `OAuth`, or `AD`. |
-| `--url` | `DEVKIT_URL` | Dataverse environment URL. |
-| `--clientid` | `DEVKIT_CLIENT_ID` | Azure AD application client ID. |
-| `--clientsecret` | `DEVKIT_CLIENT_SECRET` | Azure AD client secret. |
-| `--pacprofile` | `DEVKIT_PAC_PROFILE` | PAC CLI profile name for `FromPac` authentication. |
-| `--username` | `DEVKIT_USERNAME` | Username for legacy auth flows. |
-| `--password` | `DEVKIT_PASSWORD` | Password for legacy auth flows. |
+| `--conn` | `DEVKIT_CONNECTION` | Raw Dataverse SDK connection string (passed through to `ServiceClient`, with DevKit secret decryption and log masking). |
+| `--auth` | `DEVKIT_AUTH_TYPE` | `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `Certificate` (alias `ClientCertificate`), `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `OAuth`, or `AD`. |
+| `--url` | `DEVKIT_URL` | Dataverse environment URL (Sovereign Clouds `.crm.microsoftdynamics.us`, `.crm.appsplatform.us`, `.crm.dynamics.cn` are auto-detected). |
+| `--clientid` | `DEVKIT_CLIENT_ID` | Microsoft Entra ID application (client) ID (or User-Assigned Managed Identity client ID). |
+| `--clientsecret` | `DEVKIT_CLIENT_SECRET` | Microsoft Entra ID client secret. |
+| `--tenantid` | `DEVKIT_TENANT_ID` | Optional Microsoft Entra ID tenant ID (useful for single-tenant apps, B2B guests, and `DefaultAzure`/`WorkloadIdentity`). |
+| `--certthumbprint` | `DEVKIT_CERT_THUMBPRINT` | X.509 certificate thumbprint in the OS certificate store (for `--auth Certificate`). |
+| `--certpath` | `DEVKIT_CERT_PATH` | Path to a `.pfx`/`.p12` or `.pem` certificate file (cross-platform, for `--auth Certificate`). |
+| `--certpassword` | `DEVKIT_CERT_PASSWORD` | Optional password for `.pfx`/`.p12` certificate file (supports DevKit encryption; redacted in logs). |
+| `--certstore` | `DEVKIT_CERT_STORE` | Optional OS certificate store name when using `--certthumbprint` (default: `My`). |
+| `--pacprofile` | `DEVKIT_PAC_PROFILE` | PAC CLI profile name or 1-based index for `FromPac` authentication. |
+| `--username` | `DEVKIT_USERNAME` | Username for legacy `OAuth` / `AD` auth flows. |
+| `--password` | `DEVKIT_PASSWORD` | Password for legacy `OAuth` / `AD` auth flows. |
 | `--domain` | `DEVKIT_DOMAIN` | On-premises AD domain. |
 
 For normal CLI commands, DevKit searches upward from the resolved `--json` directory or, when no JSON file is resolved, from the working directory. VSIX-created projects also create `.env.example` beside `.env`. Commit `.env.example` and keep `.env` local because it can contain secrets. When DevKit creates `.env`, it adds the absolute `.env` path to the nearest `.gitignore` if one exists.
+
+`Interactive` and `DeviceCode` persist MSAL tokens using cross-platform `MsalCacheHelper` (Windows DPAPI, macOS Keychain, Linux LibSecret/keyring with safe fallback for headless containers). To generate a self-signed certificate for `--auth Certificate`, run:
+
+```powershell
+devkit auth cert --name DevKit-SPN --out .\certs --export-pfx --password "StrongPassword!"
+```
 
 ## 🚀 Usage
 
@@ -123,7 +135,7 @@ Dry-run is set at server startup. Use `--dry-run` in args-only mode or set `DRY_
 
 Destructive and one-way actions can request approval through MCP Elicitation forms. See the [MCP confirmation policy](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-mcp#dry-run-and-confirmation) for client requirements.
 
-`FromPac` is supported by the MCP command through `FromPacConnectionBuilder`. It uses the active PAC CLI auth profile when no profile is specified and does not require `--url`; the environment URL is resolved from `%LOCALAPPDATA%\Microsoft\PowerAppsCLI\authprofiles_v2.json`.
+`FromPac` is supported by the MCP command through `FromPacConnectionBuilder`. It uses the active PAC CLI auth profile when no profile is specified and does not require `--url`; the environment URL is resolved cross-platform from `%LOCALAPPDATA%\Microsoft\PowerAppsCLI\authprofiles_v2.json` on Windows or `$XDG_DATA_HOME/Microsoft/PowerAppsCLI/authprofiles_v2.json` (`$HOME/.local/share/Microsoft/PowerAppsCLI/authprofiles_v2.json`) on Linux/macOS. For PAC SPN profiles backed by a certificate, Managed Identity, or Federated/OIDC credential, use DevKit native `--auth Certificate`, `--auth ManagedIdentity`, or `--auth WorkloadIdentity` directly.
 
 ### 🧠 AI Agent Bootstrap
 
@@ -189,10 +201,14 @@ An instance name with optional `--env <id|alias|default>` selects the startup gr
 
 | Mode | Required values | Best for |
 |---|---|---|
-| `FromPac` | `DEVKIT_AUTH_TYPE=FromPac`, optional `DEVKIT_PAC_PROFILE=DEV` | Local AI-assisted development using an existing PAC CLI profile with an active Dataverse environment. |
-| `Interactive` | `DEVKIT_AUTH_TYPE=Interactive`, `DEVKIT_URL=https://org.crm.dynamics.com` | One-off local sessions where a browser login is acceptable. |
-| `DeviceCode` | `DEVKIT_AUTH_TYPE=DeviceCode`, `DEVKIT_URL=https://org.crm.dynamics.com` | Headless local sessions where the user can complete device-code login. |
-| `ClientSecret` | `DEVKIT_AUTH_TYPE=ClientSecret`, `DEVKIT_URL`, `DEVKIT_CLIENT_ID`, `DEVKIT_CLIENT_SECRET` | CI, shared AI agents, service accounts, and unattended hosts. |
+| `FromPac` | `DEVKIT_AUTH_TYPE=FromPac`, optional `DEVKIT_PAC_PROFILE=DEV` | Local AI-assisted development using an existing PAC CLI user or ClientSecret profile with an active Dataverse environment. |
+| `Certificate` | `DEVKIT_AUTH_TYPE=Certificate`, `DEVKIT_URL`, `DEVKIT_CLIENT_ID`, and `DEVKIT_CERT_THUMBPRINT` or `DEVKIT_CERT_PATH` (optional `DEVKIT_TENANT_ID`, `DEVKIT_CERT_PASSWORD`, `DEVKIT_CERT_STORE`) | Enterprise unattended automation and MCP servers where client secrets are prohibited (alias: `ClientCertificate`). |
+| `DefaultAzure` | `DEVKIT_AUTH_TYPE=DefaultAzure`, `DEVKIT_URL`, optional `DEVKIT_TENANT_ID` | Seamless credential discovery across local `az login` / Visual Studio and Azure-hosted environments. |
+| `ManagedIdentity` | `DEVKIT_AUTH_TYPE=ManagedIdentity`, `DEVKIT_URL`, optional `DEVKIT_CLIENT_ID` | Azure VM, Dev Box, container, and self-hosted build agents with System- or User-Assigned Managed Identity (CLI/MCP only). |
+| `WorkloadIdentity` | `DEVKIT_AUTH_TYPE=WorkloadIdentity`, `DEVKIT_URL`, optional `DEVKIT_TENANT_ID`, `DEVKIT_CLIENT_ID` | Secretless CI/CD via GitHub Actions or Azure DevOps OIDC federated credentials (CLI/MCP only). |
+| `Interactive` | `DEVKIT_AUTH_TYPE=Interactive`, `DEVKIT_URL=https://org.crm.dynamics.com`, optional `DEVKIT_TENANT_ID` | One-off local sessions where a browser login is acceptable. |
+| `DeviceCode` | `DEVKIT_AUTH_TYPE=DeviceCode`, `DEVKIT_URL=https://org.crm.dynamics.com`, optional `DEVKIT_TENANT_ID` | Headless local sessions (SSH, WSL, Docker) where the user can complete device-code login. |
+| `ClientSecret` | `DEVKIT_AUTH_TYPE=ClientSecret`, `DEVKIT_URL`, `DEVKIT_CLIENT_ID`, `DEVKIT_CLIENT_SECRET`, optional `DEVKIT_TENANT_ID` | CI, shared AI agents, service accounts, and unattended hosts. |
 | `OAuth` / `AD` | Legacy connection fields or `--conn` | Existing legacy deployments and on-premises environments. |
 
 For `FromPac`, run `pac auth list` first and use the profile name shown there. If the selected profile does not contain a Dataverse environment URL, select an environment with PAC CLI before starting MCP.

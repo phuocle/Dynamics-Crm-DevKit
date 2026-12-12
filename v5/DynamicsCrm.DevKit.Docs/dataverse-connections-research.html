@@ -420,16 +420,16 @@
 
   <!-- HERO -->
   <header class="hero">
-    <div class="hero-badge">Live Tracker • Checkpoint 1 (Wave 1) PASSED LIVE 6/6 ✅ • DynamicsCrm.DevKit v5</div>
+    <div class="hero-badge">Live Tracker • Checkpoint 1, 2 &amp; 3 (Wave 1–3) PASSED ✅ • DynamicsCrm.DevKit v5</div>
     <h1>Nghiên Cứu, Đặc Tả &amp; Tiến Độ Các Loại Kết Nối Dataverse — DevKit CLI, MCP &amp; VSIX</h1>
     <p class="hero-subtitle">
       Tài liệu tổng hợp toàn diện cho <code>DynamicsCrm.DevKit.Cli</code> / <code>DynamicsCrm.DevKit.Shared</code> (<code>Dataverse.Client v1.2.27</code> &amp; <code>.NET 10.0</code>): nghiên cứu hệ sinh thái Microsoft/GitHub, <strong>ADR &amp; Spec đã chốt</strong>, <strong>tiến độ triển khai thực tế theo 4 Checkpoint</strong>, và <strong>Playbook hướng dẫn aP test live</strong>.
     </p>
     <div class="hero-meta">
-      <span>✅ <strong>Checkpoint 1 (Wave 1):</strong> PASSED LIVE <code>6/6</code> + <code>330/330</code> Unit Tests (Org: <code>🟢DEVKITV4</code>)</span>
-      <span>🚀 CLI đã cài: <code>4.44.44.44 Build: 12.12.2026 08:25:59</code> (Release)</span>
-      <span>🔑 Thư viện sẵn có: <code>MSAL 4.92.0</code> + <code>Azure.Identity 1.21.0</code></span>
-      <span>📅 Cập nhật: 2026-12-12 08:42</span>
+      <span>✅ <strong>Checkpoint 1–3 (Wave 1–3):</strong> PASSED (<code>10/10</code> AuthType + VSIX 8-type parity + Cross-platform cache)</span>
+      <span>🚀 CLI đã cài: <code>4.44.44.44 Build: 12.12.2026 10:11:56</code> (Release)</span>
+      <span>🔑 Thư viện sẵn có: <code>MSAL 4.92.0</code> + <code>Azure.Identity 1.21.0</code> (0 NuGet mới)</span>
+      <span>📅 Cập nhật: 2026-12-12 10:14</span>
     </div>
   </header>
 
@@ -450,14 +450,14 @@
   <!-- KPI SUMMARY -->
   <div class="kpi-grid">
     <div class="kpi-card" style="border-color: rgba(52, 211, 153, 0.45);">
-      <div class="kpi-value" style="color: var(--green);">7 / 10</div>
+      <div class="kpi-value" style="color: var(--green);">10 / 10</div>
       <div class="kpi-label">AuthType đã hoạt động</div>
-      <div class="kpi-sub">6 loại gốc + <strong><code>Certificate</code> (Wave 1 ✅)</strong>. Còn 3 loại Wave 2: <code>DefaultAzure</code>, <code>ManagedIdentity</code>, <code>WorkloadIdentity</code></div>
+      <div class="kpi-sub">Đủ 10/10 loại chuẩn (6 gốc + <code>Certificate</code> + <code>DefaultAzure</code> + <code>ManagedIdentity</code> + <code>WorkloadIdentity</code>) + VSIX 8 loại</div>
     </div>
     <div class="kpi-card" style="border-color: rgba(52, 211, 153, 0.45);">
-      <div class="kpi-value" style="color: var(--green);">CP 1 ✅</div>
+      <div class="kpi-value" style="color: var(--green);">CP 3 ✅</div>
       <div class="kpi-label">Tiến độ Checkpoint hiện tại</div>
-      <div class="kpi-sub"><strong>Checkpoint 1 PASSED LIVE (6/6 + 330/330 UT)</strong> • Sẵn sàng chuyển sang <strong>Wave 2 (Checkpoint 2)</strong></div>
+      <div class="kpi-sub"><strong>Checkpoint 3 PASSED (5/5 + 128/128 focused UT + VSIX 0 err/0 warn)</strong> • Sẵn sàng sang <strong>Checkpoint 4 (Final Gate)</strong></div>
     </div>
     <div class="kpi-card">
       <div class="kpi-value" style="color: var(--blue);">0</div>
@@ -1328,14 +1328,15 @@ var serviceClient = new ServiceClient(
             </td>
             <td><code>CloudAuthorityHelper.cs</code>, <code>DefaultAzureConnectionBuilder.cs</code>, <code>ManagedIdentityConnectionBuilder.cs</code>, <code>WorkloadIdentityConnectionBuilder.cs</code>, 3 <code>*TypeMetadata.cs</code>, <code>Const.cs</code>, <code>ConnectionBuilderFactory.cs</code>, <code>ConnectionTypeRegistry.cs</code>, <code>CliArgsBuilder.cs</code>, <code>DevKitCommandArgs.cs</code>, <code>DevKitCommand.cs</code>, <code>McpConnectionFactory.cs</code>, <code>McpCommand.cs</code>, <code>SpectreLog.cs</code>, <code>Checkpoint2ConnectionTests.cs</code></td>
           </tr>
-          <tr>
-            <td><span class="badge badge-blue">Wave 3 — P1/P2</span><br><strong>Cross-Platform Polish</strong></td>
+          <tr style="background: rgba(52, 211, 153, 0.06);">
+            <td><span class="badge badge-green">✅ Wave 3 — PASSED 5/5</span><br><strong>Cross-Platform Polish &amp; VSIX Parity</strong></td>
             <td>
-              7. <strong>Nâng cấp <code>FromPacConnectionBuilder</code> &amp; <code>PacProfileHelper</code></strong> cho Linux/macOS path và báo lỗi rõ khi gặp PAC SPN profile dùng Certificate/MI/Federated.<br>
-              8. <strong>Chuyển <code>SecureTokenCache</code></strong> sang <code>MsalCacheHelper</code> đa nền tảng.<br>
-              9. Cập nhật <code>devkit mcp --setup-guide</code>, <code>README.md</code>, và <code>.env.example</code>.
+              7. ✅ <strong>Nâng cấp <code>FromPacConnectionBuilder</code> &amp; <code>PacProfileHelper</code></strong> đa nền tảng (Windows <code>%LOCALAPPDATA%</code>, Linux/macOS <code>$XDG_DATA_HOME</code> / <code>$HOME/.local/share</code>), preflight token acquisition để hiện lỗi thật thay vì <code>ExternalTokenManagement 003</code>, và hướng dẫn rõ khi gặp PAC SPN profile dùng Certificate/MI/Federated.<br>
+              8. ✅ <strong>Chuyển <code>SecureTokenCache</code></strong> sang <code>MsalCacheHelper</code> đa nền tảng (Windows DPAPI, macOS Keychain, Linux LibSecret/keyring kèm fallback <code>WithLinuxUnprotectedFile</code> cho headless container) — build sạch trên cả <code>net10.0</code> và <code>net48</code>.<br>
+              9. ✅ <strong>Hoàn thiện VSIX Parity (<code>FormConnection.xaml</code> / <code>FormConnection.xaml.cs</code>)</strong> cho đủ 8 loại <code>SupportedInVsix = true</code> (thêm <code>Certificate</code>, <code>DefaultAzure</code>, <code>TenantId</code>, <code>CertThumbprint</code>, <code>CertPath</code>, <code>CertPassword</code> có encrypt &amp; toggle ẩn/hiện, <code>CertStore</code>, và đầy đủ project <code>.env</code> read/write/preview); cập nhật <code>DynamicsCrm.DevKit.Cli/README.md</code>.<br>
+              <em>Bằng chứng:</em> <code>128/128</code> focused CLI Unit Tests pass (gồm <code>Checkpoint3ConnectionTests.cs</code>) + VSIX (<code>net48</code>) MSBuild 0 error / 0 warning + CLI Release <code>4.44.44.44 Build: 12.12.2026 10:11:56</code> + <code>run-all-checkpoint3.ps1</code> <strong>5/5 PASS</strong> (39s).
             </td>
-            <td><code>FromPacConnectionBuilder.cs</code>, <code>PacProfileHelper.cs</code>, <code>SecureTokenCache.cs</code>, <code>McpCommand.cs</code></td>
+            <td><code>PacProfileHelper.cs</code>, <code>FromPacConnectionBuilder.cs</code>, <code>SecureTokenCache.cs</code>, <code>InteractiveConnectionBuilder.cs</code>, <code>DeviceCodeConnectionBuilder.cs</code>, <code>FormConnection.xaml</code>, <code>FormConnection.xaml.cs</code>, <code>DynamicsCrm.DevKit.Cli/README.md</code>, <code>Checkpoint3ConnectionTests.cs</code>, <code>checkpoint3/run-all-checkpoint3.ps1</code></td>
           </tr>
           <tr>
             <td><span class="badge badge-purple">Backlog (Chưa làm)</span></td>
@@ -1387,11 +1388,16 @@ var serviceClient = new ServiceClient(
               • <em>Tùy chọn hạ tầng Cloud:</em> <code>WorkloadIdentity</code> (GitHub Actions OIDC) &amp; <code>ManagedIdentity</code> trên Azure VM/Dev Box.
             </td>
           </tr>
-          <tr>
+          <tr style="background: rgba(52, 211, 153, 0.10);">
             <td><strong>Checkpoint 3</strong></td>
             <td>Wave 3 (Cross-Platform &amp; VSIX Parity)</td>
-            <td><span class="badge badge-gray">⏳ Chưa bắt đầu</span></td>
-            <td>Docker/WSL2 Linux pass <code>Certificate (.pfx)</code>, <code>FromPac</code>, <code>DeviceCode</code> + silent cache <code>MsalCacheHelper</code>; VSIX <code>FormConnection</code> hiển thị đúng 8 loại; cập nhật Docs/Help.</td>
+            <td><span class="badge badge-green">✅ PASSED (5/5)</span></td>
+            <td>
+              • ✅ <code>128/128</code> focused CLI Unit Tests pass (incl. <code>Checkpoint3ConnectionTests.cs</code>) + VSIX (<code>net48</code>) MSBuild 0 error / 0 warning + CLI Release <code>12.12.2026 10:11:56</code>.<br>
+              • ✅ <code>FormConnection.xaml</code> / <code>FormConnection.xaml.cs</code> hỗ trợ đầy đủ 8 loại <code>SupportedInVsix = true</code> (bao gồm <code>Certificate</code>, <code>DefaultAzure</code>, <code>TenantId</code>, <code>Cert*</code> + project <code>.env</code>).<br>
+              • ✅ Live script <code>run-all-checkpoint3.ps1</code> (39s): <strong>5/5 PASS</strong> (<code>FromPac</code> preflight &amp; cache read, <code>Certificate .pfx</code>, <code>DefaultAzure</code>, <code>DeviceCode</code> + <code>MsalCacheHelper</code>, VSIX artifact &amp; CLI <code>README.md</code>).<br>
+              • <em>Lưu ý sang Checkpoint 4:</em> <code>DynamicsCrm.DevKit.Tool.csproj</code> đang link thủ công từng file trong <code>Shared/ConnectionBuilder</code> nên cần bổ sung link các builder Wave 1–2 trước khi chạy full 5 test projects.
+            </td>
           </tr>
           <tr>
             <td><strong>Checkpoint 4</strong></td>
