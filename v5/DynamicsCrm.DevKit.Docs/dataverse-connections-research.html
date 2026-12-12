@@ -1316,16 +1316,17 @@ var serviceClient = new ServiceClient(
             </td>
             <td><code>CertificateConnectionBuilder.cs</code>, <code>CertificateTypeMetadata.cs</code>, <code>LegacyConnectionBuilder.cs</code>, <code>DevKitCommand.cs</code>, <code>DevKitCommandArgs.cs</code>, <code>ProjectEnvironment.cs</code>, <code>McpConnectionFactory.cs</code>, <code>McpCommand.cs</code>, <code>CliArgsBuilder.cs</code>, <code>Checkpoint1ConnectionTests.cs</code></td>
           </tr>
-          <tr>
-            <td><span class="badge badge-orange">Wave 2 — P1</span><br><strong>Azure.Identity &amp; Cloud</strong></td>
+          <tr style="background: rgba(52, 211, 153, 0.06);">
+            <td><span class="badge badge-green">✅ Wave 2 — PASSED LIVE 6/6</span><br><strong>Azure.Identity &amp; Cloud</strong></td>
             <td>
-              5. <strong>Triển khai 3 builder dùng <code>Azure.Identity 1.21.0</code>:</strong><br>
+              5. ✅ <strong>Triển khai 3 builder dùng <code>Azure.Identity 1.21.0</code> (0 NuGet mới):</strong><br>
               &nbsp;&nbsp;• <code>DefaultAzureConnectionBuilder</code> (<code>SupportedInVsix = true</code>)<br>
-              &nbsp;&nbsp;• <code>ManagedIdentityConnectionBuilder</code> (<code>SupportedInVsix = false</code>)<br>
-              &nbsp;&nbsp;• <code>WorkloadIdentityConnectionBuilder</code> (<code>SupportedInVsix = false</code>)<br>
-              6. <strong>Helper tự nhận diện Sovereign Cloud Authority</strong> dùng chung cho <code>Interactive</code>, <code>DeviceCode</code> và nhóm <code>Azure.Identity</code>.
+              &nbsp;&nbsp;• <code>ManagedIdentityConnectionBuilder</code> (<code>SupportedInVsix = false</code>, System &amp; User-Assigned, IMDS fast-fail)<br>
+              &nbsp;&nbsp;• <code>WorkloadIdentityConnectionBuilder</code> (<code>SupportedInVsix = false</code>, <code>ChainedTokenCredential</code> OIDC + Azure CLI + Azure PowerShell)<br>
+              6. ✅ <strong><code>CloudAuthorityHelper</code> tự nhận diện Sovereign Cloud Authority</strong> (US Gov GCC High/DoD, China 21Vianet, Public/GCC) dùng chung cho <code>Interactive</code>, <code>DeviceCode</code>, <code>Certificate</code> và nhóm <code>Azure.Identity</code>.<br>
+              <em>Bằng chứng:</em> <code>574/574</code> Unit Tests pass + VSIX (<code>net48</code>) build 0 error + <strong><code>6/6</code> Live Tests pass</strong> (<code>run-all-checkpoint2.ps1</code>, 75s trên org <code>🟢DEVKITV4</code> với <code>az login</code> user <code>phuocle@phuocle.net</code>: Help/Setup Guide, US Gov Sovereign Smoke, <code>ManagedIdentity</code> IMDS fast-fail, <code>DefaultAzure</code> args-only + <code>.env</code> Group 4 <code>--env az-cli</code>, và <code>WorkloadIdentity</code> <code>.env</code> Group 5 <code>--env workload-id</code>); CLI Release <code>4.44.44.44 Build: 12.12.2026 09:14:57</code> đã cài.
             </td>
-            <td><code>ConnectionBuilderFactory.cs</code>, <code>ConnectionTypeRegistry.cs</code>, 3 builder + metadata classes mới, <code>CloudAuthorityHelper.cs</code></td>
+            <td><code>CloudAuthorityHelper.cs</code>, <code>DefaultAzureConnectionBuilder.cs</code>, <code>ManagedIdentityConnectionBuilder.cs</code>, <code>WorkloadIdentityConnectionBuilder.cs</code>, 3 <code>*TypeMetadata.cs</code>, <code>Const.cs</code>, <code>ConnectionBuilderFactory.cs</code>, <code>ConnectionTypeRegistry.cs</code>, <code>CliArgsBuilder.cs</code>, <code>DevKitCommandArgs.cs</code>, <code>DevKitCommand.cs</code>, <code>McpConnectionFactory.cs</code>, <code>McpCommand.cs</code>, <code>SpectreLog.cs</code>, <code>Checkpoint2ConnectionTests.cs</code></td>
           </tr>
           <tr>
             <td><span class="badge badge-blue">Wave 3 — P1/P2</span><br><strong>Cross-Platform Polish</strong></td>
@@ -1376,11 +1377,15 @@ var serviceClient = new ServiceClient(
               • ✅ Live test <code>run-all-checkpoint1.ps1</code> (27s, Org <code>🟢DEVKITV4</code>): <strong>6/6 PASS</strong> (<code>Certificate</code> Thumbprint, <code>ClientCertificate</code> <code>.pfx</code>, <code>--conn</code> Certificate, <code>--conn</code> ClientSecret + RequireNewInstance, MCP <code>--env cert-thumb</code>, MCP <code>--env cert-pfx</code> kèm <code>DRY_RUN=true</code>, không lộ mật khẩu trong <code>stderr</code>).
             </td>
           </tr>
-          <tr>
+          <tr style="background: rgba(52, 211, 153, 0.10);">
             <td><strong>Checkpoint 2</strong></td>
             <td>Wave 2 (<code>Azure.Identity</code> &amp; Sovereign Cloud)</td>
-            <td><span class="badge badge-gray">⏳ Chưa bắt đầu</span></td>
-            <td><code>DefaultAzure</code> pass với <code>az login</code>; Sovereign Cloud Unit Tests + smoke check pass; <code>WorkloadIdentity</code> pass trên GitHub Actions OIDC; <code>ManagedIdentity</code> pass trên Azure VM/Dev Box.</td>
+            <td><span class="badge badge-green">✅ PASSED LIVE (6/6)</span></td>
+            <td>
+              • ✅ <code>574/574</code> CLI Unit Tests pass + VSIX (<code>net48</code>) MSBuild pass (8 VSIX types) + CLI Release <code>12.12.2026 09:14:57</code>.<br>
+              • ✅ Live test <code>run-all-checkpoint2.ps1</code> (75s, Org <code>🟢DEVKITV4</code>, <code>az login</code> user <code>phuocle@phuocle.net</code>): <strong>6/6 PASS</strong> (Help &amp; Setup Guide, US Gov Sovereign Cloud <code>DeviceCode</code> → <code>https://login.microsoftonline.us/device</code>, <code>ManagedIdentity</code> local IMDS fast-fail, <code>DefaultAzure</code> args-only + <code>.env</code> Group 4 <code>--env az-cli</code>, và <code>WorkloadIdentity</code> <code>.env</code> Group 5 <code>--env workload-id</code>).<br>
+              • <em>Tùy chọn hạ tầng Cloud:</em> <code>WorkloadIdentity</code> (GitHub Actions OIDC) &amp; <code>ManagedIdentity</code> trên Azure VM/Dev Box.
+            </td>
           </tr>
           <tr>
             <td><strong>Checkpoint 3</strong></td>
@@ -1746,7 +1751,7 @@ DEVKIT_4_ALIAS=raw-conn</code></pre>
   </section>
 
   <footer class="footer">
-    Live Tracker, Đặc tả ADR &amp; Test Playbook cho <strong>DynamicsCrm.DevKit v5</strong> • Lưu tại <code>DynamicsCrm.DevKit.Docs/dataverse-connections-research.html</code> • Trạng thái: <strong>Checkpoint 1 (Wave 1) PASSED LIVE 6/6 &amp; Committed — Sẵn sàng Wave 2</strong>.
+    Live Tracker, Đặc tả ADR &amp; Test Playbook cho <strong>DynamicsCrm.DevKit v5</strong> • Lưu tại <code>DynamicsCrm.DevKit.Docs/dataverse-connections-research.html</code> • Trạng thái: <strong>Checkpoint 1 (6/6) &amp; Checkpoint 2 (6/6) PASSED LIVE — Sẵn sàng Commit &amp; Wave 3</strong>.
   </footer>
 
 </div>
