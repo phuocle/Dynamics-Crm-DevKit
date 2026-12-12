@@ -1,6 +1,6 @@
 # Never commit private keys or local secrets
 .env
-certs/*.pfx
-certs/*.p12
-certs/*.pem
-certs/*.key
+**/*.pfx
+**/*.p12
+**/*.pem
+**/*.key

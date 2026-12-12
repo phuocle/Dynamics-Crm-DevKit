@@ -524,7 +524,7 @@
       </div>
     </div>
 
-    <h3>Chi tiết 6 loại <code>AuthType</code> đang hoạt động</h3>
+    <h3>Chi tiết 6 loại <code>AuthType</code> gốc (trước Wave 1; sau Wave 1 đã bổ sung <code>Certificate</code> = 7 loại)</h3>
     <div class="table-wrap">
       <table>
         <thead>
@@ -735,7 +735,7 @@
             <td>7</td>
             <td><strong>Certificate (alias: ClientCertificate)</strong><br>(Thumbprint Cert Store &amp; File <code>.pfx</code>/<code>.pem</code>)</td>
             <td><span class="badge badge-green">✅ Đã xong (Wave 1)</span></td>
-            <td><span class="badge badge-yellow">🧪 Chờ aP test live</span></td>
+            <td><span class="badge badge-green">✅ Đã PASS Live (CP 1)</span></td>
             <td><code>ServiceClient</code> (Native), <code>pac -cdp</code>, XrmToolBox, PPTB, PowerShell</td>
             <td><strong>Đã triển khai trong <code>CertificateConnectionBuilder</code></strong> (hỗ trợ cả <code>--certthumbprint</code> lẫn <code>--certpath</code>/<code>--certpassword</code>, <code>SupportedInVsix = true</code>, redact mật khẩu trên MCP).</td>
           </tr>
@@ -751,7 +751,7 @@
             <td>9</td>
             <td><strong>Raw SDK Connection String Passthrough</strong><br>(Sửa nút thắt <code>--conn</code>)</td>
             <td><span class="badge badge-green">✅ Đã xong (Wave 1)</span></td>
-            <td><span class="badge badge-yellow">🧪 Chờ aP test live</span></td>
+            <td><span class="badge badge-green">✅ Đã PASS Live (CP 1)</span></td>
             <td><code>new ServiceClient(connectionString)</code></td>
             <td><strong>Đã triển khai trong <code>LegacyConnectionBuilder.CreateServiceClientAsync</code>:</strong> giữ nguyên toàn bộ khóa SDK (<code>Thumbprint</code>, <code>StoreName</code>, <code>TenantId</code>, <code>RequireNewInstance</code>...), tự giải mã secret DevKit và mask <code>***</code> khi in log.</td>
           </tr>
@@ -1306,13 +1306,13 @@ var serviceClient = new ServiceClient(
         </thead>
         <tbody>
           <tr style="background: rgba(52, 211, 153, 0.06);">
-            <td><span class="badge badge-green">✅ Wave 1 — ĐÃ XONG</span><br><strong>Core &amp; Enterprise</strong><br><small style="color: var(--yellow);">Chờ aP Test Live (CP 1)</small></td>
+            <td><span class="badge badge-green">✅ Wave 1 — PASSED LIVE 6/6</span><br><strong>Core &amp; Enterprise</strong><br><small style="color: var(--green);">Committed (<code>4205f382a</code>, <code>184080fb6</code>, <code>62bc7bf9c</code>)</small></td>
             <td>
               1. ✅ <strong>Mở khóa <code>--conn</code> Raw SDK Passthrough</strong> (giữ giải mã secret DevKit + mask <code>***</code> trong log).<br>
               2. ✅ <strong>Xóa bỏ hoàn toàn <code>--sdk-login</code></strong> (CLI args, <code>LegacyArgConverter</code>, <code>McpStartupConfiguration</code>, 4 lệnh redirect &amp; unit tests).<br>
               3. ✅ <strong>Expose <code>--tenantid</code> / <code>DEVKIT_TENANT_ID</code></strong> vào CLI, MCP, <code>ProjectEnvironment</code> &amp; <code>CliArgsBuilder</code>.<br>
               4. ✅ <strong>Triển khai <code>CertificateConnectionBuilder</code></strong> (<code>Certificate</code> + alias <code>ClientCertificate</code>; hỗ trợ Thumbprint + File <code>.pfx</code>/<code>.pem</code> + password; <code>SupportedInVsix = true</code>; redact <code>CertPassword</code>).<br>
-              <em>Bằng chứng:</em> <code>330/330</code> Unit Tests pass; CLI Release <code>4.44.44.44 Build: 12.12.2026 08:25:59</code> đã cài lại.
+              <em>Bằng chứng:</em> <code>330/330</code> Unit Tests pass + <strong><code>6/6</code> Live Tests pass</strong> (<code>run-all-checkpoint1.ps1</code>, 27s trên org <code>🟢DEVKITV4</code>); CLI Release <code>4.44.44.44 Build: 12.12.2026 08:25:59</code> đã cài &amp; commit.
             </td>
             <td><code>CertificateConnectionBuilder.cs</code>, <code>CertificateTypeMetadata.cs</code>, <code>LegacyConnectionBuilder.cs</code>, <code>DevKitCommand.cs</code>, <code>DevKitCommandArgs.cs</code>, <code>ProjectEnvironment.cs</code>, <code>McpConnectionFactory.cs</code>, <code>McpCommand.cs</code>, <code>CliArgsBuilder.cs</code>, <code>Checkpoint1ConnectionTests.cs</code></td>
           </tr>
@@ -1398,14 +1398,17 @@ var serviceClient = new ServiceClient(
       </table>
     </div>
 
-    <div class="callout callout-warn">
-      <div class="callout-title">👉 Việc aP cần làm ngay bây giờ để chốt Checkpoint 1 (mất ~3 phút trên Azure Portal)</div>
-      <p style="margin: 4px 0 8px;">Vì <code>az login</code> đang ở tenant khác, aP thao tác trực tiếp qua <strong>Azure Portal</strong> đúng tenant chứa Dataverse org (có thể dùng luôn App Registration <code>1a60a5c2-d04c-4b26-8f86-9d6ce0616799</code> đã là Application User sẵn trên Dataverse):</p>
-      <ol style="margin: 4px 0 0; padding-left: 18px;">
-        <li>Chạy script PowerShell ở mục <strong>10.2</strong> bên dưới để tạo <code>THUMBPRINT</code>, <code>devkit-test.cer</code> và <code>devkit-test.pfx</code> (password <code>DevKitTest!2026</code>).</li>
-        <li>Vào <strong>https://portal.azure.com</strong> → chuyển đúng <strong>Directory/Tenant</strong> → <strong>Microsoft Entra ID → App registrations → chọn App → Certificates &amp; secrets → Certificates → Upload certificate</strong> → chọn <code>D:\temp\devkit-cert-test\devkit-test.cer</code> → <strong>Add</strong> (chờ ~30–60 giây).</li>
-        <li>Chạy 4 lệnh test live ở <strong>Test 1, Test 2, Test 3</strong> bên dưới với <code>devkit</code> vừa cài (bản <code>4.44.44.44 Build: 12.12.2026 08:25:59</code>). Thấy <code>[DevKit MCP] Connected: https://...</code> và <code>Org: ...</code> là <strong>PASS</strong>!</li>
-      </ol>
+    <div class="callout callout-good">
+      <div class="callout-title">✅ Checkpoint 1 ĐÃ PASS LIVE 6/6 &amp; COMMITTED (<code>4205f382a</code>, <code>184080fb6</code>, <code>62bc7bf9c</code>)</div>
+      <p style="margin: 4px 0 8px;">Toàn bộ 6 kịch bản live trong <code>DynamicsCrm.DevKit.Tests\AllConnectionTypes\checkpoint1\run-all-checkpoint1.ps1</code> đã chạy thực tế trên org <code>🟢DEVKITV4</code> (<code>unq82131d861aa7f011870600224806e</code>, v<code>9.2.26114.151</code>) và <strong>PASS 6/6 trong 27 giây</strong> (không lộ password/secret trong <code>stderr</code>):</p>
+      <ul style="margin: 4px 0 0; padding-left: 18px;">
+        <li>✅ <strong>1. Certificate (Thumbprint):</strong> Store <code>CurrentUser\My</code> (<code>6F3AFC64...</code>) + <code>--tenantid</code></li>
+        <li>✅ <strong>2. ClientCertificate (.pfx file):</strong> Alias + <code>certs\devkit-test.pfx</code> + <code>--tenantid</code></li>
+        <li>✅ <strong>3. --conn Raw Passthrough (Certificate):</strong> <code>AuthType=Certificate;Thumbprint=...;StoreName=My;</code></li>
+        <li>✅ <strong>4. --conn Raw Passthrough (ClientSecret + RequireNewInstance):</strong> Giữ nguyên tham số SDK &amp; mask secret</li>
+        <li>✅ <strong>5A &amp; 5B. MCP <code>.env</code> Multi-Group:</strong> <code>--env cert-thumb</code> (<code>DEVKIT_1_*</code>) và <code>--env cert-pfx</code> (<code>DEVKIT_2_*</code> kèm <code>DRY-RUN MODE</code>)</li>
+      </ul>
+      <p style="margin: 8px 0 0; font-size: 13px; color: var(--text-muted);">➡️ <strong>Bước tiếp theo:</strong> Chuyển sang <strong>Wave 2 / Checkpoint 2</strong> (<code>DefaultAzure</code>, <code>ManagedIdentity</code>, <code>WorkloadIdentity</code> + Sovereign Clouds) và/hoặc thiết kế umbrella command <code>devkit auth</code>.</p>
     </div>
 
     <h3>10.1. Bản đồ nhanh: Loại nào test ở đâu?</h3>
@@ -1743,7 +1746,7 @@ DEVKIT_4_ALIAS=raw-conn</code></pre>
   </section>
 
   <footer class="footer">
-    Live Tracker, Đặc tả ADR &amp; Test Playbook cho <strong>DynamicsCrm.DevKit v5</strong> • Lưu tại <code>DynamicsCrm.DevKit.Docs/dataverse-connections-research.html</code> • Trạng thái: <strong>Wave 1 (Checkpoint 1) Đã Triển Khai &amp; Cài CLI — Chờ aP Test Live</strong>.
+    Live Tracker, Đặc tả ADR &amp; Test Playbook cho <strong>DynamicsCrm.DevKit v5</strong> • Lưu tại <code>DynamicsCrm.DevKit.Docs/dataverse-connections-research.html</code> • Trạng thái: <strong>Checkpoint 1 (Wave 1) PASSED LIVE 6/6 &amp; Committed — Sẵn sàng Wave 2</strong>.
   </footer>
 
 </div>
