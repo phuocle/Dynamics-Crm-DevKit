@@ -9,6 +9,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Reflection;
 using System.Text.Json;
 
@@ -103,6 +104,45 @@ public sealed class ManageColumnHelperCoverageTests
         var parsed = InvokeStatic<(List<int>, string)>("ParseDeleteValues", "[1,2,3]");
         CollectionAssert.AreEqual(new[] { 1, 2, 3 }, parsed.Item1);
         StringAssert.Contains(InvokeStatic<(List<int>, string)>("ParseDeleteValues", "{bad").Item2, "Invalid JSON");
+    }
+
+    [TestMethod]
+    public void NumericBounds_RejectNonFiniteAndTypeSpecificOverflow()
+    {
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "integer", double.NaN, null), "finite number");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "decimal", null, double.PositiveInfinity), "finite number");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "integer", 0d, -1d), "cannot be greater");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "integer", (double)int.MinValue - 1, null), "Int32 range");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "integer", null, (double)int.MaxValue + 1), "Int32 range");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "decimal", -100000000001d, null), "supported decimal range");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "decimal", null, 100000000001d), "supported decimal range");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "money", -922337203685478d, null), "supported money range");
+        StringAssert.Contains(InvokeStatic<string>("ValidateNumericBounds", "money", null, 922337203685478d), "supported money range");
+    }
+
+    [TestMethod]
+    public void RawFormulaPathResolver_HandlesInlineDirectAndWorkspacePaths()
+    {
+        var workspace = Path.Combine(Path.GetTempPath(), "devkit-column-formula-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workspace);
+        try
+        {
+            var file = Path.Combine(workspace, "formula.xaml");
+            File.WriteAllText(file, "<Activity />");
+            var tool = new ManageColumnTool(null!, new McpDryRunOptions(), new McpExecutionContext(true), null!)
+            {
+                _workspaceFolder = workspace
+            };
+            var resolver = ToolType.GetMethod("ResolveRawFormulaFilePath", PrivateInstance)!;
+            Assert.IsNull(resolver.Invoke(tool, ["<Activity />"]));
+            Assert.AreEqual(file, resolver.Invoke(tool, [file]));
+            Assert.AreEqual(file, resolver.Invoke(tool, ["formula.xaml"]));
+            Assert.IsNull(resolver.Invoke(tool, ["missing.xaml"]));
+        }
+        finally
+        {
+            if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true);
+        }
     }
 
     [TestMethod]

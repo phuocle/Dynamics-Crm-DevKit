@@ -137,6 +137,164 @@ public class McpProgressPhase2Tests
     }
 
     [TestMethod]
+    public void HealthCheckInspector_RejectsUnknownOptionsAndMissingSolution()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ => new EntityCollection();
+
+        var badSeverity = HealthCheckInspector.Inspect(fake.Client,
+            McpPayload.From(new JsonObject { ["severity_filter"] = "fatal" }), CancellationToken.None);
+        Assert.IsTrue(badSeverity.IsError == true);
+        StringAssert.Contains(HealthCheckText(badSeverity), "Invalid options.severity_filter");
+
+        var badCheck = HealthCheckInspector.Inspect(fake.Client,
+            McpPayload.From(new JsonObject { ["checks"] = new JsonArray("not_a_check") }), CancellationToken.None);
+        Assert.IsTrue(badCheck.IsError == true);
+        StringAssert.Contains(HealthCheckText(badCheck), "Unknown health check");
+
+        var missingSolution = HealthCheckInspector.Inspect(fake.Client,
+            McpPayload.From(new JsonObject { ["solution_name"] = "Missing" }), CancellationToken.None);
+        Assert.IsTrue(missingSolution.IsError == true);
+        StringAssert.Contains(HealthCheckText(missingSolution), "Solution 'Missing' was not found");
+
+    }
+
+    [TestMethod]
+    public void HealthCheckInspector_ReportsPluginEnvironmentAndAuditFindings()
+    {
+        using var fake = new FakeSdkClient();
+        var definitionId = Guid.NewGuid();
+        var currentDefinitionId = Guid.NewGuid();
+        fake.OnRetrieveMultiple = query => query is QueryExpression qe
+            ? qe.EntityName switch
+            {
+                "sdkmessageprocessingstep" => new EntityCollection(new[]
+                {
+                    new Entity("sdkmessageprocessingstep", Guid.NewGuid())
+                    {
+                        ["name"] = "Update plugin",
+                        ["filteringattributes"] = "",
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    }
+                }),
+                "environmentvariabledefinition" => new EntityCollection(new[]
+                {
+                    new Entity("environmentvariabledefinition", definitionId)
+                    {
+                        ["schemaname"] = "dev_MissingValue",
+                        ["displayname"] = "Missing value"
+                    },
+                    new Entity("environmentvariabledefinition", Guid.NewGuid())
+                    {
+                        ["schemaname"] = "dev_DefaultValue",
+                        ["defaultvalue"] = "default"
+                    },
+                    new Entity("environmentvariabledefinition", currentDefinitionId)
+                    {
+                        ["schemaname"] = "dev_CurrentValue"
+                    }
+                }),
+                "environmentvariablevalue" => new EntityCollection(new[]
+                {
+                    new Entity("environmentvariablevalue", Guid.NewGuid())
+                    {
+                        ["value"] = "configured",
+                        ["environmentvariabledefinitionid"] = new EntityReference("environmentvariabledefinition", currentDefinitionId)
+                    }
+                }),
+                "organization" => new EntityCollection(new[]
+                {
+                    new Entity("organization") { ["isauditenabled"] = false }
+                }),
+                "plugintracelog" => new EntityCollection(new[]
+                {
+                    new Entity("plugintracelog", Guid.NewGuid()) { ["exceptiondetails"] = "recent failure" }
+                }),
+                _ => new EntityCollection()
+            }
+            : new EntityCollection();
+
+        var result = HealthCheckInspector.Inspect(fake.Client,
+            McpPayload.From(new JsonObject
+            {
+                ["checks"] = new JsonArray("plugin_filtering", "env_vars", "audit_summary"),
+                ["severity_filter"] = "warning"
+            }), CancellationToken.None);
+
+        Assert.IsFalse(result.IsError == true, HealthCheckText(result));
+        var text = HealthCheckText(result);
+        StringAssert.Contains(text, "status=warnings");
+        var findings = result.StructuredContent!.Value.GetRawText();
+        StringAssert.Contains(findings, "Unfiltered Update plugin step");
+        StringAssert.Contains(findings, "Environment variable without value");
+        StringAssert.Contains(findings, "Organization auditing is disabled");
+        StringAssert.Contains(findings, "Recent plugin trace exceptions");
+    }
+
+    [TestMethod]
+    public void HealthCheckInspector_ReportsSkippedChecksWhenOrgQueriesFail()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ => throw new InvalidOperationException("offline query failure");
+
+        var result = HealthCheckInspector.Inspect(fake.Client, McpPayload.From(null), CancellationToken.None);
+
+        Assert.IsFalse(result.IsError == true, HealthCheckText(result));
+        var json = result.StructuredContent!.Value.GetRawText();
+        StringAssert.Contains(json, "active_layers requires options.solution_name");
+        StringAssert.Contains(json, "missing_dependencies requires options.solution_name");
+        StringAssert.Contains(json, "plugin_filtering skipped: offline query failure");
+        StringAssert.Contains(json, "env_vars skipped: offline query failure");
+        StringAssert.Contains(json, "audit_summary (organization) skipped: offline query failure");
+    }
+
+    [TestMethod]
+    public void HealthCheckInspector_ReportsMissingDependenciesAndAppliesErrorFilter()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = query => query is QueryExpression qe && qe.EntityName == "solution"
+            ? new EntityCollection(new[]
+            {
+                new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "CoreSol", ["friendlyname"] = "Core Solution" }
+            })
+            : new EntityCollection();
+        fake.OnExecute = _ => new RetrieveMissingDependenciesResponse
+        {
+            Results =
+            {
+                ["EntityCollection"] = new EntityCollection(new[]
+                {
+                    new Entity("dependency", Guid.NewGuid())
+                    {
+                        ["requiredcomponenttype"] = new OptionSetValue(2),
+                        ["requiredcomponentobjectid"] = Guid.NewGuid(),
+                        ["requiredcomponentschemaname"] = "account.name",
+                        ["dependentcomponentschemaname"] = "contoso.solution"
+                    }
+                })
+            }
+        };
+
+        var result = HealthCheckInspector.Inspect(fake.Client,
+            McpPayload.From(new JsonObject
+            {
+                ["solution_name"] = "CoreSol",
+                ["checks"] = new JsonArray("missing_dependencies"),
+                ["severity_filter"] = "error"
+            }), CancellationToken.None);
+
+        Assert.IsFalse(result.IsError == true, HealthCheckText(result));
+        StringAssert.Contains(HealthCheckText(result), "status=critical");
+        var json = result.StructuredContent!.Value.GetRawText();
+        StringAssert.Contains(json, "Missing dependency: account.name");
+        StringAssert.Contains(json, "contoso.solution");
+        StringAssert.Contains(json, "\"severityFilter\":\"error\"");
+    }
+
+    private static string HealthCheckText(CallToolResult result) =>
+        string.Join("\n", result.Content.OfType<TextContentBlock>().Select(block => block.Text));
+
+    [TestMethod]
     public void ImpactAnalysisTool_Emits8StepScanProgress()
     {
         using var fake = new FakeSdkClient();

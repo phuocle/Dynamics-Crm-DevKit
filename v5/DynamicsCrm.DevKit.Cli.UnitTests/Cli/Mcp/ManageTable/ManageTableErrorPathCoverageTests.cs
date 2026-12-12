@@ -75,6 +75,90 @@ public sealed class ManageTableErrorPathCoverageTests
     }
 
     [TestMethod]
+    public void ExplicitCreate_RejectsAnExistingTable()
+    {
+        using var harness = new TableHarness();
+        harness.Entities.Add(TestMetadata.Entity("mt_existing", "Existing"));
+        var tool = harness.NewTool();
+        SetRequestedAction(tool, "create");
+
+        var result = tool.manage_table(logical_name: "mt_existing");
+
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), "Table 'mt_existing' already exists.");
+        StringAssert.Contains(result.GetText(), "Use action='update' or action='upsert'");
+    }
+
+    [TestMethod]
+    public void ExplicitUpdate_RejectsAnUnknownTable()
+    {
+        using var harness = new TableHarness();
+        var tool = harness.NewTool();
+        SetRequestedAction(tool, "update");
+
+        var result = tool.manage_table(logical_name: "mt_missing");
+
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), "Table 'mt_missing' not found.");
+        StringAssert.Contains(result.GetText(), "use action='create'/'upsert'");
+    }
+
+    [TestMethod]
+    public void Create_RejectsInvalidTypeOfflineSettingsAndActivityPrimaryOverride()
+    {
+        using var harness = new TableHarness();
+        var tool = harness.NewTool(dryRun: true);
+
+        var invalidType = tool.manage_table(display_name: "Widget", display_collection_name: "Widgets",
+            solution_name: "DevKit", table_type: "Custom");
+        Assert.IsTrue(invalidType.IsError == true, invalidType.GetText());
+        StringAssert.Contains(invalidType.GetText(), "Invalid table_type 'Custom'");
+
+        var offline = tool.manage_table(display_name: "Widget", display_collection_name: "Widgets",
+            solution_name: "DevKit", is_available_offline: true);
+        Assert.IsTrue(offline.IsError == true, offline.GetText());
+        StringAssert.Contains(offline.GetText(), "Enabling offline access requires an existing table");
+
+        var activityPrimary = tool.manage_table(display_name: "Activity", display_collection_name: "Activities",
+            solution_name: "DevKit", table_type: "Activity", primary_attribute_name: "name");
+        Assert.IsTrue(activityPrimary.IsError == true, activityPrimary.GetText());
+        StringAssert.Contains(activityPrimary.GetText(), "Custom activity tables require the Subject primary column");
+
+        var activityMailMerge = tool.manage_table(display_name: "Activity", display_collection_name: "Activities",
+            solution_name: "DevKit", table_type: "Activity", is_mail_merge_enabled: true);
+        Assert.IsTrue(activityMailMerge.IsError == true, activityMailMerge.GetText());
+        StringAssert.Contains(activityMailMerge.GetText(), "Custom activity tables cannot enable mail merge");
+
+        var activityOffline = tool.manage_table(display_name: "Activity", display_collection_name: "Activities",
+            solution_name: "DevKit", table_type: "Activity", is_available_offline: false);
+        Assert.IsTrue(activityOffline.IsError == true, activityOffline.GetText());
+        StringAssert.Contains(activityOffline.GetText(), "Custom activity tables require offline availability");
+
+        var activityOwnership = tool.manage_table(display_name: "Activity", display_collection_name: "Activities",
+            solution_name: "DevKit", table_type: "Activity", ownership_type: "Organization");
+        Assert.IsTrue(activityOwnership.IsError == true, activityOwnership.GetText());
+        StringAssert.Contains(activityOwnership.GetText(), "Custom activity tables require User ownership");
+
+        var invalidOwnership = tool.manage_table(display_name: "Widget", display_collection_name: "Widgets",
+            solution_name: "DevKit", ownership_type: "Team");
+        Assert.IsTrue(invalidOwnership.IsError == true, invalidOwnership.GetText());
+        StringAssert.Contains(invalidOwnership.GetText(), "Invalid ownership_type 'Team'");
+    }
+
+    [TestMethod]
+    public void Create_RejectsPrimarySchemaNameWithoutPublisherPrefix()
+    {
+        using var harness = new TableHarness();
+
+        var result = harness.NewTool(dryRun: true).manage_table(
+            display_name: "Widget", display_collection_name: "Widgets", solution_name: "DevKit",
+            primary_attribute_schema_name: "name");
+
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), "primary_attribute_schema_name 'name' must start with the publisher prefix 'dev_'");
+    }
+
+    [TestMethod]
     public void Create_DefaultPublisherPrefix_OuterCatchReportsFriendlyError()
     {
         using var harness = new TableHarness(publisherPrefix: "new");
@@ -344,6 +428,9 @@ public sealed class ManageTableErrorPathCoverageTests
             throw ex.InnerException;
         }
     }
+
+    private static void SetRequestedAction(ManageTableTool tool, string action) =>
+        typeof(ManageTableTool).GetProperty("RequestedAction", PrivateInstance)!.SetValue(tool, action);
 
     /// <summary>
     /// FakeSdkClient wired for manage_table flows: entity metadata reads,

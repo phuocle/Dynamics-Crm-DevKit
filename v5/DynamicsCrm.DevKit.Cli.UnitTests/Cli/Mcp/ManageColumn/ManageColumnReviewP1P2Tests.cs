@@ -498,6 +498,10 @@ public sealed class ManageColumnReviewP1P2Tests
             payload: JsonNode.Parse("""{"max_length":20480,"is_primary_image":true}""")!.AsObject());
         Assert.IsFalse(updImg.IsError == true, updImg.GetText());
 
+        var badImageUpdate = await router.InvokeAsync(resource: "column", action: "update", entity_name: "account", name: "dev_photo",
+            payload: JsonNode.Parse("""{"max_length":30721}""")!.AsObject());
+        Assert.IsTrue(badImageUpdate.IsError == true, badImageUpdate.GetText());
+
         var badUnsetPrimary = await router.InvokeAsync(resource: "column", action: "update", entity_name: "account", name: "dev_photo",
             payload: JsonNode.Parse("""{"is_primary_image":false}""")!.AsObject());
         Assert.IsTrue(badUnsetPrimary.IsError == true);
@@ -506,6 +510,10 @@ public sealed class ManageColumnReviewP1P2Tests
             payload: JsonNode.Parse("""{"max_length":65536}""")!.AsObject());
         Assert.IsFalse(updFile.IsError == true, updFile.GetText());
         Assert.AreEqual(65536, svc.Updated.OfType<FileAttributeMetadata>().Single().MaxSizeInKB);
+
+        var badFileUpdate = await router.InvokeAsync(resource: "column", action: "update", entity_name: "account", name: "dev_doc",
+            payload: JsonNode.Parse("""{"max_length":10485761}""")!.AsObject());
+        Assert.IsTrue(badFileUpdate.IsError == true, badFileUpdate.GetText());
 
         // Promotion failure after create warns with metadataId
         svc.ThrowOnPromotePrimaryImage = true;

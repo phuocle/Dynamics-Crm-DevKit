@@ -729,15 +729,14 @@ public sealed class ColumnDeleteOperationTests
         Assert.IsTrue(badAction.IsError == true);
         StringAssert.Contains(Text(badAction), "'delete'");
 
-        // payload.logical_name fallback routes cleanly to ColumnDeleteOperation
+        // Delete accepts the resource selectors separately and rejects extra payload keys.
         var dryViaPayload = await router.InvokeAsync(
             resource: "column",
             action: "delete",
             entity_name: "account",
             payload: new JsonObject { ["logical_name"] = "dev_legacycode" });
-        Assert.IsFalse(dryViaPayload.IsError == true, Text(dryViaPayload));
-        StringAssert.StartsWith(Text(dryViaPayload), "[DryRun] ");
-        Assert.AreEqual("dev_legacycode", dryViaPayload.StructuredContent!.Value.GetProperty("logicalName").GetString());
+        Assert.IsTrue(dryViaPayload.IsError == true);
+        StringAssert.Contains(Text(dryViaPayload), "logical_name");
     }
 
     [TestMethod]

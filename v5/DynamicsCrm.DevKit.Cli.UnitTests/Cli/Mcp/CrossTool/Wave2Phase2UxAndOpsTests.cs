@@ -273,4 +273,184 @@ public sealed class Wave2Phase2UxAndOpsTests
         Assert.AreEqual(1, updatedEntity!.GetAttributeValue<OptionSetValue>("statecode").Value);
         Assert.AreEqual(2, updatedEntity.GetAttributeValue<OptionSetValue>("statuscode").Value);
     }
+
+    [TestMethod]
+    public async Task WU2_07_SetState_RejectsMissingInputsAndInvalidOptions()
+    {
+        using var fake = new FakeSdkClient();
+        var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake)));
+
+        var missingEntity = await tool.InvokeAsync(resource: "record", action: "set_state", record_id: Guid.NewGuid().ToString("D"),
+            payload: JsonNode.Parse("""{"state":1}""")!.AsObject());
+        Assert.IsTrue(missingEntity.IsError == true);
+        StringAssert.Contains(Text(missingEntity), "entity_name is required");
+
+        var missingId = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "account", record_id: "not-a-guid",
+            payload: JsonNode.Parse("""{"state":1}""")!.AsObject());
+        Assert.IsTrue(missingId.IsError == true);
+        StringAssert.Contains(Text(missingId), "record_id must be a non-empty GUID");
+
+        var missingStateAndStatus = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "account", record_id: Guid.NewGuid().ToString("D"),
+            payload: new JsonObject());
+        Assert.IsTrue(missingStateAndStatus.IsError == true);
+        StringAssert.Contains(Text(missingStateAndStatus), "Provide payload.state and/or payload.status");
+    }
+
+    [TestMethod]
+    public async Task WU2_07_SetState_ResolvesDefaultStatusAndNoChange()
+    {
+        using var fake = CreateStateTransitionFake(out var recordId);
+        var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake)));
+
+        var noChange = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"state":"Active"}""")!.AsObject());
+        Assert.AreEqual("no_changes", Payload(noChange).GetProperty("status").GetString());
+
+        var change = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"state":"Inactive"}""")!.AsObject());
+        Assert.AreEqual("updated", Payload(change).GetProperty("status").GetString());
+    }
+
+    [TestMethod]
+    public async Task WU2_07_SetState_RejectsUnknownStateAndStatus()
+    {
+        using var fake = CreateStateTransitionFake(out var recordId);
+        var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake)));
+
+        var invalidState = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"state":"Paused"}""")!.AsObject());
+        Assert.IsTrue(invalidState.IsError == true);
+        StringAssert.Contains(Text(invalidState), "State 'Paused' is not valid");
+
+        var invalidStatus = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"state":"Active","status":"Missing"}""")!.AsObject());
+        Assert.IsTrue(invalidStatus.IsError == true);
+        StringAssert.Contains(Text(invalidStatus), "Status 'Missing' is not valid for state 'Active'");
+    }
+
+    [TestMethod]
+    public async Task WU2_07_SetState_RejectsMissingEntityGuidAndStatePayload()
+    {
+        using var fake = CreateStateTransitionFake(out var recordId);
+        var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake)));
+
+        var missingEntity = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: " ", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"state":1}""")!.AsObject());
+        Assert.IsTrue(missingEntity.IsError == true);
+        StringAssert.Contains(Text(missingEntity), "entity_name is required");
+
+        var invalidId = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: Guid.Empty.ToString("D"),
+            payload: JsonNode.Parse("""{"state":1}""")!.AsObject());
+        Assert.IsTrue(invalidId.IsError == true);
+        StringAssert.Contains(Text(invalidId), "record_id must be a non-empty GUID");
+
+        var missingState = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: new JsonObject());
+        Assert.IsTrue(missingState.IsError == true);
+        StringAssert.Contains(Text(missingState), "Provide payload.state and/or payload.status");
+    }
+
+    [TestMethod]
+    public async Task WU2_07_SetState_DryRunResolvesLabelsAndDoesNotUpdate()
+    {
+        using var fake = CreateStateTransitionFake(out var recordId);
+        var updated = false;
+        fake.OnUpdate = _ => updated = true;
+        var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake, dryRun: true)));
+
+        var result = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"state":"Inactive"}""")!.AsObject());
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "Active/Open");
+        StringAssert.Contains(Text(result), "Inactive/Closed");
+        Assert.IsFalse(updated, "dry-run state transitions must not mutate the record");
+    }
+
+    [TestMethod]
+    public async Task WU2_07_SetState_ReturnsNoChangesAndInfersStateFromStatus()
+    {
+        using var fake = CreateStateTransitionFake(out var recordId);
+        var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake, dryRun: true)));
+
+        var unchanged = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"state":0,"status":1}""")!.AsObject());
+        Assert.IsFalse(unchanged.IsError == true, Text(unchanged));
+        StringAssert.Contains(Text(unchanged), "No changes required");
+
+        var inferred = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+            payload: JsonNode.Parse("""{"status":"Closed"}""")!.AsObject());
+        Assert.IsFalse(inferred.IsError == true, Text(inferred));
+        StringAssert.Contains(Text(inferred), "Active/Open");
+        StringAssert.Contains(Text(inferred), "Inactive/Closed");
+    }
+
+    [TestMethod]
+    public async Task WU2_07_SetState_RejectsStatusForDifferentStateAndEnforcedTransition()
+    {
+        using (var fake = CreateStateTransitionFake(out var recordId))
+        {
+            var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake, dryRun: true)));
+            var mismatched = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+                payload: JsonNode.Parse("""{"state":"Active","status":"Closed"}""")!.AsObject());
+            Assert.IsTrue(mismatched.IsError == true);
+            StringAssert.Contains(Text(mismatched), "belongs to state 'Inactive'");
+        }
+
+        using (var fake = CreateStateTransitionFake(out var recordId, enforceTransitions: true))
+        {
+            var tool = new ManageDataTool(new SingleEnvResolver(Bundle(fake, dryRun: true)));
+            var blocked = await tool.InvokeAsync(resource: "record", action: "set_state", entity_name: "cr_ticket", record_id: recordId.ToString("D"),
+                payload: JsonNode.Parse("""{"state":"Inactive"}""")!.AsObject());
+            Assert.IsTrue(blocked.IsError == true);
+            StringAssert.Contains(Text(blocked), "EnforceStateTransitions is enabled");
+            StringAssert.Contains(Text(blocked), "Allowed transitions from current status");
+        }
+    }
+
+    [TestMethod]
+    public void WU2_07_SetState_ParsesTransitionDataSafely()
+    {
+        CollectionAssert.AreEqual(new[] { 2, 3 }, RecordStateTransition.ParseAllowedTransitions(
+            "<transitions><allowedtransition tostatusid='2'/><allowedtransition tostatusid='2'/><allowedtransition tostatusid='3'/><allowedtransition tostatusid='bad'/></transitions>"));
+        Assert.AreEqual(0, RecordStateTransition.ParseAllowedTransitions("<transitions").Count);
+        Assert.AreEqual(0, RecordStateTransition.ParseAllowedTransitions(" ").Count);
+    }
+
+    private static FakeSdkClient CreateStateTransitionFake(out Guid recordId, bool enforceTransitions = false)
+    {
+        var fake = new FakeSdkClient();
+        recordId = Guid.NewGuid();
+        var activeState = new StateOptionMetadata { Value = 0, Label = new Label("Active", 1033), DefaultStatus = 1 };
+        var inactiveState = new StateOptionMetadata { Value = 1, Label = new Label("Inactive", 1033), DefaultStatus = 2 };
+        var activeStatus = new StatusOptionMetadata { Value = 1, State = 0, Label = new Label("Open", 1033) };
+        var inactiveStatus = new StatusOptionMetadata { Value = 2, State = 1, Label = new Label("Closed", 1033) };
+        var metadata = new EntityMetadata
+        {
+            LogicalName = "cr_ticket",
+            SchemaName = "cr_ticket",
+            DisplayName = new Label("Ticket", 1033)
+        };
+        SetPrivateProperty(metadata, nameof(EntityMetadata.EnforceStateTransitions), enforceTransitions);
+        if (enforceTransitions)
+            activeStatus.TransitionData = "<transitions><allowedtransition tostatusid='1'/></transitions>";
+        SetPrivateProperty(metadata, nameof(EntityMetadata.Attributes), new AttributeMetadata[]
+        {
+            new StateAttributeMetadata { LogicalName = "statecode", OptionSet = new OptionSetMetadata(new OptionMetadataCollection { activeState, inactiveState }) },
+            new StatusAttributeMetadata { LogicalName = "statuscode", OptionSet = new OptionSetMetadata(new OptionMetadataCollection { activeStatus, inactiveStatus }) }
+        });
+        fake.OnExecute = req => req switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = new ParameterCollection { ["EntityMetadata"] = new[] { metadata } } },
+            RetrieveEntityRequest => new RetrieveEntityResponse { Results = new ParameterCollection { ["EntityMetadata"] = metadata } },
+            _ => throw new NotSupportedException(req.RequestName)
+        };
+        fake.OnRetrieve = (_, id, _) => new Entity("cr_ticket", id)
+        {
+            ["statecode"] = new OptionSetValue(0),
+            ["statuscode"] = new OptionSetValue(1)
+        };
+        fake.OnUpdate = _ => { };
+        return fake;
+    }
 }

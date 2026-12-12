@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -8,6 +9,7 @@ using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.GetCustomApis;
@@ -251,6 +253,110 @@ public sealed class ManageCustomApiMutationTests
     }
 
     [TestMethod]
+    public void Create_RejectsMissingAndInvalidArguments()
+    {
+        var tool = CreateTool();
+
+        var missingSolution = tool.manage_custom_api(action: "create", display_name: "New API");
+        Assert.IsTrue(missingSolution.IsError == true);
+        StringAssert.Contains(missingSolution.GetText(), "solution_name is required");
+
+        var missingDisplayName = tool.manage_custom_api(action: "create", solution_name: "notification");
+        Assert.IsTrue(missingDisplayName.IsError == true);
+        StringAssert.Contains(missingDisplayName.GetText(), "display_name is required");
+
+        var invalidBinding = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", binding_type: "Unknown");
+        Assert.IsTrue(invalidBinding.IsError == true);
+        StringAssert.Contains(invalidBinding.GetText(), "Invalid binding_type");
+
+        var globalWithEntity = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", entity_name: "account");
+        Assert.IsTrue(globalWithEntity.IsError == true);
+        StringAssert.Contains(globalWithEntity.GetText(), "entity_name must be omitted");
+
+        var entityWithoutName = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", binding_type: "Entity");
+        Assert.IsTrue(entityWithoutName.IsError == true);
+        StringAssert.Contains(entityWithoutName.GetText(), "entity_name is required");
+
+        var invalidProcessingType = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", allowed_custom_processing_step_type: "Later");
+        Assert.IsTrue(invalidProcessingType.IsError == true);
+        StringAssert.Contains(invalidProcessingType.GetText(), "Invalid allowed_custom_processing_step_type");
+
+        var invalidRequestJson = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", request_parameters: "{");
+        Assert.IsTrue(invalidRequestJson.IsError == true);
+        StringAssert.Contains(invalidRequestJson.GetText(), "Invalid JSON in request_parameters");
+
+        var invalidResponseJson = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", response_properties: "{}");
+        Assert.IsTrue(invalidResponseJson.IsError == true);
+        StringAssert.Contains(invalidResponseJson.GetText(), "response_properties must be a JSON array");
+
+        var missingParameterName = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", request_parameters: "[{}]");
+        Assert.IsTrue(missingParameterName.IsError == true);
+        StringAssert.Contains(missingParameterName.GetText(), "must include a non-empty 'name'");
+
+        var scalarParameterArray = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", request_parameters: "[1]");
+        Assert.IsTrue(scalarParameterArray.IsError == true);
+        StringAssert.Contains(scalarParameterArray.GetText(), "Each parameter entry must be a JSON object");
+
+        var missingParameterType = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", request_parameters: "[{\"name\":\"ntf_A\"}]");
+        Assert.IsTrue(missingParameterType.IsError == true);
+        StringAssert.Contains(missingParameterType.GetText(), "requires 'type'");
+
+        var duplicateParameterName = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API",
+            request_parameters: "[{\"name\":\"ntf_A\",\"type\":\"String\"},{\"name\":\"ntf_A\",\"type\":\"Integer\"}]");
+        Assert.IsTrue(duplicateParameterName.IsError == true);
+        StringAssert.Contains(duplicateParameterName.GetText(), "Duplicate parameter name");
+
+        var unknownParameterType = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API",
+            request_parameters: "[{\"name\":\"ntf_A\",\"type\":\"Unknown\"}]");
+        Assert.IsTrue(unknownParameterType.IsError == true);
+        StringAssert.Contains(unknownParameterType.GetText(), "Invalid parameter type");
+
+        var unknownParameterTypeCode = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API",
+            request_parameters: "[{\"name\":\"ntf_A\",\"type\":99}]");
+        Assert.IsTrue(unknownParameterTypeCode.IsError == true);
+        StringAssert.Contains(unknownParameterTypeCode.GetText(), "Invalid parameter type code");
+
+        var scalarRequest = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", request_parameters: "42");
+        Assert.IsTrue(scalarRequest.IsError == true);
+        StringAssert.Contains(scalarRequest.GetText(), "request_parameters must be a JSON array");
+
+        var nonObjectParameter = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API", response_properties: "[null]");
+        Assert.IsTrue(nonObjectParameter.IsError == true);
+        StringAssert.Contains(nonObjectParameter.GetText(), "Each parameter entry must be a JSON object");
+
+        var fractionalParameterType = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API",
+            request_parameters: "[{\"name\":\"ntf_A\",\"type\":1.5}]");
+        Assert.IsTrue(fractionalParameterType.IsError == true);
+        StringAssert.Contains(fractionalParameterType.GetText(), "requires 'type'");
+
+        var missingResponseType = tool.manage_custom_api(action: "create", solution_name: "notification", display_name: "New API",
+            response_properties: "[{\"name\":\"ntf_A\"}]");
+        Assert.IsTrue(missingResponseType.IsError == true);
+        StringAssert.Contains(missingResponseType.GetText(), "requires 'type'");
+    }
+
+    [TestMethod]
+    public void Create_ParsesNumericTypeCodesAndParameterFieldAliases()
+    {
+        var requestParameters = """[{"uniqueName":"ntf_Bool","type":0,"isOptional":true,"displayName":"Boolean value","logicalEntityName":"account"},{"unique_name":"ntf_String","type":"StringArray","is_optional":false,"description":"Text values"}]""";
+        var responseProperties = """[{"uniqueName":"ntf_Result","type":"Guid","displayName":"Result id","logicalEntityName":"account"}]""";
+
+        var result = CreateTool().manage_custom_api(action: "create", api_name: "ntf_NewApi", display_name: "Parse Coverage",
+            solution_name: "notification", request_parameters: requestParameters, response_properties: responseProperties);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.AreEqual(4, _createdRequests.Count);
+        var boolParameter = _createdRequests[1].Target;
+        Assert.AreEqual("ntf_Bool", boolParameter.GetAttributeValue<string>("uniquename"));
+        Assert.AreEqual(new OptionSetValue(0), boolParameter.GetAttributeValue<OptionSetValue>("type"));
+        Assert.AreEqual("Boolean value", boolParameter.GetAttributeValue<string>("displayname"));
+        Assert.AreEqual("account", boolParameter.GetAttributeValue<string>("logicalentityname"));
+        Assert.IsTrue(boolParameter.GetAttributeValue<bool>("isoptional"));
+        Assert.AreEqual("Text values", _createdRequests[2].Target.GetAttributeValue<string>("description"));
+        Assert.AreEqual(new OptionSetValue(12), _createdRequests[3].Target.GetAttributeValue<OptionSetValue>("type"));
+    }
+
+    [TestMethod]
     public void Create_DryRun_DoesNotExecuteWrites()
     {
         var tool = CreateTool(dryRun: true);
@@ -312,6 +418,105 @@ public sealed class ManageCustomApiMutationTests
         Assert.AreEqual(0, _transactions.Count);
         Assert.AreEqual(0, _createdRequests.Count);
         Assert.AreEqual(0, _updatedEntities.Count);
+    }
+
+    [TestMethod]
+    public void Update_InvalidChildMutationPlans_ReturnErrorsBeforeWrites()
+    {
+        var tool = CreateTool();
+        var invalidPlans = new[]
+        {
+            ("request", """[{"action":"remove","name":"ntf_Ghost"}]""", "not found on this Custom API"),
+            ("request", """[{"action":"add","name":"ntf_To","type":"String"}]""", "already exists"),
+            ("request", """[{"action":"update","name":"ntf_Ghost","description":"x"}]""", "not found on this Custom API"),
+            ("request", """[{"action":"replace","name":"ntf_To","type":"String"}]""", "Invalid item action"),
+            ("request", """[{"action":"update","name":"ntf_To","type":"Boolean"}]""", "Cannot change type"),
+            ("request", """[{"action":"update","name":"ntf_To","is_optional":false}]""", "Cannot change is_optional")
+        };
+
+        foreach (var (kind, json, expectedMessage) in invalidPlans)
+        {
+            var result = tool.manage_custom_api(action: "update", api_name: "ntf_SendNotification",
+                request_parameters: kind == "request" ? json : null!,
+                response_properties: kind == "response" ? json : null!);
+            Assert.IsTrue(result.IsError == true, result.GetText());
+            StringAssert.Contains(result.GetText(), expectedMessage);
+        }
+
+        Assert.AreEqual(0, _transactions.Count);
+        Assert.AreEqual(0, _createdRequests.Count);
+        Assert.AreEqual(0, _updatedEntities.Count);
+        Assert.AreEqual(0, _deletedRecords.Count);
+    }
+
+    [TestMethod]
+    public async Task Undo_RemoveMembers_PreviewsAndRestoresBothChildKinds()
+    {
+        var workspace = Path.Combine(Path.GetTempPath(), $"devkit-custom-api-undo-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(workspace);
+        var path = Path.Combine(workspace, "remove-members.customapi.json");
+        var apiId = Guid.NewGuid();
+        File.WriteAllText(path, TestBackupEnvelopeHelper.Wrap("custom_api", new
+        {
+            customApiId = apiId,
+            uniqueName = "ntf_SendNotification",
+            removedRequestParameters = new[]
+            {
+                new { id = Guid.NewGuid(), uniqueName = "ntf_To", name = "ntf_To", displayName = "To", description = "Recipient", type = 10, isOptional = true, logicalEntityName = (string?)null }
+            },
+            removedResponseProperties = new[]
+            {
+                new { id = Guid.NewGuid(), uniqueName = "ntf_Result", name = "ntf_Result", displayName = "Result", description = "Success", type = 0, logicalEntityName = (string?)null, isOptional = (bool?)null }
+            }
+        }, action: "remove_members", tool: "manage_logic"));
+
+        try
+        {
+            var dryRunTool = CreateTool(dryRun: true);
+            dryRunTool.WorkspaceFolder = workspace;
+            var missingApiIdPath = Path.Combine(workspace, "missing-id.customapi.json");
+            File.WriteAllText(missingApiIdPath, TestBackupEnvelopeHelper.Wrap("custom_api",
+                new { uniqueName = "ntf_SendNotification" }, action: "remove_members", tool: "manage_logic"));
+            var missingApiId = await dryRunTool.manage_custom_api_async(action: "undo", backup_path: missingApiIdPath);
+            Assert.IsTrue(missingApiId.IsError == true, missingApiId.GetText());
+            StringAssert.Contains(missingApiId.GetText(), "is missing customApiId");
+
+            var unresolvedSolution = await dryRunTool.manage_custom_api_async(
+                action: "undo", backup_path: path, solution_name: "missing-solution");
+            Assert.IsTrue(unresolvedSolution.IsError == true, unresolvedSolution.GetText());
+
+            var preview = await dryRunTool.manage_custom_api_async(action: "undo", backup_path: path);
+            Assert.IsFalse(preview.IsError == true, preview.GetText());
+            Assert.AreEqual("not_executed", preview.StructuredContent!.Value.GetProperty("status").GetString());
+            Assert.AreEqual(0, _createdRequests.Count);
+
+            var createdChildren = new List<Entity>();
+            _fake.OnCreate = entity =>
+            {
+                createdChildren.Add(entity);
+                return entity.Id == Guid.Empty ? Guid.NewGuid() : entity.Id;
+            };
+            var tool = CreateTool();
+            tool.WorkspaceFolder = workspace;
+            var result = await tool.manage_custom_api_async(action: "undo", backup_path: path, solution_name: "notification");
+
+            Assert.IsFalse(result.IsError == true, result.GetText());
+            var json = result.StructuredContent!.Value;
+            Assert.AreEqual("undone", json.GetProperty("status").GetString());
+            Assert.AreEqual("notification", json.GetProperty("solutionName").GetString());
+            CollectionAssert.AreEqual(new[] { "ntf_To" }, json.GetProperty("requestParametersAdded").EnumerateArray().Select(x => x.GetString()).ToArray());
+            CollectionAssert.AreEqual(new[] { "ntf_Result" }, json.GetProperty("responsePropertiesAdded").EnumerateArray().Select(x => x.GetString()).ToArray());
+            Assert.AreEqual(2, createdChildren.Count);
+            Assert.AreEqual("customapirequestparameter", createdChildren[0].LogicalName);
+            Assert.AreEqual("customapiresponseproperty", createdChildren[1].LogicalName);
+            Assert.AreEqual(apiId, createdChildren[0].GetAttributeValue<EntityReference>("customapiid").Id);
+            Assert.IsTrue(createdChildren[0].GetAttributeValue<bool>("isoptional"));
+            Assert.AreEqual("Recipient", createdChildren[0].GetAttributeValue<string>("description"));
+        }
+        finally
+        {
+            Directory.Delete(workspace, recursive: true);
+        }
     }
 
     [TestMethod]

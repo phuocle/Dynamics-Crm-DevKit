@@ -553,6 +553,46 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         Assert.AreEqual(1, _service.DeleteRelationships);
     }
 
+    [TestMethod]
+    public void Delete_MissingStandardAndManagedRelationships_FailBeforeMutation()
+    {
+        var standard = MakeOneToMany("account_contact_standard", "account", "contact");
+        standard.IsCustomRelationship = false;
+        _service.OneToMany["account_contact_standard"] = standard;
+        var standardResult = NewTool().manage_relationship("delete", relationship_name: "account_contact_standard");
+        Assert.IsTrue(standardResult.IsError == true);
+        StringAssert.Contains(Text(standardResult), "System/standard relationship");
+
+        var managed = MakeOneToMany("devkit_account_contact_managed", "account", "contact");
+        Set(managed, nameof(RelationshipMetadataBase.IsManaged), true);
+        _service.OneToMany["devkit_account_contact_managed"] = managed;
+        var managedResult = NewTool().manage_relationship("delete", relationship_name: "devkit_account_contact_managed");
+        Assert.IsTrue(managedResult.IsError == true);
+        StringAssert.Contains(Text(managedResult), "Managed relationship");
+        Assert.AreEqual(0, _service.DeleteRelationships);
+    }
+
+    [TestMethod]
+    public void Delete_RelationshipWithDependencies_IsBlockedBeforeConfirmation()
+    {
+        _service.DeleteDependencies.Add(new Entity("dependency", Guid.NewGuid())
+        {
+            ["dependentcomponenttype"] = new OptionSetValue(1),
+            ["dependentcomponentobjectid"] = Guid.NewGuid(),
+            ["requiredcomponenttype"] = new OptionSetValue(2),
+            ["requiredcomponentobjectid"] = Guid.NewGuid(),
+            ["requiredcomponentschemaname"] = "account_contact_view",
+            ["dependentcomponentschemaname"] = "devkit_account_contact"
+        });
+
+        var result = NewTool().manage_relationship("delete", relationship_name: "devkit_account_contact");
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "dependencies");
+        StringAssert.Contains(Text(result), "1 SDK dependency");
+        Assert.AreEqual(0, _service.DeleteRelationships);
+    }
+
     // ──────────────────────────────────────────────
     // add_target / remove_target
     // ──────────────────────────────────────────────

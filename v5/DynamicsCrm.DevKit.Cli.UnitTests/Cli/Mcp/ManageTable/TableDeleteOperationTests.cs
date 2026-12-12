@@ -532,7 +532,7 @@ public sealed class TableDeleteOperationTests
         Assert.IsTrue(badAction.IsError == true);
         StringAssert.Contains(Text(badAction), "'delete'");
 
-        // Routes via top-level name, entity_name, and payload.logical_name
+        // Routes via top-level name and entity_name; delete rejects payload selector keys.
         var byName = await router.InvokeAsync(resource: "table", action: "delete", name: "dev_legacyticket");
         Assert.IsFalse(byName.IsError == true, Text(byName));
         StringAssert.StartsWith(Text(byName), "[DryRun] ");
@@ -542,8 +542,8 @@ public sealed class TableDeleteOperationTests
         StringAssert.StartsWith(Text(byEntityName), "[DryRun] ");
 
         var byPayload = await router.InvokeAsync(resource: "table", action: "delete", payload: new JsonObject { ["logical_name"] = "dev_legacyticket" });
-        Assert.IsFalse(byPayload.IsError == true, Text(byPayload));
-        StringAssert.StartsWith(Text(byPayload), "[DryRun] ");
+        Assert.IsTrue(byPayload.IsError == true);
+        StringAssert.Contains(Text(byPayload), "logical_name");
     }
 
     private static OrganizationResponse Mark(ref bool flag, OrganizationResponse response)

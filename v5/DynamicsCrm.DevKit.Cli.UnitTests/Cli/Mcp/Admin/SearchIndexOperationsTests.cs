@@ -211,6 +211,46 @@ public sealed class SearchIndexOperationsTests
     }
 
     [TestMethod]
+    public async Task SetTableAndFindColumns_ReturnNoChangeAndDryRunPreviews()
+    {
+        var account = TestMetadata.Entity("account", "Account",
+            TestMetadata.String("name", "Name"),
+            TestMetadata.String("telephone1", "Phone"));
+        account.SyncToExternalSearchIndex = true;
+        account.CanEnableSyncToExternalSearchIndex = new BooleanManagedProperty(true);
+        const string fetchXml = "<fetch><entity name='account'><filter type='or' isquickfindfields='1'><condition attribute='name' operator='like' value='{0}'/></filter></entity></fetch>";
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { account } } },
+            RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = account } },
+            _ => throw new InvalidOperationException(request.RequestName)
+        };
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new List<Entity> { MakeQuickFindView(fetchXml) });
+
+        var tableNoChange = await SearchIndexOperations.RunAsync(MakeBundle(fake), "set_table", null, "account",
+            McpPayload.From(new JsonObject { ["enabled"] = true }), null, CancellationToken.None);
+        Assert.IsFalse(tableNoChange.IsError == true, tableNoChange.GetText());
+        Assert.AreEqual("no_changes", Structured(tableNoChange).GetProperty("status").GetString());
+
+        var tablePreview = await SearchIndexOperations.RunAsync(MakeBundle(fake, dryRun: true), "set_table", null, "account",
+            McpPayload.From(new JsonObject { ["enabled"] = false, ["publish"] = false }), null, CancellationToken.None);
+        Assert.IsFalse(tablePreview.IsError == true, tablePreview.GetText());
+        Assert.AreEqual("not_executed", Structured(tablePreview).GetProperty("status").GetString());
+
+        var findNoChange = await SearchIndexOperations.RunAsync(MakeBundle(fake), "set_find_columns", null, "account",
+            McpPayload.From(new JsonObject { ["columns"] = new JsonArray(" NAME ") }), null, CancellationToken.None);
+        Assert.IsFalse(findNoChange.IsError == true, findNoChange.GetText());
+        Assert.AreEqual("no_changes", Structured(findNoChange).GetProperty("status").GetString());
+
+        var findPreview = await SearchIndexOperations.RunAsync(MakeBundle(fake, dryRun: true), "set_find_columns", null, "account",
+            McpPayload.From(new JsonObject { ["add_columns"] = new JsonArray("telephone1"), ["publish"] = false }), null, CancellationToken.None);
+        Assert.IsFalse(findPreview.IsError == true, findPreview.GetText());
+        Assert.AreEqual("not_executed", Structured(findPreview).GetProperty("status").GetString());
+    }
+
+    [TestMethod]
     public async Task SetFindColumns_AddRemoveAndGuardrails()
     {
         var acc = TestMetadata.Entity("account", "Account",
@@ -262,6 +302,60 @@ public sealed class SearchIndexOperationsTests
         Assert.IsTrue(savedFetch!.Contains("statecode")); // Preserved existing filter
         CollectionAssert.AreEqual(new[] { "name", "emailaddress1", "telephone1" }, SearchIndexOperations.ExtractQuickFindColumns(savedFetch));
         Assert.IsTrue(published);
+    }
+
+    [TestMethod]
+    public async Task SearchIndexMutationActions_RejectMissingAndConflictingInputs()
+    {
+        using var fake = new FakeSdkClient();
+        var conn = MakeBundle(fake);
+
+        var invalidAction = await SearchIndexOperations.RunAsync(conn, "unsupported", null, null, McpPayload.From(null), null, CancellationToken.None);
+        Assert.IsTrue(invalidAction.IsError == true);
+        StringAssert.Contains(invalidAction.GetText(), "Invalid action 'unsupported'");
+
+        var missingTable = await SearchIndexOperations.RunAsync(conn, "set_table", null, null,
+            McpPayload.From(new JsonObject { ["enabled"] = true }), null, CancellationToken.None);
+        Assert.IsTrue(missingTable.IsError == true);
+        StringAssert.Contains(missingTable.GetText(), "entity_name (or target) is required");
+
+        var missingEnabled = await SearchIndexOperations.RunAsync(conn, "set_table", null, "account",
+            McpPayload.From(new JsonObject()), null, CancellationToken.None);
+        Assert.IsTrue(missingEnabled.IsError == true);
+        StringAssert.Contains(missingEnabled.GetText(), "payload.enabled (Boolean) is required");
+
+        var missingFindTable = await SearchIndexOperations.RunAsync(conn, "set_find_columns", null, null,
+            McpPayload.From(new JsonObject { ["columns"] = new JsonArray("name") }), null, CancellationToken.None);
+        Assert.IsTrue(missingFindTable.IsError == true);
+        StringAssert.Contains(missingFindTable.GetText(), "entity_name (or target) is required");
+
+        var missingFindColumns = await SearchIndexOperations.RunAsync(conn, "set_find_columns", null, "account",
+            McpPayload.From(new JsonObject()), null, CancellationToken.None);
+        Assert.IsTrue(missingFindColumns.IsError == true);
+        StringAssert.Contains(missingFindColumns.GetText(), "Provide payload.columns");
+
+        var conflictingFindColumns = await SearchIndexOperations.RunAsync(conn, "set_find_columns", null, "account",
+            McpPayload.From(new JsonObject { ["columns"] = new JsonArray("name"), ["add_columns"] = new JsonArray("telephone1") }), null, CancellationToken.None);
+        Assert.IsTrue(conflictingFindColumns.IsError == true);
+        StringAssert.Contains(conflictingFindColumns.GetText(), "Do not combine payload.columns");
+    }
+
+    [TestMethod]
+    public void QuickFindFetchXmlHelpers_HandleEmptyMalformedAndMissingQuickFindFilters()
+    {
+        CollectionAssert.AreEqual(Array.Empty<string>(), SearchIndexOperations.ExtractQuickFindColumns(null));
+        CollectionAssert.AreEqual(Array.Empty<string>(), SearchIndexOperations.ExtractQuickFindColumns("not xml"));
+        CollectionAssert.AreEqual(Array.Empty<string>(), SearchIndexOperations.ExtractQuickFindColumns(
+            "<fetch><entity name='account'><filter type='or'><condition attribute='name' /></filter></entity></fetch>"));
+
+        var rewritten = SearchIndexOperations.RewriteQuickFindFetchXml(
+            "<fetch><entity name='account'><filter type='and'><condition attribute='statecode' operator='eq' value='0' /></filter></entity></fetch>",
+            new[] { "name", "telephone1" });
+        CollectionAssert.AreEqual(new[] { "name", "telephone1" }, SearchIndexOperations.ExtractQuickFindColumns(rewritten));
+        StringAssert.Contains(rewritten, "statecode");
+
+        Assert.Throws<InvalidOperationException>(() => SearchIndexOperations.RewriteQuickFindFetchXml(
+            "<fetch></fetch>", new[] { "name" }));
     }
 
     private static T SetFlag<T>(ref bool flag, T response)

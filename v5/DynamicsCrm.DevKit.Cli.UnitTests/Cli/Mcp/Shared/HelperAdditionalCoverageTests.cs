@@ -305,7 +305,10 @@ public class HelperAdditionalCoverageTests
 
             var reportPath = ReportBackupHelper.SaveBackup(source, "Sales: Europe", root);
             Assert.IsTrue(File.Exists(reportPath));
-            StringAssert.Contains(reportPath, "Sales_ Europe");
+            var reportMetaPath = Path.ChangeExtension(reportPath, ".meta.json");
+            Assert.IsTrue(File.Exists(reportMetaPath));
+            using (var reportMetadata = JsonDocument.Parse(File.ReadAllText(reportMetaPath)))
+                Assert.AreEqual("report-Sales_ Europe", reportMetadata.RootElement.GetProperty("objectName").GetString());
 
             var views = ViewBackupHelper.SaveBackup(
                 "account",

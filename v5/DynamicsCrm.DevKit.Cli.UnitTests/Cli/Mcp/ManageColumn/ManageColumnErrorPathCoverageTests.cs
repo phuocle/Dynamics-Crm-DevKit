@@ -59,6 +59,29 @@ public sealed class ManageColumnErrorPathCoverageTests
     }
 
     [TestMethod]
+    public void CreateMode_RejectsUnsupportedTypeImageSizeAndEmptyPowerFx()
+    {
+        using var harness = new ColumnHarness();
+        harness.Entities.Add(TestMetadata.Entity("mc_invalid_entity", "Invalid Entity"));
+        var tool = harness.NewTool(dryRun: true);
+
+        var type = tool.manage_column(entity_name: "mc_invalid_entity", attribute_type: "unsupported",
+            display_name: "Unknown Type");
+        Assert.IsTrue(type.IsError == true, type.GetText());
+        StringAssert.Contains(type.GetText(), "Unknown attribute_type 'unsupported'");
+
+        var image = tool.manage_column(entity_name: "mc_invalid_entity", attribute_type: "image",
+            display_name: "Oversized Image", max_length: 30721);
+        Assert.IsTrue(image.IsError == true, image.GetText());
+        StringAssert.Contains(image.GetText(), "1-30720 KB");
+
+        var expression = tool.manage_column(entity_name: "mc_invalid_entity", attribute_type: "string",
+            display_name: "Empty Expression", solution_name: "DevKit", formula_source_type: "powerfx", formula_definition: "=");
+        Assert.IsTrue(expression.IsError == true, expression.GetText());
+        StringAssert.Contains(expression.GetText(), "must contain a Power Fx expression");
+    }
+
+    [TestMethod]
     public void CreateString_AutoNumber_WithTextFormat_PassesAndPreviews()
     {
         using var harness = new ColumnHarness();

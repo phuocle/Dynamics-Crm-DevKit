@@ -32,7 +32,9 @@ public sealed class ManageTableFakeSdkCoverageTests
     private Entity? _solutionRow;
     private CreateEntityRequest? _capturedCreate;
     private UpdateEntityRequest? _capturedUpdate;
+    private UpdateAttributeRequest? _capturedPrimaryUpdate;
     private PublishXmlRequest? _capturedPublish;
+    private bool _returnDifferentPrimaryLength;
 
     [TestInitialize]
     public void Setup()
@@ -81,8 +83,21 @@ public sealed class ManageTableFakeSdkCoverageTests
             r.EntityLogicalName == _capturedCreate.Entity.LogicalName &&
             r.LogicalName == _capturedCreate.PrimaryAttribute.LogicalName => new RetrieveAttributeResponse
         {
-            Results = { ["AttributeMetadata"] = _capturedCreate.PrimaryAttribute }
+            Results = { ["AttributeMetadata"] = _returnDifferentPrimaryLength
+                ? new StringAttributeMetadata
+                {
+                    MetadataId = Guid.NewGuid(),
+                    LogicalName = _capturedCreate.PrimaryAttribute.LogicalName,
+                    SchemaName = _capturedCreate.PrimaryAttribute.SchemaName,
+                    MaxLength = 50
+                }
+                : _capturedCreate.PrimaryAttribute }
         },
+        UpdateAttributeRequest u => BuildResponse(u, () =>
+        {
+            _capturedPrimaryUpdate = u;
+            return new UpdateAttributeResponse();
+        }),
         UpdateEntityRequest u => BuildResponse(u, () =>
         {
             _capturedUpdate = u;
@@ -312,6 +327,22 @@ public sealed class ManageTableFakeSdkCoverageTests
 
         Assert.IsFalse(result.IsError == true, result.GetText());
         Assert.AreEqual("Elastic", Structured(result).GetProperty("tableType").GetString());
+    }
+
+    [TestMethod]
+    public void Create_AdjustsPrimaryColumnLengthWhenDataverseReturnsDifferentLength()
+    {
+        _returnDifferentPrimaryLength = true;
+
+        var result = NewTool().manage_table(
+            display_name: "Length Fix", display_collection_name: "Length Fixes",
+            solution_name: "DevKitSolution", primary_attribute_max_length: 200);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsNotNull(_capturedPrimaryUpdate);
+        Assert.AreEqual("all_lengthfix", _capturedPrimaryUpdate.EntityName);
+        Assert.AreEqual(200, ((StringAttributeMetadata)_capturedPrimaryUpdate.Attribute).MaxLength);
+        Assert.IsTrue(_capturedPrimaryUpdate.MergeLabels);
     }
 
     [TestMethod]

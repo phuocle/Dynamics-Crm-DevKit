@@ -10,10 +10,12 @@ using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn;
@@ -477,8 +479,8 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
         _entities = [EntityWith(attr)];
 
         var result = NewTool().manage_column(entity_name: "account", logical_name: "dev_multi",
-            add_options: """[{"label":"New","value":100000003}]""",
-            update_options: """[{"label":"Renamed","value":100000000,"color":"#FF0000"}]""",
+            add_options: """[{"label":"New","value":100000003,"description":"New description"}]""",
+            update_options: """[{"label":"Renamed","value":100000000,"color":"#FF0000","description":"Updated description"},{"value":100000001,"description":"Only description"}]""",
             delete_options: "[100000002]");
 
         Assert.IsFalse(result.IsError == true, result.GetText());
@@ -488,7 +490,40 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
         StringAssert.Contains(json, "optionsDeleted");
         StringAssert.Contains(json, "New (100000003)");
         StringAssert.Contains(json, "#FF0000");
+        StringAssert.Contains(json, "100000001 (description)");
         StringAssert.Contains(json, "100000002");
+    }
+
+    [TestMethod]
+    public void UndoDeleteOptions_DryRunParsesBackupWithoutMutating()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit-column-undo-dryrun-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var backup = Path.Combine(tempDir, "delete-options.column.json");
+        try
+        {
+            File.WriteAllText(backup, TestBackupEnvelopeHelper.Wrap("column", new
+            {
+                entityName = "account",
+                attributeName = "dev_priority",
+                deletedOptions = new[] { new { value = 100000001, label = "High", color = "#112233" } }
+            }, action: "delete_options", tool: "manage_schema"));
+            var tool = new ManageColumnTool(_fake.Client, new McpDryRunOptions { DryRun = true },
+                new McpExecutionContext(true), null)
+            {
+                _workspaceFolder = tempDir
+            };
+
+            var result = tool.HandleUndoOptions(backup, "");
+
+            Assert.IsFalse(result.IsError == true, result.GetText());
+            StringAssert.Contains(result.GetText(), "Would UNDO delete_options on 'account.dev_priority'");
+            Assert.AreEqual("not_executed", result.StructuredContent!.Value.GetProperty("status").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
     }
 
     private static OptionSetMetadata GlobalChoice(string displayName, string name)

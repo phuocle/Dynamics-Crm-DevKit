@@ -5,6 +5,7 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageEnvironmentVariable;
 
@@ -62,8 +64,8 @@ public sealed class ManageEnvironmentVariableErrorPathCoverageTests
     [TestCleanup]
     public void Cleanup() => _fake.Dispose();
 
-    private ManageEnvironmentVariableTool NewTool() =>
-        new(_fake.Client, new McpDryRunOptions(), DryRunTestHelpers.NormalContext());
+    private ManageEnvironmentVariableTool NewTool(bool dryRun = false) =>
+        new(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, DryRunTestHelpers.NormalContext());
 
     private void SeedSolution()
     {
@@ -146,5 +148,63 @@ public sealed class ManageEnvironmentVariableErrorPathCoverageTests
         var json = JsonDocument.Parse(result.StructuredContent!.Value.GetRawText()).RootElement;
         Assert.AreEqual("current-value", json.GetProperty("currentValue").GetString());
         Assert.AreEqual("default", json.GetProperty("defaultValue").GetString());
+    }
+
+    [TestMethod]
+    public async Task UndoClear_RestoresValueAndUndoDeleteDryRunPreviewsRecreation()
+    {
+        var definition = MakeDefinition("dev_api_url", "API URL");
+        _definitions.Add(definition);
+        var created = new List<Entity>();
+        _fake.OnCreate = entity =>
+        {
+            if (entity.Id == Guid.Empty) entity.Id = Guid.NewGuid();
+            created.Add(entity);
+            return entity.Id;
+        };
+
+        var clearBackup = Path.Combine(Path.GetTempPath(), $"devkit-clear-undo-{Guid.NewGuid():N}.envvar.json");
+        var deleteBackup = Path.Combine(Path.GetTempPath(), $"devkit-delete-undo-{Guid.NewGuid():N}.envvar.json");
+        try
+        {
+            File.WriteAllText(clearBackup, TestBackupEnvelopeHelper.Wrap("env_var", new
+            {
+                action = "clear",
+                definitionId = definition.Id,
+                valueId = Guid.NewGuid(),
+                schemaName = "dev_api_url",
+                displayName = "API URL",
+                type = "String",
+                defaultValue = "default",
+                currentValue = "restored"
+            }, action: "clear", tool: "manage_admin"));
+
+            var clearUndo = await NewTool().manage_environment_variable_async("undo", backup_path: clearBackup);
+            Assert.IsFalse(clearUndo.IsError == true, clearUndo.GetText());
+            var restoredValue = created.Single();
+            Assert.AreEqual("environmentvariablevalue", restoredValue.LogicalName);
+            Assert.AreEqual(definition.Id, restoredValue.GetAttributeValue<EntityReference>("environmentvariabledefinitionid").Id);
+            Assert.AreEqual("restored", restoredValue.GetAttributeValue<string>("value"));
+
+            File.WriteAllText(deleteBackup, TestBackupEnvelopeHelper.Wrap("env_var", new
+            {
+                action = "delete",
+                definitionId = Guid.NewGuid(),
+                schemaName = "dev_recreated",
+                displayName = "Recreated",
+                type = "Secret"
+            }, action: "delete", tool: "manage_admin"));
+
+            var preview = await NewTool(dryRun: true).manage_environment_variable_async("undo", backup_path: deleteBackup);
+            Assert.IsFalse(preview.IsError == true, preview.GetText());
+            StringAssert.Contains(preview.GetText(), "Would UNDO delete");
+            StringAssert.Contains(preview.GetText(), "Secret values were masked");
+            Assert.AreEqual(1, created.Count, "Dry-run undo must not recreate a definition or value.");
+        }
+        finally
+        {
+            if (File.Exists(clearBackup)) File.Delete(clearBackup);
+            if (File.Exists(deleteBackup)) File.Delete(deleteBackup);
+        }
     }
 }

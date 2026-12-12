@@ -142,7 +142,7 @@ public sealed class ProgramMainExtraCoverageTests
         StringAssert.Contains(rootOutput, "devkit <command> --help");
         StringAssert.Contains(rootOutput, "Search starts at the resolved --json file's directory");
         StringAssert.Contains(rootOutput, "MCP .env mode searches upward from the server's working directory.");
-        StringAssert.Contains(rootOutput, "MCP server (14 tools, 4 resources, 6 prompts)");
+        StringAssert.Contains(rootOutput, "MCP server (14 tools, 3 resources, 6 prompts)");
         StringAssert.Contains(rootOutput, "devkit mcp --prompts");
         StringAssert.Contains(rootOutput, "One server in .env mode can serve multiple env groups.");
         StringAssert.Contains(rootOutput, "--plain, --dry-run, --bypass-elicitation and --as-user");

@@ -232,6 +232,70 @@ public sealed class Wave3OperationsTests
     }
 
     [TestMethod]
+    public void EnterpriseRulesInspector_ValidatesIdsAndTruncatesLists()
+    {
+        using var fake = new FakeSdkClient();
+        var slaId = Guid.NewGuid();
+        var ruleId = Guid.NewGuid();
+        fake.OnRetrieveMultiple = q =>
+        {
+            var qe = (QueryExpression)q;
+            if (qe.EntityName == "sla")
+            {
+                var slas = new List<Entity>
+                {
+                    new("sla", slaId) { ["name"] = "Gold", ["isdefault"] = true, ["slatype"] = new OptionSetValue(1) },
+                    new("sla", Guid.NewGuid()) { ["name"] = "Silver" }
+                };
+                if (qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault() is Guid requestedId)
+                    slas = slas.Where(entity => entity.Id == requestedId).ToList();
+                return new EntityCollection(slas);
+            }
+            if (qe.EntityName == "duplicaterule")
+            {
+                var rules = new List<Entity>
+                {
+                    new("duplicaterule", ruleId) { ["name"] = "Account Match", ["iscasesensitive"] = true, ["statuscode"] = new OptionSetValue(2) },
+                    new("duplicaterule", Guid.NewGuid()) { ["name"] = "Contact Match" }
+                };
+                if (qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault() is Guid requestedId)
+                    rules = rules.Where(entity => entity.Id == requestedId).ToList();
+                return new EntityCollection(rules);
+            }
+            return new EntityCollection();
+        };
+
+        Assert.IsTrue(EnterpriseRulesInspector.InspectSlas(fake.Client, "not-a-guid", null, null, null, 1).IsError == true);
+        Assert.IsTrue(EnterpriseRulesInspector.InspectDuplicateRules(fake.Client, Guid.Empty.ToString("D"), null, null, null, 1).IsError == true);
+        Assert.IsTrue(EnterpriseRulesInspector.InspectSlas(fake.Client, Guid.NewGuid().ToString("D"), null, null, null, 1).IsError == true);
+        Assert.IsTrue(EnterpriseRulesInspector.InspectDuplicateRules(fake.Client, Guid.NewGuid().ToString("D"), null, null, null, 1).IsError == true);
+
+        var slaList = EnterpriseRulesInspector.InspectSlas(fake.Client, null, null, null, "active", 1);
+        Assert.IsFalse(slaList.IsError == true, slaList.GetText());
+        Assert.IsTrue(Structured(slaList).GetProperty("truncated").GetBoolean());
+        Assert.AreEqual(1, Structured(slaList).GetProperty("slas").GetArrayLength());
+        Assert.AreEqual("Enhanced", Structured(slaList).GetProperty("slas")[0].GetProperty("slaType").GetString());
+
+        var ruleList = EnterpriseRulesInspector.InspectDuplicateRules(fake.Client, null, null, null, "published", 1);
+        Assert.IsFalse(ruleList.IsError == true, ruleList.GetText());
+        Assert.IsTrue(Structured(ruleList).GetProperty("truncated").GetBoolean());
+        Assert.IsTrue(Structured(ruleList).GetProperty("duplicateRules")[0].GetProperty("isCaseSensitive").GetBoolean());
+    }
+
+    [TestMethod]
+    public void EnterpriseRulesInspector_MapsDuplicateOperatorsAndUnknownValues()
+    {
+        var map = typeof(EnterpriseRulesInspector).GetMethod("MapDuplicateOperator",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var expected = new[] { "ExactMatch", "SameFirstCharacters", "SameLastCharacters", "SameDate",
+            "SameDateAndTime", "ExactMatchPicklistLabel", "ExactMatchPicklistValue" };
+        for (var i = 0; i < expected.Length; i++)
+            Assert.AreEqual(expected[i], map.Invoke(null, [i]));
+        Assert.AreEqual("17", map.Invoke(null, [17]));
+        Assert.AreEqual("Unknown", map.Invoke(null, [null]));
+    }
+
+    [TestMethod]
     public void MobileOfflineProfile_ListDetailAddRemovePublish()
     {
         var profileId = Guid.NewGuid();

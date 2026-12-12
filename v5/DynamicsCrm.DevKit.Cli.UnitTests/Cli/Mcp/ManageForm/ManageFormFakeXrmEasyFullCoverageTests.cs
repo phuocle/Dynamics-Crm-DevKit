@@ -1690,6 +1690,22 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
+    public async Task Undo_DeletedFormDryRun_UsesBackupIdWithoutCreatingForm()
+    {
+        var id = Guid.NewGuid();
+        var path = Path.Combine(_tempDir, "deleted-form.formxml.json");
+        await File.WriteAllTextAsync(path, MakeBackupJson(ValidFormXml, formId: id));
+
+        var result = await NewTool(dryRun: true).manage_form(null!, "undo", "account", form_id: id.ToString(), backup_path: path);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "Would UNDO delete (re-create) form 'Seed Form'");
+        Assert.AreEqual("not_executed", Structured(result).GetProperty("status").GetString());
+        Assert.AreEqual(0, _service.Creates);
+        Assert.AreEqual(0, _service.Updates);
+    }
+
+    [TestMethod]
     public async Task Undo_PublishFails_ReturnsPartial()
     {
         _service.FailPublish = true;

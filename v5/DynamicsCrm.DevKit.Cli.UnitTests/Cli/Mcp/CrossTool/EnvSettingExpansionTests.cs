@@ -1,10 +1,13 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
@@ -50,6 +53,28 @@ public sealed class EnvSettingExpansionTests
     }
 
     [TestMethod]
+    public async Task OrgDbSetting_UndoRestoresOriginalXmlFromBackup()
+    {
+        using var probe = new Probe();
+        const string original = "<OrgSettings><KeepThis>1</KeepThis></OrgSettings>";
+        probe.Values["orgdborgsettings"] = original;
+        var changed = Result(await probe.Set("disable_empty_address_record_creation", "true"), "updated");
+        var backupPath = changed.GetProperty("backupPath").GetString()!;
+
+        using var dryRunProbe = new Probe(dryRun: true);
+        Result(await dryRunProbe.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+            payload: new JsonObject { ["backup_path"] = backupPath }), "not_executed");
+        Assert.HasCount(0, dryRunProbe.Updates);
+
+        var undo = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+            payload: new JsonObject { ["backup_path"] = backupPath }), "undone");
+
+        Assert.AreEqual("orgdborgsettings", undo.GetProperty("source").GetString());
+        Assert.AreEqual(original, probe.Values["orgdborgsettings"]);
+        Assert.HasCount(2, probe.Updates);
+    }
+
+    [TestMethod]
     [DataRow("disable_empty_address_record_creation", "CreateOnlyNonEmptyAddressRecordsForEligibleEntities", true)]
     [DataRow("enable_deletion_of_address_records", "EnableDeleteAddressRecords", true)]
     [DataRow("block_deletion_of_oob_attribute_maps", "BlockDeleteManagedAttributeMap", false)]
@@ -78,6 +103,28 @@ public sealed class EnvSettingExpansionTests
         var setResult = await probe.Set("orgdb_raw", "true");
         Assert.IsTrue(setResult.IsError);
         Assert.HasCount(0, probe.Updates);
+    }
+
+    [TestMethod]
+    public void OrgDbSettingsXmlHelpers_HandleEmptyMalformedAndBooleanValues()
+    {
+        Assert.AreEqual(0, OrgDbSettings.ParseEntries(null).Count);
+        Assert.AreEqual(0, OrgDbSettings.ParseEntries("  ").Count);
+        var parsed = OrgDbSettings.ParseEntries("<OrgSettings><EnableTDSEndpoint>1</EnableTDSEndpoint><ENABLETDSENDPOINT>0</ENABLETDSENDPOINT></OrgSettings>");
+        Assert.AreEqual("0", parsed["enabletdsendpoint"]);
+        Assert.ThrowsExactly<InvalidOperationException>(() => OrgDbSettings.ParseEntries("<Other />"));
+
+        Assert.AreEqual("<OrgSettings><Flag>true</Flag></OrgSettings>", OrgDbSettings.UpsertBoolean(null, "Flag", true));
+        var changed = XDocument.Parse(OrgDbSettings.UpsertBoolean("<OrgSettings><flag>old</flag><Other>x</Other></OrgSettings>", "FLAG", false));
+        Assert.AreEqual("false", changed.Root!.Element("flag")!.Value);
+        Assert.AreEqual("x", changed.Root.Element("Other")!.Value);
+        Assert.ThrowsExactly<InvalidOperationException>(() => OrgDbSettings.UpsertBoolean("<Other />", "Flag", true));
+
+        Assert.IsNull(OrgDbSettings.TryReadBoolean(parsed, "missing"));
+        Assert.IsNull(OrgDbSettings.TryReadBoolean(new Dictionary<string, string> { ["Flag"] = " " }, "Flag"));
+        Assert.IsTrue(OrgDbSettings.TryReadBoolean(new Dictionary<string, string> { ["Flag"] = " 1 " }, "Flag") == true);
+        Assert.IsTrue(OrgDbSettings.TryReadBoolean(new Dictionary<string, string> { ["Flag"] = "0" }, "Flag") == false);
+        Assert.IsNull(OrgDbSettings.TryReadBoolean(new Dictionary<string, string> { ["Flag"] = "maybe" }, "Flag"));
     }
 
     [TestMethod]
@@ -174,6 +221,128 @@ public sealed class EnvSettingExpansionTests
     }
 
     [TestMethod]
+    public async Task SettingDefinitions_ListParsesTypesOverridesAndTruncation()
+    {
+        using var probe = new Probe();
+        probe.AddDefinition("CustomStringSetting", "Custom string", 1, "fallback", 1);
+        probe.AddDefinition("CustomUnknownSetting", "Custom unknown", 99, "raw-default", 2);
+        probe.SetOverride("EnableGenerativePages", "false");
+
+        var all = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "list_definitions",
+            payload: new JsonObject { ["max_records"] = 1 }), "success");
+        Assert.IsTrue(all.GetProperty("truncated").GetBoolean());
+        Assert.AreEqual(1, all.GetProperty("definitions").GetArrayLength());
+
+        var stringSetting = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "list_definitions",
+            payload: new JsonObject { ["filter"] = "CustomStringSetting" }), "success");
+        var textDefinition = stringSetting.GetProperty("definitions")[0];
+        Assert.AreEqual("String", textDefinition.GetProperty("dataType").GetString());
+        Assert.AreEqual("fallback", textDefinition.GetProperty("defaultValue").GetString());
+
+        var boolSetting = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "list_definitions",
+            payload: new JsonObject { ["filter"] = "Generative" }), "success");
+        var boolDefinition = boolSetting.GetProperty("definitions")[0];
+        Assert.IsFalse(boolDefinition.GetProperty("environmentValue").GetBoolean());
+        Assert.IsFalse(boolDefinition.GetProperty("effectiveValue").GetBoolean());
+
+        var unknownSetting = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "list_definitions",
+            payload: new JsonObject { ["filter"] = "CustomUnknownSetting" }), "success");
+        Assert.AreEqual("Unknown", unknownSetting.GetProperty("definitions")[0].GetProperty("dataType").GetString());
+    }
+
+    [TestMethod]
+    public async Task GenericSettingDefinition_StringAndUnknownDataTypesValidateWrites()
+    {
+        using var probe = new Probe();
+        probe.AddDefinition("CustomStringSetting", "Custom string", 1, "old", 1);
+        probe.AddDefinition("CustomUnknownSetting", "Custom unknown", 99, "old", 1);
+
+        var invalidString = await probe.Set("setting:CustomStringSetting", "42");
+        Assert.IsTrue(invalidString.IsError);
+        Assert.AreEqual(0, probe.SaveSettingRequests.Count);
+
+        var stringResult = Result(await probe.Set("setting:CustomStringSetting", "\"new value\""), "updated");
+        Assert.AreEqual("new value", stringResult.GetProperty("currentValue").GetString());
+        Assert.AreEqual("new value", probe.SaveSettingRequests.Single()["Value"]);
+
+        var unknownResult = await probe.Set("setting:CustomUnknownSetting", "\"new value\"");
+        Assert.IsTrue(unknownResult.IsError);
+        StringAssert.Contains(string.Join("\n", unknownResult.Content.OfType<TextContentBlock>().Select(block => block.Text)), "Unsupported setting definition data type 'Unknown'");
+        Assert.AreEqual(1, probe.SaveSettingRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task FormFillAssistance_ReadsPreviewsAndUpdatesAllFourSettings()
+    {
+        using var probe = new Probe();
+        probe.AddFormFillSettings();
+
+        var detail = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: "form_fill_assistance"), "success");
+        Assert.AreEqual(4, detail.GetProperty("currentSettings").GetArrayLength());
+
+        var invalid = await probe.Set("form_fill_assistance", "\"sometimes\"");
+        Assert.IsTrue(invalid.IsError);
+        Assert.AreEqual(0, probe.SaveSettingRequests.Count);
+
+        using var dryRun = new Probe(dryRun: true);
+        dryRun.AddFormFillSettings();
+        var preview = Result(await dryRun.Set("form_fill_assistance", "\"on\""), "not_executed");
+        Assert.AreEqual(4, preview.GetProperty("previousSettings").GetArrayLength());
+        Assert.AreEqual(0, dryRun.SaveSettingRequests.Count);
+
+        var updated = Result(await probe.Set("form_fill_assistance", "\"on\""), "updated");
+        Assert.AreEqual(4, updated.GetProperty("currentSettings").GetArrayLength());
+        Assert.AreEqual(4, probe.SaveSettingRequests.Count);
+        Result(await probe.Set("form_fill_assistance", "\"on\""), "no_changes");
+        Assert.AreEqual(4, probe.SaveSettingRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task SettingDefinitionUndo_RestoresEnvironmentOverrideOrDefault()
+    {
+        using (var probe = new Probe())
+        {
+            probe.SetOverride("EnableGenerativePages", "false");
+            var path = WriteSettingBackup("EnableGenerativePages", "true", "true");
+            try
+            {
+                var result = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+                    payload: new JsonObject { ["backup_path"] = path }), "undone");
+                Assert.AreEqual("true", result.GetProperty("restoredRaw").GetString());
+                Assert.AreEqual("true", probe.SaveSettingRequests.Single()["Value"]);
+            }
+            finally { File.Delete(path); }
+        }
+
+        using (var probe = new Probe())
+        {
+            probe.SetOverride("EnableGenerativePages", "false");
+            var path = WriteSettingBackup("EnableGenerativePages", null, "true");
+            try
+            {
+                var result = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+                    payload: new JsonObject { ["backup_path"] = path }), "undone");
+                Assert.AreEqual("true", result.GetProperty("restoredRaw").GetString());
+                Assert.AreEqual(1, probe.DeletedOverrides.Count);
+                Assert.AreEqual(0, probe.SaveSettingRequests.Count);
+            }
+            finally { File.Delete(path); }
+        }
+
+        using (var probe = new Probe())
+        {
+            var path = WriteSettingBackup("EnableGenerativePages", null, "true");
+            try
+            {
+                await probe.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+                    payload: new JsonObject { ["backup_path"] = path });
+                Assert.AreEqual("true", probe.SaveSettingRequests.Single()["Value"]);
+            }
+            finally { File.Delete(path); }
+        }
+    }
+
+    [TestMethod]
     public async Task OldOrgSettingResourceName_IsRejected()
     {
         using var probe = new Probe();
@@ -189,6 +358,20 @@ public sealed class EnvSettingExpansionTests
             payload = details;
         Assert.AreEqual(status, payload.GetProperty("status").GetString(), payload.GetRawText());
         return payload;
+    }
+
+    private static string WriteSettingBackup(string uniqueName, string? previousEnvironmentRaw, string? previousDefaultRaw)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"devkit-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, TestBackupEnvelopeHelper.Wrap("env_setting", new
+        {
+            source = "settingdefinition",
+            uniqueName,
+            settingName = uniqueName,
+            previousEnvironmentRaw,
+            previousDefaultRaw
+        }, tool: "manage_admin", action: "set"));
+        return path;
     }
 
     private sealed class Probe : IDisposable
@@ -208,6 +391,7 @@ public sealed class EnvSettingExpansionTests
         public ManageAdminTool Tool { get; }
         public List<Entity> Updates { get; } = [];
         public List<OrganizationRequest> SaveSettingRequests { get; } = [];
+        public List<Guid> DeletedOverrides { get; } = [];
         public Dictionary<string, object?> Values { get; } = new()
         {
             ["enablebingmapsintegration"] = false,
@@ -245,6 +429,16 @@ public sealed class EnvSettingExpansionTests
             {
                 if (request is WhoAmIRequest)
                     return new WhoAmIResponse { Results = { ["OrganizationId"] = OrganizationId, ["UserId"] = Guid.NewGuid() } };
+                if (request is ExecuteTransactionRequest transaction)
+                {
+                    foreach (var child in transaction.Requests)
+                    {
+                        SaveSettingRequests.Add(child);
+                        var settingName = (string)child["SettingName"];
+                        _overrides[_defs[settingName].Id] = (string)child["Value"];
+                    }
+                    return new ExecuteTransactionResponse();
+                }
                 if (request.RequestName == "SaveSettingValue")
                 {
                     SaveSettingRequests.Add(request);
@@ -271,6 +465,12 @@ public sealed class EnvSettingExpansionTests
                 Updates.Add(record);
                 foreach (var attr in record.Attributes)
                     Values[attr.Key] = attr.Value;
+            };
+
+            _fake.OnDelete = (entityName, id) =>
+            {
+                if (entityName == "organizationsetting")
+                    DeletedOverrides.Add(id);
             };
 
             _fake.OnRetrieveMultiple = query =>
@@ -320,6 +520,12 @@ public sealed class EnvSettingExpansionTests
                     }).ToList());
                 }
 
+                if (qe.EntityName == "organization")
+                    return new EntityCollection([new Entity("organization", OrganizationId)
+                    {
+                        ["orgdborgsettings"] = Values["orgdborgsettings"]
+                    }]);
+
                 throw new NotSupportedException(qe.EntityName);
             };
         }
@@ -327,6 +533,19 @@ public sealed class EnvSettingExpansionTests
         public Task<CallToolResult> Set(string target, string jsonValue) =>
             Tool.InvokeAsync(resource: "env_setting", action: "set", target: target,
                 payload: new JsonObject { ["value"] = JsonNode.Parse(jsonValue) });
+
+        public void AddDefinition(string uniqueName, string displayName, int dataType, string defaultValue, int level = 0) =>
+            _defs[uniqueName] = (Guid.NewGuid(), displayName, dataType, defaultValue, level);
+
+        public void SetOverride(string uniqueName, string value) => _overrides[_defs[uniqueName].Id] = value;
+
+        public void AddFormFillSettings()
+        {
+            AddDefinition("FormPredictEnabled", "Form predict", 0, "0");
+            AddDefinition("FormPredictSmartPasteEnabledOnByDefault", "Smart paste", 0, "0");
+            AddDefinition("FormFillFileUploadEnabled", "File upload", 0, "0");
+            AddDefinition("FormFillBarUXEnabled", "Form fill bar", 0, "0");
+        }
 
         public void Dispose()
         {

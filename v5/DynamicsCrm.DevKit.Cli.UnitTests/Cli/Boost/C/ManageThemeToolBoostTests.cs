@@ -7,6 +7,7 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -76,26 +77,47 @@ public sealed class ManageThemeToolBoostTests
         using var s = Seed();
         Assert.AreEqual(true, (await Run(s, "apply_modern")).IsError);
         Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x" })).IsError);
-        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["background"] = "red" })).IsError);
-        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["base_palette_color"] = "red" })).IsError);
+        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["colors"] = new JsonObject { ["background"] = "red" } })).IsError);
+        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["colors"] = new JsonObject { ["base_palette_color"] = "red" } })).IsError);
+        Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["colors"] = new JsonObject { ["not_a_theme_color"] = "#112233" } })).IsError);
 
-        var dry = await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["background"] = "#112233", ["app_unique_name"] = "app" }, dryRun: true);
+        var dry = await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["colors"] = new JsonObject { ["background"] = "#112233" }, ["app_unique_name"] = "app" }, dryRun: true);
         Assert.AreEqual("not_executed", Status(dry));
 
-        var created = await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["background"] = "#112233", ["foreground"] = "#FFFFFF" });
+        var created = await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["colors"] = new JsonObject { ["background"] = "#112233", ["foreground"] = "#FFFFFF" } });
         Assert.AreEqual("applied", Status(created));
         Assert.IsTrue(s.Created.Any(e => e.LogicalName == "webresource"));
 
         s.List("webresource").Add(new Entity("webresource", Guid.NewGuid()) { ["name"] = "cnt_y" });
         var full = await Run(s, "apply_modern", payload: new JsonObject
         {
-            ["webresource_name"] = "cnt_y", ["base_palette_color"] = "#112233", ["font"] = "Segoe", ["background_hover"] = "#000000", ["app_unique_name"] = "myapp"
+            ["webresource_name"] = "cnt_y", ["colors"] = new JsonObject { ["base_palette_color"] = "#112233", ["background_hover"] = "#000000" }, ["font"] = "Segoe", ["app_unique_name"] = "myapp"
         });
         Assert.AreEqual("applied", Status(full));
         Assert.IsTrue(s.Updated.Any(e => e.LogicalName == "webresource"));
 
         s.IsAdmin = false;
         Assert.AreEqual(true, (await Run(s, "apply_modern", payload: new JsonObject { ["webresource_name"] = "cnt_x", ["font"] = "F" })).IsError);
+    }
+
+    [TestMethod]
+    public void ReadColorMap_RejectsNonObjectAndNonStringValuesAndSkipsNulls()
+    {
+        var method = typeof(ManageThemeTool).GetMethod("ReadColorMap", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object?[] args = [P(new JsonObject { ["colors"] = "bad" }), null];
+        var invalidObject = (System.Collections.Generic.Dictionary<string, string>)method.Invoke(null, args)!;
+        Assert.HasCount(0, invalidObject);
+        StringAssert.Contains((string)args[1]!, "must be a JSON object");
+
+        args = [P(new JsonObject { ["colors"] = new JsonObject { ["background"] = 1 } }), null];
+        method.Invoke(null, args);
+        StringAssert.Contains((string)args[1]!, "must be a #RRGGBB hex string");
+
+        args = [P(new JsonObject { ["colors"] = new JsonObject { ["background"] = "  #112233  ", ["foreground"] = null } }), null];
+        var map = (System.Collections.Generic.Dictionary<string, string>)method.Invoke(null, args)!;
+        Assert.AreEqual("#112233", map["background"]);
+        Assert.IsFalse(map.ContainsKey("foreground"));
+        Assert.IsNull(args[1]);
     }
 
     [TestMethod]
@@ -128,18 +150,19 @@ public sealed class ManageThemeToolBoostTests
         Assert.AreEqual(true, (await Run(s, "update", name: "Nope")).IsError);
         StringAssert.Contains(Text(await Run(s, "update", name: "Default", payload: new JsonObject { ["new_name"] = "Z" })), "default theme");
         StringAssert.Contains(Text(await Run(s, "update", name: "Custom")), "No updatable");
-        Assert.AreEqual(true, (await Run(s, "update", name: "Custom", payload: new JsonObject { ["main_color"] = "bad" })).IsError);
+        Assert.AreEqual(true, (await Run(s, "update", name: "Custom", payload: new JsonObject { ["colors"] = new JsonObject { ["main_color"] = "bad" } })).IsError);
+        Assert.AreEqual(true, (await Run(s, "update", name: "Custom", payload: new JsonObject { ["colors"] = new JsonObject { ["not_a_theme_color"] = "#112233" } })).IsError);
         StringAssert.Contains(Text(await Run(s, "update", name: "Custom", payload: new JsonObject { ["logo_webresource"] = "missing_logo" })), "not found");
 
         var logoId = Guid.NewGuid();
         s.List("webresource").Add(new Entity("webresource", logoId) { ["name"] = "logo_wr" });
 
-        var dry = await Run(s, "update", name: "Custom", payload: new JsonObject { ["main_color"] = "#123456" }, dryRun: true);
+        var dry = await Run(s, "update", name: "Custom", payload: new JsonObject { ["colors"] = new JsonObject { ["main_color"] = "#123456" } }, dryRun: true);
         Assert.AreEqual("not_executed", Status(dry));
 
         var ok = await Run(s, "update", id: _customId.ToString(), payload: new JsonObject
         {
-            ["new_name"] = "Renamed", ["main_color"] = "#123456", ["accent_color"] = "#654321", ["logo_webresource"] = "logo_wr", ["logo_tooltip"] = "tt"
+            ["new_name"] = "Renamed", ["colors"] = new JsonObject { ["main_color"] = "#123456", ["accent_color"] = "#654321" }, ["logo_webresource"] = "logo_wr", ["logo_tooltip"] = "tt"
         });
         Assert.AreEqual("updated", Status(ok));
         Assert.AreEqual(1, s.Updated.Count);
@@ -148,7 +171,7 @@ public sealed class ManageThemeToolBoostTests
         Assert.AreEqual("updated", Status(byGuid));
 
         s.IsAdmin = false;
-        Assert.AreEqual(true, (await Run(s, "update", name: "Custom", payload: new JsonObject { ["main_color"] = "#123456" })).IsError);
+        Assert.AreEqual(true, (await Run(s, "update", name: "Custom", payload: new JsonObject { ["colors"] = new JsonObject { ["main_color"] = "#123456" } })).IsError);
     }
 
     [TestMethod]

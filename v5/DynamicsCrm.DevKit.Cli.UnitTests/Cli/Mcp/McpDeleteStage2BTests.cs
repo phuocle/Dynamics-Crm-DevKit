@@ -492,6 +492,85 @@ public sealed class McpDeleteStage2BTests
         Assert.IsTrue(submittedQuery.Criteria.Conditions.Any(c => c.AttributeName == "statuscode" && Equals(c.Values[0], 31)), "Must filter statuscode=31 (Failed)");
     }
 
+    [TestMethod]
+    public async Task DiagnosticsCleanup_RejectsInvalidActionsTargetsAndFilters()
+    {
+        using var fake = new FakeSdkClient();
+        var bundle = MakeBundle(fake);
+
+        var invalidAction = await OperationalLogsCleanup.RunAsync(bundle, "delete", "system_jobs", McpPayload.From(null), null, CancellationToken.None);
+        Assert.IsTrue(invalidAction.IsError == true);
+        StringAssert.Contains(Text(invalidAction), "Invalid action 'delete'");
+
+        var missingTarget = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", null, McpPayload.From(null), null, CancellationToken.None);
+        Assert.IsTrue(missingTarget.IsError == true);
+        StringAssert.Contains(Text(missingTarget), "target (or payload.target_type) is required");
+
+        var unknownTarget = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", "unknown", McpPayload.From(null), null, CancellationToken.None);
+        Assert.IsTrue(unknownTarget.IsError == true);
+        StringAssert.Contains(Text(unknownTarget), "Unsupported diagnostics cleanup target");
+
+        foreach (var badDays in new[] { "0", "-2", "1.5", "\"seven\"" })
+        {
+            var result = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", "plugin_traces",
+                McpPayload.From(JsonNode.Parse($"{{\"older_than_days\":{badDays}}}")!.AsObject()), null, CancellationToken.None);
+            Assert.IsTrue(result.IsError == true, Text(result));
+            StringAssert.Contains(Text(result), "older_than_days must be a positive integer");
+        }
+
+        var badStatus = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", "system_jobs",
+            McpPayload.From(new JsonObject { ["status_filter"] = "running" }), null, CancellationToken.None);
+        Assert.IsTrue(badStatus.IsError == true);
+        StringAssert.Contains(Text(badStatus), "Invalid payload.status_filter");
+
+        var unsupportedStatus = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", "plugin_traces",
+            McpPayload.From(new JsonObject { ["status_filter"] = "failed" }), null, CancellationToken.None);
+        Assert.IsTrue(unsupportedStatus.IsError == true);
+        StringAssert.Contains(Text(unsupportedStatus), "status_filter is only supported");
+
+        var longName = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", "plugin_traces",
+            McpPayload.From(new JsonObject { ["job_name"] = new string('x', 257) }), null, CancellationToken.None);
+        Assert.IsTrue(longName.IsError == true);
+        StringAssert.Contains(Text(longName), "job_name must be 256 characters or fewer");
+    }
+
+    [TestMethod]
+    public async Task DiagnosticsCleanup_ReturnsNoMatchesAndRequiresAdministratorForLiveJobs()
+    {
+        using (var fake = new FakeSdkClient())
+        {
+            fake.OnRetrieveMultiple = _ => new EntityCollection();
+            var bundle = MakeBundle(fake);
+            var result = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", null,
+                McpPayload.From(new JsonObject { ["target_type"] = "import_files" }), null, CancellationToken.None);
+            Assert.IsFalse(result.IsError == true, Text(result));
+            Assert.AreEqual("no_matches", result.StructuredContent!.Value.GetProperty("status").GetString());
+        }
+
+        using (var fake = new FakeSdkClient())
+        {
+            WireSysAdmin(fake, isAdmin: false);
+            var previous = fake.OnRetrieveMultiple;
+            fake.OnRetrieveMultiple = query => query is QueryExpression qe && qe.EntityName == "plugintracelog"
+                ? new EntityCollection(new[] { new Entity("plugintracelog", Guid.NewGuid()) })
+                : previous?.Invoke(query) ?? new EntityCollection();
+            var bundle = MakeBundle(fake);
+            var result = await OperationalLogsCleanup.RunAsync(bundle, "cleanup", "plugin_traces",
+                McpPayload.From(new JsonObject { ["preview"] = false }), null, CancellationToken.None);
+            Assert.IsTrue(result.IsError == true, Text(result));
+            StringAssert.Contains(Text(result), "System Administrator role is required");
+        }
+
+        using (var fake = new FakeSdkClient())
+        {
+            var bundle = MakeBundle(fake);
+            using var canceled = new CancellationTokenSource();
+            canceled.Cancel();
+            await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => OperationalLogsCleanup.RunAsync(
+                bundle, "cleanup", "plugin_traces", McpPayload.From(null), null, canceled.Token));
+        }
+    }
+
     // -----------------------------------------------------------------------
     // 2B.4d: Team remove_members (RemoveMembersTeamRequest)
     // -----------------------------------------------------------------------

@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -39,6 +40,8 @@ public sealed class ManageAppErrorPathCoverageTests
     private readonly List<Entity> _webResources = new();
     private List<EntityMetadata> _entityMetadata = new();
     private bool _failRetrieveEntity;
+    private bool _failAddAppComponents;
+    private bool _failAppSettingRestore;
     private OrganizationResponse? _validateAppResponse;
     private List<Entity> _unpublishedForRetrieve = new();
 
@@ -54,10 +57,18 @@ public sealed class ManageAppErrorPathCoverageTests
         _webResources.Clear();
         _entityMetadata.Clear();
         _failRetrieveEntity = false;
+        _failAddAppComponents = false;
+        _failAppSettingRestore = false;
         _validateAppResponse = null;
         _unpublishedForRetrieve = _unpublishedApps;
         _fake.OnRetrieveMultiple = RetrieveMultipleHandler;
         _fake.OnExecute = ExecuteHandler;
+        _fake.OnCreate = entity =>
+        {
+            if (_failAppSettingRestore && entity.LogicalName == "appsetting")
+                throw new InvalidOperationException("Simulated app setting restore failure.");
+            return entity.Id == Guid.Empty ? Guid.NewGuid() : entity.Id;
+        };
         _fake.OnRetrieve = (_, _, _) => new Entity("publisher", Guid.NewGuid())
         {
             ["customizationprefix"] = "dev",
@@ -88,6 +99,8 @@ public sealed class ManageAppErrorPathCoverageTests
                 var match = _entityMetadata.FirstOrDefault(m =>
                     m.LogicalName == ((RetrieveEntityRequest)request).LogicalName) ?? _entityMetadata.First();
                 return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = match } };
+            case AddAppComponentsRequest when _failAddAppComponents:
+                throw new InvalidOperationException("Simulated component restore failure.");
             case AddAppComponentsRequest:
             case AddSolutionComponentRequest:
             case PublishXmlRequest:
@@ -541,7 +554,7 @@ public sealed class ManageAppErrorPathCoverageTests
             """);
         try
         {
-            var result = await NewDryRunTool().manage_app(null!, action: "undo", app: "Test App", backup_path: path);
+            var result = await NewDryRunTool().manage_app(null!, action: "undo", app: "", backup_path: path);
 
             Assert.IsFalse(result.IsError == true, result.GetText());
             StringAssert.Contains(result.GetText(), "Would undo app 'Test App' navigation from backup");
@@ -551,6 +564,40 @@ public sealed class ManageAppErrorPathCoverageTests
         }
         finally { File.Delete(path); }
     }
+
+    [TestMethod]
+    public async Task Undo_RequiresAppWhenBackupHasNoAppId()
+    {
+        var path = WriteBackupFile("""{ "kind": "manage_app.snapshot", "sitemapxml": "<SiteMap />" }""");
+        try
+        {
+            var result = await NewTool().manage_app(null!, action: "undo", app: "", backup_path: path);
+
+            Assert.IsTrue(result.IsError == true, result.GetText());
+            StringAssert.Contains(result.GetText(), "app is required for action='undo'");
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
+    public void ResolveNavigationPage_ReportsMissingPageDashboardAndWebResource()
+    {
+        var tool = NewTool();
+        var method = typeof(ManageAppTool).GetMethod("ResolveNavigationPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var pageError = GetTupleError(method.Invoke(tool, new object?[] { null, null, "missing-page" })!);
+        StringAssert.Contains(pageError!, "Custom/Generative Page 'missing-page' was not found");
+
+        var dashboardId = Guid.NewGuid();
+        var dashboardError = GetTupleError(method.Invoke(tool, new object?[] { dashboardId.ToString("D"), null, null })!);
+        StringAssert.Contains(dashboardError!, $"System dashboard '{dashboardId:D}' was not found");
+
+        var webResourceError = GetTupleError(method.Invoke(tool, new object?[] { null, "/WebResources/missing.svg", null })!);
+        StringAssert.Contains(webResourceError!, "Web resource '/missing.svg' was not found");
+    }
+
+    private static string? GetTupleError(object tuple) =>
+        (string?)tuple.GetType().GetField("Item3")!.GetValue(tuple);
 
     [TestMethod]
     public async Task Undo_BackupAppIdMismatch_ReturnsError()
@@ -585,6 +632,95 @@ public sealed class ManageAppErrorPathCoverageTests
 
             Assert.IsTrue(result.IsError == true);
             StringAssert.Contains(result.GetText(), "backup does not contain sitemapxml");
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
+    public async Task UndoDelete_DryRunUsesDeletedAppSnapshotAndRejectsMismatchedSelector()
+    {
+        var deletedAppId = Guid.NewGuid();
+        var path = Path.Combine(Path.GetTempPath(), $"devkit-{Guid.NewGuid():N}.app.json");
+        File.WriteAllText(path, TestBackupEnvelopeHelper.Wrap("app", new
+        {
+            appModuleId = deletedAppId,
+            name = "Archived App",
+            uniqueName = "dev_archivedapp",
+            description = "Saved before deletion",
+            clientType = 4,
+            navigationType = 2,
+            formFactor = 1,
+            siteMapId = Guid.NewGuid(),
+            siteMapXml = ValidSiteMapXml
+        }, action: "delete"));
+        try
+        {
+            var mismatch = await NewDryRunTool().manage_app(null!, action: "undo", app: Guid.NewGuid().ToString("D"), backup_path: path);
+            Assert.IsTrue(mismatch.IsError == true);
+            StringAssert.Contains(mismatch.GetText(), "not");
+
+            var preview = await NewDryRunTool().manage_app(null!, action: "undo", app: "", backup_path: path);
+            Assert.IsFalse(preview.IsError == true, preview.GetText());
+            StringAssert.Contains(preview.GetText(), "Would UNDO delete (re-create) model-driven app 'Archived App'");
+            var json = JsonDocument.Parse(preview.StructuredContent!.Value.GetRawText()).RootElement;
+            Assert.AreEqual("not_executed", json.GetProperty("status").GetString());
+            Assert.AreEqual(deletedAppId.ToString("D"), json.GetProperty("appModuleId").GetString());
+        }
+        finally { File.Delete(path); }
+    }
+
+    [TestMethod]
+    public async Task UndoDelete_RestoresSitemapComponentsAndAppSettings()
+    {
+        var deletedAppId = Guid.NewGuid();
+        var siteMapId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        var settingDefinitionId = Guid.NewGuid();
+        var path = Path.Combine(Path.GetTempPath(), $"devkit-{Guid.NewGuid():N}.app.json");
+        SeedSolution("Restore Solution", "dev_restore_solution");
+        _failAddAppComponents = true;
+        _failAppSettingRestore = true;
+        _sitemaps.Add(new Entity("sitemap", siteMapId) { ["sitemapxml"] = ValidSiteMapXml });
+        File.WriteAllText(path, TestBackupEnvelopeHelper.Wrap("app", new
+        {
+            appModuleId = deletedAppId,
+            name = "Restored App",
+            uniqueName = "dev_restoredapp",
+            description = "Restored from snapshot",
+            clientType = 4,
+            navigationType = 0,
+            formFactor = 1,
+            siteMapId,
+            siteMapXml = ValidSiteMapXml,
+            components = new[]
+            {
+                new { componentType = 1, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 26, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 59, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 60, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 29, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 300, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 62, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 999, objectId = Guid.NewGuid().ToString("D") },
+                new { componentType = 1, objectId = "invalid-guid" }
+            },
+            roleIds = new[] { roleId.ToString("D"), "not-a-guid", Guid.Empty.ToString("D") },
+            appSettings = new[]
+            {
+                new { settingDefinitionId = settingDefinitionId.ToString("D"), value = "true" },
+                new { settingDefinitionId = "not-a-guid", value = "ignored" }
+            }
+        }, action: "delete"));
+        try
+        {
+            var result = await NewTool().manage_app(null!, action: "undo", app: "", backup_path: path,
+                solution_name: "Restore Solution");
+
+            Assert.IsFalse(result.IsError == true, result.GetText());
+            var json = JsonDocument.Parse(result.StructuredContent!.Value.GetRawText()).RootElement;
+            Assert.AreEqual("undone", json.GetProperty("status").GetString());
+            Assert.AreEqual("Restored App", json.GetProperty("appName").GetString());
+            Assert.AreEqual(deletedAppId.ToString("D"), json.GetProperty("appModuleId").GetString());
         }
         finally { File.Delete(path); }
     }

@@ -758,4 +758,73 @@ public sealed class FormSubgridAndHeaderFieldExtraCoverageTests
 
         StringAssert.Contains(ex.Message, "Subgrid control_id 'nope' not found.");
     }
+
+    [TestMethod]
+    public void UpdateSubgrid_CoversOptionalViewChartAndLayoutParameters()
+    {
+        var viewId = Guid.NewGuid();
+        var visualId = Guid.NewGuid();
+        var teamId = Guid.NewGuid();
+        var form = XDocument.Parse($$"""
+<form><tabs><tab><sections><section><rows><row><cell id="cell1" showlabel="true" colspan="1" rowspan="1">
+  <labels><label description="Old" /></labels>
+  <control id="sub1" classid="{E7A8ACC5-7F89-459c-B6E9-591C1BFCAFEF}"><parameters>
+    <ViewId>{{viewId:D}}</ViewId><ViewIds>{{viewId:D}}</ViewIds><RelationshipName>old_rel</RelationshipName>
+    <VisualizationId>{{visualId:D}}</VisualizationId><TeamTemplateId>{{teamId:D}}</TeamTemplateId>
+  </parameters></control>
+</cell></row></rows></section></sections></tab></tabs></form>
+""");
+
+        var summary = FormSubgridOperations.ExecuteUpdateSubgrid(form, Json($$"""
+{ "control_id":"sub1", "label":"Updated", "show_label":false, "colspan":2, "rowspan":3,
+  "relationship_name":null, "view_id":"{{viewId:D}}", "view_ids":["{{viewId:D}}", "{{Guid.NewGuid():D}}"],
+  "enable_view_picker":false, "enable_quick_find":false, "auto_expand":"Auto", "chart_grid_mode":"Chart",
+  "enable_chart_picker":true, "visualization_id":"{{visualId:D}}", "team_template_id":"{{teamId:D}}" }
+"""));
+
+        StringAssert.Contains(summary, "update_subgrid: \"sub1\" updated");
+        var cell = form.Descendants("cell").Single();
+        var parameters = form.Descendants("parameters").Single();
+        Assert.AreEqual("false", cell.Attribute("showlabel")?.Value);
+        Assert.AreEqual("2", cell.Attribute("colspan")?.Value);
+        Assert.AreEqual("3", cell.Attribute("rowspan")?.Value);
+        Assert.IsNull(parameters.Element("RelationshipName"));
+        Assert.AreEqual("false", parameters.Element("EnableViewPicker")?.Value);
+        Assert.AreEqual("false", parameters.Element("EnableQuickFind")?.Value);
+        Assert.AreEqual("Auto", parameters.Element("AutoExpand")?.Value);
+        Assert.AreEqual("Chart", parameters.Element("ChartGridMode")?.Value);
+        Assert.AreEqual("true", parameters.Element("EnableChartPicker")?.Value);
+        Assert.AreEqual(2, parameters.Element("ViewIds")?.Value.Split(',').Length);
+    }
+
+    [TestMethod]
+    public void UpdateSubgrid_RejectsInvalidEnumAndTypedParameters()
+    {
+        var invalidOps = new[]
+        {
+            "{ \"control_id\":\"sub1\", \"colspan\":0 }",
+            "{ \"control_id\":\"sub1\", \"rowspan\":0 }",
+            "{ \"control_id\":\"sub1\", \"relationship_name\":42 }",
+            "{ \"control_id\":\"sub1\", \"view_id\":42 }",
+            "{ \"control_id\":\"sub1\", \"view_ids\":42 }",
+            "{ \"control_id\":\"sub1\", \"auto_expand\":\"sometimes\" }",
+            "{ \"control_id\":\"sub1\", \"chart_grid_mode\":\"both\" }",
+            "{ \"control_id\":\"sub1\", \"visualization_id\":42 }",
+            "{ \"control_id\":\"sub1\", \"team_template_id\":42 }"
+        };
+        var expectedMessages = new[]
+        {
+            "update_subgrid 'colspan' must be >= 1", "update_subgrid 'rowspan' must be >= 1", "update_subgrid 'relationship_name' must be a string or null",
+            "view_id must be a GUID string", "view_ids must be an array of GUID strings or a comma-separated string",
+            "Invalid auto_expand", "Invalid chart_grid_mode", "update_subgrid 'visualization_id' must be a GUID string or null",
+            "update_subgrid 'team_template_id' must be a GUID string or null"
+        };
+
+        for (var i = 0; i < invalidOps.Length; i++)
+        {
+            var form = XDocument.Parse("<form><tabs><tab><sections><section><rows><row><cell><control id=\"sub1\" /></cell></row></rows></section></sections></tab></tabs></form>");
+            var error = Assert.ThrowsExactly<InvalidOperationException>(() => FormSubgridOperations.ExecuteUpdateSubgrid(form, Json(invalidOps[i])));
+            StringAssert.Contains(error.Message, expectedMessages[i]);
+        }
+    }
 }

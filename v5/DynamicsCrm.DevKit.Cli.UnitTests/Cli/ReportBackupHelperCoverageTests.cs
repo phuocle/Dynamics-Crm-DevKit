@@ -21,9 +21,9 @@ public class ReportBackupHelperCoverageTests
             var backup = ReportBackupHelper.SaveBackup(rdl, "MyDataset", tempDir);
             Assert.IsTrue(File.Exists(backup));
             StringAssert.Contains(backup, Path.Combine(".devkit", "default", "report"));
-            StringAssert.Contains(backup, "myreport");
-            StringAssert.Contains(backup, "MyDataset");
-            StringAssert.Contains(backup, ".rdl");
+            Assert.IsTrue(Path.GetFileName(backup).EndsWith("-update_dataset.rdl", StringComparison.Ordinal));
+            Assert.IsTrue(File.Exists(Path.ChangeExtension(backup, ".meta.json")));
+            Assert.AreEqual("<Report>content</Report>", File.ReadAllText(backup));
         }
         finally { Directory.Delete(tempDir, true); }
     }

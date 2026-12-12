@@ -34,12 +34,12 @@ public sealed class DeepMcpCoverageTests
 
         Call(tool, "HandleDetail", "account", "", "", false, false);
         Call(tool, "HandleDetail", "account", "bad", "", false, false);
-        Call(tool, "HandleCreate", "account", "", "", null, null);
-        Call(tool, "HandleCreate", "account", "New view", "<fetch />", null, null);
-        Call(tool, "HandleUpdate", "account", "", "", false, "", "", null, null);
-        Call(tool, "HandleUpdate", "account", "bad", "", false, "", "", null, null);
-        Call(tool, "HandleUpdate", "account", Guid.NewGuid().ToString(), "", false, "", "", null, null);
-        Call(tool, "HandleUpdate", "account", Guid.NewGuid().ToString(), "", false, "<fetch />", "[]", null, null);
+        Call(tool, "HandleCreate", "account", "", "", null, null, null);
+        Call(tool, "HandleCreate", "account", "New view", "<fetch />", null, null, null);
+        Call(tool, "HandleUpdate", "account", "", "", false, "", "", null, null, null);
+        Call(tool, "HandleUpdate", "account", "bad", "", false, "", "", null, null, null);
+        Call(tool, "HandleUpdate", "account", Guid.NewGuid().ToString(), "", false, "", "", null, null, null);
+        Call(tool, "HandleUpdate", "account", Guid.NewGuid().ToString(), "", false, "<fetch />", "[]", null, null, null);
         Call(tool, "HandleRename", "account", "", "", null);
         Call(tool, "HandleRename", "account", "bad", "New name", null);
         Call(tool, "HandleRename", "account", Guid.NewGuid().ToString(), "", null);
