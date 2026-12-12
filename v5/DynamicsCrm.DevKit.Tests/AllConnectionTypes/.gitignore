@@ -1,0 +1,6 @@
+# Never commit private keys or local secrets
+.env
+certs/*.pfx
+certs/*.p12
+certs/*.pem
+certs/*.key

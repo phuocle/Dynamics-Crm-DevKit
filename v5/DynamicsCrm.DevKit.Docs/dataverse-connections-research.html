@@ -1,0 +1,1778 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nghiên Cứu Toàn Diện Các Loại Kết Nối Dataverse — DynamicsCrm.DevKit CLI &amp; MCP</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --surface: #12192e;
+    --surface-2: #18223d;
+    --surface-3: #1f2b4d;
+    --border: #2a375c;
+    --text: #e6ecf8;
+    --text-muted: #98a6c7;
+    --accent: #60a5fa;
+    --accent-2: #a78bfa;
+    --green: #34d399;
+    --green-bg: rgba(52, 211, 153, 0.13);
+    --yellow: #fbbf24;
+    --yellow-bg: rgba(251, 191, 36, 0.13);
+    --red: #f87171;
+    --red-bg: rgba(248, 113, 113, 0.14);
+    --orange: #fb923c;
+    --orange-bg: rgba(251, 146, 60, 0.14);
+    --blue: #38bdf8;
+    --blue-bg: rgba(56, 189, 248, 0.13);
+    --purple: #c084fc;
+    --purple-bg: rgba(192, 132, 252, 0.14);
+    --gray: #94a3b8;
+    --gray-bg: rgba(148, 163, 184, 0.14);
+    --code-bg: #080d1a;
+    --radius: 12px;
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: radial-gradient(circle at top right, #162040 0%, var(--bg) 55%);
+    color: var(--text);
+    line-height: 1.65;
+    font-size: 14.5px;
+  }
+  code, pre {
+    font-family: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
+  }
+  code {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 0.87em;
+    color: #93c5fd;
+    word-break: break-word;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-size: 13px;
+    line-height: 1.55;
+    color: #dbeafe;
+    margin: 10px 0 14px;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .container {
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 28px 24px 80px;
+  }
+
+  /* Hero */
+  .hero {
+    background: linear-gradient(135deg, rgba(96, 165, 250, 0.15), rgba(167, 139, 250, 0.10));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    box-shadow: var(--shadow);
+    margin-bottom: 22px;
+  }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: rgba(96, 165, 250, 0.13);
+    border: 1px solid rgba(96, 165, 250, 0.35);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+  }
+  h1 {
+    margin: 0 0 10px;
+    font-size: 27px;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+  .hero-subtitle {
+    margin: 0;
+    color: #cbd5e1;
+    font-size: 15px;
+    max-width: 1050px;
+  }
+  .hero-meta {
+    color: var(--text-muted);
+    font-size: 13px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+  }
+  .hero-meta span {
+    background: rgba(11, 16, 32, 0.65);
+    border: 1px solid var(--border);
+    padding: 4px 11px;
+    border-radius: 8px;
+  }
+
+  /* Nav TOC */
+  .toc-bar {
+    position: sticky;
+    top: 10px;
+    z-index: 30;
+    background: rgba(18, 25, 46, 0.92);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 14px;
+    margin-bottom: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  }
+  .toc-bar a {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 5px 11px;
+    border-radius: 8px;
+    transition: all 0.15s ease;
+  }
+  .toc-bar a:hover {
+    color: var(--text);
+    background: var(--surface-3);
+    text-decoration: none;
+  }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin-bottom: 26px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+  }
+  .kpi-value {
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.1;
+    margin-bottom: 6px;
+  }
+  .kpi-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .kpi-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* Section Cards */
+  .section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 26px 28px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+  }
+  .section h2 {
+    margin: 0 0 8px;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-desc {
+    color: var(--text-muted);
+    margin: 0 0 20px;
+    font-size: 14px;
+  }
+  h3 {
+    font-size: 16.5px;
+    margin: 22px 0 10px;
+    color: #f1f5f9;
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .badge-green { color: var(--green); background: var(--green-bg); border: 1px solid rgba(52, 211, 153, 0.3); }
+  .badge-red { color: var(--red); background: var(--red-bg); border: 1px solid rgba(248, 113, 113, 0.3); }
+  .badge-orange { color: var(--orange); background: var(--orange-bg); border: 1px solid rgba(251, 146, 60, 0.3); }
+  .badge-yellow { color: var(--yellow); background: var(--yellow-bg); border: 1px solid rgba(251, 191, 36, 0.3); }
+  .badge-blue { color: var(--blue); background: var(--blue-bg); border: 1px solid rgba(56, 189, 248, 0.3); }
+  .badge-purple { color: var(--purple); background: var(--purple-bg); border: 1px solid rgba(192, 132, 252, 0.3); }
+  .badge-gray { color: var(--gray); background: var(--gray-bg); border: 1px solid rgba(148, 163, 184, 0.3); }
+
+  /* Callouts */
+  .callout {
+    border-radius: 12px;
+    padding: 15px 18px;
+    margin: 14px 0;
+    border-left: 4px solid var(--accent);
+    background: var(--surface-2);
+  }
+  .callout-warn { border-left-color: var(--orange); background: rgba(251, 146, 60, 0.08); }
+  .callout-good { border-left-color: var(--green); background: rgba(52, 211, 153, 0.08); }
+  .callout-info { border-left-color: var(--blue); background: rgba(56, 189, 248, 0.08); }
+  .callout-danger { border-left-color: var(--red); background: rgba(248, 113, 113, 0.08); }
+  .callout-title {
+    font-weight: 700;
+    margin-bottom: 5px;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin: 14px 0;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  th, td {
+    padding: 11px 13px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: var(--surface-2);
+    color: #cbd5e1;
+    font-weight: 700;
+    font-size: 12.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    position: sticky;
+    top: 0;
+  }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+
+  /* Filter Toolbar */
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .filter-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .filter-btn {
+    background: var(--surface-2);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .filter-btn:hover, .filter-btn.active {
+    background: rgba(96, 165, 250, 0.18);
+    color: var(--accent);
+    border-color: rgba(96, 165, 250, 0.45);
+  }
+  .search-input {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    min-width: 250px;
+  }
+  .search-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  /* Grid Cards */
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 16px;
+    margin-top: 14px;
+  }
+  .detail-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+  .detail-card h4 {
+    margin: 0 0 8px;
+    font-size: 15.5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .detail-card p {
+    margin: 6px 0;
+    font-size: 13.5px;
+    color: #d1d9eb;
+  }
+  .detail-card ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    font-size: 13.5px;
+    color: #cbd5e1;
+  }
+  .detail-card li { margin-bottom: 5px; }
+
+  /* Architecture Diagram Flow */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    margin: 16px 0;
+  }
+  .arch-box {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .arch-box-title {
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    margin-bottom: 10px;
+  }
+  .flow-step {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 13px;
+    margin-bottom: 8px;
+  }
+  .flow-arrow {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+    margin: -4px 0 4px;
+  }
+
+  .footer {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    margin-top: 36px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- HERO -->
+  <header class="hero">
+    <div class="hero-badge">Live Tracker • Checkpoint 1 (Wave 1) PASSED LIVE 6/6 ✅ • DynamicsCrm.DevKit v5</div>
+    <h1>Nghiên Cứu, Đặc Tả &amp; Tiến Độ Các Loại Kết Nối Dataverse — DevKit CLI, MCP &amp; VSIX</h1>
+    <p class="hero-subtitle">
+      Tài liệu tổng hợp toàn diện cho <code>DynamicsCrm.DevKit.Cli</code> / <code>DynamicsCrm.DevKit.Shared</code> (<code>Dataverse.Client v1.2.27</code> &amp; <code>.NET 10.0</code>): nghiên cứu hệ sinh thái Microsoft/GitHub, <strong>ADR &amp; Spec đã chốt</strong>, <strong>tiến độ triển khai thực tế theo 4 Checkpoint</strong>, và <strong>Playbook hướng dẫn aP test live</strong>.
+    </p>
+    <div class="hero-meta">
+      <span>✅ <strong>Checkpoint 1 (Wave 1):</strong> PASSED LIVE <code>6/6</code> + <code>330/330</code> Unit Tests (Org: <code>🟢DEVKITV4</code>)</span>
+      <span>🚀 CLI đã cài: <code>4.44.44.44 Build: 12.12.2026 08:25:59</code> (Release)</span>
+      <span>🔑 Thư viện sẵn có: <code>MSAL 4.92.0</code> + <code>Azure.Identity 1.21.0</code></span>
+      <span>📅 Cập nhật: 2026-12-12 08:42</span>
+    </div>
+  </header>
+
+  <!-- STICKY TOC -->
+  <nav class="toc-bar">
+    <a href="#tldr">1. Kết luận nhanh</a>
+    <a href="#current-audit">2. Kiến trúc Code</a>
+    <a href="#hidden-quirks">3. 6 Phát hiện ngầm</a>
+    <a href="#master-matrix">4. Ma trận 18 loại</a>
+    <a href="#github-benchmark">5. So sánh GitHub/MS</a>
+    <a href="#missing-deep-dive">6. Chi tiết loại mới</a>
+    <a href="#skip-list">7. Loại KHÔNG làm</a>
+    <a href="#adr-spec">8. ADR &amp; Spec ★</a>
+    <a href="#roadmap">9. Lộ trình 3 Wave</a>
+    <a href="#test-guide" style="color: var(--yellow); background: var(--yellow-bg); border: 1px solid rgba(251, 191, 36, 0.35);">10. 4 Checkpoint &amp; Test Live Cho aP 🧪</a>
+  </nav>
+
+  <!-- KPI SUMMARY -->
+  <div class="kpi-grid">
+    <div class="kpi-card" style="border-color: rgba(52, 211, 153, 0.45);">
+      <div class="kpi-value" style="color: var(--green);">7 / 10</div>
+      <div class="kpi-label">AuthType đã hoạt động</div>
+      <div class="kpi-sub">6 loại gốc + <strong><code>Certificate</code> (Wave 1 ✅)</strong>. Còn 3 loại Wave 2: <code>DefaultAzure</code>, <code>ManagedIdentity</code>, <code>WorkloadIdentity</code></div>
+    </div>
+    <div class="kpi-card" style="border-color: rgba(52, 211, 153, 0.45);">
+      <div class="kpi-value" style="color: var(--green);">CP 1 ✅</div>
+      <div class="kpi-label">Tiến độ Checkpoint hiện tại</div>
+      <div class="kpi-sub"><strong>Checkpoint 1 PASSED LIVE (6/6 + 330/330 UT)</strong> • Sẵn sàng chuyển sang <strong>Wave 2 (Checkpoint 2)</strong></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value" style="color: var(--blue);">0</div>
+      <div class="kpi-label">NuGet Package mới cần cài</div>
+      <div class="kpi-sub">Tận dụng sẵn <code>Azure.Identity 1.21.0</code> &amp; <code>MSAL Extensions 4.92.0</code> trong <code>Cli.csproj</code></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value" style="color: var(--gray);">3 + 5</div>
+      <div class="kpi-label">Backlog (3) &amp; Từ chối (5)</div>
+      <div class="kpi-sub">Backlog: WAM, <code>--accesstoken</code>, <code>CallerAADObjectId</code> • Skip: <code>Office365</code>, <code>IFD</code>, <code>LiveId</code>...</div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: TL;DR -->
+  <section id="tldr" class="section">
+    <h2>1. Kết luận nhanh: DevKit CLI / MCP có đang "missed" gì không?</h2>
+    <p class="section-desc">Câu trả lời ngắn gọn: <strong>Nền tảng hiện tại đã bao phủ ~80% nhu cầu Developer cá nhân (nhờ <code>FromPac</code> rất thông minh và kiến trúc Multi-Org <code>.env</code> trên MCP vượt trội hơn hẳn mặt bằng chung)</strong>, nhưng <strong>đang thiếu 4 mảnh ghép chuẩn Enterprise &amp; Modern Secretless CI/CD</strong> cùng một vài nút thắt ngầm ở tầng parse tham số.</p>
+
+    <div class="callout callout-good">
+      <div class="callout-title">🌟 Điểm DevKit CLI / MCP đã làm TỐT HƠN đa số công cụ trên GitHub</div>
+      <ul style="margin: 6px 0 0; padding-left: 18px;">
+        <li><strong><code>FromPac</code> không gọi subprocess <code>pac</code> mỗi lần lấy token:</strong> <code>FromPacConnectionBuilder</code> đọc trực tiếp <code>authprofiles_v2.json</code>, mở <code>tokencache_msalv3.dat</code> và <code>pac.spn.cache.dat</code> qua MSAL để tự refresh token in-memory với tốc độ cực nhanh.</li>
+        <li><strong>Kiến trúc Multi-Environment &amp; Safety Policy trên MCP (<code>DEVKIT_&lt;id&gt;_*</code>):</strong> Một process <code>devkit mcp</code> phục vụ đồng thời nhiều môi trường (<code>default</code>, <code>1</code>, <code>2</code>... kèm <code>ALIAS</code>), lazy-connect khi tool gọi tham số <code>env</code>, tách biệt <code>DRY_RUN</code> và mạo danh <code>AS_USER</code> (<code>CallerId</code>) theo từng group. Rất ít Dataverse MCP server trên GitHub có cơ chế này.</li>
+      </ul>
+    </div>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">🎯 Những thứ bạn THỰC SỰ đang "missed" (Đáng đầu tư nhất)</div>
+      <ol style="margin: 6px 0 0; padding-left: 18px;">
+        <li><strong>[P0 - Enterprise Blocker] <code>Certificate</code> / <code>ClientCertificate</code> (Thumbprint &amp; File <code>.pfx</code>/<code>.pem</code>):</strong> Nhiều tập đoàn lớn cấm tuyệt đối <code>ClientSecret</code> dạng chuỗi, bắt buộc mọi Service Principal dùng chứng chỉ X.509. Đặc biệt: vì <code>--conn</code> hiện bị <code>LegacyConnectionBuilder</code> bóc tách lại thay vì truyền thẳng cho <code>ServiceClient</code>, người dùng truyền <code>--conn "AuthType=Certificate;Thumbprint=..."</code> hiện cũng bị chặn luôn!</li>
+        <li><strong>[P0 - Modern CI/CD] <code>WorkloadIdentity</code> / Federated Credentials (OIDC cho GitHub Actions &amp; Azure DevOps):</strong> Chuẩn CI/CD không mật khẩu (secretless) đang thay thế hoàn toàn <code>ClientSecret</code> trong <code>pac auth create --githubFederated / --azureDevOpsFederated</code> và <code>powerplatform-actions</code>.</li>
+        <li><strong>[P1 - Developer &amp; Cloud UX] <code>DefaultAzure</code> / <code>AzureCli</code> &amp; <code>ManagedIdentity</code>:</strong> Điều thú vị là <code>DynamicsCrm.DevKit.Cli.csproj</code> (dòng 79) <strong>đã cài sẵn <code>Azure.Identity v1.21.0</code></strong> và <code>ConnectionTypeRegistry.cs</code> (dòng 41–43) đã có sẵn 3 dòng comment chờ (<code>ClientCertificate</code>, <code>ManagedIdentity</code>, <code>DefaultAzureCredential</code>)! Chỉ cần nối dây là DevKit hỗ trợ ngay <code>az login</code>, <code>azd</code>, Visual Studio, Managed Identity trên Azure VM/Dev Box/Container và cả OIDC!</li>
+        <li><strong>[P0/P1 - Tham số kết nối cắt ngang] Thiếu <code>--tenantid</code> / <code>DEVKIT_TENANT_ID</code>, Sovereign Clouds (<code>GCC High</code> / <code>DoD</code> / <code>China</code>), và Windows Broker (WAM):</strong> <code>CrmConnection.TenantId</code> đã tồn tại trong model C# nhưng chưa được expose ra CLI flag hay <code>.env</code>, gây khó cho Single-Tenant App &amp; B2B Guest User.</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- SECTION 2: CURRENT ARCHITECTURE AUDIT -->
+  <section id="current-audit" class="section">
+    <h2>2. Giải phẫu kiến trúc kết nối hiện tại của DevKit CLI &amp; MCP</h2>
+    <p class="section-desc">Tổng hợp chính xác từ mã nguồn <code>DynamicsCrm.DevKit.Shared/ConnectionBuilder/*</code>, <code>DevKitCommand.cs</code>, <code>ProjectEnvironment.cs</code> và <code>DynamicsCrm.DevKit.Cli/Mcp/*</code>.</p>
+
+    <div class="arch-grid">
+      <div class="arch-box">
+        <div class="arch-box-title">Luồng 1: Normal CLI Commands (generator, server, webresource...)</div>
+        <div class="flow-step">1. <code>LegacyArgConverter</code> dịch <code>/conn:...</code> → <code>--conn ...</code></div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-step">2. <code>settings.ResolveProjectEnvironmentDefaults()</code> đọc <code>.env</code> từ thư mục <code>--json</code> (hoặc CWD) tìm ngược lên ổ gốc để điền các biến còn trống (CLI args &gt; <code>.env</code>; không đọc biến môi trường OS).</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-step">3a. Nếu có <code>--auth</code> → <code>ConnectWithModernAuthAsync</code> → <code>ConnectionBuilderFactory.GetBuilder(AuthType)</code>.</div>
+        <div class="flow-step">3b. Nếu không có <code>--auth</code> → dùng <code>--conn</code> → <code>LegacyConnectionBuilder.ParseConnectionString()</code> → quy về 1 trong 6 builder của <code>ConnectionBuilderFactory</code>.</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-step">4. Đặt <code>ServiceClient.MaxConnectionTimeout = 1 giờ</code>.</div>
+      </div>
+
+      <div class="arch-box">
+        <div class="arch-box-title">Luồng 2: MCP Server (devkit mcp)</div>
+        <div class="flow-step">1. <code>McpStartupConfiguration.Resolve()</code> chọn 1 trong 2 chế độ <strong>loại trừ lẫn nhau</strong>:</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-step"><strong>Chế độ A — <code>.env</code> Multi-Group Mode:</strong> Khi chỉ truyền <code>[name]</code> và tùy chọn <code>--env &lt;id|alias|default&gt;</code>. Quét toàn bộ <code>DEVKIT_*</code> &amp; <code>DEVKIT_&lt;id&gt;_*</code> (không trộn chéo field giữa các group).</div>
+        <div class="flow-step"><strong>Chế độ B — Args-Only Mode:</strong> Khi truyền bất kỳ flag nào khác (<code>--auth</code>, <code>--conn</code>, <code>--dry-run</code>, <code>--as-user</code>, <code>--plain</code>...). Chỉ phục vụ 1 org, bỏ qua <code>.env</code> hoàn toàn.</div>
+        <div class="flow-arrow">↓</div>
+        <div class="flow-step">2. <code>McpConnectionRegistry</code> kết nối ngay Startup Group, áp dụng <code>ApplyConfiguredImpersonation</code> (<code>serviceClient.CallerId</code>), và khởi tạo <code>Lazy&lt;Task&lt;ConnectionBundle&gt;&gt;</code> cho các group còn lại.</div>
+      </div>
+    </div>
+
+    <h3>Chi tiết 6 loại <code>AuthType</code> đang hoạt động</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>AuthType</th>
+            <th>Builder Class</th>
+            <th>Cơ chế tạo <code>ServiceClient</code> dưới tầng SDK</th>
+            <th>Tham số CLI / Key <code>.env</code></th>
+            <th>Cơ chế Token Cache &amp; Mã hóa</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>FromPac</code></td>
+            <td><code>FromPacConnectionBuilder</code></td>
+            <td><code>new ServiceClient(instanceUrl, tokenProviderFunction, useUniqueInstance: true)</code>.<br>Hỗ trợ User Profile (MSAL silent qua ClientId của PAC <code>9cee029c-6210-4654-90bb-17e6e9d36617</code> + fallback đọc thẳng JSON) và SPN Profile (<code>ProfileType == 1</code> qua <code>ConfidentialClientApplication</code>).</td>
+            <td><code>--pacprofile</code> / <code>DEVKIT_PAC_PROFILE</code> (bỏ trống = lấy profile <code>UNIVERSAL</code> đang active; không cần <code>--url</code>).</td>
+            <td>Đọc cache sẵn của PAC CLI tại <code>%LOCALAPPDATA%\Microsoft\PowerAppsCLI\</code> (<code>tokencache_msalv3.dat</code>, <code>pac.spn.cache.dat</code>).</td>
+          </tr>
+          <tr>
+            <td><code>ClientSecret</code></td>
+            <td><code>ClientSecretConnectionBuilder</code></td>
+            <td>Build chuỗi <code>AuthType=ClientSecret;Url=...;ClientId=...;ClientSecret=...;[TenantId=...]</code> → <code>new ServiceClient(connectionString)</code> (poll <code>IsReady</code> tối đa 30s).</td>
+            <td><code>--url</code>, <code>--clientid</code>, <code>--clientsecret</code> (hỗ trợ tương thích ngược <code>UserName</code>/<code>Password</code>).</td>
+            <td>MSAL in-memory nội bộ của <code>ServiceClient</code>; hỗ trợ chuỗi secret đã mã hóa qua <code>Helper.DecryptString</code>.</td>
+          </tr>
+          <tr>
+            <td><code>Interactive</code></td>
+            <td><code>InteractiveConnectionBuilder</code></td>
+            <td><code>PublicClientApplicationBuilder</code> (mặc định AppId Microsoft <code>51f81489-12ee-4a9e-aaae-a2591f45987d</code>, <code>http://localhost</code>) → <code>AcquireTokenSilent</code> → <code>AcquireTokenInteractive</code> (<code>Prompt.SelectAccount</code>) → <code>new ServiceClient(Uri, tokenProvider)</code>.</td>
+            <td><code>--url</code>, tùy chọn <code>--clientid</code>.</td>
+            <td><code>SecureTokenCache</code> mã hóa bằng Windows DPAPI (<code>ProtectedData</code>) tại <code>%LOCALAPPDATA%\DynamicsCrmDevKit\TokenCache\&lt;name&gt;.msalcache</code>.</td>
+          </tr>
+          <tr>
+            <td><code>DeviceCode</code></td>
+            <td><code>DeviceCodeConnectionBuilder</code></td>
+            <td><code>PublicClientApplicationBuilder</code> → <code>AcquireTokenSilent</code> → <code>AcquireTokenWithDeviceCode</code> (timeout 5 phút, in mã ra SpectreConsole hoặc <code>stderr</code> của MCP) → <code>new ServiceClient(Uri, tokenProvider)</code>.</td>
+            <td><code>--url</code>, tùy chọn <code>--clientid</code>.</td>
+            <td>Dùng chung <code>SecureTokenCache</code> (Windows DPAPI).</td>
+          </tr>
+          <tr>
+            <td><code>OAuth</code> <span class="badge badge-yellow">Legacy</span></td>
+            <td><code>OAuthConnectionBuilder</code></td>
+            <td>Build chuỗi <code>AuthType=OAuth;Url=...;Username=...;Password=...;AppId=...;RedirectUri=app://58145B91-...;LoginPrompt=Auto;</code> → <code>new ServiceClient(connectionString)</code>.</td>
+            <td><code>--url</code>, <code>--username</code>, <code>--password</code>, tùy chọn <code>--clientid</code>.</td>
+            <td>Cache nội bộ của <code>ServiceClient</code>; password hỗ trợ <code>Helper.DecryptString</code>. <em>(Lỗi nếu user bật MFA!)</em></td>
+          </tr>
+          <tr>
+            <td><code>AD</code> <span class="badge badge-gray">On-Prem</span></td>
+            <td><code>ADConnectionBuilder</code></td>
+            <td>Build chuỗi <code>AuthType=AD;Url=...;[Domain=...;]Username=...;Password=...;</code> → <code>new ServiceClient(connectionString)</code>.</td>
+            <td><code>--url</code>, <code>--username</code>, <code>--password</code>, tùy chọn <code>--domain</code>.</td>
+            <td>Windows / WCF credentials; password hỗ trợ <code>Helper.DecryptString</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 3: 6 HIDDEN QUIRKS IN EXISTING CODE -->
+  <section id="hidden-quirks" class="section">
+    <h2>3. Sáu phát hiện kỹ thuật "ngầm" ngay trong mã nguồn hiện tại</h2>
+    <p class="section-desc">Trước khi bàn tới việc thêm AuthType mới, quá trình trace code phát hiện 6 điểm nghẽn/hành vi ngầm khiến một số tính năng vốn đã có sẵn trong SDK hoặc model lại chưa dùng được trọn vẹn.</p>
+
+    <div class="cards-grid">
+      <div class="detail-card">
+        <h4><span>3.1. <code>--conn</code> không truyền thẳng chuỗi cho SDK</span> <span class="badge badge-green">✅ Đã sửa (Wave 1)</span></h4>
+        <p>Trong <code>DevKitCommand.cs</code> (dòng 188–192) và <code>McpConnectionFactory.cs</code> (dòng 43–54), tham số <code>--conn</code> luôn đi qua <code>LegacyConnectionBuilder.ParseConnectionString()</code>.</p>
+        <ul>
+          <li>Hàm này chỉ đọc đúng 7 khóa: <code>AuthType</code>, <code>Url</code>, <code>ClientId</code>, <code>Username</code>, <code>Domain</code>, <code>Password</code>, <code>ClientSecret</code>.</li>
+          <li><strong>Mọi khóa chuẩn khác của Dataverse SDK đều bị rơi rụng:</strong> <code>Thumbprint</code>, <code>StoreName</code>, <code>TenantId</code>, <code>RedirectUri</code>, <code>AppId</code>, <code>LoginPrompt</code>, <code>TokenCacheStorePath</code>, <code>RequireNewInstance</code>, <code>SkipDiscovery</code>.</li>
+          <li>Sau đó nó gọi <code>ConnectionBuilderFactory.GetBuilder(crmConn.Type)</code> — nên truyền <code>--conn "AuthType=Certificate;..."</code> sẽ văng <code>NotSupportedException</code> dù bản thân <code>new ServiceClient(connStr)</code> hỗ trợ native!</li>
+        </ul>
+      </div>
+
+      <div class="detail-card">
+        <h4><span>3.2. <code>Azure.Identity 1.21.0</code> đã cài nhưng "đắp chiếu"</span> <span class="badge badge-orange">Sẵn sàng 80%</span></h4>
+        <p>Kiểm tra <code>DynamicsCrm.DevKit.Cli.csproj</code> dòng 78–79:</p>
+        <pre><code>&lt;!-- Phase 3: Azure production authentication --&gt;
+&lt;PackageReference Include="Azure.Identity" Version="1.21.0" /&gt;</code></pre>
+        <p>Đồng thời trong <code>ConnectionTypeRegistry.cs</code> dòng 40–43 có 3 dòng comment:</p>
+        <pre><code>// new ClientCertificateTypeMetadata(),
+// new ManagedIdentityTypeMetadata(),
+// new DefaultAzureCredentialTypeMetadata(),</code></pre>
+        <p>Nghĩa là gói NuGet đã nằm sẵn trong bộ cài CLI mà chưa tốn thêm bất kỳ byte dependency mới nào để bật <code>ManagedIdentity</code>, <code>DefaultAzureCredential</code>, <code>AzureCli</code> và <code>WorkloadIdentity</code> (OIDC)!</p>
+      </div>
+
+      <div class="detail-card">
+        <h4><span>3.3. <code>TenantId</code> có trong Model nhưng thiếu ở CLI &amp; <code>.env</code></span> <span class="badge badge-green">✅ Đã sửa (Wave 1)</span></h4>
+        <p><code>CrmConnection.TenantId</code> đã được lập trình sẵn trong:</p>
+        <ul>
+          <li><code>ClientSecretConnectionBuilder.cs</code> (nối <code>TenantId=...</code>)</li>
+          <li><code>InteractiveConnectionBuilder.cs</code> (gọi <code>.WithTenantId(...)</code>)</li>
+          <li><code>DeviceCodeConnectionBuilder.cs</code> (gọi <code>.WithTenantId(...)</code>)</li>
+        </ul>
+        <p>Tuy nhiên <code>DevKitCommandArgs</code> <strong>chưa có <code>--tenantid</code></strong>, <code>ProjectEnvironment</code> <strong>chưa có <code>DEVKIT_TENANT_ID</code></strong>, và <code>DevKitCommand</code> / <code>McpConnectionFactory</code> chưa gán <code>TenantId</code> vào <code>CrmConnection</code>. Khi user là <strong>Guest (B2B)</strong> trên tenant khách hàng hoặc dùng Single-Tenant App, MSAL dễ gọi nhầm home tenant thay vì resource tenant.</p>
+      </div>
+
+      <div class="detail-card">
+        <h4><span>3.4. Giới hạn của <code>FromPac</code> với SPN Cert / MI / Linux</span> <span class="badge badge-yellow">Cross-Platform</span></h4>
+        <p><code>FromPacConnectionBuilder</code> hiện giả định:</p>
+        <ul>
+          <li>Đường dẫn PAC cứng theo Windows: <code>%LOCALAPPDATA%\Microsoft\PowerAppsCLI</code> (trên Linux/macOS PAC lưu tại <code>~/.local/share/Microsoft/PowerAppsCLI</code>).</li>
+          <li>Khi <code>ProfileType == 1</code> (Application), builder luôn tìm secret trong <code>pac.spn.cache.dat</code>. Nếu user tạo profile PAC bằng <strong>chứng chỉ</strong> (<code>pac auth create -cdp cert.pfx</code>), <strong>Managed Identity</strong> (<code>-mi</code>), hay <strong>Federated</strong> (<code>-ghf</code>/<code>-adof</code>), sẽ không có entry trong <code>pac.spn.cache.dat</code> và kết nối báo lỗi.</li>
+          <li><code>SecureTokenCache</code> dùng <code>ProtectedData</code> (Windows DPAPI): chạy tốt trên Windows nhưng trên macOS/Linux sẽ ném exception vào khối <code>catch {}</code>, khiến CLI không lưu được cache token sau khi login Interactive/DeviceCode.</li>
+        </ul>
+      </div>
+
+      <div class="detail-card">
+        <h4><span>3.5. Flag mồ côi <code>--sdk-login</code> (<code>/sdklogin:yes</code>)</span> <span class="badge badge-green">✅ Đã xóa (Wave 1)</span></h4>
+        <p><code>DevKitCommandArgs.cs</code> (dòng 61) vẫn giữ <code>[CommandOption("--sdk-login")]</code> và <code>LegacyArgConverter.cs</code> vẫn map <code>/sdklogin:yes</code> → <code>--sdk-login</code>, đồng thời <code>McpStartupConfiguration.cs</code> coi <code>settings.SdkLogin</code> là cờ kích hoạt args-only mode.</p>
+        <p>Thế nhưng <code>DevKitCommand&lt;T&gt;.IsValidAsync()</code> hoàn toàn không kiểm tra <code>settings.SdkLogin</code>! Script cũ dùng <code>/sdklogin:yes</code> sẽ thất bại với lỗi <code>--conn or --auth: required</code> (lẽ ra có thể tự redirect sang <code>Interactive</code> hoặc báo thông điệp hướng dẫn rõ ràng).</p>
+      </div>
+
+      <div class="detail-card">
+        <h4><span>3.6. <code>AuthType=AD</code> trên <code>.NET 10</code> &amp; Current Windows User</span> <span class="badge badge-gray">On-Premises</span></h4>
+        <p>Hai điểm cần lưu ý với <code>ADConnectionBuilder</code>:</p>
+        <ul>
+          <li><code>ValidateAsync</code> đang bắt buộc cả <code>UserName</code> lẫn <code>Password</code> phải khác rỗng — chặn mất kịch bản <strong>Integrated Windows Authentication</strong> (dùng thẳng phiên đăng nhập Windows hiện tại qua <code>UseCurrentUserForLogin = true</code> mà không cần gõ mật khẩu).</li>
+          <li>Trên <code>.NET Core / .NET 10</code>, bản thân <code>Microsoft.PowerPlatform.Dataverse.Client.ServiceClient</code> không hỗ trợ giao thức WS-Trust cũ cho On-Premises IFD/AD truyền thống (Microsoft chỉ hỗ trợ On-Premises qua OAuth trên ADFS 2019+, còn WS-Trust thuần phải qua thư viện mở rộng như <code>Data8.PowerPlatform.Dataverse.Client</code>).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: MASTER MATRIX OF ALL 18 CONNECTION TYPES -->
+  <section id="master-matrix" class="section">
+    <h2>4. Ma trận toàn cảnh 18 cơ chế kết nối &amp; năng lực xác thực Dataverse</h2>
+    <p class="section-desc">Sử dụng bộ lọc bên dưới để xem nhanh các loại đã có, các loại đang missed nên bổ sung (P0/P1/P2), hoặc các loại legacy không nên làm.</p>
+
+    <div class="filter-bar">
+      <div class="filter-btns">
+        <button class="filter-btn active" onclick="filterMatrix('all', this)">Tất cả (18)</button>
+        <button class="filter-btn" onclick="filterMatrix('supported', this)">✅ Đã hỗ trợ (8)</button>
+        <button class="filter-btn" onclick="filterMatrix('p0', this)">🔥 Wave 2 — P0 (1)</button>
+        <button class="filter-btn" onclick="filterMatrix('p1', this)">🚀 Wave 2/3 — P1 (4)</button>
+        <button class="filter-btn" onclick="filterMatrix('p2', this)">✨ Backlog P2 (2)</button>
+        <button class="filter-btn" onclick="filterMatrix('skip', this)">⛔ Không nên làm / Legacy (3)</button>
+      </div>
+      <input type="text" id="matrixSearch" class="search-input" placeholder="Tìm theo tên auth, SDK, PAC, GitHub..." oninput="searchMatrix()">
+    </div>
+
+    <div class="table-wrap">
+      <table id="connMatrix">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Loại kết nối / Cơ chế</th>
+            <th>Trạng thái DevKit</th>
+            <th>Mức ưu tiên</th>
+            <th>Hỗ trợ trên Microsoft &amp; GitHub</th>
+            <th>Kịch bản sử dụng thực tế &amp; Nhận định</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- SUPPORTED -->
+          <tr data-cat="supported">
+            <td>1</td>
+            <td><strong>FromPac</strong><br><code>--auth FromPac</code></td>
+            <td><span class="badge badge-green">✅ Đã hỗ trợ</span></td>
+            <td><span class="badge badge-blue">Nâng cấp nhẹ</span></td>
+            <td>DevKit độc quyền đọc thẳng cache của <code>pac auth</code></td>
+            <td>Trải nghiệm local dev &amp; MCP số 1 hiện tại. <em>Cần bổ sung:</em> hỗ trợ đường dẫn Linux/macOS và các PAC profile tạo bằng Cert / Managed Identity / Federated.</td>
+          </tr>
+          <tr data-cat="supported">
+            <td>2</td>
+            <td><strong>ClientSecret</strong><br><code>--auth ClientSecret</code></td>
+            <td><span class="badge badge-green">✅ Đã hỗ trợ</span></td>
+            <td><span class="badge badge-blue">Bổ sung TenantId</span></td>
+            <td><code>ServiceClient</code>, <code>pac</code>, XrmToolBox, PPTB, ADO/GitHub</td>
+            <td>Phổ biến nhất cho App User / Service Principal. <em>Cần bổ sung:</em> <code>--tenantid</code> / <code>DEVKIT_TENANT_ID</code>.</td>
+          </tr>
+          <tr data-cat="supported">
+            <td>3</td>
+            <td><strong>Interactive (Browser OAuth + PKCE)</strong><br><code>--auth Interactive</code></td>
+            <td><span class="badge badge-green">✅ Đã hỗ trợ</span></td>
+            <td><span class="badge badge-blue">Nâng cấp WAM/Cloud</span></td>
+            <td>MSAL.NET, <code>ServiceClient</code>, <code>pac</code>, XrmToolBox, PPTB</td>
+            <td>Chuẩn MFA cho user thực. <em>Có thể nâng cấp:</em> Windows WAM Broker SSO, <code>TenantId</code>, Sovereign Cloud authority, cross-platform cache.</td>
+          </tr>
+          <tr data-cat="supported">
+            <td>4</td>
+            <td><strong>DeviceCode</strong><br><code>--auth DeviceCode</code></td>
+            <td><span class="badge badge-green">✅ Đã hỗ trợ</span></td>
+            <td><span class="badge badge-green">Ổn định</span></td>
+            <td>MSAL.NET, <code>pac --deviceCode</code>, PPTB, Azure CLI</td>
+            <td>Rất hữu ích cho SSH, WSL, Docker container, Dev Container không có trình duyệt GUI.</td>
+          </tr>
+          <tr data-cat="supported">
+            <td>5</td>
+            <td><strong>OAuth (Username + Password / ROPC)</strong><br><code>--auth OAuth</code></td>
+            <td><span class="badge badge-green">✅ Đã hỗ trợ (Legacy)</span></td>
+            <td><span class="badge badge-gray">Giữ tương thích</span></td>
+            <td><code>ServiceClient</code>, XrmToolBox</td>
+            <td>Microsoft đang loại bỏ dần ROPC vì không qua được MFA &amp; Conditional Access. Chỉ giữ để tương thích dự án cũ.</td>
+          </tr>
+          <tr data-cat="supported">
+            <td>6</td>
+            <td><strong>AD (On-Premises Windows Auth)</strong><br><code>--auth AD</code></td>
+            <td><span class="badge badge-green">✅ Đã hỗ trợ (Giới hạn)</span></td>
+            <td><span class="badge badge-gray">Lưu ý .NET 10</span></td>
+            <td><code>CrmServiceClient</code> (.NET Fx), <code>Data8</code> (.NET Core)</td>
+            <td>Đang yêu cầu bắt buộc Username + Password; lưu ý giới hạn giao thức của <code>ServiceClient</code> trên .NET 10 với On-Premises cũ.</td>
+          </tr>
+
+          <!-- WAVE 1 COMPLETED -->
+          <tr data-cat="supported">
+            <td>7</td>
+            <td><strong>Certificate (alias: ClientCertificate)</strong><br>(Thumbprint Cert Store &amp; File <code>.pfx</code>/<code>.pem</code>)</td>
+            <td><span class="badge badge-green">✅ Đã xong (Wave 1)</span></td>
+            <td><span class="badge badge-yellow">🧪 Chờ aP test live</span></td>
+            <td><code>ServiceClient</code> (Native), <code>pac -cdp</code>, XrmToolBox, PPTB, PowerShell</td>
+            <td><strong>Đã triển khai trong <code>CertificateConnectionBuilder</code></strong> (hỗ trợ cả <code>--certthumbprint</code> lẫn <code>--certpath</code>/<code>--certpassword</code>, <code>SupportedInVsix = true</code>, redact mật khẩu trên MCP).</td>
+          </tr>
+          <tr data-cat="p0">
+            <td>8</td>
+            <td><strong>WorkloadIdentity / Federated (OIDC)</strong><br>(GitHub Actions &amp; Azure DevOps Secretless)</td>
+            <td><span class="badge badge-red">⏳ Wave 2</span></td>
+            <td><span class="badge badge-red">🔥 P0 — Wave 2</span></td>
+            <td><code>pac -ghf / -adof</code>, <code>powerplatform-actions</code>, <code>Azure.Identity</code></td>
+            <td><strong>Chuẩn CI/CD hiện đại nhất.</strong> Triển khai plugin/webresource/solution trên GitHub Actions &amp; Azure Pipelines hoàn toàn không cần lưu secret hay chứng chỉ hết hạn.</td>
+          </tr>
+          <tr data-cat="supported">
+            <td>9</td>
+            <td><strong>Raw SDK Connection String Passthrough</strong><br>(Sửa nút thắt <code>--conn</code>)</td>
+            <td><span class="badge badge-green">✅ Đã xong (Wave 1)</span></td>
+            <td><span class="badge badge-yellow">🧪 Chờ aP test live</span></td>
+            <td><code>new ServiceClient(connectionString)</code></td>
+            <td><strong>Đã triển khai trong <code>LegacyConnectionBuilder.CreateServiceClientAsync</code>:</strong> giữ nguyên toàn bộ khóa SDK (<code>Thumbprint</code>, <code>StoreName</code>, <code>TenantId</code>, <code>RequireNewInstance</code>...), tự giải mã secret DevKit và mask <code>***</code> khi in log.</td>
+          </tr>
+
+          <!-- P1 MISSED -->
+          <tr data-cat="p1">
+            <td>10</td>
+            <td><strong>DefaultAzureCredential (Chuỗi tự động)</strong><br><code>--auth DefaultAzure</code></td>
+            <td><span class="badge badge-red">❌ Đã cài lib, chưa nối</span></td>
+            <td><span class="badge badge-orange">🚀 P1 — Giá trị cao</span></td>
+            <td>Dataverse MCP servers, Azure SDK, <code>Azure.Identity 1.21.0</code></td>
+            <td>Một cấu hình <code>DEVKIT_AUTH_TYPE=DefaultAzure</code> + <code>DEVKIT_URL</code> chạy xuyên suốt từ máy dev (<code>az login</code> / VS / <code>azd</code>) lên Azure VM (Managed Identity) và CI/CD (OIDC)!</td>
+          </tr>
+          <tr data-cat="p1">
+            <td>11</td>
+            <td><strong>ManagedIdentity (System &amp; User-Assigned)</strong><br><code>--auth ManagedIdentity</code></td>
+            <td><span class="badge badge-red">❌ Đã cài lib, chưa nối</span></td>
+            <td><span class="badge badge-orange">🚀 P1 — Giá trị cao</span></td>
+            <td><code>pac --managedIdentity</code>, PPTB, <code>Azure.Identity</code></td>
+            <td>Dành cho Self-hosted Build Agents, Azure Dev Box, Azure VM/Container chạy <code>devkit</code> hoặc MCP mà không cần lưu bất kỳ bí mật nào. Hỗ trợ <code>--clientid</code> tùy chọn cho User-Assigned MI.</td>
+          </tr>
+          <tr data-cat="p1">
+            <td>12</td>
+            <td><strong>AzureCli / AzureDeveloperCli Explicit</strong><br><code>--auth AzureCli</code></td>
+            <td><span class="badge badge-red">❌ Đã cài lib, chưa nối</span></td>
+            <td><span class="badge badge-orange">🚀 P1 — Giá trị cao</span></td>
+            <td><code>AzureCliCredential</code>, các Dataverse MCP &amp; CLI cộng đồng</td>
+            <td>Cực kỳ tiện cho developer không cài <code>pac</code> nhưng luôn có sẵn phiên <code>az login</code>. Khác với <code>DefaultAzure</code> ở chỗ chỉ định tường minh đúng tài khoản Azure CLI, tránh lấy nhầm biến môi trường.</td>
+          </tr>
+          <tr data-cat="p1">
+            <td>13</td>
+            <td><strong>TenantId &amp; Sovereign Clouds</strong><br>(<code>--tenantid</code>, <code>GCC</code>, <code>GCCH</code>, <code>DoD</code>, <code>China</code>)</td>
+            <td><span class="badge badge-orange">⚠️ Mới có trong Model</span></td>
+            <td><span class="badge badge-orange">🚀 P1 — Giá trị cao</span></td>
+            <td><code>pac --cloud --tenant</code>, MSAL Authority, <code>ServiceClient</code></td>
+            <td>Tự động suy luận Authority từ đuôi domain Dataverse (<code>.crm.microsoftdynamics.us</code> → <code>login.microsoftonline.us</code>, <code>.crm.dynamics.cn</code> → <code>login.chinacloudapi.cn</code>) + mở cờ <code>--tenantid</code> / <code>DEVKIT_TENANT_ID</code>.</td>
+          </tr>
+
+          <!-- P2 ENHANCEMENTS -->
+          <tr data-cat="p2">
+            <td>14</td>
+            <td><strong>Windows Broker (WAM) SSO</strong><br>(<code>WithBroker</code> cho <code>Interactive</code>)</td>
+            <td><span class="badge badge-red">❌ Chưa hỗ trợ</span></td>
+            <td><span class="badge badge-purple">✨ P2 — Enterprise UX</span></td>
+            <td><code>Microsoft.Identity.Client.Broker</code>, PAC CLI, VS, Office</td>
+            <td>Đăng nhập bằng Windows Hello / tài khoản OS không cần mở trình duyệt; bắt buộc ở các doanh nghiệp bật Entra Conditional Access <em>Require Compliant Device / Token Protection</em> (nơi <code>http://localhost</code> bị chặn).</td>
+          </tr>
+          <tr data-cat="p2">
+            <td>15</td>
+            <td><strong>External Access Token &amp; Impersonation Mở rộng</strong><br>(<code>--accesstoken</code>, <code>CallerAADObjectId</code>)</td>
+            <td><span class="badge badge-orange">⚠️ MCP đã có <code>CallerId</code></span></td>
+            <td><span class="badge badge-purple">✨ P2 — Linh hoạt</span></td>
+            <td><code>ServiceClient(Uri, tokenProvider)</code>, <code>CallerAADObjectId</code></td>
+            <td>Nhận thẳng Bearer token ngắn hạn từ pipeline/agent orchestrator bên ngoài; đồng thời mở rộng <code>--as-user</code> sang cả CLI thường và hỗ trợ Entra Object ID (<code>CallerAADObjectId</code>).</td>
+          </tr>
+
+          <!-- SKIP / DEPRECATED -->
+          <tr data-cat="skip">
+            <td>16</td>
+            <td><strong>Office365 &amp; LiveId</strong><br>(<code>AuthType=Office365</code> / <code>Live</code>)</td>
+            <td><span class="badge badge-gray">⛔ Không hỗ trợ</span></td>
+            <td><span class="badge badge-gray">⛔ Tuyệt đối bỏ qua</span></td>
+            <td>Chỉ còn trong lịch sử XrmToolBox / SDK cũ</td>
+            <td>Microsoft đã tắt hoàn toàn WS-Trust Regional Discovery cho Dataverse Online từ 2022.</td>
+          </tr>
+          <tr data-cat="skip">
+            <td>17</td>
+            <td><strong>On-Premises IFD / Claims (WS-Trust ADFS cũ)</strong><br>(<code>AuthType=IFD</code>)</td>
+            <td><span class="badge badge-gray">⛔ Không hỗ trợ</span></td>
+            <td><span class="badge badge-gray">⛔ Không khuyến nghị</span></td>
+            <td><code>CrmServiceClient</code> (.NET Fx), <code>Data8</code> (.NET Core)</td>
+            <td><code>Dataverse.Client</code> trên .NET 10 không hỗ trợ WS-Trust IFD thuần (chỉ hỗ trợ ADFS 2019+ qua OAuth). Kéo thêm WCF custom binding rất nặng cho thị phần quá nhỏ năm 2026.</td>
+          </tr>
+          <tr data-cat="skip">
+            <td>18</td>
+            <td><strong>Direct Azure Key Vault AuthType &amp; OBO Flow</strong></td>
+            <td><span class="badge badge-gray">⛔ Không hỗ trợ</span></td>
+            <td><span class="badge badge-gray">⛔ Chưa cần thiết</span></td>
+            <td>XrmToolBox KeyVault plugin; Web API Custom Connectors (OBO)</td>
+            <td>Key Vault nên giải quyết ở tầng CI/script hoặc thay hoàn toàn bằng Secretless (OIDC/MI). OBO chỉ cần nếu tương lai <code>devkit mcp</code> mở rộng sang Remote Multi-User HTTP/SSE Server.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 5: BENCHMARK ACROSS MICROSOFT & GITHUB REPOS -->
+  <section id="github-benchmark" class="section">
+    <h2>5. Đối chiếu chi tiết với Microsoft Official &amp; các GitHub Repos nổi tiếng</h2>
+    <p class="section-desc">Bảng so sánh ngang hàng giữa <strong>DevKit CLI/MCP v5</strong> với 6 hệ quy chiếu lớn nhất trong cộng đồng Dynamics 365 / Power Platform.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Khả năng kết nối</th>
+            <th>DevKit CLI / MCP v5</th>
+            <th>Microsoft <code>ServiceClient</code> (v1.2.27)</th>
+            <th>Power Platform CLI (<code>pac auth</code>)</th>
+            <th>XrmToolBox (<code>MscrmTools.Xrm.Connection</code>)</th>
+            <th>PowerPlatform ToolBox (PPTB)</th>
+            <th><code>Data8.Dataverse.Client</code> &amp; Community MCPs</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Interactive Browser (OAuth2 + MFA)</strong></td>
+            <td>✅ MSAL (<code>http://localhost</code>)</td>
+            <td>✅ Native MSAL</td>
+            <td>✅ Mặc định (có WAM trên Windows)</td>
+            <td>✅ Connection Wizard + OAuth/MFA</td>
+            <td>✅ Native MSAL Interactive</td>
+            <td>✅ <code>InteractiveBrowserCredential</code></td>
+          </tr>
+          <tr>
+            <td><strong>Windows Broker (WAM) SSO</strong></td>
+            <td>❌ Chưa</td>
+            <td>⚠️ Qua custom MSAL provider</td>
+            <td>✅ Mặc định trên Windows</td>
+            <td>⚠️ Qua SDK Login Control</td>
+            <td>⚠️ Tùy OS</td>
+            <td>✅ <code>InteractiveBrowserCredential</code> + Broker</td>
+          </tr>
+          <tr>
+            <td><strong>Device Code Flow</strong></td>
+            <td>✅ <code>DeviceCode</code></td>
+            <td>⚠️ Qua <code>tokenProviderFunction</code></td>
+            <td>✅ <code>--deviceCode</code></td>
+            <td>❌ Ít dùng (Desktop GUI)</td>
+            <td>✅ <code>DeviceCode</code></td>
+            <td>✅ <code>DeviceCodeCredential</code></td>
+          </tr>
+          <tr>
+            <td><strong>Client Secret (SPN)</strong></td>
+            <td>✅ <code>ClientSecret</code></td>
+            <td>✅ <code>AuthType=ClientSecret</code></td>
+            <td>✅ <code>--applicationId --clientSecret</code></td>
+            <td>✅ ClientId / Secret wizard</td>
+            <td>✅ <code>ClientSecret</code></td>
+            <td>✅ <code>ClientSecretCredential</code></td>
+          </tr>
+          <tr>
+            <td><strong>Client Certificate (Thumbprint / File <code>.pfx</code>)</strong></td>
+            <td>❌ <strong>Missed</strong></td>
+            <td>✅ <code>AuthType=Certificate</code> &amp; <code>X509Certificate2</code> ctor</td>
+            <td>✅ <code>--certificateDiskPath</code> / Thumbprint</td>
+            <td>✅ Certificate Thumbprint wizard</td>
+            <td>✅ Certificate</td>
+            <td>✅ <code>ClientCertificateCredential</code></td>
+          </tr>
+          <tr>
+            <td><strong>Managed Identity (System / User-Assigned)</strong></td>
+            <td>❌ <strong>Missed</strong> <em>(đã có lib)</em></td>
+            <td>✅ Qua <code>tokenProviderFunction</code></td>
+            <td>✅ <code>--managedIdentity</code></td>
+            <td>❌ Không áp dụng</td>
+            <td>✅ <code>ManagedIdentity</code></td>
+            <td>✅ <code>ManagedIdentityCredential</code></td>
+          </tr>
+          <tr>
+            <td><strong>Workload Identity / Federated OIDC (GitHub / ADO)</strong></td>
+            <td>❌ <strong>Missed</strong> <em>(đã có lib)</em></td>
+            <td>✅ Qua <code>tokenProviderFunction</code></td>
+            <td>✅ <code>--githubFederated</code> / <code>--azureDevOpsFederated</code></td>
+            <td>❌ Không áp dụng</td>
+            <td>❌ Desktop focus</td>
+            <td>✅ <code>WorkloadIdentityCredential</code> (<code>powerplatform-actions</code>)</td>
+          </tr>
+          <tr>
+            <td><strong>Azure CLI (<code>az login</code>) / <code>DefaultAzureCredential</code></strong></td>
+            <td>❌ <strong>Missed</strong> <em>(đã có lib)</em></td>
+            <td>✅ Qua <code>tokenProviderFunction</code></td>
+            <td>❌ Dùng store riêng của PAC</td>
+            <td>❌ Không</td>
+            <td>❌ Không</td>
+            <td>✅ <strong>Chuẩn phổ biến nhất</strong> trên các Dataverse MCP servers</td>
+          </tr>
+          <tr>
+            <td><strong>Tái sử dụng PAC CLI Profile (<code>FromPac</code>)</strong></td>
+            <td>✅ <strong>Rất mạnh</strong> (In-memory MSAL cache reader)</td>
+            <td>❌ Không có sẵn</td>
+            <td>✅ Chính chủ</td>
+            <td>❌ Không</td>
+            <td>⚠️ Một số plugin hỗ trợ</td>
+            <td>⚠️ Thường gọi chậm qua <code>pac</code> CLI subprocess</td>
+          </tr>
+          <tr>
+            <td><strong>Multi-Org Routing + Per-Env DryRun &amp; Impersonation</strong></td>
+            <td>✅ <strong>Vượt trội</strong> (<code>DEVKIT_&lt;id&gt;_*</code> + <code>env</code> param)</td>
+            <td>⚠️ Phải tự quản lý nhiều instance</td>
+            <td>⚠️ Chỉ 1 profile active tại 1 thời điểm</td>
+            <td>✅ Multi-tab GUI</td>
+            <td>✅ Multi-connection GUI</td>
+            <td>❌ Đa số MCP cộng đồng chỉ nối 1 org cố định</td>
+          </tr>
+          <tr>
+            <td><strong>Sovereign Clouds (<code>UsGov</code>, <code>UsGovHigh</code>, <code>DoD</code>, <code>China</code>)</strong></td>
+            <td>⚠️ Chỉ chạy được với <code>ClientSecret</code>/<code>FromPac</code>; lỗi MSAL <code>Interactive</code>/<code>DeviceCode</code></td>
+            <td>✅ Tự nhận diện qua Discovery/Authority</td>
+            <td>✅ <code>--cloud UsGovHigh|China...</code></td>
+            <td>✅ Hỗ trợ chọn Cloud</td>
+            <td>✅ Hỗ trợ</td>
+            <td>✅ Cấu hình <code>AuthorityHost</code> trong <code>Azure.Identity</code></td>
+          </tr>
+          <tr>
+            <td><strong>On-Premises AD / IFD / Claims (WS-Trust)</strong></td>
+            <td>⚠️ Có <code>AD</code> (nhưng chạy trên <code>ServiceClient</code> .NET 10)</td>
+            <td>❌ Không hỗ trợ WS-Trust IFD trên .NET Core</td>
+            <td>❌ Chỉ Cloud Dataverse</td>
+            <td>✅ Đầy đủ (nhờ chạy trên .NET Framework 4.8)</td>
+            <td>❌ Cloud focus</td>
+            <td>✅ <strong><code>Data8.PowerPlatform.Dataverse.Client</code></strong> chuyên trị On-Prem .NET Core</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 6: DEEP DIVE INTO WHAT'S MISSED -->
+  <section id="missing-deep-dive" class="section">
+    <h2>6. Phân tích sâu các loại kết nối đang "Missed" &amp; Thiết kế kỹ thuật</h2>
+    <p class="section-desc">Cách các loại kết nối còn thiếu hoạt động bên dưới tầng <code>ServiceClient</code> / <code>MSAL</code> / <code>Azure.Identity</code>, và vì sao chúng lại khớp hoàn hảo với kiến trúc <code>IConnectionBuilder</code> sẵn có của DevKit.</p>
+
+    <div class="cards-grid">
+      <!-- 6.1 Certificate -->
+      <div class="detail-card">
+        <h4><span>6.1. <code>Certificate</code> / <code>ClientCertificate</code></span> <span class="badge badge-red">Ưu tiên P0</span></h4>
+        <p><strong>Tại sao không thể thiếu:</strong> Chính sách bảo mật Zero-Trust của hầu hết khách hàng Enterprise (Finance, Healthcare, Gov, ISV lớn) cấm tạo Client Secret trên Entra ID App Registration hoặc ép thời hạn secret rất ngắn, thay bằng chứng chỉ X.509.</p>
+        <p><strong>Hai biến thể cần hỗ trợ cùng lúc:</strong></p>
+        <ul>
+          <li><strong>Theo Thumbprint (Windows/OS Certificate Store):</strong> Tìm trong <code>CurrentUser\My</code> rồi fallback sang <code>LocalMachine\My</code>. Dùng thẳng constructor có sẵn của <code>ServiceClient(X509Certificate2, StoreName, thumbprint, instanceUrl, ...)</code> hoặc chuỗi <code>AuthType=Certificate;Url=...;ClientId=...;Thumbprint=...</code>.</li>
+          <li><strong>Theo File Path (<code>.pfx</code> / <code>.p12</code> / <code>.pem</code> + optional password):</strong> Dùng <code>X509CertificateLoader.LoadPkcs12FromFile(...)</code> (.NET 9/10 chuẩn mới, không bị warning <code>SYSLIB0057</code>!) rồi truyền vào <code>ConfidentialClientApplicationBuilder.WithCertificate(cert)</code> hoặc constructor <code>ServiceClient(cert, ...)</code>. Chạy mượt trên cả Linux Docker runner lẫn macOS!</li>
+        </ul>
+        <pre><code># Ví dụ đề xuất trên CLI / .env:
+DEVKIT_AUTH_TYPE=Certificate
+DEVKIT_URL=https://org.crm.dynamics.com
+DEVKIT_CLIENT_ID=00000000-0000-0000-0000-000000000000
+DEVKIT_TENANT_ID=11111111-1111-1111-1111-111111111111
+# Chọn 1 trong 2:
+DEVKIT_CERT_THUMBPRINT=A1B2C3D4...
+# Hoặc đa nền tảng không cần cài vào Store:
+DEVKIT_CERT_PATH=./certs/spn.pfx
+DEVKIT_CERT_PASSWORD=encrypted-or-plain</code></pre>
+      </div>
+
+      <!-- 6.2 Workload Identity / OIDC -->
+      <div class="detail-card">
+        <h4><span>6.2. <code>WorkloadIdentity</code> / Federated OIDC</span> <span class="badge badge-red">Ưu tiên P0</span></h4>
+        <p><strong>Tại sao không thể thiếu:</strong> Khi chạy <code>devkit server</code>, <code>devkit webresource</code>, <code>devkit solution</code> trong GitHub Actions (sau bước <code>azure/login@v2</code> hoặc đọc trực tiếp <code>ACTIONS_ID_TOKEN_REQUEST_URL</code>) hay Azure DevOps Pipeline (<code>AzureCLI@2</code> với Workload Identity Federation), pipeline cấp sẵn OIDC JWT ngắn hạn — <strong>không có bất kỳ secret hay file cert nào để lộ!</strong></p>
+        <p><strong>Tin vui:</strong> Vì <code>DynamicsCrm.DevKit.Cli.csproj</code> đã có sẵn <code>Azure.Identity 1.21.0</code>, việc triển khai chỉ tốn ~25 dòng code với <code>ServiceClient(Uri, tokenProviderFunction)</code>:</p>
+        <pre><code>// Tận dụng Azure.Identity 1.21.0 đã có sẵn trong project:
+var scope = $"{new Uri(url).GetLeftPart(UriPartial.Authority)}/.default";
+var credential = new ChainedTokenCredential(
+    new WorkloadIdentityCredential(),
+    new AzureCliCredential(),        // Hứng luôn token từ azure/login@v2 hoặc AzureCLI@2!
+    new AzurePowerShellCredential()
+);
+var serviceClient = new ServiceClient(
+    instanceUrl: new Uri(url),
+    tokenProviderFunction: async u =&gt;
+        (await credential.GetTokenAsync(new TokenRequestContext([scope]))).Token,
+    useUniqueInstance: true);</code></pre>
+      </div>
+
+      <!-- 6.3 DefaultAzure & AzureCli -->
+      <div class="detail-card">
+        <h4><span>6.3. <code>DefaultAzure</code> &amp; <code>AzureCli</code></span> <span class="badge badge-orange">Ưu tiên P1</span></h4>
+        <p><strong>Tại sao cực hợp với DevKit MCP &amp; CLI:</strong></p>
+        <ul>
+          <li>Rất nhiều lập trình viên .NET / Azure làm việc trên macOS, Linux, WSL hoặc Windows đã đăng nhập sẵn <code>az login</code> (Azure CLI), <code>azd auth login</code>, hoặc Visual Studio — nhưng chưa cài <code>pac</code> CLI (hoặc <code>pac</code> bị hết hạn session riêng).</li>
+          <li>Khảo sát các <strong>Dataverse MCP Server trên GitHub</strong> cho thấy <code>DefaultAzureCredential</code> và <code>AzureCliCredential</code> là phương thức xác thực được ưa chuộng số 1 vì file <code>.env</code> không chứa bất kỳ secret nào (chỉ cần đúng <code>DEVKIT_AUTH_TYPE=DefaultAzure</code> và <code>DEVKIT_URL=https://...</code> — thậm chí có thể commit mẫu cấu hình an toàn!).</li>
+          <li><code>Azure.Identity</code> tự động quản lý in-memory &amp; OS token refresh cho suốt vòng đời dài (long-running stdio session) của <code>devkit mcp</code>.</li>
+        </ul>
+      </div>
+
+      <!-- 6.4 ManagedIdentity -->
+      <div class="detail-card">
+        <h4><span>6.4. <code>ManagedIdentity</code> (System &amp; User-Assigned)</span> <span class="badge badge-orange">Ưu tiên P1</span></h4>
+        <p><strong>Kịch bản sử dụng:</strong></p>
+        <ul>
+          <li>Self-hosted Azure DevOps Build Agents / GitHub Runners đặt trên Azure VM, VMSS, hoặc Azure Container Apps.</li>
+          <li>Microsoft Dev Box được gắn Managed Identity cho môi trường Dev/Test.</li>
+          <li>Remote Agent / Automation host chạy <code>devkit</code> định kỳ.</li>
+        </ul>
+        <p><strong>Cách hoạt động:</strong> Nếu không truyền <code>--clientid</code> → dùng <strong>System-Assigned Managed Identity</strong>. Nếu truyền <code>--clientid</code> → dùng <strong>User-Assigned Managed Identity</strong> (<code>new ManagedIdentityCredential(clientId)</code>). Trên Dataverse chỉ cần tạo Application User trỏ tới Application ID của Managed Identity đó.</p>
+      </div>
+
+      <!-- 6.5 Sovereign Clouds & TenantId -->
+      <div class="detail-card">
+        <h4><span>6.5. Sovereign Clouds &amp; <code>--tenantid</code></span> <span class="badge badge-orange">Ưu tiên P1</span></h4>
+        <p>Hiện tại <code>InteractiveConnectionBuilder</code> và <code>DeviceCodeConnectionBuilder</code> khởi tạo MSAL không chỉ định Cloud Authority, nên mặc định luôn gọi tới <code>https://login.microsoftonline.com</code> (Public Cloud). Nếu kết nối vào môi trường Chính phủ Mỹ hoặc Trung Quốc sẽ lỗi ngay.</p>
+        <p><strong>Mẹo tự động hóa 100% không cần bắt user nhớ tên Cloud:</strong> Có thể tự suy luận Entra Authority Host trực tiếp từ host của <code>--url</code> (vẫn cho phép override nếu cần):</p>
+        <ul>
+          <li><code>*.crm.dynamics.com</code> / <code>*.crm4...</code> / <code>*.crm9.dynamics.com</code> (GCC) → <code>https://login.microsoftonline.com</code></li>
+          <li><code>*.crm.microsoftdynamics.us</code> (GCC High) &amp; <code>*.crm.appsplatform.us</code> (DoD) → <code>https://login.microsoftonline.us</code></li>
+          <li><code>*.crm.dynamics.cn</code> (China 21Vianet) → <code>https://login.chinacloudapi.cn</code></li>
+        </ul>
+      </div>
+
+      <!-- 6.6 WAM Broker & External Token -->
+      <div class="detail-card">
+        <h4><span>6.6. WAM Broker (Windows SSO) &amp; External Token</span> <span class="badge badge-purple">Ưu tiên P2</span></h4>
+        <ul>
+          <li><strong>Windows Account Manager (WAM — <code>Microsoft.Identity.Client.Broker</code>):</strong> Ở nhiều tập đoàn bật Conditional Access <em>"Require Compliant Device"</em>, trình duyệt hoặc loopback <code>http://localhost</code> không xuất trình được Primary Refresh Token (PRT) của thiết bị khi chạy từ console, trong khi WAM lấy thẳng PRT từ Windows OS (như PAC CLI và Visual Studio đang làm).</li>
+          <li><strong>External Access Token (<code>--accesstoken</code> / <code>DEVKIT_ACCESS_TOKEN</code>):</strong> Khi một hệ thống điều phối AI Agent hoặc bước pipeline trước đó đã tự lấy Bearer token và chỉ muốn gọi <code>devkit</code> thực thi tác vụ ngắn hạn mà không trao quyền giữ credential gốc.</li>
+          <li><strong><code>CallerAADObjectId</code> cho Impersonation:</strong> Bổ sung bên cạnh <code>CallerId</code> hiện tại của MCP, giúp mạo danh thẳng bằng Microsoft Entra Object ID mà không tốn 1 câu query <code>RetrieveMultiple("systemuser")</code> lúc khởi động nếu đã biết Entra OID.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 7: WHAT NOT TO BUILD -->
+  <section id="skip-list" class="section">
+    <h2>7. Các loại kết nối thấy trên mạng / GitHub nhưng KHÔNG NÊN LÀM</h2>
+    <p class="section-desc">Nhiều repo lâu đời như <code>MscrmTools.Xrm.Connection</code> (XrmToolBox) liệt kê tới cả chục loại kết nối vì mang gánh nặng lịch sử 15 năm (từ CRM 2011 → 2016 → Online). Dưới đây là 5 loại DevKit v5 (.NET 10) nên chủ động <strong>từ chối hoặc hoãn</strong> để giữ codebase tinh gọn.</p>
+
+    <div class="callout callout-danger">
+      <div class="callout-title">⛔ 1. <code>AuthType=Office365</code> và <code>AuthType=LiveId</code> (Đã bị Microsoft khai tử)</div>
+      Giao thức WS-Trust Regional Discovery cho Dynamics 365 Online đã bị Microsoft tắt hoàn toàn trên toàn cầu. Mọi kết nối Online bắt buộc đi qua OAuth2 / Modern Auth (MSAL). Tuyệt đối không thêm vào CLI/MCP.
+    </div>
+
+    <div class="callout callout-danger">
+      <div class="callout-title">⛔ 2. <code>AuthType=IFD</code> / Claims WS-Trust cho On-Premises cũ</div>
+      Khác với <code>CrmServiceClient</code> trên .NET Framework 4.8 (mà VSIX có thể dùng), thư viện <code>Microsoft.PowerPlatform.Dataverse.Client</code> trên .NET 10 <strong>không hỗ trợ native WS-Trust IFD</strong>. Để chạy được trên .NET 10 phải nhúng thêm các gói WCF custom binding của bên thứ ba (như <code>Data8.PowerPlatform.Dataverse.Client</code>). Với khách hàng On-Premises hiện đại (Server 2019/2022 + ADFS 2019+), Microsoft hướng dẫn bật OAuth trên ADFS — khi đó họ dùng thẳng <code>ClientSecret</code>, <code>Interactive</code> hoặc <code>OAuth</code> hiện có. Không đáng gánh thêm technical debt trừ khi có nhu cầu thực tế đặc thù.
+    </div>
+
+    <div class="callout callout-info">
+      <div class="callout-title">⏸️ 3. Tích hợp trực tiếp Azure Key Vault làm một <code>AuthType</code> riêng</div>
+      Trong XrmToolBox (ứng dụng Desktop chia sẻ file cấu hình XML), việc điền URL Key Vault vào connection dialog khá phổ biến. Nhưng với CLI &amp; MCP: nếu đã có <strong>Secretless Auth</strong> (<code>DefaultAzure</code>, <code>ManagedIdentity</code>, <code>WorkloadIdentity</code>, <code>FromPac</code>) và <strong><code>Certificate</code></strong>, nhu cầu kéo thêm package <code>Azure.Security.KeyVault.Secrets</code> vào CLI gần như bằng 0 (trong CI/CD người dùng vốn đã map Key Vault secret ra biến môi trường hoặc file <code>.env</code> bằng 1 dòng task chuẩn của Azure/GitHub).
+    </div>
+
+    <div class="callout callout-info">
+      <div class="callout-title">⏸️ 4. OAuth 2.0 On-Behalf-Of (OBO Flow) — Chỉ cần nếu làm Remote HTTP MCP Server</div>
+      OBO dùng khi User đăng nhập vào một Web App / Copilot Studio / Remote MCP Gateway, rồi backend đổi token của User sang token Dataverse để giữ nguyên quyền RLS (Row-Level Security) của User đó. Hiện tại <code>devkit mcp</code> được thiết kế chuẩn <strong>local <code>stdio</code> single-user process</strong> (mỗi dev chạy trên máy mình bằng <code>FromPac</code> / <code>Interactive</code> / <code>AzureCli</code>, hoặc admin test quyền bằng <code>--as-user</code>), nên OBO là dư thừa. <em>Chỉ cần ghi nhớ OBO nếu trong tương lai DevKit mở <code>--transport http</code> cho Enterprise Remote MCP Server dùng chung cả công ty.</em>
+    </div>
+  </section>
+
+  <!-- SECTION 8: APPROVED ADR & IMPLEMENTATION SPEC -->
+  <section id="adr-spec" class="section" style="border-color: rgba(52, 211, 153, 0.45);">
+    <h2>8. Chốt Quyết Định Thiết Kế (ADR) &amp; Bản Đặc Tả Triển Khai (Spec) ★</h2>
+    <p class="section-desc">Các quyết định kiến trúc đã được thống nhất cùng tác giả để làm căn cứ triển khai trực tiếp cho <code>DynamicsCrm.DevKit.Shared</code>, <code>DynamicsCrm.DevKit.Cli</code> (bao gồm MCP), và đồng bộ chọn lọc với <code>DynamicsCrm.DevKit.Vsix</code>.</p>
+
+    <h3>8.1. Bảng Quyết Định Kiến Trúc (Architecture Decision Record)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mã ADR</th>
+            <th>Chủ đề</th>
+            <th>Quyết định đã chốt</th>
+            <th>Hệ quả kỹ thuật bắt buộc</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>ADR-01</code></td>
+            <td><strong>Phạm vi OS &amp; Đồng bộ VSIX</strong></td>
+            <td><strong>CLI &amp; MCP là Cross-Platform</strong> (Windows, Linux, macOS cho CI/CD &amp; Dev Container). <strong>VSIX</strong> chỉ nhận các AuthType phù hợp trên Windows Desktop.</td>
+            <td>Điều khiển hiển thị trên VSIX thông qua cờ <code>IConnectionTypeMetadata.SupportedInVsix</code>. <code>ManagedIdentity</code> &amp; <code>WorkloadIdentity</code> đặt <code>SupportedInVsix = false</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ADR-02</code></td>
+            <td><strong>Nhóm <code>Azure.Identity</code></strong></td>
+            <td>Tách <strong>3 giá trị <code>AuthType</code></strong> gọn &amp; rõ mục đích: <code>DefaultAzure</code>, <code>ManagedIdentity</code>, và <code>WorkloadIdentity</code> (không tách thêm <code>AzureCli</code> riêng vì <code>DefaultAzure</code> đã bao phủ).</td>
+            <td>Tận dụng sẵn <code>Azure.Identity 1.21.0</code> trong <code>Cli.csproj</code>; cả 3 đều dùng <code>new ServiceClient(Uri, tokenProviderFunction, useUniqueInstance: true)</code>.</td>
+          </tr>
+          <tr>
+            <td><code>ADR-03</code></td>
+            <td><strong>Xác thực <code>Certificate</code></strong></td>
+            <td>Tên chuẩn là <code>Certificate</code> (chấp nhận alias <code>ClientCertificate</code>). Hỗ trợ <strong>2 nguồn nạp</strong>: <code>Thumbprint</code> (OS Cert Store) và <code>File Path</code> (<code>.pfx</code>/<code>.pem</code> + password tùy chọn). Không cần Base64 string.</td>
+            <td>Trên .NET 10 dùng <code>X509CertificateLoader.LoadPkcs12FromFile</code> / <code>CreateFromPemFile</code> để chạy mượt trên Linux/macOS không cần import vào Windows Cert Store.</td>
+          </tr>
+          <tr>
+            <td><code>ADR-04</code></td>
+            <td><strong>Hành vi <code>--conn</code></strong></td>
+            <td>Giữ <code>--conn</code> / <code>DEVKIT_CONNECTION</code> và cho <strong>passthrough thẳng sang <code>new ServiceClient(connectionString)</code></strong>, vẫn giữ bước tự động giải mã <code>Password</code>/<code>ClientSecret</code> đã mã hóa bằng <code>Helper.DecryptString</code> và che mật khẩu khi in log.</td>
+            <td>Không còn cắt xén tham số qua <code>LegacyConnectionBuilder</code>. Người dùng truyền <code>Thumbprint=</code>, <code>StoreName=</code>, <code>TenantId=</code>, <code>SkipDiscovery=</code>, <code>TokenCacheStorePath=</code>... đều hoạt động nguyên vẹn.</td>
+          </tr>
+          <tr>
+            <td><code>ADR-05</code></td>
+            <td><strong>Cờ legacy <code>--sdk-login</code></strong></td>
+            <td><strong>Xóa bỏ hoàn toàn</strong> — không hỗ trợ cờ <code>--sdk-login</code> / <code>/sdklogin:yes</code> nữa.</td>
+            <td>Gỡ <code>SdkLogin</code> khỏi <code>DevKitCommandArgs</code>, <code>LegacyArgConverter</code>, <code>McpStartupConfiguration</code> và các lệnh redirect (<code>DataSource</code>, <code>DownloadReport</code>, <code>DownloadWebResource</code>, <code>UploadReport</code>).</td>
+          </tr>
+          <tr>
+            <td><code>ADR-06</code></td>
+            <td><strong>Năng lực bổ trợ In-Scope</strong></td>
+            <td>Đưa 3 hạng mục vào bản đặc tả chính thức:<br>1) <code>--tenantid</code> / <code>DEVKIT_TENANT_ID</code><br>2) Tự động nhận diện <strong>Sovereign Clouds</strong> từ URL<br>3) Nâng cấp <strong><code>FromPac</code> &amp; Token Cache đa nền tảng</strong>.</td>
+            <td>Gác <strong>WAM Broker</strong>, <strong><code>--accesstoken</code></strong> và <strong>CLI <code>--as-user</code> / <code>CallerAADObjectId</code></strong> sang <em>Backlog</em>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>8.2. Danh mục 10 <code>AuthType</code> chuẩn sau khi nâng cấp (Contract CLI / MCP / VSIX)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th><code>AuthType</code> (Alias)</th>
+            <th>Trạng thái</th>
+            <th>CLI / MCP</th>
+            <th><code>SupportedInVsix</code></th>
+            <th>Tham số bắt buộc</th>
+            <th>Tham số tùy chọn</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>FromPac</code></td>
+            <td><span class="badge badge-blue">Nâng cấp</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>✅ <code>true</code></td>
+            <td><em>(không bắt buộc; mặc định lấy profile active)</em></td>
+            <td><code>--pacprofile</code> / <code>DEVKIT_PAC_PROFILE</code></td>
+          </tr>
+          <tr>
+            <td><code>ClientSecret</code></td>
+            <td><span class="badge badge-blue">Nâng cấp</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>✅ <code>true</code></td>
+            <td><code>--url</code>, <code>--clientid</code>, <code>--clientsecret</code></td>
+            <td><code>--tenantid</code> / <code>DEVKIT_TENANT_ID</code></td>
+          </tr>
+          <tr>
+            <td><code>Certificate</code><br><small>(alias: <code>ClientCertificate</code>)</small></td>
+            <td><span class="badge badge-green">Mới (P0)</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>✅ <code>true</code></td>
+            <td><code>--url</code>, <code>--clientid</code>, <strong>và 1 trong 2:</strong> <code>--certthumbprint</code> <em>hoặc</em> <code>--certpath</code></td>
+            <td><code>--tenantid</code>, <code>--certpassword</code>, <code>--certstore</code> (mặc định <code>My</code>)</td>
+          </tr>
+          <tr>
+            <td><code>DefaultAzure</code></td>
+            <td><span class="badge badge-green">Mới (P1)</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>✅ <code>true</code></td>
+            <td><code>--url</code></td>
+            <td><code>--tenantid</code></td>
+          </tr>
+          <tr>
+            <td><code>ManagedIdentity</code></td>
+            <td><span class="badge badge-green">Mới (P1)</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>⛔ <code>false</code> (CLI/MCP only)</td>
+            <td><code>--url</code></td>
+            <td><code>--clientid</code> <em>(chỉ cần cho User-Assigned MI)</em></td>
+          </tr>
+          <tr>
+            <td><code>WorkloadIdentity</code></td>
+            <td><span class="badge badge-green">Mới (P0/P1)</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>⛔ <code>false</code> (CLI/MCP only)</td>
+            <td><code>--url</code></td>
+            <td><code>--tenantid</code>, <code>--clientid</code> <em>(nếu không có sẵn qua biến OIDC pipeline)</em></td>
+          </tr>
+          <tr>
+            <td><code>Interactive</code></td>
+            <td><span class="badge badge-blue">Nâng cấp</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>✅ <code>true</code></td>
+            <td><code>--url</code></td>
+            <td><code>--clientid</code>, <code>--tenantid</code></td>
+          </tr>
+          <tr>
+            <td><code>DeviceCode</code></td>
+            <td><span class="badge badge-blue">Nâng cấp</span></td>
+            <td>✅ Win/Linux/macOS</td>
+            <td>✅ <code>true</code></td>
+            <td><code>--url</code></td>
+            <td><code>--clientid</code>, <code>--tenantid</code></td>
+          </tr>
+          <tr>
+            <td><code>OAuth</code></td>
+            <td><span class="badge badge-gray">Legacy</span></td>
+            <td>✅ Giữ tương thích</td>
+            <td>✅ <code>true</code></td>
+            <td><code>--url</code>, <code>--username</code>, <code>--password</code></td>
+            <td><code>--clientid</code></td>
+          </tr>
+          <tr>
+            <td><code>AD</code></td>
+            <td><span class="badge badge-gray">On-Prem</span></td>
+            <td>⚠️ Windows On-Prem</td>
+            <td>✅ <code>true</code></td>
+            <td><code>--url</code>, <code>--username</code>, <code>--password</code></td>
+            <td><code>--domain</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>8.3. Hợp đồng CLI Options, Project <code>.env</code> Keys &amp; <code>CrmConnection</code></h3>
+    <div class="cards-grid">
+      <div class="detail-card">
+        <h4><span>Tham số mới cần thêm (và 1 cờ cần xóa)</span> <span class="badge badge-green">Schema Contract</span></h4>
+        <div class="table-wrap" style="margin: 8px 0 0;">
+          <table>
+            <thead>
+              <tr><th>CLI Option</th><th>Key <code>.env</code> (Default / Group)</th><th>Property <code>CrmConnection</code></th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>--tenantid</code></td><td><code>DEVKIT_TENANT_ID</code> / <code>DEVKIT_&lt;id&gt;_TENANT_ID</code></td><td><code>TenantId</code> <em>(đã có sẵn)</em></td></tr>
+              <tr><td><code>--certthumbprint</code></td><td><code>DEVKIT_CERT_THUMBPRINT</code> / <code>DEVKIT_&lt;id&gt;_CERT_THUMBPRINT</code></td><td><code>CertificateThumbprint</code></td></tr>
+              <tr><td><code>--certpath</code></td><td><code>DEVKIT_CERT_PATH</code> / <code>DEVKIT_&lt;id&gt;_CERT_PATH</code></td><td><code>CertificatePath</code></td></tr>
+              <tr><td><code>--certpassword</code></td><td><code>DEVKIT_CERT_PASSWORD</code> / <code>DEVKIT_&lt;id&gt;_CERT_PASSWORD</code></td><td><code>CertificatePassword</code> <em>(hỗ trợ <code>DecryptString</code>)</em></td></tr>
+              <tr><td><code>--certstore</code></td><td><code>DEVKIT_CERT_STORE</code> / <code>DEVKIT_&lt;id&gt;_CERT_STORE</code></td><td><code>CertificateStoreName</code> <em>(mặc định <code>My</code>)</em></td></tr>
+              <tr><td><del><code>--sdk-login</code></del></td><td><em>Không có</em></td><td><span class="badge badge-red">Xóa bỏ hoàn toàn</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top: 10px; font-size: 12.5px; color: var(--text-muted);">
+          <strong>Lưu ý MCP:</strong> Toàn bộ 5 key mới phải được thêm vào <code>ProjectEnvironment.ConnectionKeys</code> để <code>McpConnectionSnapshot</code> tự động nhận diện group và không trộn chéo giữa các group; <code>McpCommand.RedactConnectionError</code> phải bổ sung redact <code>CertificatePassword</code>.
+        </p>
+      </div>
+
+      <div class="detail-card">
+        <h4><span>Đặc tả Sovereign Clouds &amp; Cross-Platform</span> <span class="badge badge-blue">Runtime Rules</span></h4>
+        <ul>
+          <li><strong>Tự động suy luận Authority Host từ <code>--url</code>:</strong>
+            <ul>
+              <li><code>*.crm.microsoftdynamics.us</code> (GCC High) &amp; <code>*.crm.appsplatform.us</code> (DoD) → <code>https://login.microsoftonline.us</code> (<code>AzureAuthorityHosts.AzureGovernment</code>)</li>
+              <li><code>*.crm.dynamics.cn</code> (China 21Vianet) → <code>https://login.chinacloudapi.cn</code> (<code>AzureAuthorityHosts.AzureChina</code>)</li>
+              <li>Mọi host còn lại (Public &amp; GCC <code>.crm9.dynamics.com</code>) → <code>https://login.microsoftonline.com</code> (<code>AzureAuthorityHosts.AzurePublicCloud</code>)</li>
+            </ul>
+          </li>
+          <li><strong>Đường dẫn PAC CLI đa nền tảng trong <code>FromPacConnectionBuilder</code>:</strong>
+            <ul>
+              <li>Windows: <code>%LOCALAPPDATA%\Microsoft\PowerAppsCLI</code></li>
+              <li>Linux / macOS: <code>$HOME/.local/share/Microsoft/PowerAppsCLI</code> (tôn trọng <code>XDG_DATA_HOME</code> nếu được set).</li>
+            </ul>
+          </li>
+          <li><strong>Cross-Platform Token Cache thay DPAPI cứng:</strong> Dùng <code>MsalCacheHelper</code> (có sẵn trong <code>Microsoft.Identity.Client.Extensions.Msal 4.92.0</code>) với <code>StorageCreationPropertiesBuilder</code> (DPAPI trên Windows, Keychain trên macOS, LibSecret/keyring trên Linux với fallback plaintext có cảnh báo cho container không có GUI).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 9: RECOMMENDED ROADMAP & BACKLOG -->
+  <section id="roadmap" class="section">
+    <h2>9. Lộ trình triển khai (Wave 1 → Wave 3) &amp; Backlog</h2>
+    <p class="section-desc">Vì <code>Azure.Identity 1.21.0</code> và <code>Microsoft.Identity.Client.Extensions.Msal 4.92.0</code> đã nằm sẵn trong <code>DynamicsCrm.DevKit.Cli.csproj</code>, toàn bộ 3 đợt dưới đây <strong>không cần cài thêm bất kỳ NuGet package mới nào</strong>.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Đợt triển khai</th>
+            <th>Hạng mục cụ thể (theo ADR đã chốt)</th>
+            <th>File dự kiến ảnh hưởng (tham khảo)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="background: rgba(52, 211, 153, 0.06);">
+            <td><span class="badge badge-green">✅ Wave 1 — ĐÃ XONG</span><br><strong>Core &amp; Enterprise</strong><br><small style="color: var(--yellow);">Chờ aP Test Live (CP 1)</small></td>
+            <td>
+              1. ✅ <strong>Mở khóa <code>--conn</code> Raw SDK Passthrough</strong> (giữ giải mã secret DevKit + mask <code>***</code> trong log).<br>
+              2. ✅ <strong>Xóa bỏ hoàn toàn <code>--sdk-login</code></strong> (CLI args, <code>LegacyArgConverter</code>, <code>McpStartupConfiguration</code>, 4 lệnh redirect &amp; unit tests).<br>
+              3. ✅ <strong>Expose <code>--tenantid</code> / <code>DEVKIT_TENANT_ID</code></strong> vào CLI, MCP, <code>ProjectEnvironment</code> &amp; <code>CliArgsBuilder</code>.<br>
+              4. ✅ <strong>Triển khai <code>CertificateConnectionBuilder</code></strong> (<code>Certificate</code> + alias <code>ClientCertificate</code>; hỗ trợ Thumbprint + File <code>.pfx</code>/<code>.pem</code> + password; <code>SupportedInVsix = true</code>; redact <code>CertPassword</code>).<br>
+              <em>Bằng chứng:</em> <code>330/330</code> Unit Tests pass; CLI Release <code>4.44.44.44 Build: 12.12.2026 08:25:59</code> đã cài lại.
+            </td>
+            <td><code>CertificateConnectionBuilder.cs</code>, <code>CertificateTypeMetadata.cs</code>, <code>LegacyConnectionBuilder.cs</code>, <code>DevKitCommand.cs</code>, <code>DevKitCommandArgs.cs</code>, <code>ProjectEnvironment.cs</code>, <code>McpConnectionFactory.cs</code>, <code>McpCommand.cs</code>, <code>CliArgsBuilder.cs</code>, <code>Checkpoint1ConnectionTests.cs</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-orange">Wave 2 — P1</span><br><strong>Azure.Identity &amp; Cloud</strong></td>
+            <td>
+              5. <strong>Triển khai 3 builder dùng <code>Azure.Identity 1.21.0</code>:</strong><br>
+              &nbsp;&nbsp;• <code>DefaultAzureConnectionBuilder</code> (<code>SupportedInVsix = true</code>)<br>
+              &nbsp;&nbsp;• <code>ManagedIdentityConnectionBuilder</code> (<code>SupportedInVsix = false</code>)<br>
+              &nbsp;&nbsp;• <code>WorkloadIdentityConnectionBuilder</code> (<code>SupportedInVsix = false</code>)<br>
+              6. <strong>Helper tự nhận diện Sovereign Cloud Authority</strong> dùng chung cho <code>Interactive</code>, <code>DeviceCode</code> và nhóm <code>Azure.Identity</code>.
+            </td>
+            <td><code>ConnectionBuilderFactory.cs</code>, <code>ConnectionTypeRegistry.cs</code>, 3 builder + metadata classes mới, <code>CloudAuthorityHelper.cs</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-blue">Wave 3 — P1/P2</span><br><strong>Cross-Platform Polish</strong></td>
+            <td>
+              7. <strong>Nâng cấp <code>FromPacConnectionBuilder</code> &amp; <code>PacProfileHelper</code></strong> cho Linux/macOS path và báo lỗi rõ khi gặp PAC SPN profile dùng Certificate/MI/Federated.<br>
+              8. <strong>Chuyển <code>SecureTokenCache</code></strong> sang <code>MsalCacheHelper</code> đa nền tảng.<br>
+              9. Cập nhật <code>devkit mcp --setup-guide</code>, <code>README.md</code>, và <code>.env.example</code>.
+            </td>
+            <td><code>FromPacConnectionBuilder.cs</code>, <code>PacProfileHelper.cs</code>, <code>SecureTokenCache.cs</code>, <code>McpCommand.cs</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-purple">Backlog (Chưa làm)</span></td>
+            <td>
+              • <strong>Windows Broker (WAM) SSO</strong> (<code>Microsoft.Identity.Client.Broker</code>) cho doanh nghiệp bật Conditional Access Token Protection.<br>
+              • <strong>External Access Token</strong> (<code>--accesstoken</code> / <code>DEVKIT_ACCESS_TOKEN</code>).<br>
+              • <strong>Mở rộng <code>--as-user</code> cho CLI thường &amp; <code>CallerAADObjectId</code></strong> bên cạnh <code>CallerId</code>.
+            </td>
+            <td>Đánh giá lại khi có nhu cầu người dùng thực tế</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 10: COMPREHENSIVE TESTING PLAYBOOK FOR aP -->
+  <section id="test-guide" class="section" style="border-color: rgba(251, 191, 36, 0.55);">
+    <h2>10. Bảng 4 Checkpoint (Go/No-Go) &amp; Hướng Dẫn Test Live Cho aP 🧪</h2>
+    <p class="section-desc">Theo dõi tiến độ thực tế qua <strong>4 Checkpoint</strong> và các bước copy-paste để aP tự test live từng đợt (đặc biệt khi <code>az login</code> đang ở tenant khác với Dataverse org).</p>
+
+    <h3>10.0. Bảng theo dõi 4 Checkpoint (Trạng thái thực tế)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Checkpoint</th>
+            <th>Gắn với Wave</th>
+            <th>Trạng thái hiện tại</th>
+            <th>Tiêu chí Go / No-Go để qua Checkpoint</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr style="background: rgba(52, 211, 153, 0.10);">
+            <td><strong>Checkpoint 1</strong></td>
+            <td>Wave 1 (Core &amp; Enterprise)</td>
+            <td><span class="badge badge-green">✅ PASSED LIVE (6/6)</span></td>
+            <td>
+              • ✅ <code>330/330</code> Unit Tests pass &amp; CLI Release <code>12.12.2026 08:25:59</code>.<br>
+              • ✅ Live test <code>run-all-checkpoint1.ps1</code> (27s, Org <code>🟢DEVKITV4</code>): <strong>6/6 PASS</strong> (<code>Certificate</code> Thumbprint, <code>ClientCertificate</code> <code>.pfx</code>, <code>--conn</code> Certificate, <code>--conn</code> ClientSecret + RequireNewInstance, MCP <code>--env cert-thumb</code>, MCP <code>--env cert-pfx</code> kèm <code>DRY_RUN=true</code>, không lộ mật khẩu trong <code>stderr</code>).
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Checkpoint 2</strong></td>
+            <td>Wave 2 (<code>Azure.Identity</code> &amp; Sovereign Cloud)</td>
+            <td><span class="badge badge-gray">⏳ Chưa bắt đầu</span></td>
+            <td><code>DefaultAzure</code> pass với <code>az login</code>; Sovereign Cloud Unit Tests + smoke check pass; <code>WorkloadIdentity</code> pass trên GitHub Actions OIDC; <code>ManagedIdentity</code> pass trên Azure VM/Dev Box.</td>
+          </tr>
+          <tr>
+            <td><strong>Checkpoint 3</strong></td>
+            <td>Wave 3 (Cross-Platform &amp; VSIX Parity)</td>
+            <td><span class="badge badge-gray">⏳ Chưa bắt đầu</span></td>
+            <td>Docker/WSL2 Linux pass <code>Certificate (.pfx)</code>, <code>FromPac</code>, <code>DeviceCode</code> + silent cache <code>MsalCacheHelper</code>; VSIX <code>FormConnection</code> hiển thị đúng 8 loại; cập nhật Docs/Help.</td>
+          </tr>
+          <tr>
+            <td><strong>Checkpoint 4</strong></td>
+            <td>Final Gate (MCP Multi-Env &amp; Full Suite)</td>
+            <td><span class="badge badge-gray">⏳ Chưa bắt đầu</span></td>
+            <td>1 file <code>.env</code> 5 group trên <code>devkit mcp</code> pass toàn bộ <code>connections</code> + <code>whoami</code> cho từng <code>env</code>; full 5 unit test projects pass; git diff sạch trước release.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout callout-warn">
+      <div class="callout-title">👉 Việc aP cần làm ngay bây giờ để chốt Checkpoint 1 (mất ~3 phút trên Azure Portal)</div>
+      <p style="margin: 4px 0 8px;">Vì <code>az login</code> đang ở tenant khác, aP thao tác trực tiếp qua <strong>Azure Portal</strong> đúng tenant chứa Dataverse org (có thể dùng luôn App Registration <code>1a60a5c2-d04c-4b26-8f86-9d6ce0616799</code> đã là Application User sẵn trên Dataverse):</p>
+      <ol style="margin: 4px 0 0; padding-left: 18px;">
+        <li>Chạy script PowerShell ở mục <strong>10.2</strong> bên dưới để tạo <code>THUMBPRINT</code>, <code>devkit-test.cer</code> và <code>devkit-test.pfx</code> (password <code>DevKitTest!2026</code>).</li>
+        <li>Vào <strong>https://portal.azure.com</strong> → chuyển đúng <strong>Directory/Tenant</strong> → <strong>Microsoft Entra ID → App registrations → chọn App → Certificates &amp; secrets → Certificates → Upload certificate</strong> → chọn <code>D:\temp\devkit-cert-test\devkit-test.cer</code> → <strong>Add</strong> (chờ ~30–60 giây).</li>
+        <li>Chạy 4 lệnh test live ở <strong>Test 1, Test 2, Test 3</strong> bên dưới với <code>devkit</code> vừa cài (bản <code>4.44.44.44 Build: 12.12.2026 08:25:59</code>). Thấy <code>[DevKit MCP] Connected: https://...</code> và <code>Org: ...</code> là <strong>PASS</strong>!</li>
+      </ol>
+    </div>
+
+    <h3>10.1. Bản đồ nhanh: Loại nào test ở đâu?</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Loại Connection / Hạng mục</th>
+            <th>Test Local trên máy aP (Windows)</th>
+            <th>Test Cross-Platform (WSL2 / Docker Linux)</th>
+            <th>Cần hạ tầng Cloud / CI thật</th>
+            <th>Automated Unit Test</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Certificate</code> (Thumbprint)</td>
+            <td>✅ Self-signed cert trong <code>CurrentUser\My</code></td>
+            <td>➖ (Linux ưu tiên dùng <code>--certpath</code>)</td>
+            <td>Cần upload file <code>.cer</code> lên Entra ID App</td>
+            <td>✅ Validate + Store lookup</td>
+          </tr>
+          <tr>
+            <td><code>Certificate</code> (File <code>.pfx</code> / <code>.pem</code>)</td>
+            <td>✅ Trỏ thẳng file <code>.pfx</code> trên ổ đĩa</td>
+            <td>✅ Chạy trong Docker <code>dotnet/sdk:10.0</code></td>
+            <td>Dùng chung <code>.cer</code> đã upload ở trên</td>
+            <td>✅ Load PFX/PEM + Decrypt password</td>
+          </tr>
+          <tr>
+            <td><code>DefaultAzure</code></td>
+            <td>✅ <code>az login</code> / Visual Studio</td>
+            <td>✅ <code>az login --use-device-code</code> trong WSL/Docker</td>
+            <td>Không cần thêm</td>
+            <td>✅ TokenProvider wiring</td>
+          </tr>
+          <tr>
+            <td><code>WorkloadIdentity</code> (OIDC)</td>
+            <td>⚠️ Local chỉ test được negative error</td>
+            <td>✅ Chạy thật trên <code>ubuntu-latest</code></td>
+            <td>✅ <strong>Cần 1 GitHub Repo</strong> (miễn phí) hoặc Azure DevOps + Federated Credential</td>
+            <td>✅ Env var / OIDC flow mock</td>
+          </tr>
+          <tr>
+            <td><code>ManagedIdentity</code></td>
+            <td>⚠️ Local chỉ test được negative error</td>
+            <td>✅ Chạy trên Azure Linux VM / Container</td>
+            <td>✅ <strong>Cần 1 Azure VM / Dev Box / ACI</strong> gắn System hoặc User-Assigned MI</td>
+            <td>✅ Options + ClientId wiring</td>
+          </tr>
+          <tr>
+            <td><code>--conn</code> Passthrough</td>
+            <td>✅ Test chuỗi Cert, ClientSecret + TenantId, Encrypted secret</td>
+            <td>✅ Chạy tương tự trên WSL/Docker</td>
+            <td>Dùng chung Entra App ở trên</td>
+            <td>✅ Parser / Decrypt / Masking</td>
+          </tr>
+          <tr>
+            <td><code>FromPac</code></td>
+            <td>✅ PAC profile User &amp; SPN Secret</td>
+            <td>✅ Test đường dẫn <code>~/.local/share/Microsoft/PowerAppsCLI</code></td>
+            <td>Không cần thêm</td>
+            <td>✅ Path resolution + JSON parse</td>
+          </tr>
+          <tr>
+            <td><code>Interactive</code> &amp; <code>DeviceCode</code> + Cache</td>
+            <td>✅ Test lần 1 login → lần 2 silent không popup</td>
+            <td>✅ Test <code>DeviceCode</code> + <code>MsalCacheHelper</code> trong Linux</td>
+            <td>Tùy chọn: 1 tài khoản Guest B2B để test <code>--tenantid</code></td>
+            <td>✅ Authority + TenantId</td>
+          </tr>
+          <tr>
+            <td>Sovereign Clouds (<code>.us</code> / <code>.cn</code>)</td>
+            <td>⚠️ Kiểm tra log gọi đúng endpoint <code>.us</code> / <code>.cn</code></td>
+            <td>➖</td>
+            <td>Chỉ test live nếu có tenant US Gov / China</td>
+            <td>✅ <strong>Bắt buộc Unit Test</strong> map đủ mọi suffix domain</td>
+          </tr>
+          <tr>
+            <td>Xóa <code>--sdk-login</code> &amp; VSIX Parity</td>
+            <td>✅ Chạy CLI báo lỗi unknown option; mở VSIX <code>FormConnection</code></td>
+            <td>✅ Xác nhận CLI từ chối flag</td>
+            <td>Không cần</td>
+            <td>✅ CLI parser + <code>GetSupportedTypes(vsixOnly: true)</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>10.2. Bước 0 — Chuẩn bị 1 lần duy nhất trước khi test (10 phút)</h3>
+    <div class="callout callout-info">
+      <div class="callout-title">🧰 Checklist tài nguyên aP cần chuẩn bị</div>
+      <ol style="margin: 6px 0 0; padding-left: 18px;">
+        <li><strong>1 môi trường Dataverse Dev/Sandbox</strong> (ví dụ: <code>https://devkit-dev.crm5.dynamics.com</code>) và <strong>Tenant ID</strong> của nó.</li>
+        <li><strong>1 Entra ID App Registration</strong> (ví dụ đặt tên <code>DevKit-Test-SPN</code>) đã được đăng ký làm <strong>Application User</strong> trong Power Platform Admin Center (PPAC) với role <code>System Customizer</code> hoặc <code>System Administrator</code>. App này sẽ dùng chung cho cả <code>ClientSecret</code>, <code>Certificate</code>, <code>--conn</code> và <code>WorkloadIdentity</code>.</li>
+        <li><strong>Tạo 1 Self-Signed Certificate ngay trên máy Windows bằng PowerShell</strong> (1 script tạo luôn 3 thứ: Thumbprint trong <code>CurrentUser\My</code>, file <code>.cer</code> để upload lên Azure Portal, và file <code>.pfx</code> để test đa nền tảng):</li>
+      </ol>
+    </div>
+    <pre><code># Chạy trong PowerShell trên máy aP (tạo thư mục tạm D:\temp\devkit-cert-test)
+New-Item -ItemType Directory -Force -Path "D:\temp\devkit-cert-test" | Out-Null
+
+# 1. Tạo self-signed cert trong CurrentUser\My (hiệu lực 1 năm)
+$cert = New-SelfSignedCertificate `
+  -Subject "CN=DevKit-Test-SPN" `
+  -CertStoreLocation "Cert:\CurrentUser\My" `
+  -KeyExportPolicy Exportable `
+  -KeySpec Signature `
+  -KeyLength 2048 `
+  -HashAlgorithm SHA256 `
+  -NotAfter (Get-Date).AddYears(1)
+
+# 2. In ra Thumbprint (copy giá trị này để test --certthumbprint)
+Write-Host "THUMBPRINT: $($cert.Thumbprint)" -ForegroundColor Green
+
+# 3. Export Public Key (.cer) → Upload file này lên Azure Portal (App Registration &gt; Certificates &amp; secrets &gt; Certificates)
+Export-Certificate -Cert $cert -FilePath "D:\temp\devkit-cert-test\devkit-test.cer"
+
+# 4. Export Private Key (.pfx) có password → Dùng để test --certpath trên Windows &amp; Linux/Docker
+$pwd = ConvertTo-SecureString -String "DevKitTest!2026" -Force -AsPlainText
+Export-PfxCertificate -Cert $cert -FilePath "D:\temp\devkit-cert-test\devkit-test.pfx" -Password $pwd</code></pre>
+
+    <h3>10.3. Lệnh "Smoke Test" chuẩn dùng xuyên suốt cho mọi bài test</h3>
+    <div class="callout callout-good">
+      <div class="callout-title">⚡ Mẹo test nhanh không sợ hỏng dữ liệu môi trường</div>
+      <ul style="margin: 6px 0 0; padding-left: 18px;">
+        <li><strong>Với MCP Server (khuyên dùng nhất để test connection):</strong> Khởi chạy <code>devkit mcp ...</code> hoặc gọi tool <code>get_context(action="whoami")</code> (hoặc <code>get_context(action="whoami", env="&lt;alias&gt;")</code>) — vừa xác nhận kết nối thành công, vừa trả về đúng <strong>User / Application User ID, Org URL, Org Version</strong> và kiểm tra <code>stderr</code> không lộ secret/cert password.</li>
+        <li><strong>Với Normal CLI:</strong> Dùng lệnh read-only như <code>devkit generator --auth ... --json DynamicsCrm.DevKit.Cli.json --profile &lt;profile&gt;</code> và kiểm tra dòng <code>Connected: https://...</code> trên console.</li>
+      </ul>
+    </div>
+
+    <h3>10.4. Kịch bản Test chi tiết cho TỪNG loại Connection</h3>
+    <div class="cards-grid">
+
+      <!-- TEST 1: Certificate Thumbprint -->
+      <div class="detail-card">
+        <h4><span>Test 1: <code>Certificate</code> — Thumbprint (Windows Store)</span> <span class="badge badge-red">P0</span></h4>
+        <p><strong>Điều kiện trước:</strong> Đã upload <code>devkit-test.cer</code> lên App Registration <code>DevKit-Test-SPN</code> (chờ ~1–2 phút để Entra ID đồng bộ).</p>
+        <pre><code># Test CLI args-only trên MCP:
+devkit mcp test-cert-thumb `
+  --auth Certificate `
+  --url https://devkit-dev.crm5.dynamics.com `
+  --clientid &lt;APP_ID&gt; `
+  --tenantid &lt;TENANT_ID&gt; `
+  --certthumbprint &lt;THUMBPRINT&gt;
+
+# Test alias ClientCertificate cũng phải hoạt động y hệt:
+devkit mcp test-cert-alias --auth ClientCertificate ...</code></pre>
+        <p><strong>Tiêu chí Pass:</strong></p>
+        <ul>
+          <li><code>stderr</code> in <code>Connected: https://devkit-dev.crm5.dynamics.com</code>.</li>
+          <li><code>get_context(action="whoami")</code> trả về đúng Application User <code>DevKit-Test-SPN</code>.</li>
+          <li><strong>Negative test:</strong> Đổi sai 1 ký tự Thumbprint → báo lỗi rõ <em>"Certificate with thumbprint ... not found in store My"</em>.</li>
+        </ul>
+      </div>
+
+      <!-- TEST 2: Certificate File Path (.pfx / .pem) + Linux Docker -->
+      <div class="detail-card">
+        <h4><span>Test 2: <code>Certificate</code> — File Path <code>.pfx</code> (Win &amp; Linux)</span> <span class="badge badge-red">P0</span></h4>
+        <p><strong>Test trên Windows:</strong></p>
+        <pre><code>devkit mcp test-cert-pfx `
+  --auth Certificate `
+  --url https://devkit-dev.crm5.dynamics.com `
+  --clientid &lt;APP_ID&gt; `
+  --tenantid &lt;TENANT_ID&gt; `
+  --certpath "D:\temp\devkit-cert-test\devkit-test.pfx" `
+  --certpassword "DevKitTest!2026"</code></pre>
+        <p><strong>Test Cross-Platform trong Docker Linux (hoặc WSL2):</strong></p>
+        <pre><code>docker run --rm -it `
+  -v "D:\temp\devkit-cert-test:/certs:ro" `
+  -v "D:\github\Dynamics-Crm-DevKit\v5\Published:/pkg:ro" `
+  mcr.microsoft.com/dotnet/sdk:10.0 bash -c "
+    dotnet tool install -g DynamicsCrm.DevKit.Cli --add-source /pkg
+    export PATH=\$PATH:\$HOME/.dotnet/tools
+    devkit mcp test-linux --auth Certificate \
+      --url https://devkit-dev.crm5.dynamics.com \
+      --clientid &lt;APP_ID&gt; --tenantid &lt;TENANT_ID&gt; \
+      --certpath /certs/devkit-test.pfx --certpassword 'DevKitTest!2026'
+  "</code></pre>
+        <p><strong>Tiêu chí Pass:</strong> Kết nối thành công trên cả Windows lẫn Linux container; kiểm tra <code>stderr</code> &amp; lỗi sai password <strong>không bao giờ in lộ</strong> chuỗi <code>DevKitTest!2026</code>.</p>
+      </div>
+
+      <!-- TEST 3: --conn Raw SDK Passthrough -->
+      <div class="detail-card">
+        <h4><span>Test 3: <code>--conn</code> Raw SDK Passthrough</span> <span class="badge badge-red">P0</span></h4>
+        <p>Xác nhận <code>--conn</code> không còn cắt xén tham số nâng cao của <code>ServiceClient</code>:</p>
+        <pre><code># 3A. Truyền AuthType=Certificate qua --conn (trước đây báo NotSupportedException):
+devkit mcp test-conn-cert --conn "AuthType=Certificate;Url=https://devkit-dev.crm5.dynamics.com;ClientId=&lt;APP_ID&gt;;Thumbprint=&lt;THUMBPRINT&gt;;StoreName=My;"
+
+# 3B. Truyền ClientSecret kèm TenantId &amp; RequireNewInstance:
+devkit mcp test-conn-spn --conn "AuthType=ClientSecret;Url=https://devkit-dev.crm5.dynamics.com;ClientId=&lt;APP_ID&gt;;ClientSecret=&lt;SECRET&gt;;TenantId=&lt;TENANT_ID&gt;;RequireNewInstance=true;"
+
+# 3C. Truyền ClientSecret đã mã hóa bằng DevKit (Helper.EncryptString):
+# Xác nhận vẫn tự giải mã đúng và in log đã mask ***</code></pre>
+        <p><strong>Tiêu chí Pass:</strong> Cả 3 chuỗi đều kết nối thành công; log CLI hiển thị <code>ClientSecret=***</code> (không lộ raw secret).</p>
+      </div>
+
+      <!-- TEST 4: DefaultAzure -->
+      <div class="detail-card">
+        <h4><span>Test 4: <code>DefaultAzure</code> (<code>az login</code> / Visual Studio)</span> <span class="badge badge-orange">P1</span></h4>
+        <p><strong>Chuẩn bị trên máy aP:</strong> Cài Azure CLI (<code>winget install Microsoft.AzureCLI</code>), sau đó đăng nhập bằng tài khoản user có quyền vào Dataverse:</p>
+        <pre><code># Bước 1: Đăng nhập Azure CLI đúng tenant chứa Dataverse
+az login --tenant &lt;TENANT_ID&gt; --allow-no-subscriptions
+
+# Bước 2: Chạy DevKit chỉ với đúng --url (không secret, không popup!)
+devkit mcp test-default-azure `
+  --auth DefaultAzure `
+  --url https://devkit-dev.crm5.dynamics.com `
+  --tenantid &lt;TENANT_ID&gt;</code></pre>
+        <p><strong>Tiêu chí Pass:</strong></p>
+        <ul>
+          <li>Kết nối không bật trình duyệt, <code>whoami</code> trả về đúng tài khoản user đang <code>az login</code>.</li>
+          <li><strong>Negative test:</strong> Chạy <code>az logout</code> (và không có biến môi trường <code>AZURE_*</code>) → báo lỗi xác thực rõ ràng, không treo quá lâu.</li>
+        </ul>
+      </div>
+
+      <!-- TEST 5: WorkloadIdentity (GitHub Actions OIDC) -->
+      <div class="detail-card">
+        <h4><span>Test 5: <code>WorkloadIdentity</code> (GitHub Actions OIDC)</span> <span class="badge badge-red">P0</span></h4>
+        <p><strong>Cách aP test thật miễn phí 100% trên GitHub Actions:</strong></p>
+        <ol style="margin: 6px 0; padding-left: 18px; font-size: 13px;">
+          <li>Vào Azure Portal → App <code>DevKit-Test-SPN</code> → <strong>Certificates &amp; secrets → Federated credentials → Add credential</strong>.</li>
+          <li>Chọn <em>GitHub Actions deploying Azure resources</em> → điền Organization (<code>phuocle</code>), Repository test, Entity type = <code>Branch</code>, Value = <code>main</code>.</li>
+          <li>Tạo file workflow test trong repo đó (chỉ lưu <code>AZURE_CLIENT_ID</code> &amp; <code>AZURE_TENANT_ID</code>, <strong>tuyệt đối không lưu secret nào</strong>):</li>
+        </ol>
+        <pre><code>permissions:
+  id-token: write
+  contents: read
+jobs:
+  test-devkit-oidc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - run: devkit generator --auth WorkloadIdentity --url https://devkit-dev.crm5.dynamics.com --json DynamicsCrm.DevKit.Cli.json --profile Account</code></pre>
+        <p><strong>Tiêu chí Pass:</strong> Job chạy trên Linux runner kết nối Dataverse thành công mà không có bất kỳ client secret hay file <code>.pfx</code> nào.</p>
+      </div>
+
+      <!-- TEST 6: ManagedIdentity (Azure VM / Dev Box / ACI) -->
+      <div class="detail-card">
+        <h4><span>Test 6: <code>ManagedIdentity</code> (System &amp; User-Assigned)</span> <span class="badge badge-orange">P1</span></h4>
+        <p><strong>Cách test thật tiết kiệm nhất (chạy 5 phút rồi xóa, tốn &lt; \$0.05):</strong></p>
+        <ol style="margin: 6px 0; padding-left: 18px; font-size: 13px;">
+          <li>Tạo 1 Azure VM nhỏ (<code>Standard_B1s</code> Ubuntu/Windows) hoặc dùng <strong>Microsoft Dev Box</strong> sẵn có → bật <strong>Identity → System assigned = On</strong> (và tùy chọn gắn thêm 1 User-Assigned MI).</li>
+          <li>Copy <strong>Application (Client) ID</strong> của Managed Identity → vào PPAC tạo <strong>Application User</strong> cho Dataverse org.</li>
+          <li>SSH/RDP vào VM → chạy 2 lệnh:</li>
+        </ol>
+        <pre><code># 6A. System-Assigned Managed Identity (không cần --clientid):
+devkit generator --auth ManagedIdentity --url https://devkit-dev.crm5.dynamics.com ...
+
+# 6B. User-Assigned Managed Identity (truyền --clientid của UAMI):
+devkit generator --auth ManagedIdentity --url https://devkit-dev.crm5.dynamics.com --clientid &lt;UAMI_CLIENT_ID&gt; ...</code></pre>
+        <p><strong>Lưu ý khi chạy ở máy Local:</strong> Chạy <code>--auth ManagedIdentity</code> ở máy cá nhân không phải Azure VM phải fail nhanh và báo lỗi rõ không tìm thấy IMDS endpoint.</p>
+      </div>
+
+      <!-- TEST 7: FromPac + Interactive + DeviceCode Cross-Platform -->
+      <div class="detail-card">
+        <h4><span>Test 7: <code>FromPac</code>, <code>Interactive</code> &amp; <code>DeviceCode</code></span> <span class="badge badge-blue">Cross-Platform</span></h4>
+        <ul>
+          <li><strong><code>FromPac</code> trên Windows:</strong> Test 3 trường hợp: bỏ trống <code>--pacprofile</code> (lấy active), truyền tên (<code>--pacprofile DEV</code>), truyền số thứ tự (<code>--pacprofile 1</code>), cho cả User profile lẫn SPN Secret profile.</li>
+          <li><strong><code>FromPac</code> trên WSL2 / Linux:</strong> Cài <code>pac</code> trong WSL, chạy <code>pac auth create --deviceCode</code> → xác nhận <code>FromPacConnectionBuilder</code> tự tìm đúng <code>~/.local/share/Microsoft/PowerAppsCLI/authprofiles_v2.json</code>.</li>
+          <li><strong><code>Interactive</code> &amp; <code>DeviceCode</code> Token Cache:</strong>
+            <ol style="margin: 4px 0; padding-left: 18px;">
+              <li>Xóa thư mục cache cũ → chạy lần 1 → hoàn tất đăng nhập browser / device code.</li>
+              <li>Chạy lại lần 2 ngay lập tức → <strong>phải kết nối silent, KHÔNG hiện browser/code nữa</strong> (test trên cả Windows và WSL/Linux).</li>
+            </ol>
+          </li>
+          <li><strong><code>--tenantid</code>:</strong> Test đăng nhập bằng tài khoản Guest (B2B) vào tenant khách hàng với <code>--auth Interactive --url ... --tenantid &lt;CUSTOMER_TENANT_ID&gt;</code>.</li>
+        </ul>
+      </div>
+
+      <!-- TEST 8: Sovereign Clouds, --sdk-login Removal & VSIX Parity -->
+      <div class="detail-card">
+        <h4><span>Test 8: Sovereign Clouds, Bỏ <code>--sdk-login</code> &amp; VSIX</span> <span class="badge badge-purple">Verification</span></h4>
+        <ul>
+          <li><strong>Sovereign Clouds (khi không có tenant US Gov / China thật):</strong>
+            <ul>
+              <li>Chạy Unit Tests xác nhận <code>CloudAuthorityHelper</code> map chính xác: <code>.crm.microsoftdynamics.us</code> / <code>.crm.appsplatform.us</code> → <code>login.microsoftonline.us</code>; <code>.crm.dynamics.cn</code> → <code>login.chinacloudapi.cn</code>; <code>.crm9.dynamics.com</code> → <code>login.microsoftonline.com</code>.</li>
+              <li>Smoke check thực tế: chạy <code>--auth DeviceCode --url https://fake.crm.microsoftdynamics.us</code> → kiểm tra URL đăng nhập in ra trỏ vào <code>microsoft.com/deviceloginus</code> (US Gov) thay vì Public Cloud!</li>
+            </ul>
+          </li>
+          <li><strong>Xóa <code>--sdk-login</code>:</strong> Chạy <code>devkit generator --sdk-login</code> và <code>devkit /type:generators /sdklogin:yes</code> → phải báo lỗi unknown option rõ ràng, không còn âm thầm bỏ qua.</li>
+          <li><strong>VSIX Parity (<code>FormConnection</code>):</strong> Mở Visual Studio → hộp thoại chọn AuthType phải hiển thị đúng <strong>8 loại</strong> (<code>ClientSecret</code>, <code>Certificate</code>, <code>DefaultAzure</code>, <code>FromPac</code>, <code>Interactive</code>, <code>DeviceCode</code>, <code>OAuth</code>, <code>AD</code>) và <strong>KHÔNG</strong> hiển thị <code>ManagedIdentity</code> / <code>WorkloadIdentity</code>.</li>
+        </ul>
+      </div>
+
+    </div>
+
+    <h3>10.5. Bài Test Tổng Hợp "All-in-One" Trên 1 File <code>.env</code> Cho DevKit MCP</h3>
+    <p class="section-desc">Cách nhanh nhất để aP kiểm tra đồng thời nhiều loại kết nối và tính năng lazy-connect / cô lập group trên <code>devkit mcp</code> chỉ trong 1 phiên chạy duy nhất:</p>
+    <pre><code># File .env test tổng hợp (đặt tại thư mục test, KHÔNG commit lên Git)
+
+# Group default — FromPac (active profile)
+DEVKIT_AUTH_TYPE=FromPac
+DEVKIT_ALIAS=pac-dev
+
+# Group 1 — Certificate bằng Thumbprint (Windows Cert Store)
+DEVKIT_1_AUTH_TYPE=Certificate
+DEVKIT_1_URL=https://devkit-dev.crm5.dynamics.com
+DEVKIT_1_CLIENT_ID=&lt;APP_ID&gt;
+DEVKIT_1_TENANT_ID=&lt;TENANT_ID&gt;
+DEVKIT_1_CERT_THUMBPRINT=&lt;THUMBPRINT&gt;
+DEVKIT_1_ALIAS=cert-thumb
+
+# Group 2 — Certificate bằng File .pfx (Cross-platform) + Dry-Run
+DEVKIT_2_AUTH_TYPE=Certificate
+DEVKIT_2_URL=https://devkit-dev.crm5.dynamics.com
+DEVKIT_2_CLIENT_ID=&lt;APP_ID&gt;
+DEVKIT_2_TENANT_ID=&lt;TENANT_ID&gt;
+DEVKIT_2_CERT_PATH=D:\temp\devkit-cert-test\devkit-test.pfx
+DEVKIT_2_CERT_PASSWORD=DevKitTest!2026
+DEVKIT_2_DRY_RUN=true
+DEVKIT_2_ALIAS=cert-pfx
+
+# Group 3 — DefaultAzure (từ phiên az login)
+DEVKIT_3_AUTH_TYPE=DefaultAzure
+DEVKIT_3_URL=https://devkit-dev.crm5.dynamics.com
+DEVKIT_3_TENANT_ID=&lt;TENANT_ID&gt;
+DEVKIT_3_ALIAS=az-cli
+
+# Group 4 — Raw --conn Passthrough (Certificate qua Connection String)
+DEVKIT_4_CONNECTION=AuthType=Certificate;Url=https://devkit-dev.crm5.dynamics.com;ClientId=&lt;APP_ID&gt;;Thumbprint=&lt;THUMBPRINT&gt;;
+DEVKIT_4_ALIAS=raw-conn</code></pre>
+
+    <div class="callout callout-good">
+      <div class="callout-title">✅ Chuỗi lệnh kiểm chứng MCP với file <code>.env</code> trên</div>
+      <ol style="margin: 6px 0 0; padding-left: 18px;">
+        <li>Gọi <code>get_context({"action":"connections"})</code> → phải liệt kê đủ <strong>5 group</strong> (<code>pac-dev</code> connected, 4 group còn lại <code>connected: false</code> vì lazy-connect, và <strong>không có bất kỳ field mật khẩu/cert password nào bị lộ trong JSON</strong>).</li>
+        <li>Lần lượt gọi <code>get_context({"action":"whoami","env":"cert-thumb"})</code>, <code>env="cert-pfx"</code> (phải trả về <code>dryRun: true</code>), <code>env="az-cli"</code>, và <code>env="raw-conn"</code> → xác nhận từng group kết nối thành công độc lập và trả về đúng identity (SPN vs. User).</li>
+        <li>Gọi lại <code>get_context({"action":"connections"})</code> → cả 5 group đều chuyển sang <code>connected: true</code>.</li>
+      </ol>
+    </div>
+  </section>
+
+  <footer class="footer">
+    Live Tracker, Đặc tả ADR &amp; Test Playbook cho <strong>DynamicsCrm.DevKit v5</strong> • Lưu tại <code>DynamicsCrm.DevKit.Docs/dataverse-connections-research.html</code> • Trạng thái: <strong>Wave 1 (Checkpoint 1) Đã Triển Khai &amp; Cài CLI — Chờ aP Test Live</strong>.
+  </footer>
+
+</div>
+
+<script>
+  let currentCategory = 'all';
+
+  function filterMatrix(category, btn) {
+    currentCategory = category;
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    applyFilters();
+  }
+
+  function searchMatrix() {
+    applyFilters();
+  }
+
+  function applyFilters() {
+    const query = (document.getElementById('matrixSearch').value || '').toLowerCase().trim();
+    const rows = document.querySelectorAll('#connMatrix tbody tr');
+    rows.forEach(row => {
+      const cat = row.getAttribute('data-cat');
+      const text = row.innerText.toLowerCase();
+      const matchCat = (currentCategory === 'all') || (cat === currentCategory);
+      const matchText = !query || text.includes(query);
+      row.style.display = (matchCat && matchText) ? '' : 'none';
+    });
+  }
+</script>
+</body>
+</html>
