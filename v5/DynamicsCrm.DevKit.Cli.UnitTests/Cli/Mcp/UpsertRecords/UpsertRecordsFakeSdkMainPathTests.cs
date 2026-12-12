@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using ModelContextProtocol.Protocol;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
 using CliUpsertRecordsTool = DynamicsCrm.DevKit.Cli.Mcp.Tools.UpsertRecordsTool;
@@ -1009,6 +1010,101 @@ public sealed class UpsertRecordsFakeSdkMainPathTests
         var big = await tool.upsert_records(entity, tooBig, 1, false);
         Assert.IsTrue(big.IsError == true);
         StringAssert.Contains(big.GetText(), "Max is 5000");
+    }
+
+    [TestMethod]
+    public async Task Upsert_TargetEntityLookups_DoesNotTriggerNPlusOneMetadataRequests()
+    {
+        var entity = UniqueEntity("abiz_banktx");
+        var state = new StateAttributeMetadata
+        {
+            LogicalName = "statecode",
+            OptionSet = new OptionSetMetadata(new OptionMetadataCollection
+            {
+                new StateOptionMetadata { Value = 0, InvariantName = "Active", DefaultStatus = 1 },
+                new StateOptionMetadata { Value = 1, InvariantName = "Inactive", DefaultStatus = 2 }
+            })
+        };
+        var status = new StatusAttributeMetadata
+        {
+            LogicalName = "statuscode",
+            IsValidForCreate = true,
+            OptionSet = new OptionSetMetadata(new OptionMetadataCollection
+            {
+                new StatusOptionMetadata { Value = 1, State = 0 },
+                new StatusOptionMetadata { Value = 2, State = 1 }
+            })
+        };
+        var metadata = TestMetadata.Entity(entity, "Bank Transaction",
+            TestMetadata.String("name", "Name"),
+            TestMetadata.Integer("importsequencenumber"),
+            new LookupAttributeMetadata { LogicalName = "abiz_beneficiary_account_id", Targets = ["abiz_bank"] },
+            new LookupAttributeMetadata { LogicalName = "abiz_source_account_id", Targets = ["abiz_bank"] },
+            new LookupAttributeMetadata { LogicalName = "abiz_employee_id", Targets = ["contact"] },
+            state,
+            status);
+        _entities[entity] = metadata;
+        _entities["abiz_bank"] = TestMetadata.Entity("abiz_bank", "Bank", TestMetadata.String("abiz_name", "Name"));
+        _entities["contact"] = TestMetadata.Entity("contact", "Contact", TestMetadata.String("fullname", "Full Name"));
+
+        var retrieveAllCount = 0;
+        var retrieveEntityCount = 0;
+        _fake.OnExecute = req =>
+        {
+            if (req is RetrieveAllEntitiesRequest) retrieveAllCount++;
+            if (req is RetrieveEntityRequest) retrieveEntityCount++;
+            return ExecuteHandler(req);
+        };
+
+        var rows = Enumerable.Range(0, 25).Select(i => new
+        {
+            name = $"Tx {i}",
+            abiz_beneficiary_account_id = Guid.NewGuid().ToString("D"),
+            abiz_source_account_id = Guid.NewGuid().ToString("D"),
+            abiz_employee_id = Guid.NewGuid().ToString("D"),
+            statecode = 1,
+            statuscode = 2
+        }).Select(r => $$"""{"name":"{{r.name}}","abiz_beneficiary_account_id@abiz_bank":"{{r.abiz_beneficiary_account_id}}","abiz_source_account_id@abiz_bank":"{{r.abiz_source_account_id}}","abiz_employee_id@contact":"{{r.abiz_employee_id}}","statecode":{{r.statecode}},"statuscode":{{r.statuscode}}}""");
+        var recordsJson = "[" + string.Join(",", rows) + "]";
+
+        var result = await NewTool().upsert_records(entity_name: entity, records_json: recordsJson, max_parallelism: 1);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        var payload = Structured(result);
+        Assert.AreEqual(25, payload.GetProperty("succeeded").GetInt32());
+        Assert.AreEqual(25, payload.GetProperty("stateUpdated").GetInt32());
+        Assert.AreEqual(1, retrieveAllCount, "RetrieveAllEntitiesRequest must execute only once for initial entity resolution.");
+        Assert.AreEqual(1, retrieveEntityCount, "RetrieveEntityRequest must be cached across all rows and ISN lookup.");
+    }
+
+    [TestMethod]
+    public async Task Upsert_WithStateUpdates_EmitsProgressAcrossAllPhases()
+    {
+        var entity = MigrationEntity();
+        var records = Enumerable.Range(0, 120).Select(i =>
+            $$"""{"activityid":"{{Guid.NewGuid():D}}","name":"Row {{i}}","statecode":1,"statuscode":2}""");
+        var recordsJson = "[" + string.Join(",", records) + "]";
+
+        var progressEvents = new List<ProgressNotificationParams>();
+        using var scope = McpProgressContext.Begin(new McpProgressReporter(
+            (p, _) => { lock (progressEvents) { progressEvents.Add(p); } return Task.CompletedTask; },
+            new ProgressToken("bulk-upsert-test"),
+            minIntervalMs: 0));
+
+        var result = await NewTool().upsert_records(entity_name: entity, records_json: recordsJson, max_parallelism: 1);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsTrue(progressEvents.Count >= 6, $"Expected >= 6 progress notifications across phases and chunks, got {progressEvents.Count}.");
+        Assert.IsTrue(progressEvents.Any(p => (p.Progress.Message ?? "").Contains("Resolving table metadata", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(progressEvents.Any(p => (p.Progress.Message ?? "").Contains("Loading and parsing", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(progressEvents.Any(p => (p.Progress.Message ?? "").Contains("Validating and preparing", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(progressEvents.Any(p => (p.Progress.Message ?? "").Contains("Bulk upsert", StringComparison.OrdinalIgnoreCase) && (p.Progress.Message ?? "").Contains("chunk", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(progressEvents.Any(p => (p.Progress.Message ?? "").Contains("Bulk state update", StringComparison.OrdinalIgnoreCase) && (p.Progress.Message ?? "").Contains("chunk", StringComparison.OrdinalIgnoreCase)));
+        Assert.AreEqual(100f, progressEvents.Last().Progress.Progress, 0.01f);
+
+        for (var i = 1; i < progressEvents.Count; i++)
+            Assert.IsTrue(progressEvents[i].Progress.Progress >= progressEvents[i - 1].Progress.Progress,
+                $"Progress must be monotonically non-decreasing: {progressEvents[i - 1].Progress.Progress} -> {progressEvents[i].Progress.Progress}");
     }
 
     // ──────────────────────────────────────────────

@@ -139,7 +139,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new UpsertRecordsTool(conn.Client, conn.Options, conn.Context);
-                return worker.upsert_records(entity_name, records_json, max_parallelism, bypass_custom_logic, key_fields);
+                return worker.upsert_records(entity_name, records_json, max_parallelism, bypass_custom_logic, key_fields, cancellationToken);
             }, cancellationToken);
         }
 
@@ -148,7 +148,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Inline JSON array, .json file path, or .csv file path. Max 5000 records.")] string records_json = "",
             [Description("Concurrent requests. 0 = server hint. Clamped 1-52. Use 1-2 for on-prem.")] int max_parallelism = 0,
             [Description("Bypass custom sync+async plugins/workflows (BypassBusinessLogicExecution=CustomSync,CustomAsync). Default false. Requires System Administrator role; rejected early otherwise. Use for bulk data load where plugins would slow/block creates or updates.")] bool bypass_custom_logic = false,
-            [Description("Optional alternate key column(s) for UpsertRequest: comma-separated names or JSON array of strings (e.g. 'accountnumber' or '[\"accountnumber\",\"emailaddress1\"]'). Default empty.")] string key_fields = "")
+            [Description("Optional alternate key column(s) for UpsertRequest: comma-separated names or JSON array of strings (e.g. 'accountnumber' or '[\"accountnumber\",\"emailaddress1\"]'). Default empty.")] string key_fields = "",
+            CancellationToken cancellationToken = default)
         {
             try
             {
@@ -174,7 +175,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (bypass_custom_logic && RoleGateHelper.EnsureBypassCustomLogicAllowed(_serviceClient) is { } gateError)
                     return gateError;
 
-                var entityResult = DisplayNameFirstResolver.ResolveEntity(_serviceClient, entity_name.Trim(), toolName);
+                var sw = Stopwatch.StartNew();
+                var reporter = McpProgressContext.Current;
+                await reporter.ReportAsync(0, 100, $"Resolving table metadata for '{entity_name.Trim()}'...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+                var entityResult = DisplayNameFirstResolver.ResolveEntity(_serviceClient, entity_name.Trim(), toolName, out var entityCatalog);
                 if (!entityResult.IsSuccess)
                 {
                     if (entityResult.Status == ResolveStatus.Ambiguous)
@@ -194,6 +199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         entityResult.Error.Split("\r\n")[0],
                         $"Use inspect_metadata(resource='tables') to list entities before calling {toolName}.");
                 }
+                EntityParserHelper.SeedTargetEntities(_serviceClient, entityCatalog);
                 var entityName = entityResult.Value.LogicalName;
                 var protectedBlock = ProtectedSystemTables.CheckRecordMutation(entityName, "upsert");
                 if (protectedBlock != null)
@@ -218,6 +224,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         }
                     }
                 }
+
+                await reporter.ReportAsync(3, 100, $"Loading and parsing input records for '{entityName}'...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
 
                 var csvWarnings = new List<string>();
                 var (resolved, inputFormat) = ResolveRecordsInput(records_json, entityName, csvWarnings);
@@ -259,11 +267,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var stateChanges = new Entity[elements.Length];
                 var seenIds = new HashSet<Guid>();
                 int? firstInvalidFieldKeyIndex = null;
+                await reporter.ReportAsync(6, 100, $"Validating and preparing {elements.Length} '{entityName}' record(s)...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+
                 for (var i = 0; i < elements.Length; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     try
                     {
-                        var entity = EntityParserHelper.ParseFieldsToEntity(_serviceClient, entityName, elements[i].GetRawText());
+                        var entity = EntityParserHelper.ParseFieldsToEntity(_serviceClient, entityName, elements[i]);
                         if (entity.Attributes.TryGetValue(primaryKey, out var key))
                         {
                             var guid = key is Guid g
@@ -371,12 +382,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         ready.Add((i, entity));
                 }
 
-                var sw = Stopwatch.StartNew();
-                var reporter = McpProgressContext.Current;
+                await reporter.ReportAsync(10, 100, $"Prepared {ready.Count}/{elements.Length} '{entityName}' record(s). Starting bulk upsert...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+
                 var hasPotentialStatePass = stateChanges.Any(s => s != null);
-                var mainScope = reporter.CreateSubScope(0, hasPotentialStatePass ? 80 : 100, 100);
+                var mainScope = reporter.CreateSubScope(10, hasPotentialStatePass ? 80 : 100, 100);
                 var (completed, chunkCount, batchedParallelism) = await ExecuteBatchesAsync(
-                    ready, parallelism, bypass_custom_logic, stateUpdate: false, entityName, mainScope);
+                    ready, parallelism, bypass_custom_logic, stateUpdate: false, entityName, mainScope, cancellationToken);
                 sortedItems.AddRange(completed);
                 sortedItems.Sort((left, right) => left.Index.CompareTo(right.Index));
 
@@ -405,7 +416,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (stateTargets.Count > 0)
                 {
                     var stateScope = reporter.CreateSubScope(80, 100, 100);
-                    var (stateResults, _, _) = await ExecuteBatchesAsync(stateTargets, parallelism, bypass_custom_logic, stateUpdate: true, entityName, stateScope);
+                    var (stateResults, _, _) = await ExecuteBatchesAsync(stateTargets, parallelism, bypass_custom_logic, stateUpdate: true, entityName, stateScope, cancellationToken);
                     foreach (var stateResult in stateResults)
                     {
                         sortedItems[stateResult.Index].StateUpdate = new BatchStateUpdate
@@ -415,9 +426,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         };
                     }
                 }
-                else if (hasPotentialStatePass && ready.Count > 0)
+                else if (hasPotentialStatePass || ready.Count == 0)
                 {
-                    await reporter.ReportAsync(100, 100, $"Completed bulk upsert for '{entityName}' ({succeeded}/{elements.Length} succeeded).", force: true).ConfigureAwait(false);
+                    await reporter.ReportAsync(100, 100, $"Completed bulk upsert for '{entityName}' ({succeeded}/{elements.Length} succeeded).", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                 }
                 sw.Stop();
                 var statesUpdated = sortedItems.Count(item => item.StateUpdate?.Status == "updated");
@@ -557,13 +568,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             try
             {
-                var metadata = LoadEntityMetadata(entityName);
-                if (metadata == null)
+                if (_serviceClient == null)
                     return (null, $"Could not load metadata for '{entityName}'; importsequencenumber auto-fill skipped.");
-
-                var hasIsn = metadata.Attributes.Any(a =>
-                    a.LogicalName.Equals(IsnLogicalName, StringComparison.OrdinalIgnoreCase));
-                if (!hasIsn)
+                if (EntityParserHelper.FindAttribute(_serviceClient, entityName, IsnLogicalName) == null)
                     return (null, null); // entity has no ISN field — silently skip, not an error
 
                 var fetchXml = $@"<fetch aggregate='true'>
@@ -615,23 +622,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private async Task<(List<BatchCreateItem> items, int chunkCount, int concurrency)> ExecuteBatchesAsync(
             List<(int index, Entity entity)> records, int parallelism, bool bypass, bool stateUpdate,
-            string entityName = "", McpProgressSubScope progressScope = null)
+            string entityName = "", McpProgressSubScope progressScope = null, CancellationToken cancellationToken = default)
         {
             var chunks = records.Chunk(ChunkSize).ToArray();
             var concurrency = Math.Min(parallelism, Math.Max(1, chunks.Length));
             var results = new ConcurrentBag<BatchCreateItem>();
             var completedChunks = 0;
             var processedRecords = 0;
-            var phaseLabel = stateUpdate ? "state transitions" : "upsert";
+            var phaseLabel = stateUpdate ? "state update" : "upsert";
             if (progressScope != null && chunks.Length > 0)
             {
                 await progressScope.ReportStepAsync(
                     0, chunks.Length,
                     $"Starting bulk {phaseLabel} for '{entityName}' ({records.Count} record(s) in {chunks.Length} chunk(s))...",
-                    force: true).ConfigureAwait(false);
+                    force: true,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
             }
 
-            await Parallel.ForEachAsync(chunks, new ParallelOptions { MaxDegreeOfParallelism = concurrency }, async (chunk, ct) =>
+            await Parallel.ForEachAsync(chunks, new ParallelOptions { MaxDegreeOfParallelism = concurrency, CancellationToken = cancellationToken }, async (chunk, ct) =>
             {
                 List<BatchCreateItem> items;
                 try
@@ -656,7 +664,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     await progressScope.ReportStepAsync(
                         doneChunks, chunks.Length,
                         $"Bulk {phaseLabel} '{entityName}': chunk {doneChunks}/{chunks.Length} ({doneRecords}/{records.Count} records)...",
-                        force: doneChunks == chunks.Length,
+                        force: true,
                         cancellationToken: ct).ConfigureAwait(false);
                 }
             });
@@ -875,6 +883,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var lookupNameCache = new Dictionary<string, Guid?>(StringComparer.OrdinalIgnoreCase);
+            var lookupEntityMetadataCache = new Dictionary<string, EntityMetadata>(StringComparer.OrdinalIgnoreCase);
             var records = new List<Dictionary<string, object>>();
 
             for (var rowIdx = 1; rowIdx < lines.Count; rowIdx++)
@@ -891,7 +900,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var cellValue = cells[colIdx].Trim();
                     if (string.IsNullOrEmpty(cellValue)) continue;
 
-                    var converted = ConvertCsvValue(attr, cellValue, logicalName, rowNum, entityName, lookupNameCache, warnings);
+                    var converted = ConvertCsvValueCore(attr, cellValue, logicalName, rowNum, entityName, lookupNameCache, lookupEntityMetadataCache, warnings);
                     if (converted != null)
                         record[converted.Value.key] = converted.Value.value;
                 }
@@ -908,7 +917,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private (string key, object value)? ConvertCsvValue(
             AttributeMetadata attr, string cellValue, string logicalName,
             int rowNum, string entityName,
-            Dictionary<string, Guid?> lookupNameCache, List<string> warnings)
+            Dictionary<string, Guid?> lookupNameCache, List<string> warnings) =>
+            ConvertCsvValueCore(attr, cellValue, logicalName, rowNum, entityName, lookupNameCache, null, warnings);
+
+        private (string key, object value)? ConvertCsvValueCore(
+            AttributeMetadata attr, string cellValue, string logicalName,
+            int rowNum, string entityName,
+            Dictionary<string, Guid?> lookupNameCache, Dictionary<string, EntityMetadata> lookupEntityMetadataCache, List<string> warnings)
         {
             if (attr.AttributeType == AttributeTypeCode.Uniqueidentifier)
                 return (logicalName, cellValue);
@@ -962,7 +977,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return ResolveMultiSelectLabels(multi, cellValue, logicalName, rowNum, warnings);
 
                 case LookupAttributeMetadata lookup:
-                    return ResolveLookupByName(lookup, cellValue, logicalName, rowNum, lookupNameCache, warnings);
+                    return ResolveLookupByNameCore(lookup, cellValue, logicalName, rowNum, lookupNameCache, lookupEntityMetadataCache, warnings);
 
                 default:
                     warnings.Add($"Row {rowNum}: '{logicalName}' type '{attr.GetType().Name}' not supported for CSV — skipped.");
@@ -1007,7 +1022,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private (string key, object value)? ResolveLookupByName(
             LookupAttributeMetadata lookup, string nameValue, string logicalName, int rowNum,
-            Dictionary<string, Guid?> cache, List<string> warnings)
+            Dictionary<string, Guid?> cache, List<string> warnings) =>
+            ResolveLookupByNameCore(lookup, nameValue, logicalName, rowNum, cache, null, warnings);
+
+        private (string key, object value)? ResolveLookupByNameCore(
+            LookupAttributeMetadata lookup, string nameValue, string logicalName, int rowNum,
+            Dictionary<string, Guid?> cache, Dictionary<string, EntityMetadata> entityMetadataCache, List<string> warnings)
         {
             var targets = lookup.Targets;
             if (targets == null || targets.Length == 0)
@@ -1021,7 +1041,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var cacheKey = $"{target}::{nameValue}";
                 if (!cache.TryGetValue(cacheKey, out var cachedGuid))
                 {
-                    cachedGuid = ResolveLookupGuid(target, nameValue);
+                    cachedGuid = ResolveLookupGuidCore(target, nameValue, entityMetadataCache);
                     cache[cacheKey] = cachedGuid;
                 }
 
@@ -1036,9 +1056,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return null;
         }
 
-        private Guid? ResolveLookupGuid(string targetEntity, string nameValue)
+        private Guid? ResolveLookupGuid(string targetEntity, string nameValue) =>
+            ResolveLookupGuidCore(targetEntity, nameValue, null);
+
+        private Guid? ResolveLookupGuidCore(string targetEntity, string nameValue, Dictionary<string, EntityMetadata> entityMetadataCache)
         {
-            var targetMeta = LoadEntityMetadata(targetEntity);
+            EntityMetadata targetMeta = null;
+            if (entityMetadataCache == null || !entityMetadataCache.TryGetValue(targetEntity, out targetMeta))
+            {
+                targetMeta = LoadEntityMetadata(targetEntity);
+                if (targetMeta != null && entityMetadataCache != null)
+                    entityMetadataCache[targetEntity] = targetMeta;
+            }
             if (targetMeta == null) return null;
 
             var primaryNameAttr = targetMeta.PrimaryNameAttribute;

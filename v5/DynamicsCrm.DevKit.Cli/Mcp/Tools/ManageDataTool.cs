@@ -231,7 +231,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             recordsFilePath ?? p.GetJsonString("records_json"),
                             p.GetInt("max_parallelism", 0),
                             p.GetBool("bypass_custom_logic", false),
-                            p.GetJsonString("key_fields")).ConfigureAwait(false),
+                            p.GetJsonString("key_fields"),
+                            cancellationToken).ConfigureAwait(false),
 
                         "file" when normalizedAction == "undo" => await new ManageRecordFileTool(conn.OrgService, conn.Options, conn.Context)
                         {

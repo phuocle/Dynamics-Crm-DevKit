@@ -17,6 +17,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         // Weak service identity prevents metadata reuse across organizations/principals
         // without retaining registry-owned clients after shutdown.
         private static ConditionalWeakTable<IOrganizationService, ConcurrentDictionary<string, Lazy<AttributeMetadataIndex>>> MetadataCache = new();
+        private static ConditionalWeakTable<IOrganizationService, ConcurrentDictionary<string, string>> TargetEntityCache = new();
 
         public static Entity ParseFieldsToEntity(
             IOrganizationService orgService,
@@ -24,13 +25,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string fieldsJson,
             Guid? recordId = null)
         {
-            var entity = recordId.HasValue
-                ? new Entity(entityLogicalName, recordId.Value)
-                : new Entity(entityLogicalName);
-
             var fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(fieldsJson);
             if (fields == null || fields.Count == 0)
                 throw new ArgumentException("fields_json must be a non-empty JSON object.");
+
+            return ParseFieldsToEntityCore(orgService, entityLogicalName, fields, recordId);
+        }
+
+        internal static Entity ParseFieldsToEntity(
+            IOrganizationService orgService,
+            string entityLogicalName,
+            JsonElement fieldsObject,
+            Guid? recordId = null)
+        {
+            if (fieldsObject.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException("fields_json must be a non-empty JSON object.");
+
+            var fields = new List<KeyValuePair<string, JsonElement>>();
+            foreach (var prop in fieldsObject.EnumerateObject())
+                fields.Add(new KeyValuePair<string, JsonElement>(prop.Name, prop.Value));
+
+            if (fields.Count == 0)
+                throw new ArgumentException("fields_json must be a non-empty JSON object.");
+
+            return ParseFieldsToEntityCore(orgService, entityLogicalName, fields, recordId);
+        }
+
+        private static Entity ParseFieldsToEntityCore(
+            IOrganizationService orgService,
+            string entityLogicalName,
+            IEnumerable<KeyValuePair<string, JsonElement>> fields,
+            Guid? recordId)
+        {
+            var entity = recordId.HasValue
+                ? new Entity(entityLogicalName, recordId.Value)
+                : new Entity(entityLogicalName);
 
             var attrIndex = GetAttributeIndex(orgService, entityLogicalName);
             var seenLogicalNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -47,7 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     throw new ArgumentException(
                         $"fields_json key '{key}' resolves to field '{resolvedField}', but a previous key already resolved to the same field. Duplicate field mapping is not allowed. Tip: Use inspect_metadata(resource='tables', name='{entityLogicalName}') to find unique field names.");
 
-                var targetEntity = ResolveTargetEntity(orgService, targetEntityInput);
+                var targetEntity = ResolveTargetEntity(orgService, attrMeta, targetEntityInput);
 
                 if (jsonVal.ValueKind == JsonValueKind.Null || jsonVal.ValueKind == JsonValueKind.Undefined)
                 {
@@ -64,6 +93,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         public static void ClearCache()
         {
             System.Threading.Interlocked.Exchange(ref MetadataCache, new());
+            System.Threading.Interlocked.Exchange(ref TargetEntityCache, new());
+        }
+
+        internal static void SeedTargetEntities(IOrganizationService orgService, IEnumerable<EntityMetadata> entities)
+        {
+            if (orgService == null || entities == null)
+                return;
+
+            var cache = TargetEntityCache.GetValue(orgService, _ => new(StringComparer.OrdinalIgnoreCase));
+            foreach (var entity in entities)
+            {
+                if (string.IsNullOrWhiteSpace(entity?.LogicalName))
+                    continue;
+                cache[entity.LogicalName] = entity.LogicalName;
+                if (!string.IsNullOrWhiteSpace(entity.SchemaName) &&
+                    !string.Equals(entity.SchemaName, entity.LogicalName, StringComparison.OrdinalIgnoreCase))
+                {
+                    cache.TryAdd(entity.SchemaName, entity.LogicalName);
+                }
+            }
         }
 
         internal static void InvalidateAttributeMetadata(IOrganizationService orgService, string entityLogicalName)
@@ -138,14 +187,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             throw new ArgumentException(resolved.Error);
         }
 
-        private static string ResolveTargetEntity(IOrganizationService orgService, string targetEntityInput)
+        private static string ResolveTargetEntity(IOrganizationService orgService, AttributeMetadata attrMeta, string targetEntityInput)
         {
             if (string.IsNullOrWhiteSpace(targetEntityInput))
                 return null;
 
-            var resolved = DisplayNameFirstResolver.ResolveEntity(orgService, targetEntityInput, "manage_data(resource='record')/manage_data(resource='bulk')");
+            var trimmed = targetEntityInput.Trim();
+
+            if (attrMeta is LookupAttributeMetadata lookup && lookup.Targets is { Length: > 0 } targets)
+            {
+                var exactTarget = targets.FirstOrDefault(t => string.Equals(t, trimmed, StringComparison.OrdinalIgnoreCase));
+                if (exactTarget != null)
+                    return exactTarget;
+            }
+
+            var cache = TargetEntityCache.GetValue(orgService, _ => new(StringComparer.OrdinalIgnoreCase));
+            if (cache.TryGetValue(trimmed, out var cachedLogicalName))
+                return cachedLogicalName;
+
+            var resolved = DisplayNameFirstResolver.ResolveEntity(orgService, trimmed, "manage_data(resource='record')/manage_data(resource='bulk')", out var catalog);
             if (resolved.IsSuccess)
+            {
+                SeedTargetEntities(orgService, catalog);
+                cache[trimmed] = resolved.Value.LogicalName;
                 return resolved.Value.LogicalName;
+            }
 
             throw new ArgumentException($"Target entity '{targetEntityInput}': {resolved.Error}");
         }
