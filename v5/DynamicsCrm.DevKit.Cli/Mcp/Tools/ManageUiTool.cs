@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Form;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.View;
@@ -84,11 +85,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
         private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
         private static readonly string[] AppDeleteKeys = ["app"];
+        private static readonly string[] SiteMapDeleteKeys = [];
         private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records", "backup_path"];
 
         [McpServerTool(
             Name = "manage_ui",
-            Title = "Manage Dataverse forms, dashboards, themes, views, charts, model-driven apps, and offline profiles",
+            Title = "Manage Dataverse forms, dashboards, themes, views, charts, model-driven apps, sitemaps, and offline profiles",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,
@@ -104,6 +106,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | Use entity_name for list, create and standard editing. Create also takes name. Use id for copy, delete, sharing and grid binding. Detail accepts id or name. |\n" +
             "| chart | list, detail, create, update, rename, set_default, delete, undo | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
             "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, delete, undo | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
+            "| sitemap | delete | Delete an unmanaged, unreferenced, non-default SiteMap by GUID in id. |\n" +
             "| offline_profile | list (default), detail, add_entity, remove_entity, publish, delete, undo | Use id or name for an existing profile. add_entity and remove_entity also require entity_name. |\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_formxml | sections: create=create_form; roles=read_roles, set_roles; order=set_order; state=set_state; delete=delete_form; update=operation_contract, tabs_sections, tab_section_positioning, manage_fields, manage_subgrid, form_webresource, form_pcf, related_navigation, libraries_events, specialized_controls; safety=backup, rollback, verify_fields, before_changes, after_changes; conventions=naming_conventions, placement_rules; reference=structure_reference, control_classids; dashboards\n" +
@@ -113,7 +116,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "XML schemas via resources/read: schema://formxml, schema://layoutxml. Use manage_commanding for command bars; inspect_metadata(resource='pages'|'custom_controls') to discover Custom Pages & PCF controls.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', or 'offline_profile'.")] string? resource = null,
+            [Description("Required: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', 'sitemap', or 'offline_profile'.")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Table display or logical name. Use the logical name for form set_order.")] string? entity_name = null,
             [Description("GUID of the existing UI artifact.")] string? id = null,
@@ -124,11 +127,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', 'offline_profile'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', 'sitemap', 'offline_profile'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("form" or "dashboard" or "theme" or "view" or "chart" or "app" or "offline_profile"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', 'offline_profile'."));
+            if (normalizedResource is not ("form" or "dashboard" or "theme" or "view" or "chart" or "app" or "sitemap" or "offline_profile"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'chart', 'app', 'sitemap', 'offline_profile'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant();
@@ -158,12 +161,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "app" when normalizedAction == "get_settings" => (AppGetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "set_setting" => (AppSetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "delete" => (AppDeleteKeys, "docs://instructions_for_manage_app"),
+                "sitemap" => (SiteMapDeleteKeys, "docs://instructions_for_manage_app"),
                 "offline_profile" => (OfflineProfileKeys, "docs://instructions_for_manage_app"),
                 _ => (AppKeys, "docs://instructions_for_manage_app")
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_ui({normalizedResource})", docUri);
             if (keyError != null)
                 return Task.FromResult(keyError);
+
+            if (normalizedResource == "sitemap")
+            {
+                if (normalizedAction != "delete")
+                    return Task.FromResult(Error($"Invalid action '{action ?? ""}' for manage_ui(resource='sitemap').",
+                        "Valid values: 'delete'. Use manage_ui(resource='app') for app-scoped SiteMap navigation editing."));
+                if (!Guid.TryParse(id, out var siteMapId) || siteMapId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty SiteMap GUID for sitemap delete.",
+                        "Provide the orphaned SiteMap GUID in id."));
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("SiteMap delete selects by GUID in id. Omit entity_name, name, and solution_name."));
+
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => SiteMapDelete.RunAsync(conn, siteMapId,
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken,
+                        InteractiveConfirmation.FormHandler(server)), cancellationToken);
+            }
 
             if (normalizedResource == "offline_profile")
             {

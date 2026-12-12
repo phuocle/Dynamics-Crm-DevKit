@@ -376,7 +376,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["form", "dashboard", "theme", "view", "chart", "app", "offline_profile"],
+                    ["resource"] = ["form", "dashboard", "theme", "view", "chart", "app", "sitemap", "offline_profile"],
                     ["action"] =
                     [
                         "list", "detail", "navigation_list", "get_roles", "set_roles", "set_order", "set_state",
