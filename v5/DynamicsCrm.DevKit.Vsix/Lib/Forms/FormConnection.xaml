@@ -47,30 +47,42 @@
                         <Border Grid.Row="1" Grid.ColumnSpan="2" BorderBrush="Gray" BorderThickness="1" Padding="10" Margin="5">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="80"/>
+                                    <ColumnDefinition Width="115"/>
                                     <ColumnDefinition/>
                                 </Grid.ColumnDefinitions>
                                 <!-- Use Auto rows for natural height (prevents height clipping in different DPI) -->
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/> <!-- Type -->
-                                    <RowDefinition Height="Auto"/> <!-- Name -->
-                                    <RowDefinition Height="Auto"/> <!-- Url -->
-                                    <RowDefinition Height="Auto"/> <!-- Device URL readonly display -->
-                                    <RowDefinition Height="Auto"/> <!-- Device Code readonly display -->
-                                    <RowDefinition Height="Auto"/> <!-- UserName (OAuth) -->
-                                    <RowDefinition Height="Auto"/> <!-- Password (OAuth) -->
-                                    <RowDefinition Height="Auto"/> <!-- Client ID -->
-                                    <RowDefinition Height="Auto"/> <!-- Client Secret (ClientSecret type) -->
-                                    <RowDefinition Height="Auto"/> <!-- PAC Profile (FromPac type) -->
-                                    <RowDefinition Height="Auto"/> <!-- Project .env option -->
-                                    <RowDefinition Height="Auto"/> <!-- Project .env preview -->
-                                    <RowDefinition Height="Auto"/> <!-- Check Connection button -->
+                                    <RowDefinition Height="Auto"/> <!-- 0: Type -->
+                                    <RowDefinition Height="Auto"/> <!-- 1: Name -->
+                                    <RowDefinition Height="Auto"/> <!-- 2: Url -->
+                                    <RowDefinition Height="Auto"/> <!-- 3: Device URL readonly display -->
+                                    <RowDefinition Height="Auto"/> <!-- 4: Device Code readonly display -->
+                                    <RowDefinition Height="Auto"/> <!-- 5: UserName (OAuth/AD) -->
+                                    <RowDefinition Height="Auto"/> <!-- 6: Password (OAuth/AD) -->
+                                    <RowDefinition Height="Auto"/> <!-- 7: Client ID -->
+                                    <RowDefinition Height="Auto"/> <!-- 8: Client Secret -->
+                                    <RowDefinition Height="Auto"/> <!-- 9: Tenant ID (optional) -->
+                                    <RowDefinition Height="Auto"/> <!-- 10: Certificate Source (Store vs File) -->
+                                    <RowDefinition Height="Auto"/> <!-- 11: Certificate Thumbprint -->
+                                    <RowDefinition Height="Auto"/> <!-- 12: Certificate Store Name -->
+                                    <RowDefinition Height="Auto"/> <!-- 13: Certificate Path (.pfx/.pem) + Browse -->
+                                    <RowDefinition Height="Auto"/> <!-- 14: Certificate Password -->
+                                    <RowDefinition Height="Auto"/> <!-- 15: PAC Profile (FromPac type) -->
+                                    <RowDefinition Height="Auto"/> <!-- 16: Project .env option -->
+                                    <RowDefinition Height="Auto"/> <!-- 17: Project .env preview -->
+                                    <RowDefinition Height="Auto"/> <!-- 18: Check Connection button -->
                                 </Grid.RowDefinitions>
-                                <Label Grid.Row="0" Grid.Column="0" Margin="0,0,0,5" Content="Type" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                <Label Grid.Row="0" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock>Type <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
                                 <ComboBox x:Name="comboBoxType" Grid.Row="0" Grid.Column="1" Margin="0,0,0,5" DisplayMemberPath="DisplayName" SelectionChanged="ComboBoxType_SelectionChanged"/>
-                                <Label x:Name="labelName" Grid.Row="1" Grid.Column="0" Margin="0,0,0,5" Content="Name" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                <Label x:Name="labelName" Grid.Row="1" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock>Name <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
                                 <TextBox x:Name="textboxName" Grid.Row="1" Grid.Column="1" Margin="0,0,0,5"  HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" />
-                                <Label x:Name="labelUrl" Grid.Row="2" Grid.Column="0" Margin="0,0,0,5" Content="Url" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                <Label x:Name="labelUrl" Grid.Row="2" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock>Url <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
                                 <TextBox x:Name="textboxUrl" Grid.Row="2" Grid.Column="1" Margin="0,0,0,5"  HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" />
                                 <!-- Device URL readonly display field (for copy to browser) -->
                                 <Label x:Name="labelDeviceUrl" Grid.Row="3" Grid.Column="0" Margin="0,0,0,5" Content="Open URL" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -78,10 +90,14 @@
                                 <!-- DeviceCode readonly display field -->
                                 <Label x:Name="labelDeviceCode" Grid.Row="4" Grid.Column="0" Margin="0,0,0,5" Content="Enter Code" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
                                 <TextBox x:Name="textboxDeviceCode" Grid.Row="4" Grid.Column="1" Margin="0,0,0,5" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" IsReadOnly="True" Background="#F0F0F0" Visibility="Collapsed"/>
-                                <!-- OAuth fields: UserName and Password -->
-                                <Label x:Name="labelUserName" Grid.Row="5" Grid.Column="0" Margin="0,0,0,5" Content="Username" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                <!-- OAuth / AD fields: UserName and Password -->
+                                <Label x:Name="labelUserName" Grid.Row="5" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock>Username <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
                                 <TextBox x:Name="textboxUserName" Grid.Row="5" Grid.Column="1" Margin="0,0,0,5" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" Visibility="Collapsed"/>
-                                <Label x:Name="labelPassword" Grid.Row="6" Grid.Column="0" Margin="0,0,0,5" Content="Password" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                <Label x:Name="labelPassword" Grid.Row="6" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock>Password <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
                                 <Grid x:Name="gridPassword" Grid.Row="6" Grid.Column="1" Margin="0,0,0,5" Visibility="Collapsed">
                                     <PasswordBox x:Name="textboxPassword" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5,30,5" PasswordChar="*"/>
                                     <TextBox x:Name="textboxPasswordVisible" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5,30,5" Visibility="Collapsed"/>
@@ -89,11 +105,15 @@
                                         <TextBlock x:Name="iconTogglePassword" FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xED1A;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </ToggleButton>
                                 </Grid>
-                                <!-- ClientId: visible for both ClientSecret and OAuth(optional) -->
-                                <Label x:Name="labelClientId" Grid.Row="7" Grid.Column="0" Margin="0,0,0,5" Content="Client ID" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                <!-- ClientId: visible and required for ClientSecret and Certificate -->
+                                <Label x:Name="labelClientId" Grid.Row="7" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock>Client ID <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
                                 <TextBox x:Name="textboxClientId" Grid.Row="7" Grid.Column="1" Margin="0,0,0,5" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" />
-                                <!-- ClientSecret: visible only for ClientSecret type -->
-                                <Label x:Name="labelClientSecret" Grid.Row="8" Grid.Column="0" Margin="0,0,0,5" Content="Client Secret" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                <!-- ClientSecret: visible and required only for ClientSecret type -->
+                                <Label x:Name="labelClientSecret" Grid.Row="8" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <TextBlock>Client Secret <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
                                 <Grid x:Name="gridClientSecret" Grid.Row="8" Grid.Column="1" Margin="0,0,0,5">
                                     <PasswordBox x:Name="textboxClientSecret" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5,30,5" PasswordChar="*" />
                                     <TextBox x:Name="textboxClientSecretVisible" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5,30,5" Visibility="Collapsed"/>
@@ -101,12 +121,48 @@
                                         <TextBlock x:Name="iconToggleClientSecret" FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xED1A;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </ToggleButton>
                                 </Grid>
-                                <!-- PAC Profile: visible only for FromPac type -->
-                                <Label x:Name="labelPacProfile" Grid.Row="9" Grid.Column="0" Margin="0,0,0,5" Content="PAC Profile" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
-                                <ComboBox x:Name="comboBoxPacProfile" Grid.Row="9" Grid.Column="1" Margin="0,0,0,5" Visibility="Collapsed" SelectionChanged="ComboBoxPacProfile_SelectionChanged"/>
-                                <CheckBox x:Name="checkBoxUseProjectEnv" Grid.Row="10" Grid.Column="1" Margin="0,0,0,5" Content="Use project .env" Checked="CheckBoxUseProjectEnv_Changed" Unchecked="CheckBoxUseProjectEnv_Changed"/>
-                                <TextBlock x:Name="textBlockProjectEnvPreview" Grid.Row="11" Grid.Column="1" Margin="0,0,0,5" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Foreground="#555555" Visibility="Collapsed"/>
-                                <Button x:Name="buttonCheckConnection" Grid.Row="12" Grid.Column="1" Content="Check Connection ?" Width="200" Height="30" HorizontalAlignment="Left" Click="ButtonCheckConnection_Click"/>
+                                <!-- Tenant ID: optional for ClientSecret, Certificate, DefaultAzure, Interactive, DeviceCode -->
+                                <Label x:Name="labelTenantId" Grid.Row="9" Grid.Column="0" Margin="0,0,0,5" Content="Tenant ID" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                <TextBox x:Name="textboxTenantId" Grid.Row="9" Grid.Column="1" Margin="0,0,0,5" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" Visibility="Collapsed" ToolTip="Optional Azure AD Tenant ID"/>
+                                <!-- Certificate fields: visible only for Certificate type -->
+                                <Label x:Name="labelCertSource" Grid.Row="10" Grid.Column="0" Margin="0,0,0,5" Content="Cert Source" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                <StackPanel x:Name="panelCertSource" Grid.Row="10" Grid.Column="1" Orientation="Horizontal" Margin="0,4,0,8" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <RadioButton x:Name="radioCertStore" Content="Store (Thumbprint)" GroupName="CertSource" IsChecked="True" Margin="0,0,16,0" Checked="RadioCertSource_Changed"/>
+                                    <RadioButton x:Name="radioCertFile" Content="File (.pfx / .pem)" GroupName="CertSource" Checked="RadioCertSource_Changed"/>
+                                </StackPanel>
+                                <Label x:Name="labelCertThumbprint" Grid.Row="11" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock>Thumbprint <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
+                                <TextBox x:Name="textboxCertThumbprint" Grid.Row="11" Grid.Column="1" Margin="0,0,0,5" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" Visibility="Collapsed" ToolTip="Certificate thumbprint in Windows OS store (CurrentUser\My or LocalMachine\My)"/>
+                                <Label x:Name="labelCertStore" Grid.Row="12" Grid.Column="0" Margin="0,0,0,5" Content="Cert Store" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                <TextBox x:Name="textboxCertStore" Grid.Row="12" Grid.Column="1" Margin="0,0,0,5" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" Visibility="Collapsed" ToolTip="Optional OS certificate store name (default: My)"/>
+                                <Label x:Name="labelCertPath" Grid.Row="13" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock>Cert Path <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
+                                <Grid x:Name="gridCertPath" Grid.Row="13" Grid.Column="1" Margin="0,0,0,5" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="textboxCertPath" Grid.Column="0" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5" ToolTip="Path to .pfx/.p12 or .pem certificate file"/>
+                                    <Button x:Name="buttonBrowseCertPath" Grid.Column="1" Content="..." Width="30" Margin="4,0,0,0" ToolTip="Browse certificate file (.pfx, .p12, .pem)" Click="ButtonBrowseCertPath_Click"/>
+                                </Grid>
+                                <Label x:Name="labelCertPassword" Grid.Row="14" Grid.Column="0" Margin="0,0,0,5" Content="Cert Password" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                <Grid x:Name="gridCertPassword" Grid.Row="14" Grid.Column="1" Margin="0,0,0,5" Visibility="Collapsed">
+                                    <PasswordBox x:Name="textboxCertPassword" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5,30,5" PasswordChar="*"/>
+                                    <TextBox x:Name="textboxCertPasswordVisible" HorizontalContentAlignment="Left" VerticalContentAlignment="Center" Padding="0,5,30,5" Visibility="Collapsed"/>
+                                    <ToggleButton x:Name="buttonToggleCertPassword" Width="26" Height="26" Margin="0,1,2,1" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="Show certificate password" Checked="ButtonToggleCertPassword_Checked" Unchecked="ButtonToggleCertPassword_Unchecked">
+                                        <TextBlock x:Name="iconToggleCertPassword" FontFamily="Segoe MDL2 Assets" FontSize="14" Text="&#xED1A;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </ToggleButton>
+                                </Grid>
+                                <!-- PAC Profile: visible and required only for FromPac type -->
+                                <Label x:Name="labelPacProfile" Grid.Row="15" Grid.Column="0" Margin="0,0,0,5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock>PAC Profile <Run Foreground="Red" FontWeight="Bold">*</Run></TextBlock>
+                                </Label>
+                                <ComboBox x:Name="comboBoxPacProfile" Grid.Row="15" Grid.Column="1" Margin="0,0,0,5" Visibility="Collapsed" SelectionChanged="ComboBoxPacProfile_SelectionChanged"/>
+                                <CheckBox x:Name="checkBoxUseProjectEnv" Grid.Row="16" Grid.Column="1" Margin="0,0,0,5" Content="Use project .env" Checked="CheckBoxUseProjectEnv_Changed" Unchecked="CheckBoxUseProjectEnv_Changed"/>
+                                <TextBlock x:Name="textBlockProjectEnvPreview" Grid.Row="17" Grid.Column="1" Margin="0,0,0,5" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Foreground="#555555" Visibility="Collapsed"/>
+                                <Button x:Name="buttonCheckConnection" Grid.Row="18" Grid.Column="1" Content="Check Connection ?" Width="200" Height="30" HorizontalAlignment="Left" Click="ButtonCheckConnection_Click"/>
                             </Grid>
                         </Border>
                     </Grid>

@@ -36,7 +36,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             if (!string.IsNullOrEmpty(connection.Name))
             {
                 var tokenCache = new SecureTokenCache();
-                tokenCache.RegisterCache(publicClient, connection.Name);
+                await tokenCache.RegisterCacheAsync(publicClient, connection.Name).ConfigureAwait(false);
             }
 
             // Get token (will use cache if available, otherwise prompt)

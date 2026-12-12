@@ -24,6 +24,8 @@ namespace DynamicsCrm.DevKit.Lib.Forms
         private const string ERROR_ENTER_URL = "Please enter Dynamics 365 URL";
         private const string ERROR_ENTER_CLIENT_ID = "Please enter Client ID";
         private const string ERROR_ENTER_CLIENT_SECRET = "Please enter Client Secret";
+        private const string ERROR_ENTER_CERT_THUMBPRINT = "Please enter Certificate Thumbprint";
+        private const string ERROR_ENTER_CERT_PATH = "Please select or enter Certificate Path";
         private const string ERROR_ENTER_USERNAME = "Please enter Username";
         private const string ERROR_ENTER_PASSWORD = "Please enter Password";
         private const string ERROR_CONNECTION_FAILED = "Failed to connect to Dataverse. Please check your connection settings.";
@@ -31,6 +33,11 @@ namespace DynamicsCrm.DevKit.Lib.Forms
         private const string ENV_URL = "DEVKIT_URL";
         private const string ENV_CLIENT_ID = "DEVKIT_CLIENT_ID";
         private const string ENV_CLIENT_SECRET = "DEVKIT_CLIENT_SECRET";
+        private const string ENV_TENANT_ID = "DEVKIT_TENANT_ID";
+        private const string ENV_CERT_THUMBPRINT = "DEVKIT_CERT_THUMBPRINT";
+        private const string ENV_CERT_PATH = "DEVKIT_CERT_PATH";
+        private const string ENV_CERT_PASSWORD = "DEVKIT_CERT_PASSWORD";
+        private const string ENV_CERT_STORE = "DEVKIT_CERT_STORE";
         private const string ENV_PAC_PROFILE = "DEVKIT_PAC_PROFILE";
         private const string ENV_USERNAME = "DEVKIT_USERNAME";
         private const string ENV_PASSWORD = "DEVKIT_PASSWORD";
@@ -40,6 +47,7 @@ namespace DynamicsCrm.DevKit.Lib.Forms
         private string _projectEnvironmentFilePath;
         private bool _syncingPasswordText;
         private bool _syncingClientSecretText;
+        private bool _syncingCertPasswordText;
 
         public FormConnection()
         {
@@ -48,9 +56,15 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             textboxName.TextChanged += (_, __) => UpdateProjectEnvPreview();
             textboxUrl.TextChanged += (_, __) => UpdateProjectEnvPreview();
             textboxClientId.TextChanged += (_, __) => UpdateProjectEnvPreview();
+            textboxTenantId.TextChanged += (_, __) => UpdateProjectEnvPreview();
+            textboxCertThumbprint.TextChanged += (_, __) => UpdateProjectEnvPreview();
+            textboxCertPath.TextChanged += (_, __) => UpdateProjectEnvPreview();
+            textboxCertStore.TextChanged += (_, __) => UpdateProjectEnvPreview();
             textboxUserName.TextChanged += (_, __) => UpdateProjectEnvPreview();
             textboxClientSecret.PasswordChanged += (_, __) => SyncClientSecretFromPasswordBox();
             textboxClientSecretVisible.TextChanged += (_, __) => SyncClientSecretFromVisibleTextBox();
+            textboxCertPassword.PasswordChanged += (_, __) => SyncCertPasswordFromPasswordBox();
+            textboxCertPasswordVisible.TextChanged += (_, __) => SyncCertPasswordFromVisibleTextBox();
             textboxPassword.PasswordChanged += (_, __) => SyncPasswordFromPasswordBox();
             textboxPasswordVisible.TextChanged += (_, __) => SyncPasswordFromVisibleTextBox();
         }
@@ -126,6 +140,40 @@ namespace DynamicsCrm.DevKit.Lib.Forms
         private void ButtonToggleClientSecret_Unchecked(object sender, RoutedEventArgs e)
         {
             SetSecretVisibility(textboxClientSecret, textboxClientSecretVisible, iconToggleClientSecret, buttonToggleClientSecret, isVisible: false, "client secret");
+        }
+
+        private void SyncCertPasswordFromPasswordBox()
+        {
+            if (!_syncingCertPasswordText)
+            {
+                _syncingCertPasswordText = true;
+                textboxCertPasswordVisible.Text = textboxCertPassword.Password;
+                _syncingCertPasswordText = false;
+            }
+
+            UpdateProjectEnvPreview();
+        }
+
+        private void SyncCertPasswordFromVisibleTextBox()
+        {
+            if (!_syncingCertPasswordText)
+            {
+                _syncingCertPasswordText = true;
+                textboxCertPassword.Password = textboxCertPasswordVisible.Text;
+                _syncingCertPasswordText = false;
+            }
+
+            UpdateProjectEnvPreview();
+        }
+
+        private void ButtonToggleCertPassword_Checked(object sender, RoutedEventArgs e)
+        {
+            SetSecretVisibility(textboxCertPassword, textboxCertPasswordVisible, iconToggleCertPassword, buttonToggleCertPassword, isVisible: true, "certificate password");
+        }
+
+        private void ButtonToggleCertPassword_Unchecked(object sender, RoutedEventArgs e)
+        {
+            SetSecretVisibility(textboxCertPassword, textboxCertPasswordVisible, iconToggleCertPassword, buttonToggleCertPassword, isVisible: false, "certificate password");
         }
 
         private static void SetSecretVisibility(PasswordBox hiddenTextBox, TextBox visibleTextBox, TextBlock icon, System.Windows.Controls.Primitives.ToggleButton button, bool isVisible, string label)
@@ -276,7 +324,7 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                     if (savedToProjectEnvironment)
                     {
                         await VS.MessageBox.ShowAsync(
-                            "Project .env was updated. Generated .bat files will use this project-local connection.",
+                            "Connection saved and project .env was updated. DevKit VSIX, CLI, and MCP will use this project-local connection.",
                             icon: Microsoft.VisualStudio.Shell.Interop.OLEMSGICON.OLEMSGICON_INFO,
                             buttons: Microsoft.VisualStudio.Shell.Interop.OLEMSGBUTTON.OLEMSGBUTTON_OK,
                             defaultButton: Microsoft.VisualStudio.Shell.Interop.OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
@@ -407,10 +455,30 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                         : connection.UseProjectEnvironment
                             ? GetProjectEnvironmentValue(ENV_CLIENT_SECRET)
                             : null;
+                    connection.TenantId = NullIfWhiteSpace(textboxTenantId.Text);
                     break;
+                case "Certificate":
+                    connection.ClientId = textboxClientId.Text;
+                    connection.TenantId = NullIfWhiteSpace(textboxTenantId.Text);
+                    if (IsCertificateFileMode())
+                    {
+                        connection.CertificatePath = NullIfWhiteSpace(textboxCertPath.Text);
+                        connection.CertificatePassword = !string.IsNullOrEmpty(textboxCertPassword.Password)
+                            ? textboxCertPassword.Password
+                            : connection.UseProjectEnvironment
+                                ? GetProjectEnvironmentValue(ENV_CERT_PASSWORD)
+                                : null;
+                    }
+                    else
+                    {
+                        connection.CertificateThumbprint = NullIfWhiteSpace(textboxCertThumbprint.Text);
+                        connection.CertificateStoreName = NullIfWhiteSpace(textboxCertStore.Text);
+                    }
+                    break;
+                case "DefaultAzure":
                 case "Interactive":
-                case "DeviceCode":  // DeviceCode uses same logic as Interactive (Url only)
-                    // Only needs Url - browser/device handles auth
+                case "DeviceCode":
+                    connection.TenantId = NullIfWhiteSpace(textboxTenantId.Text);
                     break;
                 case "FromPac":
                     // Get selected PAC profile name
@@ -448,6 +516,10 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             {
                 crmConnection.Password = Helper.EncryptString(crmConnection.Password);
             }
+            if (!string.IsNullOrEmpty(crmConnection.CertificatePassword))
+            {
+                crmConnection.CertificatePassword = Helper.EncryptString(crmConnection.CertificatePassword);
+            }
 
             var devKitConnections = await VsixHelper.GetDevKitConnectionsAsync();
             devKitConnections.DefaultCrmConnection = crmConnection.Name;
@@ -480,35 +552,67 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                     existing.UserName = updated.UserName;
                     existing.Password = updated.Password;
                     existing.UseProjectEnvironment = updated.UseProjectEnvironment;
-                    // Clear ClientSecret fields
                     existing.ClientId = null;
                     existing.ClientSecret = null;
+                    existing.TenantId = null;
+                    existing.CertificateThumbprint = null;
+                    existing.CertificatePath = null;
+                    existing.CertificatePassword = null;
+                    existing.CertificateStoreName = null;
+                    existing.PacProfile = null;
                     break;
                 case "ClientSecret":
                     existing.ClientId = updated.ClientId;
                     existing.ClientSecret = updated.ClientSecret;
+                    existing.TenantId = updated.TenantId;
                     existing.UseProjectEnvironment = updated.UseProjectEnvironment;
-                    // Clear OAuth fields when switching to ClientSecret
                     existing.UserName = null;
                     existing.Password = null;
+                    existing.CertificateThumbprint = null;
+                    existing.CertificatePath = null;
+                    existing.CertificatePassword = null;
+                    existing.CertificateStoreName = null;
+                    existing.PacProfile = null;
                     break;
+                case "Certificate":
+                    existing.ClientId = updated.ClientId;
+                    existing.TenantId = updated.TenantId;
+                    existing.CertificateThumbprint = updated.CertificateThumbprint;
+                    existing.CertificatePath = updated.CertificatePath;
+                    existing.CertificatePassword = updated.CertificatePassword;
+                    existing.CertificateStoreName = updated.CertificateStoreName;
+                    existing.UseProjectEnvironment = updated.UseProjectEnvironment;
+                    existing.UserName = null;
+                    existing.Password = null;
+                    existing.ClientSecret = null;
+                    existing.PacProfile = null;
+                    break;
+                case "DefaultAzure":
                 case "Interactive":
-                case "DeviceCode":  // DeviceCode uses same logic as Interactive
-                    // Uses browser/device - clear all credential fields
+                case "DeviceCode":
                     existing.UserName = null;
                     existing.Password = null;
                     existing.ClientId = null;
                     existing.ClientSecret = null;
+                    existing.TenantId = updated.TenantId;
+                    existing.CertificateThumbprint = null;
+                    existing.CertificatePath = null;
+                    existing.CertificatePassword = null;
+                    existing.CertificateStoreName = null;
                     existing.PacProfile = null;
                     existing.UseProjectEnvironment = updated.UseProjectEnvironment;
                     break;
                 case "FromPac":
                     existing.PacProfile = updated.PacProfile;
-                    // Clear all credential fields
                     existing.UserName = null;
                     existing.Password = null;
                     existing.ClientId = null;
                     existing.ClientSecret = null;
+                    existing.TenantId = null;
+                    existing.CertificateThumbprint = null;
+                    existing.CertificatePath = null;
+                    existing.CertificatePassword = null;
+                    existing.CertificateStoreName = null;
                     existing.Url = updated.Url;
                     existing.UseProjectEnvironment = updated.UseProjectEnvironment;
                     break;
@@ -521,6 +625,11 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                 existing.Password = null;
                 existing.ClientId = null;
                 existing.ClientSecret = null;
+                existing.TenantId = null;
+                existing.CertificateThumbprint = null;
+                existing.CertificatePath = null;
+                existing.CertificatePassword = null;
+                existing.CertificateStoreName = null;
                 existing.PacProfile = null;
             }
         }
@@ -534,6 +643,13 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             textboxClientId.Text = string.Empty;
             textboxClientSecret.Password = string.Empty;
             buttonToggleClientSecret.IsChecked = false;
+            textboxTenantId.Text = string.Empty;
+            radioCertStore.IsChecked = true;
+            textboxCertThumbprint.Text = string.Empty;
+            textboxCertPath.Text = string.Empty;
+            textboxCertPassword.Password = string.Empty;
+            buttonToggleCertPassword.IsChecked = false;
+            textboxCertStore.Text = string.Empty;
             textboxUserName.Text = string.Empty;
             textboxPassword.Password = string.Empty;
             buttonTogglePassword.IsChecked = false;
@@ -640,9 +756,40 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                         return false;
                     }
                     break;
+                case "Certificate":
+                    if (string.IsNullOrWhiteSpace(textboxClientId.Text))
+                    {
+                        await VS.MessageBox.ShowErrorAsync(ERROR_ENTER_CLIENT_ID);
+                        textboxClientId.Focus();
+                        return false;
+                    }
+                    if (IsCertificateFileMode())
+                    {
+                        var hasCertPath = !string.IsNullOrWhiteSpace(textboxCertPath.Text) ||
+                            (checkBoxUseProjectEnv.IsChecked == true && !string.IsNullOrWhiteSpace(GetProjectEnvironmentValue(ENV_CERT_PATH)));
+                        if (!hasCertPath)
+                        {
+                            await VS.MessageBox.ShowErrorAsync(ERROR_ENTER_CERT_PATH);
+                            textboxCertPath.Focus();
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        var hasThumbprint = !string.IsNullOrWhiteSpace(textboxCertThumbprint.Text) ||
+                            (checkBoxUseProjectEnv.IsChecked == true && !string.IsNullOrWhiteSpace(GetProjectEnvironmentValue(ENV_CERT_THUMBPRINT)));
+                        if (!hasThumbprint)
+                        {
+                            await VS.MessageBox.ShowErrorAsync(ERROR_ENTER_CERT_THUMBPRINT);
+                            textboxCertThumbprint.Focus();
+                            return false;
+                        }
+                    }
+                    break;
+                case "DefaultAzure":
                 case "Interactive":
-                case "DeviceCode":  // DeviceCode uses same validation as Interactive
-                    // Only needs Url - already validated in common rules
+                case "DeviceCode":
+                    // Only needs Url - already validated in common rules; TenantId is optional
                     break;
                 case "FromPac":
                     if (comboBoxPacProfile.SelectedItem == null || !(comboBoxPacProfile.SelectedItem is PacProfileInfo))
@@ -702,6 +849,12 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                     case "ClientSecret":
                         ShowClientSecretFields();
                         break;
+                    case "Certificate":
+                        ShowCertificateFields();
+                        break;
+                    case "DefaultAzure":
+                        ShowDefaultAzureFields();
+                        break;
                     case "OAuth":
                     case "AD":  // AD uses same fields as OAuth
                         ShowOAuthFields();
@@ -746,6 +899,15 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             textboxClientId.IsEnabled = hasType;
             gridClientSecret.IsEnabled = hasType;
             textboxClientSecret.IsEnabled = hasType;
+            textboxTenantId.IsEnabled = hasType;
+            panelCertSource.IsEnabled = hasType;
+            textboxCertThumbprint.IsEnabled = hasType;
+            gridCertPath.IsEnabled = hasType;
+            textboxCertPath.IsEnabled = hasType;
+            buttonBrowseCertPath.IsEnabled = hasType;
+            gridCertPassword.IsEnabled = hasType;
+            textboxCertPassword.IsEnabled = hasType;
+            textboxCertStore.IsEnabled = hasType;
             comboBoxPacProfile.IsEnabled = hasType;
             checkBoxUseProjectEnv.IsEnabled = hasType;
 
@@ -781,12 +943,25 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             gridPassword.Visibility = System.Windows.Visibility.Collapsed;
             buttonTogglePassword.IsChecked = false;
 
-            // ClientSecret fields
+            // ClientSecret / Certificate / TenantId fields
             labelClientId.Visibility = System.Windows.Visibility.Collapsed;
             textboxClientId.Visibility = System.Windows.Visibility.Collapsed;
             labelClientSecret.Visibility = System.Windows.Visibility.Collapsed;
             gridClientSecret.Visibility = System.Windows.Visibility.Collapsed;
             buttonToggleClientSecret.IsChecked = false;
+            labelTenantId.Visibility = System.Windows.Visibility.Collapsed;
+            textboxTenantId.Visibility = System.Windows.Visibility.Collapsed;
+            labelCertSource.Visibility = System.Windows.Visibility.Collapsed;
+            panelCertSource.Visibility = System.Windows.Visibility.Collapsed;
+            labelCertThumbprint.Visibility = System.Windows.Visibility.Collapsed;
+            textboxCertThumbprint.Visibility = System.Windows.Visibility.Collapsed;
+            labelCertPath.Visibility = System.Windows.Visibility.Collapsed;
+            gridCertPath.Visibility = System.Windows.Visibility.Collapsed;
+            labelCertPassword.Visibility = System.Windows.Visibility.Collapsed;
+            gridCertPassword.Visibility = System.Windows.Visibility.Collapsed;
+            buttonToggleCertPassword.IsChecked = false;
+            labelCertStore.Visibility = System.Windows.Visibility.Collapsed;
+            textboxCertStore.Visibility = System.Windows.Visibility.Collapsed;
 
             // PAC Profile fields
             labelPacProfile.Visibility = System.Windows.Visibility.Collapsed;
@@ -807,6 +982,77 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             textboxClientId.Visibility = System.Windows.Visibility.Visible;
             labelClientSecret.Visibility = System.Windows.Visibility.Visible;
             gridClientSecret.Visibility = System.Windows.Visibility.Visible;
+            labelTenantId.Visibility = System.Windows.Visibility.Visible;
+            textboxTenantId.Visibility = System.Windows.Visibility.Visible;
+        }
+
+        private void ShowCertificateFields()
+        {
+            labelClientId.Visibility = System.Windows.Visibility.Visible;
+            textboxClientId.Visibility = System.Windows.Visibility.Visible;
+            labelTenantId.Visibility = System.Windows.Visibility.Visible;
+            textboxTenantId.Visibility = System.Windows.Visibility.Visible;
+            labelCertSource.Visibility = System.Windows.Visibility.Visible;
+            panelCertSource.Visibility = System.Windows.Visibility.Visible;
+            UpdateCertificateSourceFields();
+        }
+
+        private bool IsCertificateFileMode()
+        {
+            return radioCertFile?.IsChecked == true;
+        }
+
+        private void UpdateCertificateSourceFields()
+        {
+            if (labelCertThumbprint == null || labelCertPath == null) return;
+
+            var isFileMode = IsCertificateFileMode();
+            var storeVisibility = isFileMode ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+            var fileVisibility = isFileMode ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+            labelCertThumbprint.Visibility = storeVisibility;
+            textboxCertThumbprint.Visibility = storeVisibility;
+            labelCertStore.Visibility = storeVisibility;
+            textboxCertStore.Visibility = storeVisibility;
+
+            labelCertPath.Visibility = fileVisibility;
+            gridCertPath.Visibility = fileVisibility;
+            labelCertPassword.Visibility = fileVisibility;
+            gridCertPassword.Visibility = fileVisibility;
+            if (!isFileMode)
+            {
+                buttonToggleCertPassword.IsChecked = false;
+            }
+        }
+
+        private void RadioCertSource_Changed(object sender, RoutedEventArgs e)
+        {
+            if (string.Equals(GetSelectedTypeName(), "Certificate", StringComparison.Ordinal))
+            {
+                UpdateCertificateSourceFields();
+                UpdateProjectEnvPreview();
+            }
+        }
+
+        private void ButtonBrowseCertPath_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Select Certificate File",
+                Filter = "Certificate files (*.pfx;*.p12;*.pem)|*.pfx;*.p12;*.pem|All files (*.*)|*.*",
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog() == true)
+            {
+                textboxCertPath.Text = dialog.FileName;
+            }
+        }
+
+        private void ShowDefaultAzureFields()
+        {
+            labelTenantId.Visibility = System.Windows.Visibility.Visible;
+            textboxTenantId.Visibility = System.Windows.Visibility.Visible;
         }
 
         private void ShowOAuthFields()
@@ -819,19 +1065,21 @@ namespace DynamicsCrm.DevKit.Lib.Forms
 
         private void ShowInteractiveFields()
         {
-            // Interactive only needs Url which is always visible
-            // No additional fields to show
+            labelTenantId.Visibility = System.Windows.Visibility.Visible;
+            textboxTenantId.Visibility = System.Windows.Visibility.Visible;
         }
 
         private void ShowDeviceCodeFields()
         {
-            // DeviceCode shows readonly fields for displaying URL and code
+            // DeviceCode shows readonly fields for displaying URL and code, plus optional TenantId
             labelDeviceUrl.Visibility = System.Windows.Visibility.Visible;
             textboxDeviceUrl.Visibility = System.Windows.Visibility.Visible;
             textboxDeviceUrl.Text = "Click 'Check Connection' to get URL...";
             labelDeviceCode.Visibility = System.Windows.Visibility.Visible;
             textboxDeviceCode.Visibility = System.Windows.Visibility.Visible;
             textboxDeviceCode.Text = "Waiting for code...";
+            labelTenantId.Visibility = System.Windows.Visibility.Visible;
+            textboxTenantId.Visibility = System.Windows.Visibility.Visible;
         }
 
         private void ShowFromPacFields()
@@ -891,26 +1139,52 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                 case "ClientSecret":
                     connection.UserName = null;
                     connection.Password = null;
+                    connection.CertificateThumbprint = null;
+                    connection.CertificatePath = null;
+                    connection.CertificatePassword = null;
+                    connection.CertificateStoreName = null;
+                    connection.PacProfile = null;
+                    break;
+                case "Certificate":
+                    connection.UserName = null;
+                    connection.Password = null;
+                    connection.ClientSecret = null;
+                    connection.PacProfile = null;
                     break;
                 case "OAuth":
                 case "AD":  // AD uses same fields as OAuth
                     connection.ClientId = null;
                     connection.ClientSecret = null;
+                    connection.TenantId = null;
+                    connection.CertificateThumbprint = null;
+                    connection.CertificatePath = null;
+                    connection.CertificatePassword = null;
+                    connection.CertificateStoreName = null;
+                    connection.PacProfile = null;
                     break;
+                case "DefaultAzure":
                 case "Interactive":
-                case "DeviceCode":  // DeviceCode uses same logic as Interactive
-                    // Uses browser/device - clear all credential fields
+                case "DeviceCode":
                     connection.UserName = null;
                     connection.Password = null;
                     connection.ClientId = null;
                     connection.ClientSecret = null;
+                    connection.CertificateThumbprint = null;
+                    connection.CertificatePath = null;
+                    connection.CertificatePassword = null;
+                    connection.CertificateStoreName = null;
+                    connection.PacProfile = null;
                     break;
                 case "FromPac":
-                    // FromPac only needs PacProfile - clear all credentials
                     connection.UserName = null;
                     connection.Password = null;
                     connection.ClientId = null;
                     connection.ClientSecret = null;
+                    connection.TenantId = null;
+                    connection.CertificateThumbprint = null;
+                    connection.CertificatePath = null;
+                    connection.CertificatePassword = null;
+                    connection.CertificateStoreName = null;
                     break;
             }
         }
@@ -955,13 +1229,33 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                     connection.Url = ProjectEnvironment.GetValue(values, ENV_URL);
                     connection.ClientId = ProjectEnvironment.GetValue(values, ENV_CLIENT_ID);
                     connection.ClientSecret = ProjectEnvironment.GetValue(values, ENV_CLIENT_SECRET);
+                    connection.TenantId = ProjectEnvironment.GetValue(values, ENV_TENANT_ID);
                     if (string.IsNullOrWhiteSpace(connection.Url)) { missingVariable = ENV_URL; return null; }
                     if (string.IsNullOrWhiteSpace(connection.ClientId)) { missingVariable = ENV_CLIENT_ID; return null; }
                     if (string.IsNullOrWhiteSpace(connection.ClientSecret)) { missingVariable = ENV_CLIENT_SECRET; return null; }
                     break;
+                case "Certificate":
+                    connection.Url = ProjectEnvironment.GetValue(values, ENV_URL);
+                    connection.ClientId = ProjectEnvironment.GetValue(values, ENV_CLIENT_ID);
+                    connection.TenantId = ProjectEnvironment.GetValue(values, ENV_TENANT_ID);
+                    connection.CertificateThumbprint = ProjectEnvironment.GetValue(values, ENV_CERT_THUMBPRINT);
+                    connection.CertificatePath = ProjectEnvironment.GetValue(values, ENV_CERT_PATH);
+                    connection.CertificatePassword = ProjectEnvironment.GetValue(values, ENV_CERT_PASSWORD);
+                    connection.CertificateStoreName = ProjectEnvironment.GetValue(values, ENV_CERT_STORE);
+                    if (string.IsNullOrWhiteSpace(connection.Url)) { missingVariable = ENV_URL; return null; }
+                    if (string.IsNullOrWhiteSpace(connection.ClientId)) { missingVariable = ENV_CLIENT_ID; return null; }
+                    if (string.IsNullOrWhiteSpace(connection.CertificateThumbprint) &&
+                        string.IsNullOrWhiteSpace(connection.CertificatePath))
+                    {
+                        missingVariable = $"{ENV_CERT_THUMBPRINT} or {ENV_CERT_PATH}";
+                        return null;
+                    }
+                    break;
+                case "DefaultAzure":
                 case "Interactive":
                 case "DeviceCode":
                     connection.Url = ProjectEnvironment.GetValue(values, ENV_URL);
+                    connection.TenantId = ProjectEnvironment.GetValue(values, ENV_TENANT_ID);
                     if (string.IsNullOrWhiteSpace(connection.Url)) { missingVariable = ENV_URL; return null; }
                     break;
                 case "FromPac":
@@ -1009,6 +1303,8 @@ namespace DynamicsCrm.DevKit.Lib.Forms
 
             var compactName = new string(name.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
             if (compactName.Contains("CLIENTSECRET")) return "ClientSecret";
+            if (compactName.Contains("CERTIFICATE") || HasNameToken(name, "CERT")) return "Certificate";
+            if (compactName.Contains("DEFAULTAZURE")) return "DefaultAzure";
             if (compactName.Contains("FROMPAC") || HasNameToken(name, "PAC")) return "FromPac";
             if (HasNameToken(name, "AD")) return "AD";
             if (compactName.Contains("OAUTH") || HasNameToken(name, "AUTH")) return "OAuth";
@@ -1021,6 +1317,10 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             var hasClientSecret = HasProjectEnvironmentValue(values, ENV_URL) &&
                                   HasProjectEnvironmentValue(values, ENV_CLIENT_ID) &&
                                   HasProjectEnvironmentValue(values, ENV_CLIENT_SECRET);
+            var hasCertificate = HasProjectEnvironmentValue(values, ENV_URL) &&
+                                 HasProjectEnvironmentValue(values, ENV_CLIENT_ID) &&
+                                 (HasProjectEnvironmentValue(values, ENV_CERT_THUMBPRINT) ||
+                                  HasProjectEnvironmentValue(values, ENV_CERT_PATH));
             var hasOAuthOrAd = HasProjectEnvironmentValue(values, ENV_URL) &&
                                HasProjectEnvironmentValue(values, ENV_USERNAME) &&
                                HasProjectEnvironmentValue(values, ENV_PASSWORD);
@@ -1028,6 +1328,7 @@ namespace DynamicsCrm.DevKit.Lib.Forms
 
             var matches = new List<string>();
             if (hasClientSecret) matches.Add("ClientSecret");
+            if (hasCertificate) matches.Add("Certificate");
             if (hasOAuthOrAd) matches.Add("OAuth");
             if (hasFromPac) matches.Add("FromPac");
 
@@ -1044,6 +1345,16 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                 case "CLIENT_SECRET":
                 case "CLIENT SECRET":
                     return "ClientSecret";
+                case "CERTIFICATE":
+                case "CLIENTCERTIFICATE":
+                case "CLIENT_CERTIFICATE":
+                case "CLIENT CERTIFICATE":
+                    return "Certificate";
+                case "DEFAULTAZURE":
+                case "DEFAULT_AZURE":
+                case "DEFAULT AZURE":
+                case "DEFAULTAZURECREDENTIAL":
+                    return "DefaultAzure";
                 case "OAUTH":
                 case "AUTH":
                     return "OAuth";
@@ -1093,12 +1404,35 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                     values[ENV_URL] = connection.Url;
                     values[ENV_CLIENT_ID] = connection.ClientId;
                     values[ENV_CLIENT_SECRET] = connection.ClientSecret;
+                    if (!string.IsNullOrWhiteSpace(connection.TenantId))
+                        values[ENV_TENANT_ID] = connection.TenantId;
+                    break;
+                case "Certificate":
+                    values[ENV_URL] = connection.Url;
+                    values[ENV_CLIENT_ID] = connection.ClientId;
+                    if (!string.IsNullOrWhiteSpace(connection.TenantId))
+                        values[ENV_TENANT_ID] = connection.TenantId;
+                    if (!string.IsNullOrWhiteSpace(connection.CertificateThumbprint))
+                        values[ENV_CERT_THUMBPRINT] = connection.CertificateThumbprint;
+                    if (!string.IsNullOrWhiteSpace(connection.CertificatePath))
+                        values[ENV_CERT_PATH] = connection.CertificatePath;
+                    if (!string.IsNullOrWhiteSpace(connection.CertificatePassword))
+                        values[ENV_CERT_PASSWORD] = connection.CertificatePassword;
+                    if (!string.IsNullOrWhiteSpace(connection.CertificateStoreName))
+                        values[ENV_CERT_STORE] = connection.CertificateStoreName;
+                    break;
+                case "DefaultAzure":
+                    values[ENV_URL] = connection.Url;
+                    if (!string.IsNullOrWhiteSpace(connection.TenantId))
+                        values[ENV_TENANT_ID] = connection.TenantId;
                     break;
                 case "Interactive":
                 case "DeviceCode":
                     values[ENV_URL] = connection.Url;
                     if (!string.IsNullOrWhiteSpace(connection.ClientId))
                         values[ENV_CLIENT_ID] = connection.ClientId;
+                    if (!string.IsNullOrWhiteSpace(connection.TenantId))
+                        values[ENV_TENANT_ID] = connection.TenantId;
                     break;
                 case "FromPac":
                     values[ENV_PAC_PROFILE] = connection.PacProfile;
@@ -1153,12 +1487,39 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                     preview.Add($"{ENV_URL}={textboxUrl.Text}");
                     preview.Add($"{ENV_CLIENT_ID}={textboxClientId.Text}");
                     preview.Add($"{ENV_CLIENT_SECRET}={(HasProjectValue(textboxClientSecret.Password, ENV_CLIENT_SECRET) ? "[set]" : "[missing]")}");
+                    if (!string.IsNullOrWhiteSpace(textboxTenantId.Text))
+                        preview.Add($"{ENV_TENANT_ID}={textboxTenantId.Text}");
+                    break;
+                case "Certificate":
+                    preview.Add($"{ENV_URL}={textboxUrl.Text}");
+                    preview.Add($"{ENV_CLIENT_ID}={textboxClientId.Text}");
+                    if (!string.IsNullOrWhiteSpace(textboxTenantId.Text))
+                        preview.Add($"{ENV_TENANT_ID}={textboxTenantId.Text}");
+                    if (IsCertificateFileMode())
+                    {
+                        preview.Add($"{ENV_CERT_PATH}={textboxCertPath.Text}");
+                        if (HasProjectValue(textboxCertPassword.Password, ENV_CERT_PASSWORD))
+                            preview.Add($"{ENV_CERT_PASSWORD}=[set]");
+                    }
+                    else
+                    {
+                        preview.Add($"{ENV_CERT_THUMBPRINT}={textboxCertThumbprint.Text}");
+                        if (!string.IsNullOrWhiteSpace(textboxCertStore.Text))
+                            preview.Add($"{ENV_CERT_STORE}={textboxCertStore.Text}");
+                    }
+                    break;
+                case "DefaultAzure":
+                    preview.Add($"{ENV_URL}={textboxUrl.Text}");
+                    if (!string.IsNullOrWhiteSpace(textboxTenantId.Text))
+                        preview.Add($"{ENV_TENANT_ID}={textboxTenantId.Text}");
                     break;
                 case "Interactive":
                 case "DeviceCode":
                     preview.Add($"{ENV_URL}={textboxUrl.Text}");
                     if (!string.IsNullOrWhiteSpace(textboxClientId.Text))
                         preview.Add($"{ENV_CLIENT_ID}={textboxClientId.Text}");
+                    if (!string.IsNullOrWhiteSpace(textboxTenantId.Text))
+                        preview.Add($"{ENV_TENANT_ID}={textboxTenantId.Text}");
                     break;
                 case "FromPac":
                     preview.Add($"{ENV_PAC_PROFILE}={GetSelectedPacProfileName()}");
@@ -1208,6 +1569,11 @@ namespace DynamicsCrm.DevKit.Lib.Forms
         private string GetProjectEnvironmentValue(string name)
         {
             return ProjectEnvironment.GetValue(ProjectEnvironment.Read(_projectEnvironmentFilePath), name);
+        }
+
+        private static string NullIfWhiteSpace(string value)
+        {
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
 
         private static string ExtractDomain(string username)
