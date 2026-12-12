@@ -27,10 +27,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageForm;
 /// fallback, backup JSON fallback paths, and the XML declaration strip helper.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ManageFormRareBranchWave3CoverageTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
     private Guid _entityFormId;
     private Guid _dashboardFormId;
@@ -43,7 +42,7 @@ public sealed class ManageFormRareBranchWave3CoverageTests
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-form-wave3-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
         _entityFormId = Guid.NewGuid();
         _dashboardFormId = Guid.NewGuid();
     }
@@ -51,7 +50,7 @@ public sealed class ManageFormRareBranchWave3CoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

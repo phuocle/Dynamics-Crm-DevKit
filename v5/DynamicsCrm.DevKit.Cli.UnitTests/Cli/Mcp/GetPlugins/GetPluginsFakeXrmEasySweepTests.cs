@@ -31,10 +31,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.GetPlugins;
 /// decorator org service that parses the fetch and filters seeded rows.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class GetPluginsFakeXrmEasySweepTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
 
     private IXrmFakedContext _ctx = null!;
@@ -45,7 +44,7 @@ public sealed class GetPluginsFakeXrmEasySweepTests
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-getplugins-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
 
         _ctx = MiddlewareBuilder.New()
             .AddCrud()
@@ -62,7 +61,7 @@ public sealed class GetPluginsFakeXrmEasySweepTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

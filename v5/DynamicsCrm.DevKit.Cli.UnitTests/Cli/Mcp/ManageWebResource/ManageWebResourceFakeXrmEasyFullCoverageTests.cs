@@ -32,10 +32,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageWebResource;
 /// Environment.CurrentDirectory and removed in TestCleanup.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
 
     private IXrmFakedContext _ctx = null!;
@@ -46,7 +45,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-webresource-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
 
         _ctx = MiddlewareBuilder.New()
             .AddCrud()
@@ -63,7 +62,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

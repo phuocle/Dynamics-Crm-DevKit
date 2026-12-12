@@ -37,10 +37,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn;
 /// propagation waits are skipped; "published" is always false in these tests.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
 
     private IXrmFakedContext _ctx = null!;
@@ -52,7 +51,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-column-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
 
         _ctx = MiddlewareBuilder.New()
             .AddCrud()
@@ -95,7 +94,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

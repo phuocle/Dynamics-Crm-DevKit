@@ -38,12 +38,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageReport;
 ///   the file_path create mode never calls this method.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ManageReportGapWave2CoverageTests
 {
     private const string ReportNs = "http://schemas.microsoft.com/sqlserver/reporting/2008/01/reportdefinition";
 
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
     private FakeSdkClient _fake = null!;
     private Entity _report = null!;
@@ -59,7 +58,7 @@ public sealed class ManageReportGapWave2CoverageTests
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-report-gap2-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
 
         _fake = new FakeSdkClient();
         _report = new Entity("report", Guid.NewGuid())
@@ -107,7 +106,7 @@ public sealed class ManageReportGapWave2CoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         _fake.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }

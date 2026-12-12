@@ -26,11 +26,10 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class McpDeleteUndoStageATests
 {
     private string _tempDir = "";
-    private string _origCwd = "";
+    private IDisposable _cwdScope = null!;
 
     private const string ValidFormXml =
         "<form><tabs><tab name=\"tab_general\" id=\"{D2B7AB0D-AD02-4B3E-9C61-C72D8D9F2A11}\" showlabel=\"true\" locklevel=\"0\" expanded=\"true\"><labels><label description=\"General\" languagecode=\"1033\" /></labels><columns><column width=\"100%\"><sections><section name=\"general_section\" id=\"{1D3C5F62-9A44-4B7F-8E1B-6C7B54B0A331}\" showlabel=\"false\" locklevel=\"0\" columns=\"1\" labelwidth=\"115\"><labels><label description=\"General\" languagecode=\"1033\" /></labels><rows /></section></sections></column></columns></tab></tabs></form>";
@@ -41,16 +40,15 @@ public sealed class McpDeleteUndoStageATests
     [TestInitialize]
     public void Init()
     {
-        _origCwd = Environment.CurrentDirectory;
         _tempDir = Path.Combine(Path.GetTempPath(), $"devkit_stagea_{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
     }
 
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = _origCwd;
+        _cwdScope?.Dispose();
         try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

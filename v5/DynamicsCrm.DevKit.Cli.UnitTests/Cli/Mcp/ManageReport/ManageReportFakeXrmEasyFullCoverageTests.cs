@@ -30,10 +30,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageReport;
 /// locally; create/download/update touch only the temp workspace on disk.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ManageReportFakeXrmEasyFullCoverageTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
 
     private IXrmFakedContext _ctx = null!;
@@ -42,11 +41,11 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
     private List<EntityMetadata> _metadata = null!;
 
     [TestInitialize]
-    public async Task Setup()
+    public void Setup()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-report-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
 
         _ctx = MiddlewareBuilder.New()
             .AddCrud()
@@ -87,7 +86,7 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

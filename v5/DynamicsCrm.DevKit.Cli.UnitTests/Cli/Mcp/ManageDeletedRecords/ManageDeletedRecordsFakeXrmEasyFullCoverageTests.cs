@@ -39,7 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDeletedRecords;
 [DoNotParallelize]
 public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
 
     private IXrmFakedContext _ctx = null!;
@@ -58,7 +58,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
 
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-deleted-records-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
 
         _ctx = MiddlewareBuilder.New()
             .AddCrud()
@@ -79,7 +79,7 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

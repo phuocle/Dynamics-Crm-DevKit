@@ -20,7 +20,6 @@ using System.Xml.Linq;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 {
     [TestClass]
-    [DoNotParallelize]
     public sealed class DataverseTestTemplateTests
     {
         private const string ProjectName = "Contoso.Server.DataverseTests";
@@ -197,6 +196,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
         }
 
         [TestMethod]
+        [DoNotParallelize]
         [DataRow(true)]
         [DataRow(false)]
         public async Task InteractiveCommandsSuggestProjectNameAndPickFullTargetName(bool specifySolution)

@@ -21,27 +21,25 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRecordFile;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class ManageDataFileBackupTests
 {
     private const string Host = "source.example.invalid";
     private const string Table = "account";
     private const string EnvironmentFolder = "file-backup-tests";
-    private string _previousDirectory = null!;
+    private IDisposable _cwdScope = null!;
     private string _workspace = null!;
 
     [TestInitialize]
     public void SetUp()
     {
-        _previousDirectory = Environment.CurrentDirectory;
         _workspace = Directory.CreateTempSubdirectory("devkit-file-backup-").FullName;
-        Environment.CurrentDirectory = _workspace;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_workspace);
     }
 
     [TestCleanup]
     public void CleanUp()
     {
-        Environment.CurrentDirectory = _previousDirectory;
+        _cwdScope?.Dispose();
         Directory.Delete(_workspace, recursive: true);
     }
 

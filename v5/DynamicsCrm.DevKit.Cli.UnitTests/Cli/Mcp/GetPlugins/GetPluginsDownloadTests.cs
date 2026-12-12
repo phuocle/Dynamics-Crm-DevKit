@@ -12,10 +12,9 @@ using System.Xml.Linq;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.GetPlugins;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class GetPluginsDownloadTests
 {
-    private string _originalCwd = null!;
+    private IDisposable _cwdScope = null!;
     private string _workspace = null!;
     private DownloadOrgService _orgService = null!;
     private static readonly byte[] DllBytes = [0x4d, 0x5a, 1, 2, 3, 4];
@@ -23,17 +22,16 @@ public sealed class GetPluginsDownloadTests
     [TestInitialize]
     public void Setup()
     {
-        _originalCwd = Environment.CurrentDirectory;
         _workspace = Path.Combine(Path.GetTempPath(), "devkit-plugin-download-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_workspace);
-        Environment.CurrentDirectory = _workspace;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_workspace);
         _orgService = new DownloadOrgService();
     }
 
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = _originalCwd;
+        _cwdScope?.Dispose();
         Directory.Delete(_workspace, recursive: true);
     }
 

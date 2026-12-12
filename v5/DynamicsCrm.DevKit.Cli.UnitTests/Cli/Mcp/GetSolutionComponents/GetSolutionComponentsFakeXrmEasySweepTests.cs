@@ -31,10 +31,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.GetSolutionComponents;
 /// exception branch. All Dataverse answers are hand-built in a decorator org service.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class GetSolutionComponentsFakeXrmEasySweepTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
 
     private IXrmFakedContext _ctx = null!;
@@ -45,7 +44,7 @@ public sealed class GetSolutionComponentsFakeXrmEasySweepTests
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-getsolutioncomponents-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
 
         _ctx = MiddlewareBuilder.New()
             .AddCrud()
@@ -62,7 +61,7 @@ public sealed class GetSolutionComponentsFakeXrmEasySweepTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

@@ -25,10 +25,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp;
 /// resolution fallbacks driven through scripted IOrganizationService responses.
 /// </summary>
 [TestClass]
-[DoNotParallelize]
 public sealed class ManageAppRareBranchWave3CoverageTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private IDisposable _cwdScope = null!;
     private string _tempDir = null!;
 
     private Guid _appId;
@@ -41,7 +40,7 @@ public sealed class ManageAppRareBranchWave3CoverageTests
     {
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-app-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
-        Environment.CurrentDirectory = _tempDir;
+        _cwdScope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempDir);
         _appId = Guid.NewGuid();
         _appModuleIdUnique = Guid.NewGuid();
         _viewId = Guid.NewGuid();
@@ -51,7 +50,7 @@ public sealed class ManageAppRareBranchWave3CoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        _cwdScope?.Dispose();
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 
