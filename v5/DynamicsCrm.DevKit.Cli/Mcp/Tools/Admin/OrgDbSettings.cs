@@ -221,7 +221,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 cancellationToken.ThrowIfCancellationRequested();
                 var workspace = getWorkspace != null
                     ? await getWorkspace().ConfigureAwait(false)
-                    : WorkspaceFolderHelper.ResolveFallbackDirectory(Environment.CurrentDirectory);
+                    : WorkspaceFolderHelper.ResolveFallbackDirectory(WorkspaceFolderHelper.GetCurrentDirectory());
                 var backupPath = WriteBackup(workspace, connection.EnvFolderName,
                     McpUndoPipeline.ResolveHost(orgService, connection.EnvironmentHost),
                     organizationId, setting, effectiveBefore, desired, rawXml, updatedXml);

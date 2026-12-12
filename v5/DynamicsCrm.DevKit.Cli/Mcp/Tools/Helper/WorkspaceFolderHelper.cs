@@ -15,6 +15,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
     /// </summary>
     public static class WorkspaceFolderHelper
     {
+        private static readonly AsyncLocal<string> CurrentDirectoryOverride = new AsyncLocal<string>();
+
+        internal static string GetCurrentDirectory() =>
+            CurrentDirectoryOverride.Value ?? Environment.CurrentDirectory;
+
+        internal static IDisposable OverrideCurrentDirectory(string directory)
+        {
+            var previous = CurrentDirectoryOverride.Value;
+            CurrentDirectoryOverride.Value = directory;
+            return new CurrentDirectoryScope(previous);
+        }
+
+        private sealed class CurrentDirectoryScope : IDisposable
+        {
+            private readonly string _previous;
+            private int _disposed;
+
+            public CurrentDirectoryScope(string previous)
+            {
+                _previous = previous;
+            }
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                {
+                    CurrentDirectoryOverride.Value = _previous;
+                }
+            }
+        }
+
         public static async Task<string> GetAsync(McpServer server, CancellationToken cancellationToken = default)
         {
             try
@@ -40,13 +71,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             {
                 // roots request failed (client rejected/unsupported) — fall through to git root / cwd
             }
-            return ResolveFallbackDirectory(Environment.CurrentDirectory);
+            return ResolveFallbackDirectory(GetCurrentDirectory());
         }
 
         internal static string ResolveFallbackDirectory(string startDirectory)
         {
             if (string.IsNullOrWhiteSpace(startDirectory))
-                return Environment.CurrentDirectory;
+                return GetCurrentDirectory();
 
             return FindGitRepositoryRoot(startDirectory) ?? startDirectory;
         }
