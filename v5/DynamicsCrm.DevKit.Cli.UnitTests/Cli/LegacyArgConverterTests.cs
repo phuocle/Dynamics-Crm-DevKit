@@ -34,36 +34,16 @@ public class LegacyArgConverterTests
 
     #endregion
 
-    #region --sdk-login Tests
+    #region Removed --sdk-login Tests
 
     [TestMethod]
-    public void SdkLogin_Yes_EmitsFlag()
+    public void SdkLogin_Removed_DoesNotEmitSdkLoginFlag()
     {
         var args = new[] { "/type:generators", "/json:cli.json", "/sdklogin:yes" };
 
         var result = LegacyArgConverter.Convert(args);
 
-        CollectionAssert.Contains(result, "--sdk-login");
-    }
-
-    [TestMethod]
-    public void SdkLogin_No_DoesNotEmitFlag()
-    {
-        var args = new[] { "/type:generators", "/json:cli.json", "/sdklogin:no" };
-
-        var result = LegacyArgConverter.Convert(args);
-
         CollectionAssert.DoesNotContain(result, "--sdk-login");
-    }
-
-    [TestMethod]
-    public void SdkLogin_Yes_CaseInsensitive_EmitsFlag()
-    {
-        var args = new[] { "/type:generators", "/json:cli.json", "/sdklogin:YES" };
-
-        var result = LegacyArgConverter.Convert(args);
-
-        CollectionAssert.Contains(result, "--sdk-login");
     }
 
     #endregion
@@ -87,24 +67,6 @@ public class LegacyArgConverterTests
         CollectionAssert.Contains(result, "DynamicsCrm.DevKit.Cli.json");
         CollectionAssert.Contains(result, "--profile");
         CollectionAssert.Contains(result, "JsForm");
-    }
-
-    [TestMethod]
-    public void Convert_LegacySdkLoginArgs_EmitsFlagWithUrl()
-    {
-        var args = new[]
-        {
-            "/type:servers",
-            "/json:DynamicsCrm.DevKit.Cli.json",
-            "/url:https://contoso.crm.dynamics.com",
-            "/sdklogin:yes"
-        };
-
-        var result = LegacyArgConverter.Convert(args);
-
-        Assert.AreEqual("server", result[0]);
-        CollectionAssert.Contains(result, "--sdk-login");
-        CollectionAssert.Contains(result, "--url");
     }
 
     [TestMethod]

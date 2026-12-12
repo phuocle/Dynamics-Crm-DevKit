@@ -35,6 +35,10 @@ namespace DynamicsCrm.DevKit.Shared
                 case "CLIENTSECRET":
                     return BuildClientSecretArgs(connection, encryptSecrets);
 
+                case "CERTIFICATE":
+                case "CLIENTCERTIFICATE":
+                    return BuildCertificateArgs(connection, encryptSecrets);
+
                 case "INTERACTIVE":
                     return BuildInteractiveArgs(connection);
 
@@ -51,7 +55,7 @@ namespace DynamicsCrm.DevKit.Shared
                     return BuildADArgs(connection, encryptSecrets);
 
                 default:
-                    throw new NotSupportedException($"Connection type '{connection.Type}' is not supported. Supported types: ClientSecret, OAuth, Interactive, DeviceCode, FromPac, AD.");
+                    throw new NotSupportedException($"Connection type '{connection.Type}' is not supported. Supported types: ClientSecret, Certificate, OAuth, Interactive, DeviceCode, FromPac, AD.");
             }
         }
 
@@ -80,6 +84,8 @@ namespace DynamicsCrm.DevKit.Shared
                 secretValue = Helper.EncryptString(secretValue);
             }
             sb.Append($" --clientsecret \"{secretValue}\"");
+            if (!string.IsNullOrEmpty(connection.TenantId))
+                sb.Append($" --tenantid \"{connection.TenantId}\"");
 
             return sb.ToString();
         }
@@ -87,6 +93,36 @@ namespace DynamicsCrm.DevKit.Shared
         /// <summary>
         /// Build CLI args for Interactive (browser) authentication.
         /// </summary>
+        private static string BuildCertificateArgs(CrmConnection connection, bool encryptSecrets)
+        {
+            var sb = new StringBuilder();
+            sb.Append("--auth Certificate");
+            sb.Append($" --url \"{connection.Url}\"");
+            sb.Append($" --clientid \"{connection.ClientId}\"");
+            if (!string.IsNullOrEmpty(connection.TenantId))
+                sb.Append($" --tenantid \"{connection.TenantId}\"");
+
+            if (!string.IsNullOrEmpty(connection.CertificateThumbprint))
+            {
+                sb.Append($" --certthumbprint \"{connection.CertificateThumbprint}\"");
+                if (!string.IsNullOrEmpty(connection.CertificateStoreName))
+                    sb.Append($" --certstore \"{connection.CertificateStoreName}\"");
+            }
+            else if (!string.IsNullOrEmpty(connection.CertificatePath))
+            {
+                sb.Append($" --certpath \"{connection.CertificatePath}\"");
+                if (!string.IsNullOrEmpty(connection.CertificatePassword))
+                {
+                    var certPassword = Helper.DecryptString(connection.CertificatePassword);
+                    if (encryptSecrets && !string.IsNullOrEmpty(certPassword))
+                        certPassword = Helper.EncryptString(certPassword);
+                    sb.Append($" --certpassword \"{certPassword}\"");
+                }
+            }
+
+            return sb.ToString();
+        }
+
         private static string BuildInteractiveArgs(CrmConnection connection)
         {
             var sb = new StringBuilder();

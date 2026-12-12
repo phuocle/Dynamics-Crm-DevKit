@@ -29,6 +29,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
                 // Phase 1: Enhanced existing types
                 "OAUTH" => new OAuthConnectionBuilder(),
                 "CLIENTSECRET" => new ClientSecretConnectionBuilder(),
+                "CERTIFICATE" or "CLIENTCERTIFICATE" => new CertificateConnectionBuilder(),
                 "AD" => new ADConnectionBuilder(),
 
                 // Phase 4: Integration
@@ -36,7 +37,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
 
                 _ => throw new NotSupportedException(
                     $"Connection type '{type}' is not supported. " +
-                    $"Supported types: Interactive, DeviceCode, ClientSecret, OAuth, AD, FromPac.")
+                    $"Supported types: Interactive, DeviceCode, ClientSecret, Certificate, OAuth, AD, FromPac.")
             };
         }
 
@@ -53,6 +54,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
                 "DEVICECODE" => true,
                 "OAUTH" => true,
                 "CLIENTSECRET" => true,
+                "CERTIFICATE" or "CLIENTCERTIFICATE" => true,
                 "AD" => true,
                 "FROMPAC" => true,
                 _ => false

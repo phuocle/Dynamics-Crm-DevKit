@@ -31,7 +31,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string Url { get; set; } = string.Empty;
 
         [CommandOption("--auth")]
-        [Description("Authentication type (Interactive, DeviceCode, ClientSecret, FromPac, OAuth, AD)")]
+        [Description("Authentication type (Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD)")]
         public string AuthType { get; set; } = string.Empty;
 
         [CommandOption("--clientid")]
@@ -41,6 +41,26 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [CommandOption("--clientsecret")]
         [Description("Azure AD Client Secret (for ClientSecret auth type)")]
         public string ClientSecret { get; set; } = string.Empty;
+
+        [CommandOption("--tenantid")]
+        [Description("Microsoft Entra Tenant ID (optional; recommended for Single-Tenant apps and B2B Guest users)")]
+        public string TenantId { get; set; } = string.Empty;
+
+        [CommandOption("--certthumbprint")]
+        [Description("X.509 certificate thumbprint in the OS certificate store (for Certificate auth type)")]
+        public string CertThumbprint { get; set; } = string.Empty;
+
+        [CommandOption("--certpath")]
+        [Description("Path to a .pfx/.p12 or .pem certificate file (for Certificate auth type)")]
+        public string CertPath { get; set; } = string.Empty;
+
+        [CommandOption("--certpassword")]
+        [Description("Optional password for the certificate file (can be encrypted)")]
+        public string CertPassword { get; set; } = string.Empty;
+
+        [CommandOption("--certstore")]
+        [Description("Certificate store name for thumbprint lookup (default: My)")]
+        public string CertStore { get; set; } = string.Empty;
 
         [CommandOption("--pacprofile")]
         [Description("PAC CLI auth profile name or index")]
@@ -57,10 +77,6 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [CommandOption("--domain")]
         [Description("Domain for AD authentication (on-premises)")]
         public string Domain { get; set; } = string.Empty;
-
-        [CommandOption("--sdk-login")]
-        [Description("Use SDK OOB login dialog (legacy)")]
-        public bool SdkLogin { get; set; }
 
         public string CurrentDirectory => Directory.GetCurrentDirectory();
 
@@ -172,6 +188,11 @@ namespace DynamicsCrm.DevKit.Shared.Models
                    !string.IsNullOrEmpty(Url) ||
                    !string.IsNullOrEmpty(ClientId) ||
                    !string.IsNullOrEmpty(ClientSecret) ||
+                   !string.IsNullOrEmpty(TenantId) ||
+                   !string.IsNullOrEmpty(CertThumbprint) ||
+                   !string.IsNullOrEmpty(CertPath) ||
+                   !string.IsNullOrEmpty(CertPassword) ||
+                   !string.IsNullOrEmpty(CertStore) ||
                    !string.IsNullOrEmpty(PacProfile) ||
                    !string.IsNullOrEmpty(Username) ||
                    !string.IsNullOrEmpty(Password) ||
@@ -195,6 +216,9 @@ namespace DynamicsCrm.DevKit.Shared.Models
                 "CLIENTSECRET" => !string.IsNullOrWhiteSpace(Url)
                     && (!string.IsNullOrWhiteSpace(ClientId) || !string.IsNullOrWhiteSpace(Username))
                     && (!string.IsNullOrWhiteSpace(ClientSecret) || !string.IsNullOrWhiteSpace(Password)),
+                "CERTIFICATE" or "CLIENTCERTIFICATE" => !string.IsNullOrWhiteSpace(Url)
+                    && !string.IsNullOrWhiteSpace(ClientId)
+                    && (!string.IsNullOrWhiteSpace(CertThumbprint) || !string.IsNullOrWhiteSpace(CertPath)),
                 "FROMPAC" => true, // An omitted profile selects the active PAC profile.
                 "INTERACTIVE" or "DEVICECODE" => !string.IsNullOrWhiteSpace(Url),
                 "OAUTH" => !string.IsNullOrWhiteSpace(Url)
@@ -250,6 +274,11 @@ namespace DynamicsCrm.DevKit.Shared.Models
                 string.IsNullOrEmpty(Url) &&
                 string.IsNullOrEmpty(ClientId) &&
                 string.IsNullOrEmpty(ClientSecret) &&
+                string.IsNullOrEmpty(TenantId) &&
+                string.IsNullOrEmpty(CertThumbprint) &&
+                string.IsNullOrEmpty(CertPath) &&
+                string.IsNullOrEmpty(CertPassword) &&
+                string.IsNullOrEmpty(CertStore) &&
                 string.IsNullOrEmpty(PacProfile) &&
                 string.IsNullOrEmpty(Username) &&
                 string.IsNullOrEmpty(Password) &&
@@ -282,6 +311,21 @@ namespace DynamicsCrm.DevKit.Shared.Models
 
             if (string.IsNullOrEmpty(ClientSecret))
                 ClientSecret = getValue(ProjectEnvironment.ClientSecret) ?? string.Empty;
+
+            if (string.IsNullOrEmpty(TenantId))
+                TenantId = getValue(ProjectEnvironment.TenantId) ?? string.Empty;
+
+            if (string.IsNullOrEmpty(CertThumbprint))
+                CertThumbprint = getValue(ProjectEnvironment.CertThumbprint) ?? string.Empty;
+
+            if (string.IsNullOrEmpty(CertPath))
+                CertPath = getValue(ProjectEnvironment.CertPath) ?? string.Empty;
+
+            if (string.IsNullOrEmpty(CertPassword))
+                CertPassword = getValue(ProjectEnvironment.CertPassword) ?? string.Empty;
+
+            if (string.IsNullOrEmpty(CertStore))
+                CertStore = getValue(ProjectEnvironment.CertStore) ?? string.Empty;
 
             if (string.IsNullOrEmpty(PacProfile))
                 PacProfile = getValue(ProjectEnvironment.PacProfile) ?? string.Empty;

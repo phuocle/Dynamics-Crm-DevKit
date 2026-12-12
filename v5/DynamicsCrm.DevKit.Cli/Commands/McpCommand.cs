@@ -22,10 +22,10 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static string RedactConnectionError(string message, McpCommandArgs settings)
         {
             var text = message ?? "";
-            foreach (var secret in new[] { settings.ClientSecret, settings.Password, settings.Connection })
+            foreach (var secret in new[] { settings.ClientSecret, settings.Password, settings.CertPassword, settings.Connection })
                 if (!string.IsNullOrEmpty(secret)) text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
             return System.Text.RegularExpressions.Regex.Replace(text,
-                @"(?i)(clientsecret|client_secret|password|access_token|refresh_token)\s*=\s*[^;\r\n]+", "$1=[redacted]");
+                @"(?i)(clientsecret|client_secret|certificatepassword|cert_password|password|access_token|refresh_token)\s*=\s*[^;\r\n]+", "$1=[redacted]");
         }
 
         public Task<int> ExecuteAsyncForTesting(CommandContext context, McpCommandArgs settings, CancellationToken cancellationToken)
@@ -158,6 +158,18 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 LogInfo($"URL: {settings.Url}");
             if (ShouldLogClientId(settings.AuthType) && !string.IsNullOrEmpty(settings.ClientId))
                 LogInfo($"Client ID: {settings.ClientId}");
+            if (!string.IsNullOrEmpty(settings.TenantId))
+                LogInfo($"Tenant ID: {settings.TenantId}");
+            if (settings.AuthType.Equals("Certificate", StringComparison.OrdinalIgnoreCase) ||
+                settings.AuthType.Equals("ClientCertificate", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.IsNullOrEmpty(settings.CertThumbprint))
+                    LogInfo($"Cert Thumbprint: {settings.CertThumbprint}");
+                if (!string.IsNullOrEmpty(settings.CertPath))
+                    LogInfo($"Cert Path: {settings.CertPath}");
+                if (!string.IsNullOrEmpty(settings.CertStore))
+                    LogInfo($"Cert Store: {settings.CertStore}");
+            }
             if (ShouldLogUsername(settings.AuthType) && !string.IsNullOrEmpty(settings.Username))
                 LogInfo($"Username: {settings.Username}");
             if (settings.AuthType.Equals("AD", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(settings.Domain))
@@ -169,6 +181,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static bool ShouldLogClientId(string authType)
         {
             return authType.Equals("ClientSecret", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("Certificate", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("ClientCertificate", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("Interactive", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("DeviceCode", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("OAuth", StringComparison.OrdinalIgnoreCase);
@@ -440,8 +454,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 Authentication settings per group
                 Set AUTH_TYPE and the matching fields with prefix DEVKIT_ or DEVKIT_<id>_.
                 - FromPac uses PAC_PROFILE when specified. Omit it to use the active profile.
-                - ClientSecret uses URL, CLIENT_ID and CLIENT_SECRET.
-                - Interactive and DeviceCode use URL.
+                - ClientSecret uses URL, CLIENT_ID and CLIENT_SECRET (optional TENANT_ID).
+                - Certificate uses URL, CLIENT_ID and either CERT_THUMBPRINT (optional CERT_STORE) or CERT_PATH (optional CERT_PASSWORD, TENANT_ID).
+                - Interactive and DeviceCode use URL (optional TENANT_ID).
                 - OAuth (legacy) and AD (on-premises) use URL, USERNAME and PASSWORD.
                   AD also accepts an optional DOMAIN.
                 """);

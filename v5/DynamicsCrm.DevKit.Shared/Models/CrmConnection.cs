@@ -37,6 +37,26 @@ namespace DynamicsCrm.DevKit.Shared.Models
         /// </summary>
         public string ClientSecret { get; set; }
 
+        /// <summary>
+        /// Certificate thumbprint in the OS certificate store.
+        /// </summary>
+        public string CertificateThumbprint { get; set; }
+
+        /// <summary>
+        /// Path to a .pfx/.p12 or .pem certificate file.
+        /// </summary>
+        public string CertificatePath { get; set; }
+
+        /// <summary>
+        /// Optional password for the certificate file (supports DevKit encryption).
+        /// </summary>
+        public string CertificatePassword { get; set; }
+
+        /// <summary>
+        /// Certificate store name when looking up by thumbprint (default: My).
+        /// </summary>
+        public string CertificateStoreName { get; set; }
+
         // ═══════════════════════════════════════════════════════════════════
         // PAC CLI PROPERTIES
         // ═══════════════════════════════════════════════════════════════════

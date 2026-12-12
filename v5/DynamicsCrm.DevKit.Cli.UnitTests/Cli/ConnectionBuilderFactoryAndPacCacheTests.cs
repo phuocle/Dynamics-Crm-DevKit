@@ -39,18 +39,18 @@ public sealed class ConnectionBuilderFactoryAndPacCacheTests
     {
         Assert.ThrowsExactly<ArgumentNullException>(() => ConnectionBuilderFactory.GetBuilder(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => ConnectionBuilderFactory.GetBuilder(string.Empty));
-        var unknown = Assert.ThrowsExactly<NotSupportedException>(() => ConnectionBuilderFactory.GetBuilder("Certificate"));
-        StringAssert.Contains(unknown.Message, "Certificate");
-        StringAssert.Contains(unknown.Message, "Supported types: Interactive, DeviceCode, ClientSecret, OAuth, AD, FromPac");
+        var unknown = Assert.ThrowsExactly<NotSupportedException>(() => ConnectionBuilderFactory.GetBuilder("UnknownType"));
+        StringAssert.Contains(unknown.Message, "UnknownType");
+        StringAssert.Contains(unknown.Message, "Supported types: Interactive, DeviceCode, ClientSecret, Certificate, OAuth, AD, FromPac");
     }
 
     [TestMethod]
     public void IsSupported_MatchesTheFactoryMap()
     {
-        foreach (var type in new[] { "Interactive", "DeviceCode", "OAuth", "ClientSecret", "AD", "FromPac" })
+        foreach (var type in new[] { "Interactive", "DeviceCode", "OAuth", "ClientSecret", "Certificate", "ClientCertificate", "AD", "FromPac" })
             Assert.IsTrue(ConnectionBuilderFactory.IsSupported(type), type);
 
-        Assert.IsFalse(ConnectionBuilderFactory.IsSupported("Certificate"));
+        Assert.IsFalse(ConnectionBuilderFactory.IsSupported("UnknownType"));
         Assert.IsFalse(ConnectionBuilderFactory.IsSupported(null!));
         Assert.IsFalse(ConnectionBuilderFactory.IsSupported(string.Empty));
     }
@@ -77,7 +77,7 @@ public sealed class ConnectionBuilderFactoryAndPacCacheTests
             Assert.IsTrue(ConnectionTypeRegistry.IsRegistered(vsixType.Type),
                 "every vsix-filtered type is part of the full registry.");
 
-        Assert.IsFalse(ConnectionTypeRegistry.IsRegistered("Certificate"));
+        Assert.IsFalse(ConnectionTypeRegistry.IsRegistered("UnknownType"));
         Assert.IsFalse(ConnectionTypeRegistry.IsRegistered(string.Empty));
         Assert.IsNull(ConnectionTypeRegistry.GetMetadata(null!));
     }

@@ -9,12 +9,17 @@ namespace DynamicsCrm.DevKit.Shared
     {
         public const string FileName = ".env";
         public const string ExampleFileName = ".env.example";
-        private const string AuthTypeHelpComment = "# Supported DEVKIT_AUTH_TYPE values: Interactive, DeviceCode, ClientSecret, FromPac, OAuth, AD";
+        private const string AuthTypeHelpComment = "# Supported DEVKIT_AUTH_TYPE values: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD";
         public const string AuthType = "DEVKIT_AUTH_TYPE";
         public const string Connection = "DEVKIT_CONNECTION";
         public const string Url = "DEVKIT_URL";
         public const string ClientId = "DEVKIT_CLIENT_ID";
         public const string ClientSecret = "DEVKIT_CLIENT_SECRET";
+        public const string TenantId = "DEVKIT_TENANT_ID";
+        public const string CertThumbprint = "DEVKIT_CERT_THUMBPRINT";
+        public const string CertPath = "DEVKIT_CERT_PATH";
+        public const string CertPassword = "DEVKIT_CERT_PASSWORD";
+        public const string CertStore = "DEVKIT_CERT_STORE";
         public const string PacProfile = "DEVKIT_PAC_PROFILE";
         public const string Username = "DEVKIT_USERNAME";
         public const string Password = "DEVKIT_PASSWORD";
@@ -33,6 +38,11 @@ namespace DynamicsCrm.DevKit.Shared
             Url,
             ClientId,
             ClientSecret,
+            TenantId,
+            CertThumbprint,
+            CertPath,
+            CertPassword,
+            CertStore,
             PacProfile,
             Username,
             Password,
@@ -237,6 +247,11 @@ namespace DynamicsCrm.DevKit.Shared
                 $"{Url}=",
                 $"{ClientId}=",
                 $"{ClientSecret}=",
+                $"{TenantId}=",
+                $"{CertThumbprint}=",
+                $"{CertPath}=",
+                $"{CertPassword}=",
+                $"{CertStore}=",
                 $"{PacProfile}=",
                 $"{Username}=",
                 $"{Password}=",
@@ -255,6 +270,11 @@ namespace DynamicsCrm.DevKit.Shared
                 $"{Url}=https://org.crm.dynamics.com",
                 $"{ClientId}=00000000-0000-0000-0000-000000000000",
                 $"{ClientSecret}=replace-with-client-secret",
+                $"{TenantId}=",
+                $"{CertThumbprint}=",
+                $"{CertPath}=",
+                $"{CertPassword}=",
+                $"{CertStore}=My",
                 $"{PacProfile}=default",
                 $"{Username}=user@contoso.com",
                 $"{Password}=replace-with-password",

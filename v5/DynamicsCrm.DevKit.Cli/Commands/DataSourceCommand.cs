@@ -30,11 +30,15 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 Url = settings.Url,
                 ClientId = settings.ClientId,
                 ClientSecret = settings.ClientSecret,
+                TenantId = settings.TenantId,
+                CertThumbprint = settings.CertThumbprint,
+                CertPath = settings.CertPath,
+                CertPassword = settings.CertPassword,
+                CertStore = settings.CertStore,
                 PacProfile = settings.PacProfile,
                 Username = settings.Username,
                 Password = settings.Password,
                 Domain = settings.Domain,
-                SdkLogin = settings.SdkLogin,
                 ServiceClient = settings.ServiceClient
             });
         }

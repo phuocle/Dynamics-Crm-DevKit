@@ -34,7 +34,6 @@ public sealed class LegacyArgConverterDeepCoverageTests
             "/conn:\"AuthType=ClientSecret;Url=https://org.crm.dynamics.com;\"",
             "/profile:\"Release\"",
             "/onlyupdateassembly:yes",
-            "/sdklogin:yes",
             "/customparam:\"my value\"",
             "passthrough_arg"
         };
@@ -46,7 +45,6 @@ public sealed class LegacyArgConverterDeepCoverageTests
         CollectionAssert.Contains(result, "--profile");
         CollectionAssert.Contains(result, "Release");
         CollectionAssert.Contains(result, "--onlyupdateassembly");
-        CollectionAssert.Contains(result, "--sdk-login");
         CollectionAssert.Contains(result, "--customparam");
         CollectionAssert.Contains(result, "my value");
         CollectionAssert.Contains(result, "passthrough_arg");

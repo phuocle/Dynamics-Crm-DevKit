@@ -96,16 +96,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (!string.IsNullOrEmpty(settings.Connection))
             {
                 var legacyBuilder = new LegacyConnectionBuilder();
-                var crmConn = legacyBuilder.ParseConnectionString(settings.Connection);
-                if (crmConn != null)
-                {
-                    try
-                    {
-                        var builder = ConnectionBuilderFactory.GetBuilder(crmConn.Type);
-                        connLog = builder.BuildConnectionString(crmConn, true);
-                    }
-                    catch {} /* best-effort connection log — failure does not block execution */
-                }
+                connLog = legacyBuilder.PrepareConnectionString(settings.Connection, maskSecrets: true);
             }
 
             if (!string.IsNullOrEmpty(settings.AuthType))
@@ -118,6 +109,19 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 if (ShouldLogClientId(settings.AuthType) && !string.IsNullOrEmpty(settings.ClientId))
                 {
                     argRows.Add(new[] { "           --clientid", settings.ClientId });
+                }
+                if (!string.IsNullOrEmpty(settings.TenantId))
+                {
+                    argRows.Add(new[] { "           --tenantid", settings.TenantId });
+                }
+                if (IsCertificateAuth(settings.AuthType))
+                {
+                    if (!string.IsNullOrEmpty(settings.CertThumbprint))
+                        argRows.Add(new[] { "           --certthumbprint", settings.CertThumbprint });
+                    if (!string.IsNullOrEmpty(settings.CertPath))
+                        argRows.Add(new[] { "           --certpath", settings.CertPath });
+                    if (!string.IsNullOrEmpty(settings.CertStore))
+                        argRows.Add(new[] { "           --certstore", settings.CertStore });
                 }
                 if (ShouldLogUsername(settings.AuthType) && !string.IsNullOrEmpty(settings.Username))
                 {
@@ -185,11 +189,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                         throw new DevKitConnectionException("--conn or --auth: required");
                     }
                     var legacyBuilder = new LegacyConnectionBuilder();
-                    var crmConn = legacyBuilder.ParseConnectionString(settings.Connection);
-                    if (crmConn == null) throw new DevKitConnectionException("Invalid connection string");
-
-                    var builder = ConnectionBuilderFactory.GetBuilder(crmConn.Type);
-                    serviceClient = await builder.CreateServiceClientAsync(crmConn);
+                    serviceClient = await legacyBuilder.CreateServiceClientAsync(settings.Connection);
 
                     if (serviceClient == null)
                     {
@@ -229,7 +229,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 {
                     throw new DevKitConnectionException($"Authentication type '{settings.AuthType}' will be implemented in {phase}");
                 }
-                throw new DevKitConnectionException($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode");
+                throw new DevKitConnectionException($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD");
             }
 
             var builder = ConnectionBuilderFactory.GetBuilder(settings.AuthType);
@@ -249,6 +249,11 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 Password = settings.Password,
                 ClientId = settings.ClientId,
                 ClientSecret = clientSecret,
+                TenantId = settings.TenantId,
+                CertificateThumbprint = settings.CertThumbprint,
+                CertificatePath = settings.CertPath,
+                CertificatePassword = settings.CertPassword,
+                CertificateStoreName = settings.CertStore,
                 Type = settings.AuthType,
                 PacProfile = settings.PacProfile
             };
@@ -287,9 +292,16 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static bool ShouldLogClientId(string authType)
         {
             return authType.Equals("ClientSecret", StringComparison.OrdinalIgnoreCase) ||
+                   IsCertificateAuth(authType) ||
                    authType.Equals("Interactive", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("DeviceCode", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("OAuth", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsCertificateAuth(string authType)
+        {
+            return authType.Equals("Certificate", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("ClientCertificate", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool ShouldLogUsername(string authType)

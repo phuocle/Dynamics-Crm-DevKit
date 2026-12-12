@@ -41,7 +41,6 @@ namespace DynamicsCrm.DevKit.Cli
             { "profile", "--profile" },
             { "version", "--version" },
             { "command", "--command" },
-            { "sdklogin", "--sdk-login" },
             { "url", "--url" },
             { "onlyupdateassembly", "--onlyupdateassembly" }
         };
@@ -181,15 +180,7 @@ namespace DynamicsCrm.DevKit.Cli
                     // Map to new argument name
                     if (ArgMapping.TryGetValue(argName, out var newArgName))
                     {
-                        // Handle boolean flags (sdklogin:yes -> --sdk-login)
-                        if (newArgName == "--sdk-login")
-                        {
-                            if (argValue.Equals("yes", StringComparison.OrdinalIgnoreCase))
-                            {
-                                result.Add(newArgName);
-                            }
-                        }
-                        else if (newArgName == "--onlyupdateassembly")
+                        if (newArgName == "--onlyupdateassembly")
                         {
                             if (!string.IsNullOrEmpty(argValue) && !argValue.Equals("no", StringComparison.OrdinalIgnoreCase))
                             {

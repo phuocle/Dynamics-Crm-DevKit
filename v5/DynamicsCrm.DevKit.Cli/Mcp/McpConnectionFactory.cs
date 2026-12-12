@@ -41,8 +41,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             else
             {
                 var legacyBuilder = new LegacyConnectionBuilder();
-                var crmConn = legacyBuilder.ParseConnectionString(settings.Connection);
-                if (crmConn == null)
+                if (string.IsNullOrWhiteSpace(settings.Connection))
                 {
                     LogError(groupId != null
                         ? $"Environment group '{groupId}' ({ProjectEnvironment.GetGroupKey(ProjectEnvironment.Connection, groupId)}): Invalid connection string."
@@ -50,8 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     return null;
                 }
 
-                var builder = ConnectionBuilderFactory.GetBuilder(crmConn.Type);
-                serviceClient = await builder.CreateServiceClientAsync(crmConn);
+                serviceClient = await legacyBuilder.CreateServiceClientAsync(settings.Connection);
             }
 
             if (serviceClient?.IsReady != true)
@@ -83,8 +81,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             if (!ConnectionBuilderFactory.IsSupported(settings.AuthType))
             {
                 if (groupId != null)
-                    throw new Exception($"Environment group '{groupId}': Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, FromPac, OAuth, AD.");
-                throw new Exception($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, FromPac, OAuth, AD.");
+                    throw new Exception($"Environment group '{groupId}': Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD.");
+                throw new Exception($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, FromPac, OAuth, AD.");
             }
 
             var builder = ConnectionBuilderFactory.GetBuilder(settings.AuthType);
@@ -101,6 +99,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Password = settings.Password,
                 ClientId = settings.ClientId,
                 ClientSecret = clientSecret,
+                TenantId = settings.TenantId,
+                CertificateThumbprint = settings.CertThumbprint,
+                CertificatePath = settings.CertPath,
+                CertificatePassword = settings.CertPassword,
+                CertificateStoreName = settings.CertStore,
                 Type = settings.AuthType,
                 PacProfile = settings.PacProfile
             };
@@ -137,6 +140,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     throw new Exception($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.ClientId, groupId)} or --clientid is required for ClientSecret authentication.");
                 if (string.IsNullOrEmpty(connection.ClientSecret) && string.IsNullOrEmpty(connection.Password))
                     throw new Exception($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.ClientSecret, groupId)} or --clientsecret is required for ClientSecret authentication.");
+            }
+            else if (authType.Equals("Certificate", StringComparison.OrdinalIgnoreCase) ||
+                     authType.Equals("ClientCertificate", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(connection.ClientId))
+                    throw new Exception($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.ClientId, groupId)} or --clientid is required for Certificate authentication.");
+                if (string.IsNullOrEmpty(connection.CertificateThumbprint) && string.IsNullOrEmpty(connection.CertificatePath))
+                    throw new Exception($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.CertThumbprint, groupId)} (or --certthumbprint) or {ProjectEnvironment.GetGroupKey(ProjectEnvironment.CertPath, groupId)} (or --certpath) is required for Certificate authentication.");
             }
             else if (authType.Equals("OAuth", StringComparison.OrdinalIgnoreCase))
             {
@@ -191,7 +202,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Include project and endpoint/account identity, not merely the numeric group.
-            var identity = $"{args.EnvironmentSnapshotPath}|{id}|{args.Url}|{args.ClientId}|{args.Username}|{args.PacProfile}";
+            var identity = $"{args.EnvironmentSnapshotPath}|{id}|{args.Url}|{args.ClientId}|{args.TenantId}|{args.CertThumbprint}|{args.CertPath}|{args.Username}|{args.PacProfile}";
             args.AuthenticationCacheName = "mcp-group-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
             ServiceClient serviceClient = null;
             try

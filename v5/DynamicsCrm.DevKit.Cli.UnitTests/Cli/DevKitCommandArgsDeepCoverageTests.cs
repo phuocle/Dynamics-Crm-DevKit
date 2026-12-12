@@ -23,11 +23,15 @@ public sealed class DevKitCommandArgsDeepCoverageTests
             Language = "1033",
             ClientId = "client-id",
             ClientSecret = "client-secret",
+            TenantId = "tenant-id",
+            CertThumbprint = "AABBCCDD",
+            CertPath = "cert.pfx",
+            CertPassword = "cert-password",
+            CertStore = "My",
             PacProfile = "pac-profile",
             Username = "user@org.com",
             Password = "password",
-            Domain = "CORP",
-            SdkLogin = true
+            Domain = "CORP"
         };
 
         Assert.AreEqual("generators", args.Type);
@@ -40,11 +44,15 @@ public sealed class DevKitCommandArgsDeepCoverageTests
         Assert.AreEqual("1033", args.Language);
         Assert.AreEqual("client-id", args.ClientId);
         Assert.AreEqual("client-secret", args.ClientSecret);
+        Assert.AreEqual("tenant-id", args.TenantId);
+        Assert.AreEqual("AABBCCDD", args.CertThumbprint);
+        Assert.AreEqual("cert.pfx", args.CertPath);
+        Assert.AreEqual("cert-password", args.CertPassword);
+        Assert.AreEqual("My", args.CertStore);
         Assert.AreEqual("pac-profile", args.PacProfile);
         Assert.AreEqual("user@org.com", args.Username);
         Assert.AreEqual("password", args.Password);
         Assert.AreEqual("CORP", args.Domain);
-        Assert.IsTrue(args.SdkLogin);
     }
 
     [TestMethod]

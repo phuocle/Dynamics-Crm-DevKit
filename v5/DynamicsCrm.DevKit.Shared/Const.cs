@@ -61,5 +61,8 @@ namespace DynamicsCrm.DevKit.Shared
         
         /// <summary>PAC CLI profile integration (Phase 4)</summary>
         public const string FromPac = "FromPac";
+
+        /// <summary>Service Principal with X.509 Certificate (Thumbprint or file path)</summary>
+        public const string Certificate = "Certificate";
     }
 }

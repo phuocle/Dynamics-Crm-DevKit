@@ -105,6 +105,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     return HasValue(environment, ProjectEnvironment.Url)
                         && HasValue(environment, ProjectEnvironment.ClientId)
                         && HasValue(environment, ProjectEnvironment.ClientSecret);
+                case "Certificate":
+                case "ClientCertificate":
+                    return HasValue(environment, ProjectEnvironment.Url)
+                        && HasValue(environment, ProjectEnvironment.ClientId)
+                        && (HasValue(environment, ProjectEnvironment.CertThumbprint)
+                            || HasValue(environment, ProjectEnvironment.CertPath));
                 case "Interactive":
                 case "DeviceCode":
                     return HasValue(environment, ProjectEnvironment.Url);
@@ -141,6 +147,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     case "Url": connection.Url = value; break;
                     case "ClientId": connection.ClientId = value; break;
                     case "ClientSecret": connection.ClientSecret = value; break;
+                    case "CertificateThumbprint": connection.CertificateThumbprint = value; break;
+                    case "CertificatePath": connection.CertificatePath = value; break;
+                    case "CertificatePassword": connection.CertificatePassword = value; break;
                     case "UserName": connection.UserName = value; break;
                     case "Password": connection.Password = value; break;
                 }
@@ -184,6 +193,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 case "Url": return ProjectEnvironment.Url;
                 case "ClientId": return ProjectEnvironment.ClientId;
+                case "CertificateThumbprint": return ProjectEnvironment.CertThumbprint;
+                case "CertificatePath": return ProjectEnvironment.CertPath;
                 case "UserName": return ProjectEnvironment.Username;
                 default: return null;
             }

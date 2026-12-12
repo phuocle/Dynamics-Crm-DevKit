@@ -37,8 +37,10 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             // Phase 6: FromPac (PAC CLI Profile)
             new FromPacTypeMetadata(),
 
+            // Phase 7: Certificate (X.509 Service Principal)
+            new CertificateTypeMetadata(),
+
             // Future phases: Uncomment as implemented
-            // new ClientCertificateTypeMetadata(),
             // new ManagedIdentityTypeMetadata(),
             // new DefaultAzureCredentialTypeMetadata(),
         };
@@ -65,8 +67,11 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
         public static IConnectionTypeMetadata GetMetadata(string type)
         {
             if (string.IsNullOrEmpty(type)) return null;
+            var normalized = type.Equals("ClientCertificate", System.StringComparison.OrdinalIgnoreCase)
+                ? "Certificate"
+                : type;
             return _allTypes.FirstOrDefault(t => 
-                t.Type.Equals(type, System.StringComparison.OrdinalIgnoreCase));
+                t.Type.Equals(normalized, System.StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>

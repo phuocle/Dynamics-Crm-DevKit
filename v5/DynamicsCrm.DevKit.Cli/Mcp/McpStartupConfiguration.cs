@@ -29,7 +29,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         internal static McpConnectionSnapshot Resolve(McpCommandArgs settings, IEnumerable<string> arguments = null, bool plainOption = false)
         {
             var argsOnly = plainOption || HasConfigurationOptions(arguments) || settings.HasExplicitConnectionArgs()
-                || !string.IsNullOrEmpty(settings.Json) || !string.IsNullOrEmpty(settings.Profile) || settings.SdkLogin
+                || !string.IsNullOrEmpty(settings.Json) || !string.IsNullOrEmpty(settings.Profile)
                 || settings.DryRun || settings.BypassElicitation || settings.AsUser != null || settings.Transport != "stdio";
             settings.UsedEnvironmentFallback = false;
             settings.UsedEnvironmentGroupFallback = false;
