@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Command;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -94,24 +95,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 new XAttribute("Sequence", sequence),
                 new XElement("CommandUIDefinition", buttonEl)));
 
-            XElement[] crmParams = surface == "form"
-                ? [
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryControl")),
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryEntityTypeName")),
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryItemIds"))
-                  ]
-                : [
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedControl")),
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedEntityTypeName")),
-                    new XElement("CrmParameter", new XAttribute("Value", "FirstSelectedItemId")),
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedControlSelectedItemIds"))
-                  ];
+            var (clickParams, enableParams, paramErr, paramHint) = RibbonJavaScript.ReadClickAndEnableParameters(op, surface);
+            if (paramErr != null) return (paramErr, paramHint, null);
 
             var commandDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CommandDefinitions");
             var jsFunctionEl = new XElement("JavaScriptFunction",
                 new XAttribute("FunctionName", function),
                 new XAttribute("Library", $"$webresource:{library}"));
-            foreach (var p in crmParams) jsFunctionEl.Add(p);
+            foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(clickParams)) jsFunctionEl.Add(p);
 
             var selectionEnableRuleIdForCleanup = surface is "main_grid" or "sub_grid"
                 ? $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.EnableRuleSelectCount"
@@ -147,7 +138,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var enableCustomRuleEl = new XElement("CustomRule",
                 new XAttribute("FunctionName", enableFunction),
                 new XAttribute("Library", $"$webresource:{enableLibrary}"));
-            foreach (var p in crmParams) enableCustomRuleEl.Add(new XElement(p));
+            foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(enableParams)) enableCustomRuleEl.Add(p);
             enableRulesEl.Add(new XElement("EnableRule",
                 new XAttribute("Id", enableRuleId),
                 RibbonJavaScript.DependencyRules(dependencies),

@@ -11,13 +11,20 @@
 For create, `scope` defaults to `app` and requires `app_id` or `app_name`. For `table` scope supply `entity_name` and omit the app fields. For `global` scope omit both the entity and app fields. Passing `solution_name` adds the created/updated `appaction` record(s) (including flyout/split-button container, group, and child items) to the unmanaged solution using the environment's dynamic `appaction` solution component type from `solutioncomponentdefinition`.
 
 Locations are `form`, `main_grid`, `sub_grid`, `associated_grid`, `quick_form`, `global_header`, and `dashboard`. Click types are `none`, `javascript`, and `formula`.
+For `javascript` commands (`create`, `update`, `add_split_button`, `update_split_button`, `add_flyout_item`, or inside `items[]`), pass `javascript_parameters` as a JSON array of `CrmParameter` strings (`"PrimaryControl"`, `"SelectedControl"`, `"FirstPrimaryItemId"`, `"SelectedControlSelectedItemIds"`, `"SelectedControlSelectedItemReferences"`, ...) and/or typed static objects (`{"type":"string"|"bool"|"int"|"decimal","value":...}` or `{"string":"..."}`). Omitting it defaults to `["PrimaryControl"]` on `form` and `["SelectedControl","SelectedControlSelectedItemIds"]` on grids. Pass `[]` for zero parameters.
 
 ## `update` — Update
 
 ```json
 {"resource":"command","action":"update","id":"11111111-1111-1111-1111-111111111111",
- "payload":{"label":"Review account","tooltip_title":"Review","sequence":110}}
+ "payload":{"label":"Review account","tooltip_title":"Review","sequence":110,"expected_version":"123456"}}
 ```
+
+Pass `payload.expected_version` (`versionnumber` from `detail`) to enforce optimistic concurrency before updating.
+
+## `revert` — Revert Managed Command
+
+Use `manage_commanding(resource='command', action='revert', id='<appaction-guid>')` (with optional `solution_name`) to remove the Active customization layer on a managed Microsoft `appaction` via `RemoveActiveCustomizations` (removing it from `solution_name` first if present) and re-publish the table.
 
 ## `delete` — Delete
 

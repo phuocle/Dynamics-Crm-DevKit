@@ -11,6 +11,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Command;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
@@ -24,7 +25,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string entityLogical, int locationValue, Guid appModuleId, string appUniqueName,
             string publisherPrefix, Guid? entityId, Guid groupId,
             string flyoutSafeLabel, string locPrefix,
-            string itemLabel, string onclickType, string jsWebResource, string jsFunction, int itemSeq)
+            string itemLabel, string onclickType, string jsWebResource, string jsFunction, int itemSeq) =>
+            CreateFlyoutItemWithParameters(entityLogical, locationValue, appModuleId, appUniqueName,
+                publisherPrefix, entityId, groupId, flyoutSafeLabel, locPrefix,
+                itemLabel, onclickType, jsWebResource, jsFunction, itemSeq, "");
+
+        private (string error, string itemId) CreateFlyoutItemWithParameters(
+            string entityLogical, int locationValue, Guid appModuleId, string appUniqueName,
+            string publisherPrefix, Guid? entityId, Guid groupId,
+            string flyoutSafeLabel, string locPrefix,
+            string itemLabel, string onclickType, string jsWebResource, string jsFunction, int itemSeq,
+            string jsParametersJson)
         {
             var onclickValue = 0;
             if (!string.IsNullOrWhiteSpace(onclickType))
@@ -67,20 +78,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!string.IsNullOrWhiteSpace(jsFunction))
                     itemEntity["onclickeventjavascriptfunctionname"] = jsFunction.Trim();
 
-                var defaultParams = locationValue switch
-                {
-                    0 => "[{\"type\":5},{\"type\":2},{\"type\":3}]",
-                    1 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",
-                    2 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",
-                    3 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",
-                    _ => null
-                };
-                if (defaultParams != null)
-                    itemEntity["onclickeventjavascriptparameters"] = defaultParams;
+                var (resolvedParams, paramErr) = ResolveModernJavaScriptParametersJson(jsParametersJson, locationValue);
+                if (paramErr != null)
+                    return (paramErr, null);
+                if (resolvedParams != null)
+                    itemEntity["onclickeventjavascriptparameters"] = resolvedParams;
             }
 
             var newId = DataverseMutationExecutor.Create(_context, _orgService, itemEntity);
             return (null, newId.ToString());
+        }
+
+        internal static (string Json, string Error) ResolveModernJavaScriptParametersJson(string jsParametersJson, int? defaultLocationValue)
+        {
+            List<CommandParameterSpec> specs;
+            if (!string.IsNullOrWhiteSpace(jsParametersJson))
+            {
+                var (parsed, parseErr) = CommandParameterBuilder.ParseJson(jsParametersJson);
+                if (parseErr != null || parsed == null)
+                    return (null, parseErr ?? "Invalid javascript_parameters.");
+                specs = parsed;
+            }
+            else if (defaultLocationValue.HasValue)
+            {
+                var defaults = CommandParameterBuilder.DefaultForLocation(defaultLocationValue.Value);
+                if (defaults == null)
+                    return (null, null);
+                specs = defaults;
+            }
+            else
+            {
+                return (null, null);
+            }
+
+            return CommandParameterBuilder.ToModernAppActionJson(specs);
         }
 
         private Guid? FindFlyoutGroup(Guid flyoutDropdownId)
@@ -514,6 +545,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Type = TypeMap.TryGetValue(typeValue, out var t) ? t : typeValue.ToString(),
                 OnClickEventType = OnClickEventTypeMap.TryGetValue(onClickValue, out var oc) ? oc : onClickValue.ToString(),
                 JavaScriptFunction = NullIfEmpty(e.GetAttributeValue<string>("onclickeventjavascriptfunctionname")),
+                JavaScriptParameters = NullIfEmpty(e.GetAttributeValue<string>("onclickeventjavascriptparameters")),
+                VersionNumber = FormatVersionNumber(e),
                 VisibilityType = VisibilityTypeMap.TryGetValue(visibilityValue, out var vis) ? vis : visibilityValue.ToString(),
                 FontIcon = NullIfEmpty(e.GetAttributeValue<string>("fonticon")),
                 Origin = OriginMap.TryGetValue(originValue, out var orig) ? orig : originValue.ToString(),
@@ -545,6 +578,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static string NullIfEmpty(string value) =>
             string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        private static string FormatVersionNumber(Entity e) =>
+            e.GetAttributeValue<long?>("versionnumber")?.ToString()
+            ?? NullIfEmpty(e.GetAttributeValue<string>("versionnumber"));
 
         private static string Truncate(string value, int maxLength)
         {

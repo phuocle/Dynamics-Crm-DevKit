@@ -15,16 +15,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] RibbonKeys =
         [
-            "operations", "ribbonxml", "backup_path"
+            "operations", "ribbonxml", "backup_path", "publish_scope"
         ];
 
         private static readonly string[] CommandKeys =
         [
             "location", "app_id", "label", "onclick_type", "javascript_webresource",
-            "javascript_function", "font_icon", "icon_webresource", "tooltip_title",
+            "javascript_function", "javascript_parameters", "font_icon", "icon_webresource", "tooltip_title",
             "tooltip_description", "sequence", "hidden", "app_name", "origin",
             "action_type", "name_filter", "include_rules", "include_children",
-            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path"
+            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path", "expected_version"
         ];
 
         [McpServerTool(
@@ -42,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- Use resource='command' (modern appaction) ONLY when the user EXPLICITLY asks for modern command bar, Power Fx command, appaction, or Command Designer. When in doubt, use 'ribbon'.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'ribbon': list | buttons | detail | update | undo\n" +
-            "- 'command': list | detail | create | update | delete | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n\n" +
+            "- 'command': list | detail | create | update | delete | revert | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_ribbon | sections: update=operation_contract\n" +
             "- docs://instructions_for_manage_command | sections: create, update, delete, dependencies_publishing, visibility, flyout_split")]
@@ -88,7 +88,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             entity_name ?? "",
                             p.GetJsonString("operations"),
                             p.GetString("ribbonxml"),
-                            p.GetString("backup_path")).ConfigureAwait(false);
+                            p.GetString("backup_path"),
+                            p.GetString("publish_scope", "all")).ConfigureAwait(false);
                     }
 
                     return await new ManageCommandTool(conn.OrgService, conn.Options, conn.Context)
@@ -126,7 +127,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         solution_name ?? "",
                         p.GetString("uniquename"),
                         cancellationToken,
-                        backup_path: p.GetString("backup_path")).ConfigureAwait(false);
+                        backup_path: p.GetString("backup_path"),
+                        expected_version: p.GetString("expected_version"),
+                        javascript_parameters: p.GetJsonString("javascript_parameters")).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {

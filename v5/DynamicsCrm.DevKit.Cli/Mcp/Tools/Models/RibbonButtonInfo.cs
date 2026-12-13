@@ -22,5 +22,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
 
         [JsonPropertyName("isHide")]
         public bool IsHide { get; set; }
+
+        [JsonPropertyName("managedSolutionName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ManagedSolutionName { get; set; }
+
+        [JsonPropertyName("origin")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Origin { get; set; }
     }
 }

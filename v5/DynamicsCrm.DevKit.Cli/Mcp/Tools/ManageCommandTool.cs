@@ -244,7 +244,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string solution_name = "",
             string uniquename = "",
             System.Threading.CancellationToken cancellationToken = default,
-            string backup_path = "")
+            string backup_path = "",
+            string expected_version = "",
+            string javascript_parameters = "")
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(actionName))
@@ -279,14 +281,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             : GetDetailByLabelScoped((label ?? "").Trim(), (entity_name ?? "").Trim(), (location ?? "").Trim(), include_rules, include_children, scope);
 
                     case "create":
-                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name)
+                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name) && string.IsNullOrWhiteSpace(javascript_parameters)
                             ? HandleCreate(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden)
-                            : HandleCreateScoped(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, scope, solution_name);
+                            : HandleCreateScoped(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, scope, solution_name, javascript_parameters);
 
                     case "update":
                         return string.IsNullOrWhiteSpace(solution_name)
-                            ? HandleUpdate(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence)
-                            : HandleUpdateWithSolution(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, solution_name);
+                            ? HandleUpdate(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, expected_version, javascript_parameters)
+                            : HandleUpdateWithSolution(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, solution_name, expected_version, javascript_parameters);
+
+                    case "revert":
+                        return HandleRevert(command_id, solution_name);
 
                     case "delete":
                         return await HandleDeleteAsync(command_id, entity_name, location, app_id, app_name, label, uniquename, scope, cancellationToken).ConfigureAwait(false);
@@ -295,12 +300,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         return HandleUndo(backup_path);
 
                     case "hide":
-                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name)
+                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name) && string.IsNullOrWhiteSpace(javascript_parameters)
                             ? HandleHideShow(command_id, entity_name, location, app_id, app_name, label, wantHidden: true)
                             : HandleHideShowScoped(command_id, entity_name, location, app_id, app_name, label, wantHidden: true, scope, solution_name);
 
                     case "show":
-                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name)
+                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name) && string.IsNullOrWhiteSpace(javascript_parameters)
                             ? HandleHideShow(command_id, entity_name, location, app_id, app_name, label, wantHidden: false)
                             : HandleHideShowScoped(command_id, entity_name, location, app_id, app_name, label, wantHidden: false, scope, solution_name);
 
@@ -316,26 +321,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     case "add_flyout_item":
                         return string.IsNullOrWhiteSpace(solution_name)
-                            ? HandleAddFlyoutItem(flyout_command_id, label, onclick_type, javascript_webresource, javascript_function, sequence, hidden)
-                            : HandleAddFlyoutItem(flyout_command_id, label, onclick_type, javascript_webresource, javascript_function, sequence, hidden, solution_name);
+                            ? HandleAddFlyoutItem(flyout_command_id, label, onclick_type, javascript_webresource, javascript_function, sequence, hidden, "", javascript_parameters)
+                            : HandleAddFlyoutItem(flyout_command_id, label, onclick_type, javascript_webresource, javascript_function, sequence, hidden, solution_name, javascript_parameters);
 
                     case "remove_flyout_item":
                         return await HandleRemoveFlyoutItemAsync(command_id, cancellationToken).ConfigureAwait(false);
 
                     case "add_split_button":
                         return string.IsNullOrWhiteSpace(solution_name)
-                            ? HandleAddSplitButton(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, items, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden)
-                            : HandleAddSplitButton(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, items, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, solution_name);
+                            ? HandleAddSplitButton(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, items, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, "", javascript_parameters)
+                            : HandleAddSplitButton(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, items, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, solution_name, javascript_parameters);
 
                     case "update_split_button":
                         return string.IsNullOrWhiteSpace(solution_name)
-                            ? HandleUpdateSplitButton(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence)
-                            : HandleUpdateSplitButtonWithSolution(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, solution_name);
+                            ? HandleUpdateSplitButton(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, javascript_parameters)
+                            : HandleUpdateSplitButtonWithSolution(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, solution_name, javascript_parameters);
 
                     default:
                         return Error(
                         $"Invalid action '{actionName}'.",
-                        "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo', 'hide', 'show', " +
+                        "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'revert', 'undo', 'hide', 'show', " +
                         "'add_flyout', 'update_flyout', 'add_flyout_item', 'remove_flyout_item', " +
                         "'add_split_button', 'update_split_button'.");
                 }

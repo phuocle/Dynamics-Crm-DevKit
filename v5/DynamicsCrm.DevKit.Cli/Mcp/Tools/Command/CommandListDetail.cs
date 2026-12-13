@@ -380,6 +380,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <attribute name='contextvalue'/>
     <attribute name='onclickeventtype'/>
     <attribute name='onclickeventjavascriptfunctionname'/>
+    <attribute name='onclickeventjavascriptparameters'/>
+    <attribute name='versionnumber'/>
     <attribute name='fonticon'/>
     <attribute name='origin'/>
     <attribute name='sequence'/>

@@ -4,10 +4,12 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
@@ -212,6 +214,178 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 return RibbonLocationFilters.SubGrid;
 
             return RibbonLocationFilters.Form;
+        }
+
+        private static readonly Regex JsIdentifierRegex = new(@"^[a-zA-Z_$][a-zA-Z_$0-9.]*$", RegexOptions.Compiled);
+        private static readonly Regex BooleanValueRegex = new(@"^(true|false|1|0)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly HashSet<string> ParameterTags = new(StringComparer.Ordinal)
+        {
+            "BoolParameter", "CrmParameter", "DecimalParameter", "IntParameter", "StringParameter"
+        };
+        private static readonly HashSet<string> UrlDisallowedCrmParams = new(StringComparer.Ordinal)
+        {
+            "SelectedControlSelectedItemReferences",
+            "SelectedControlAllItemReferences",
+            "SelectedControlUnselectedItemReferences"
+        };
+
+        /// <summary>
+        /// Pre-publish semantic checks modeled on RibbonTypes.xsd &amp; Dataverse import rules:
+        /// catches empty rules, malformed OrRules, invalid JS identifiers, bare $webresource:,
+        /// invalid Url/JS parameter Name usage, invalid numeric/boolean values, and deprecated CrmParameters.
+        /// </summary>
+        public static (List<string> Errors, List<string> Warnings) ValidateRibbonSemantics(string ribbonXml)
+        {
+            var errors = new List<string>();
+            var warnings = new List<string>();
+            if (string.IsNullOrWhiteSpace(ribbonXml))
+                return (errors, warnings);
+
+            XDocument doc;
+            try
+            {
+                doc = XDocument.Parse(ribbonXml);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"Invalid RibbonDiffXml: {ex.Message}");
+                return (errors, warnings);
+            }
+
+            foreach (var cmd in doc.Descendants("CommandDefinition"))
+            {
+                var cmdId = (string)cmd.Attribute("Id") ?? "(unknown)";
+                var where = $"Command {cmdId}";
+                var actionsRoot = cmd.Element("Actions") ?? cmd;
+                foreach (var action in actionsRoot.Elements().Where(e => e.Name.LocalName is "JavaScriptFunction" or "Url"))
+                    ValidateActionOrStep(action, where, isStep: false, errors, warnings);
+            }
+
+            var ruleDefs = doc.Root?.Element("RuleDefinitions");
+            var ruleDefinitions = (ruleDefs?.Element("EnableRules")?.Elements("EnableRule") ?? Enumerable.Empty<XElement>())
+                .Concat(ruleDefs?.Element("DisplayRules")?.Elements("DisplayRule") ?? Enumerable.Empty<XElement>());
+
+            foreach (var rule in ruleDefinitions)
+            {
+                var ruleId = (string)rule.Attribute("Id") ?? "(unknown)";
+                var where = $"{(rule.Name.LocalName == "EnableRule" ? "Enable" : "Display")} rule {ruleId}";
+                var steps = rule.Elements().ToList();
+                if (steps.Count == 0)
+                {
+                    errors.Add($"{where} has no steps — add one, or remove the rule from its commands.");
+                    continue;
+                }
+
+                foreach (var step in steps)
+                {
+                    if (step.Name.LocalName != "OrRule")
+                    {
+                        ValidateActionOrStep(step, where, isStep: true, errors, warnings);
+                        continue;
+                    }
+
+                    var ors = step.Elements("Or").ToList();
+                    if (ors.Count < 2)
+                        errors.Add($"{where}: an OrRule needs at least 2 <Or> alternatives (found {ors.Count}).");
+
+                    foreach (var or in ors)
+                    {
+                        var inner = or.Elements().ToList();
+                        if (inner.Count == 0)
+                            errors.Add($"{where}: an <Or> alternative of its OrRule has no steps.");
+                        foreach (var s in inner)
+                        {
+                            if (s.Name.LocalName == "OrRule")
+                                errors.Add($"{where}: an OrRule cannot contain another OrRule.");
+                            else
+                                ValidateActionOrStep(s, where, isStep: true, errors, warnings);
+                        }
+                    }
+                }
+            }
+
+            return (errors, warnings);
+        }
+
+        private static void ValidateActionOrStep(XElement el, string where, bool isStep, List<string> errors, List<string> warnings)
+        {
+            var tag = el.Name.LocalName;
+            if (tag is "JavaScriptFunction" or "CustomRule")
+            {
+                var fn = (string)el.Attribute("FunctionName");
+                var lib = (string)el.Attribute("Library");
+                if (string.IsNullOrWhiteSpace(fn))
+                    errors.Add($"{where}: {tag} has no FunctionName.");
+                else if (!JsIdentifierRegex.IsMatch(fn.Trim()))
+                    errors.Add($"{where}: FunctionName \"{fn}\" is not a valid JavaScript identifier.");
+
+                if (string.IsNullOrWhiteSpace(lib) || Regex.IsMatch(lib.Trim(), @"^\$webresource:\s*$", RegexOptions.IgnoreCase))
+                    errors.Add($"{where}: {tag} Library names no web resource.");
+            }
+            else if (tag == "Url")
+            {
+                var addr = (string)el.Attribute("Address");
+                if (string.IsNullOrWhiteSpace(addr) || Regex.IsMatch(addr.Trim(), @"^(https?://|\$webresource:)$", RegexOptions.IgnoreCase))
+                    errors.Add($"{where}: Url has no Address.");
+
+                CheckAttrType(el, "WinMode", where, s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out _), "a whole number", errors);
+                CheckAttrType(el, "PassParams", where, s => BooleanValueRegex.IsMatch(s), "true or false", errors);
+            }
+            else if (tag == "SelectionCountRule")
+            {
+                CheckAttrType(el, "Minimum", where, s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out _), "a whole number", errors);
+                CheckAttrType(el, "Maximum", where, s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out _), "a whole number", errors);
+            }
+
+            if (isStep)
+            {
+                CheckAttrType(el, "Default", where, s => BooleanValueRegex.IsMatch(s), "true or false", errors);
+                CheckAttrType(el, "InvertResult", where, s => BooleanValueRegex.IsMatch(s), "true or false", errors);
+            }
+
+            foreach (var p in el.Elements().Where(c => ParameterTags.Contains(c.Name.LocalName)))
+            {
+                var pTag = p.Name.LocalName;
+                var pVal = (string)p.Attribute("Value");
+                if (pVal == null || (string.IsNullOrWhiteSpace(pVal) && pTag != "StringParameter"))
+                    errors.Add($"{where}: {pTag} has no Value.");
+
+                if (tag == "Url")
+                {
+                    if (string.IsNullOrWhiteSpace((string)p.Attribute("Name")))
+                        errors.Add($"{where}: a {pTag} of Url must have a Name attribute.");
+                    if (pTag == "CrmParameter" && pVal != null && UrlDisallowedCrmParams.Contains(pVal.Trim()))
+                        errors.Add($"{where}: CrmParameter Value=\"{pVal}\" is not allowed inside <Url>.");
+                }
+                else if (p.Attribute("Name") != null)
+                {
+                    errors.Add($"{where}: a {pTag} of {tag} cannot have a Name attribute.");
+                }
+
+                if (pTag == "CrmParameter" && pVal != null)
+                {
+                    var trimmed = pVal.Trim();
+                    if (trimmed == "PrimaryEntityTypeCode")
+                        warnings.Add($"{where}: CrmParameter PrimaryEntityTypeCode is deprecated; prefer PrimaryEntityTypeName.");
+                    else if (trimmed == "SelectedEntityTypeCode")
+                        warnings.Add($"{where}: CrmParameter SelectedEntityTypeCode is deprecated; prefer SelectedEntityTypeName.");
+                }
+
+                if (pTag == "IntParameter")
+                    CheckAttrType(p, "Value", where, s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out _), "a whole number", errors);
+                else if (pTag == "DecimalParameter")
+                    CheckAttrType(p, "Value", where, s => decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out _), "a number", errors);
+                else if (pTag == "BoolParameter")
+                    CheckAttrType(p, "Value", where, s => BooleanValueRegex.IsMatch(s), "true or false", errors);
+            }
+        }
+
+        private static void CheckAttrType(XElement el, string attrName, string where, Func<string, bool> predicate, string expected, List<string> errors)
+        {
+            var raw = (string)el.Attribute(attrName);
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            if (!predicate(raw.Trim()))
+                errors.Add($"{where}: {el.Name.LocalName} {attrName}=\"{raw}\" is not {expected}.");
         }
     }
 }

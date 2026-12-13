@@ -26,7 +26,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleCreateScoped(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string scope) =>
             HandleCreateScoped(entityName, location, appId, appName, label, onclickType, jsWebResource, jsFunction, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, hidden, scope, "");
 
-        private CallToolResult HandleCreateScoped(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string scope, string solutionName)
+        private CallToolResult HandleCreateScoped(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string scope, string solutionName, string jsParametersJson = "")
         {
             var (resolvedSolutionUniqueName, solErr) = ResolveSolutionUniqueName(solutionName);
             if (solErr != null)
@@ -170,17 +170,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!string.IsNullOrWhiteSpace(jsFunction))
                     entity["onclickeventjavascriptfunctionname"] = jsFunction.Trim();
 
-                // Auto-set CrmParameters by location (mirrors build_ribbon_xml convention)
-                var defaultParams = locationValue switch
-                {
-                    0 => "[{\"type\":5},{\"type\":2},{\"type\":3}]",                             // form: PrimaryControl, PrimaryEntityTypeName, PrimaryItemIds
-                    1 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",              // main_grid: SelectedControl, SelectedEntityTypeName, FirstSelectedItemId, SelectedControlSelectedItemIds
-                    2 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",              // sub_grid
-                    3 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",              // associated_grid
-                    _ => null
-                };
-                if (defaultParams != null)
-                    entity["onclickeventjavascriptparameters"] = defaultParams;
+                var (resolvedParams, paramErr) = ResolveModernJavaScriptParametersJson(jsParametersJson, locationValue);
+                if (paramErr != null)
+                    return Error(paramErr, "Pass javascript_parameters as a JSON array of CrmParameter strings or typed static objects.");
+                if (resolvedParams != null)
+                    entity["onclickeventjavascriptparameters"] = resolvedParams;
             }
 
             var newId = DataverseMutationExecutor.Create(_context, _orgService, entity);
@@ -218,10 +212,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Update ──────────────────────────────────────────────
 
-        private CallToolResult HandleUpdate(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence) =>
-            HandleUpdateWithSolution(commandId, label, onclickType, jsWebResource, jsFunction, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, "");
+        private CallToolResult HandleUpdate(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string expectedVersion = "", string jsParametersJson = "") =>
+            HandleUpdateWithSolution(commandId, label, onclickType, jsWebResource, jsFunction, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, "", expectedVersion, jsParametersJson);
 
-        private CallToolResult HandleUpdateWithSolution(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string solutionName)
+        private CallToolResult HandleUpdateWithSolution(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string solutionName, string expectedVersion = "", string jsParametersJson = "")
         {
             var (resolvedSolutionUniqueName, solErr) = ResolveSolutionUniqueName(solutionName);
             if (solErr != null)
@@ -250,10 +244,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"'{commandId.Trim()}' is not a valid GUID.",
                     "Pass an appaction GUID. Use manage_commanding(resource='command', action='list') to find command IDs.");
 
-            var existing = RetrieveAppActionOrNull(cmdGuid, "name", "buttonlabeltext", "contextvalue", "appmoduleid");
+            var existing = RetrieveAppActionOrNull(cmdGuid, "name", "buttonlabeltext", "contextvalue", "appmoduleid", "versionnumber");
             if (existing == null)
                 return Error($"Command '{commandId.Trim()}' not found.",
                     "Use manage_commanding(resource='command', action='list') to find valid command IDs.");
+
+            if (!string.IsNullOrWhiteSpace(expectedVersion))
+            {
+                var currentVersion = existing.GetAttributeValue<long?>("versionnumber")?.ToString()
+                    ?? existing.GetAttributeValue<string>("versionnumber");
+                if (!string.Equals(currentVersion, expectedVersion.Trim(), StringComparison.Ordinal))
+                {
+                    return Error(
+                        $"Concurrency conflict: command '{cmdGuid:D}' has versionnumber '{currentVersion ?? "(null)"}', expected '{expectedVersion.Trim()}'.",
+                        "Reload the command via action='detail' to inspect the latest changes before retrying.");
+                }
+            }
 
             var entity = new Entity("appaction", cmdGuid);
             var changes = new List<string>();
@@ -293,6 +299,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 entity["onclickeventjavascriptfunctionname"] = jsFunction.Trim();
                 changes.Add($"jsFunction='{jsFunction.Trim()}'");
+            }
+
+            if (!string.IsNullOrWhiteSpace(jsParametersJson))
+            {
+                var (resolvedParams, paramErr) = ResolveModernJavaScriptParametersJson(jsParametersJson, defaultLocationValue: null);
+                if (paramErr != null)
+                    return Error(paramErr, "Pass javascript_parameters as a JSON array of CrmParameter strings or typed static objects.");
+                entity["onclickeventjavascriptparameters"] = resolvedParams;
+                changes.Add("jsParameters");
             }
 
             if (!string.IsNullOrWhiteSpace(fontIcon))

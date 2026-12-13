@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Command;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -94,6 +95,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 }
             }
 
+            var (paramErr, paramHint) = UpdateHandlerParameters(clickHandler, enableHandler, operation, updatedFields);
+            if (paramErr != null) return (paramErr, paramHint);
+
             var (libraries, dependencyError, hint) = ReadDependencies(operation, validation);
             if (dependencyError != null) return (dependencyError, hint);
             if (libraries == null) return (null, null);
@@ -106,6 +110,68 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             actions.AddFirst(DependencyActions(libraries));
             enableRule.AddFirst(DependencyRules(libraries));
             updatedFields.Add(DependencyLibrariesField);
+            return (null, null);
+        }
+
+        internal static (List<CommandParameterSpec> clickParams, List<CommandParameterSpec> enableParams, string error, string hint) ReadClickAndEnableParameters(
+            JsonElement operation, string surface)
+        {
+            List<CommandParameterSpec> clickParams;
+            if (operation.TryGetProperty("parameters", out var clickProp))
+            {
+                var (parsed, err) = CommandParameterBuilder.Parse(clickProp);
+                if (err != null || parsed == null)
+                    return (null, null, err ?? "Invalid parameters.", "Pass parameters as a JSON array of CrmParameter strings or typed static objects.");
+                clickParams = parsed;
+            }
+            else
+            {
+                clickParams = CommandParameterBuilder.DefaultForSurface(surface);
+            }
+
+            List<CommandParameterSpec> enableParams;
+            if (operation.TryGetProperty("enable_parameters", out var enableProp))
+            {
+                var (parsed, err) = CommandParameterBuilder.Parse(enableProp);
+                if (err != null || parsed == null)
+                    return (null, null, err ?? "Invalid enable_parameters.", "Pass enable_parameters as a JSON array of CrmParameter strings or typed static objects.");
+                enableParams = parsed;
+            }
+            else
+            {
+                enableParams = clickParams;
+            }
+
+            return (clickParams, enableParams, null, null);
+        }
+
+        internal static (string error, string hint) UpdateHandlerParameters(
+            XElement clickHandler, XElement enableHandler, JsonElement operation, List<string> updatedFields)
+        {
+            if (operation.TryGetProperty("parameters", out var clickProp))
+            {
+                var (parsed, err) = CommandParameterBuilder.Parse(clickProp);
+                if (err != null || parsed == null)
+                    return (err ?? "Invalid parameters.", "Pass parameters as a JSON array of CrmParameter strings or typed static objects.");
+                if (clickHandler != null)
+                {
+                    CommandParameterBuilder.ReplaceRibbonParameters(clickHandler, parsed);
+                    updatedFields.Add("parameters");
+                }
+            }
+
+            if (operation.TryGetProperty("enable_parameters", out var enableProp))
+            {
+                var (parsed, err) = CommandParameterBuilder.Parse(enableProp);
+                if (err != null || parsed == null)
+                    return (err ?? "Invalid enable_parameters.", "Pass enable_parameters as a JSON array of CrmParameter strings or typed static objects.");
+                if (enableHandler != null)
+                {
+                    CommandParameterBuilder.ReplaceRibbonParameters(enableHandler, parsed);
+                    updatedFields.Add("enable_parameters");
+                }
+            }
+
             return (null, null);
         }
     }

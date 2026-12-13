@@ -519,7 +519,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["resource"] = ["ribbon", "command"],
                     ["action"] =
                     [
-                        "list", "buttons", "detail", "update", "undo", "create", "delete", "hide", "show",
+                        "list", "buttons", "detail", "update", "undo", "create", "delete", "revert", "hide", "show",
                         "add_flyout", "update_flyout", "add_flyout_item", "remove_flyout_item",
                         "add_split_button", "update_split_button"
                     ]
@@ -535,13 +535,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         }),
                         acceptString: true),
                     ["ribbonxml"] = Str("ribbon update. Inline RibbonDiffXml or file path."),
+                    ["publish_scope"] = StrEnum("ribbon update. 'all' (default, async PublishAll) or 'entity' (targeted PublishXml for the updated table).", ["all", "entity"], "all"),
                     ["backup_path"] = Str("ribbon or command undo. Path to the Envelope v2 backup file."),
+                    ["expected_version"] = Str("command update. Optional appaction versionnumber for optimistic concurrency check."),
                     ["location"] = StrEnum("command. Command bar location.", ["form", "main_grid", "sub_grid", "associated_grid", "quick_form", "global_header", "dashboard"]),
                     ["app_id"] = Str("command. Model-driven app GUID."),
                     ["label"] = Str("command. Button label."),
                     ["onclick_type"] = StrEnum("command. On-click implementation type.", ["none", "javascript", "formula"]),
                     ["javascript_webresource"] = Str("command. JavaScript web resource name."),
                     ["javascript_function"] = Str("command. JavaScript function name."),
+                    ["javascript_parameters"] = ArrayOf("command. Ordered JS parameter list: CrmParameter strings (e.g. 'PrimaryControl', 'SelectedControl', 'SelectedControlSelectedItemIds') or typed static objects ({\"type\":\"string|bool|int|decimal\",\"value\":...}).", new JsonObject { ["description"] = "CrmParameter name or typed static parameter object." }, acceptString: true),
                     ["font_icon"] = Str("command. Font icon name."),
                     ["icon_webresource"] = Str("command. Icon web resource name."),
                     ["tooltip_title"] = Str("command. Tooltip title."),
@@ -562,6 +565,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             ["onclick_type"] = StrEnum("On-click implementation type.", ["none", "javascript", "formula"]),
                             ["javascript_webresource"] = Str("JavaScript web resource name."),
                             ["javascript_function"] = Str("JavaScript function name."),
+                            ["javascript_parameters"] = ArrayOf("Ordered JS parameter list (CrmParameter strings or typed static objects).", new JsonObject { ["description"] = "CrmParameter name or typed static parameter object." }, acceptString: true),
                             ["sequence"] = StringOrInt("Optional item sequence number (e.g. 10000, 20000).")
                         }), acceptString: true),
                     ["flyout_command_id"] = Str("command. Parent flyout command GUID."),
