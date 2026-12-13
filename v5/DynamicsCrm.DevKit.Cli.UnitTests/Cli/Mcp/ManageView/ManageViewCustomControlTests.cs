@@ -119,6 +119,96 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
             Assert.IsFalse(currentLayout.Contains("controlDescriptions", StringComparison.OrdinalIgnoreCase));
         }
 
+        [TestMethod]
+        public async Task BindControl_ByEntityAndViewTypeAssociated_AndAllNewOptions_Works()
+        {
+            using var fake = new FakeSdkClient();
+            var assocViewId = Guid.NewGuid();
+            var currentLayout = SampleLayoutXml;
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "savedquery")
+                {
+                    return new EntityCollection([new Entity("savedquery", assocViewId)
+                    {
+                        ["name"] = "Holiday Associated View",
+                        ["returnedtypecode"] = "abiz_holiday",
+                        ["querytype"] = 2,
+                        ["statecode"] = new OptionSetValue(0),
+                        ["isdefault"] = true,
+                        ["layoutxml"] = currentLayout,
+                        ["fetchxml"] = "<fetch><entity name='abiz_holiday'><attribute name='name'/></entity></fetch>",
+                        ["iscustomizable"] = new BooleanManagedProperty(true)
+                    }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnUpdate = e =>
+            {
+                if (e.LogicalName == "savedquery" && e.Contains("layoutxml"))
+                    currentLayout = (string)e["layoutxml"];
+            };
+            fake.OnExecute = req => req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "view",
+                action: "bind_control",
+                entity_name: "abiz_holiday",
+                payload: new JsonObject
+                {
+                    ["view_type"] = "associated",
+                    ["enable_dropdown_color"] = true,
+                    ["reflow_behavior"] = "Reflow",
+                    ["navigation_types_allowed"] = "primaryOnly",
+                    ["grid_customizer_control_full_name"] = "Abiz.HolidayCustomizer",
+                    ["number_of_list_columns"] = 2,
+                    ["date_time_format"] = "shortDateTime",
+                    ["date_only_format"] = "shortDate",
+                    ["enable_jump_bar"] = "auto"
+                });
+
+            Assert.IsFalse(res.IsError == true);
+            StringAssert.Contains(currentLayout, "<EnableDropdownColor type=\"Enum\" static=\"true\">yes</EnableDropdownColor>");
+            StringAssert.Contains(currentLayout, "<ReflowBehavior type=\"Enum\" static=\"true\">Reflow</ReflowBehavior>");
+            StringAssert.Contains(currentLayout, "<NavigationTypesAllowed type=\"Enum\" static=\"true\">primaryOnly</NavigationTypesAllowed>");
+            StringAssert.Contains(currentLayout, "<GridCustomizerControlFullName type=\"SingleLine.Text\" static=\"true\">Abiz.HolidayCustomizer</GridCustomizerControlFullName>");
+            StringAssert.Contains(currentLayout, "<NumberOfListColumns type=\"Whole.None\" static=\"true\">2</NumberOfListColumns>");
+            StringAssert.Contains(currentLayout, "<DateTimeFormat type=\"Enum\" static=\"true\">shortDateTime</DateTimeFormat>");
+            StringAssert.Contains(currentLayout, "<DateOnlyFormat type=\"Enum\" static=\"true\">shortDate</DateOnlyFormat>");
+            StringAssert.Contains(currentLayout, "<EnableJumpBar type=\"Enum\" static=\"true\">auto</EnableJumpBar>");
+        }
+
+        [TestMethod]
+        public async Task BindControl_AmbiguousOrConflictingSelector_ReturnsError()
+        {
+            using var fake = new FakeSdkClient();
+            fake.OnRetrieveMultiple = q => new EntityCollection([
+                new Entity("savedquery", Guid.NewGuid()) { ["name"] = "View A", ["returnedtypecode"] = "account", ["querytype"] = 0 },
+                new Entity("savedquery", Guid.NewGuid()) { ["name"] = "View B", ["returnedtypecode"] = "account", ["querytype"] = 0 }
+            ]);
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+
+            // Ambiguous without name
+            var ambig = await tool.InvokeAsync(
+                resource: "view",
+                action: "bind_control",
+                entity_name: "account",
+                payload: new JsonObject { ["view_type"] = "public", ["enable_dropdown_color"] = true });
+            Assert.IsTrue(ambig.IsError == true);
+
+            // Conflicting id + name
+            var conflict = await tool.InvokeAsync(
+                resource: "view",
+                action: "bind_control",
+                id: Guid.NewGuid().ToString("D"),
+                name: "Active Accounts",
+                payload: new JsonObject { ["enable_dropdown_color"] = true });
+            Assert.IsTrue(conflict.IsError == true);
+        }
+
         private static ConnectionBundle CreateBundle(FakeSdkClient fake, bool dryRun = false) =>
             new("default", fake.Client, dryRun, null, fake.Client, fake.Client, new FakeConnInfo(), null, null);
 
