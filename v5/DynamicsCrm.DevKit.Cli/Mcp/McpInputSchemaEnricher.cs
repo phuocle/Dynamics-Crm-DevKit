@@ -97,7 +97,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             }), acceptString: true);
 
         private static JsonObject CellUpdates() =>
-            ArrayOf("view update. Patch cells in an existing or regenerated LayoutXML grid.", ObjectWith("Layout cell patch.", new JsonObject
+            ArrayOf("view create/update. Patch cells in an existing, custom, or auto-generated LayoutXML grid.", ObjectWith("Layout cell patch.", new JsonObject
             {
                 ["cell_name"] = Str("Name of the cell to patch."),
                 ["set_attributes"] = ObjectWith("Attributes to set.", new JsonObject

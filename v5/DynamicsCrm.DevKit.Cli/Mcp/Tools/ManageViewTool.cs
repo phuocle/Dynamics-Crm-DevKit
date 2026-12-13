@@ -80,7 +80,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("false = system views (savedquery), true = personal views (userquery) — scopes list and view_name resolution.")] bool is_personal_view = false,
             [Description("create/update: FetchXML — grid columns are auto-generated from it (follow attribute order, width by data type). undo: .fetchxml.xml backup file path (pass layoutxml too).")] string fetchxml = "",
             [Description("undo only: .layoutxml.xml backup file path paired with fetchxml. For update, use cell_updates_json to edit grid cells.")] string layoutxml = "",
-            [Description("update: JSON array serialized as a string, e.g. [{\"cell_name\":\"name\",\"set_attributes\":{\"width\":\"125\"}}]. Each item must carry set_attributes, remove_attributes (an array of names), or both. Patch the current layout when used alone, or patch the regenerated layout when combined with fetchxml. See docs://instructions_for_views.")] string cell_updates_json = "",
+            [Description("create/update: JSON array serialized as a string, e.g. [{\"cell_name\":\"name\",\"set_attributes\":{\"width\":\"125\"}}]. Each item must carry set_attributes, remove_attributes (an array of names), or both. On create, patches the auto-generated or custom layout. On update, patches the current layout when used alone, or the regenerated layout when combined with fetchxml. See docs://instructions_for_views.")] string cell_updates_json = "",
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default,
             [Description("Detail: include raw layoutJson in Antigravity's text result when layoutXml is available. Use when you need the JSON grid settings.")] bool include_layoutjson = false,
@@ -107,7 +107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("false = system views (savedquery), true = personal views (userquery) — scopes list and view_name resolution.")] bool is_personal_view = false,
             [Description("create/update: FetchXML — grid columns are auto-generated from it (follow attribute order, width by data type). undo: .fetchxml.xml backup file path (pass layoutxml too).")] string fetchxml = "",
             [Description("undo only: .layoutxml.xml backup file path paired with fetchxml. For update, use cell_updates_json to edit grid cells.")] string layoutxml = "",
-            [Description("update: JSON array serialized as a string, e.g. [{\"cell_name\":\"name\",\"set_attributes\":{\"width\":\"125\"}}]. Each item must carry set_attributes, remove_attributes (an array of names), or both. Patch the current layout when used alone, or patch the regenerated layout when combined with fetchxml. See docs://instructions_for_views.")] string cell_updates_json = "",
+            [Description("create/update: JSON array serialized as a string, e.g. [{\"cell_name\":\"name\",\"set_attributes\":{\"width\":\"125\"}}]. Each item must carry set_attributes, remove_attributes (an array of names), or both. On create, patches the auto-generated or custom layout. On update, patches the current layout when used alone, or the regenerated layout when combined with fetchxml. See docs://instructions_for_views.")] string cell_updates_json = "",
             bool include_layoutjson = false,
             string description = null,
             string solution_name = null,
@@ -235,7 +235,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(entityName, view_name, is_personal_view, include_layoutjson),
                     "detail" => HandleDetail(entityName, view_id, view_name, is_personal_view, include_layoutjson),
-                    "create" => HandleCreate(entityName, view_name, fetchxml, layoutxml, description, solutionUniqueName),
+                    "create" => HandleCreate(entityName, view_name, fetchxml, layoutxml, cell_updates_json, description, solutionUniqueName),
                     "update" => HandleUpdate(entityName, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, description, solutionUniqueName),
                     "rename" => HandleRename(entityName, view_id, view_name, solutionUniqueName),
                     "set_default" => HandleSetDefault(entityName, view_id, view_name, solutionUniqueName),
@@ -368,7 +368,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
 
         private CallToolResult HandleCreate(string entityName, string viewName, string fetchxml,
-            string layoutxml, string description, string solutionUniqueName)
+            string layoutxml, string cellUpdatesJson, string description, string solutionUniqueName)
         {
             if (string.IsNullOrWhiteSpace(viewName))
                 return Error("view_name is required when action='create'.",
@@ -445,6 +445,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 columnCount = layout.ColumnCount;
             }
 
+            var hasCellUpdates = !string.IsNullOrWhiteSpace(cellUpdatesJson);
+            List<string> cellPatchWarnings = null;
+            if (hasCellUpdates)
+            {
+                var (patchedLayout, patchError, patchWarnings) = ApplyCellUpdatesForCreate(
+                    entityName, viewName, newFetchXml, newLayoutXml, cellUpdatesJson, hasCustomLayout);
+                if (patchError != null)
+                    return patchError;
+
+                newLayoutXml = patchedLayout;
+                if (patchWarnings?.Count > 0)
+                    cellPatchWarnings = patchWarnings;
+            }
+
             var syncErrors = ViewXmlHelper.ValidateSync(newFetchXml, newLayoutXml);
             if (syncErrors.Count > 0)
                 return Error(
@@ -467,6 +481,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var layoutOrigin = hasCustomLayout
                 ? $"{columnCount} columns from custom LayoutXML"
                 : $"{columnCount} columns auto-generated from FetchXML";
+            if (hasCellUpdates)
+                layoutOrigin += " with cell patch";
 
             if (_options.DryRun)
                 return PreviewMutation($"Would CREATE view '{viewName}' on entity '{entityName}' — {layoutOrigin}.", new UpsertViewResult
@@ -480,6 +496,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     CreateMode = "metadata",
                     Description = description,
                     FetchXml = newFetchXml,
+                ValidationWarnings = cellPatchWarnings?.Count > 0 ? cellPatchWarnings : null,
                     LayoutXml = newLayoutXml
                 }, solutionUniqueName);
 
@@ -488,7 +505,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
 
             var text = $"Created view '{viewName}' ({newViewId}) on '{entityName}' — Public view, {layoutOrigin}" +
-                ", validated (client + server), published.";
+                ", validated (client + server), published." +
+                (cellPatchWarnings?.Count > 0 ? $" {cellPatchWarnings.Count} cell patch warning(s) (see validationWarnings)." : "");
 
             return CompleteMutation(text, new UpsertViewResult
             {
@@ -498,8 +516,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     : SolutionComponentCreateMode.RecordCreateThenAddSolutionComponent).ToString(),
                 Description = description,
                 FetchXml = newFetchXml,
+                ValidationWarnings = cellPatchWarnings?.Count > 0 ? cellPatchWarnings : null,
                 LayoutXml = newLayoutXml
             }, newViewId, solutionUniqueName);
+        }
+
+        internal (string LayoutXml, CallToolResult Error, List<string> Warnings) ApplyCellUpdatesForCreate(
+            string entityName,
+            string viewName,
+            string fetchXml,
+            string layoutXml,
+            string cellUpdatesJson,
+            bool hasCustomLayout)
+        {
+            var (instructions, parseError) = ParseCellUpdates(cellUpdatesJson);
+            if (parseError != null)
+                return (null, Error(parseError,
+                    "Expected format: [{\"cell_name\":\"...\",\"set_attributes\":{\"ishidden\":\"1\"}}]. Call read_instruction(name='docs://instructions_for_views', section='hidden_columns')."), null);
+
+            var cellNameErrors = NormalizeCellUpdateNames(instructions, fetchXml, entityName);
+            if (cellNameErrors.Count > 0)
+                return (null, Error(NameResolutionMessage("create", entityName, cellNameErrors),
+                    $"Use inspect_metadata(resource='tables', name='{entityName}') to list valid fields. Use a more specific name when matches are ambiguous.", new { errors = cellNameErrors }), null);
+
+            var iconError = NormalizeAndValidateIconUpdates(instructions);
+            if (iconError != null)
+                return (null, Error($"CREATE view '{viewName}' on '{entityName}' blocked — {iconError}",
+                    "Call read_instruction(name='docs://instructions_for_views', section='custom_icons') for the cell attribute contract."), null);
+
+            var (patchedXml, patchErrors, patchWarnings) = ViewXmlHelper.ApplyCellAttributeUpdates(layoutXml, instructions);
+            if (patchErrors.Count > 0)
+                return (null, Error(
+                    $"CREATE view '{viewName}' on '{entityName}' blocked — cell patch failed ({patchErrors.Count} error(s)). First: {patchErrors[0]}",
+                    hasCustomLayout
+                        ? "Use a cell name present in the supplied layoutxml."
+                        : "Use a cell name generated from the attributes in the supplied fetchxml.",
+                    new { errors = patchErrors }), null);
+
+            var (patchedLayoutErrors, patchedLayoutWarnings) = ViewXmlHelper.ValidateLayoutXml(patchedXml);
+            if (patchedLayoutErrors.Count > 0)
+                return (null, Error(
+                    $"CREATE view '{viewName}' on '{entityName}' blocked — LayoutXML failed validation ({patchedLayoutErrors.Count} error(s)). First: {patchedLayoutErrors[0]}",
+                    ValidationFailedHint,
+                    BuildBlockedValidationDto("create", entityName, Guid.Empty, viewName,
+                        patchedLayoutErrors, patchedLayoutWarnings.Count > 0 ? patchedLayoutWarnings : null)), null);
+
+            return (patchedXml, null, patchWarnings);
         }
 
 

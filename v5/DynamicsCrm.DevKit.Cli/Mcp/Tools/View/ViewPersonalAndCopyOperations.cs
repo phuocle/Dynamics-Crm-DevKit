@@ -60,6 +60,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 {
                     layoutXml = BuildLayoutFromFetch(fetchXml, entity.PrimaryIdAttribute ?? $"{logicalName}id", entity.ObjectTypeCode ?? 0);
                 }
+
+                var cellUpdatesJson = payload.GetJsonString("cell_updates_json");
+                if (!string.IsNullOrWhiteSpace(cellUpdatesJson))
+                {
+                    var viewHelper = new ManageViewTool(connection.OrgService, connection.Options, connection.Context, connection.WebApi);
+                    var (patchedLayout, patchError, _) = viewHelper.ApplyCellUpdatesForCreate(
+                        logicalName, viewName.Trim(), fetchXml, layoutXml, cellUpdatesJson, !string.IsNullOrWhiteSpace(customLayoutXml));
+                    if (patchError != null)
+                        return patchError;
+
+                    layoutXml = patchedLayout;
+                }
                 var description = payload.GetNullableString("description");
 
                 if (connection.Options.DryRun || connection.Context.MutationsBlocked)

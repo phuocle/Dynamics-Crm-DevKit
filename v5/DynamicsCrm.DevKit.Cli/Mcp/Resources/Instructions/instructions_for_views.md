@@ -167,7 +167,7 @@ function displayIconTooltip(rowData, userLCID) {
 - An update with new `fetchxml` keeps cell attributes on surviving columns. A `cell_updates_json` patch in the same call runs after the layout is rebuilt and can override those attributes or set attributes on new columns.
 
 ### Cell Attribute Patching (cell_updates_json)
-Use `cell_updates_json` with `action='update'` to patch cell attributes on the current layout, combine it with `fetchxml` to patch the regenerated layout, or pass `payload.layoutxml` directly for full custom LayoutXML control. For `action='undo'`, use `payload.backup_path` (and `payload.backup_path2` for `.fetchxml.xml`/`.layoutxml.xml` pairs).
+Use `cell_updates_json` with `action='create'` (to patch the auto-generated or custom layout) or `action='update'` (to patch the current layout or the regenerated layout when combined with `fetchxml`), or pass `payload.layoutxml` directly for full custom LayoutXML control. For `action='undo'`, use `payload.backup_path` (and `payload.backup_path2` for `.fetchxml.xml`/`.layoutxml.xml` pairs).
 
 To add a column and set its width in one call, pass the complete FetchXML string and the cell patch array in `payload`.
 
