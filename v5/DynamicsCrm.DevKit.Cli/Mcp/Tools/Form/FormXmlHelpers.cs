@@ -306,7 +306,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         rowsElement.Add(row);
                 }
             }
-            else if (position == "first")
+            else if (string.Equals(position?.Trim(), "first", StringComparison.OrdinalIgnoreCase))
             {
                 var firstRow = rowsElement.Elements("row").FirstOrDefault();
                 if (firstRow != null)

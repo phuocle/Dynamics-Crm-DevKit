@@ -241,6 +241,97 @@ public sealed class FormXmlHelpersCoverageTests
         CollectionAssert.AreEqual(new[] { "f1", "f2", "abiz_name" }, order);
     }
 
+    [TestMethod]
+    public void ExecuteMoveFields_MultipleFields_PositionFirst_PreservesRequestedOrder()
+    {
+        var formDoc = XDocument.Parse("""
+            <form><tabs><tab name='General'><columns><column><sections>
+              <section name='General' columns='1'><rows>
+                <row><cell><control id='abiz_employee_id' datafieldname='abiz_employee_id' /></cell></row>
+                <row><cell><control id='abiz_transaction_category_code' datafieldname='abiz_transaction_category_code' /></cell></row>
+                <row><cell><control id='abiz_date' datafieldname='abiz_date' /></cell></row>
+                <row><cell><control id='abiz_bank_transaction_id' datafieldname='abiz_bank_transaction_id' /></cell></row>
+                <row><cell><control id='abiz_notes' datafieldname='abiz_notes' /></cell></row>
+              </rows></section>
+            </sections></column></columns></tab></tabs></form>
+            """);
+        using var opDoc = JsonDocument.Parse("""
+            {
+              "action": "manage_fields",
+              "manage_action": "move",
+              "tab": "General",
+              "section": "General",
+              "position": "first",
+              "fields": [
+                "abiz_bank_transaction_id",
+                "abiz_transaction_category_code",
+                "abiz_employee_id",
+                "abiz_date"
+              ]
+            }
+            """);
+
+        var summary = FormFieldEventOperations.ExecuteMoveFields(formDoc, opDoc.RootElement);
+
+        StringAssert.Contains(summary, "4 field(s) moved");
+        StringAssert.Contains(summary, "[abiz_bank_transaction_id, abiz_transaction_category_code, abiz_employee_id, abiz_date]");
+        var order = formDoc.Descendants("control").Select(c => c.Attribute("datafieldname")!.Value).ToArray();
+        CollectionAssert.AreEqual(
+            new[] { "abiz_bank_transaction_id", "abiz_transaction_category_code", "abiz_employee_id", "abiz_date", "abiz_notes" },
+            order);
+    }
+
+    [TestMethod]
+    [DataRow("last", new[] { "anchor", "other", "f3", "f1", "f2" })]
+    [DataRow("before:anchor", new[] { "f3", "f1", "f2", "anchor", "other" })]
+    [DataRow("after:anchor", new[] { "anchor", "f3", "f1", "f2", "other" })]
+    public void ExecuteMoveFields_MultipleFields_PositionLastBeforeAfter_PreservesRequestedOrder(string position, string[] expectedOrder)
+    {
+        var formDoc = XDocument.Parse("""
+            <form><tabs><tab name='tab_main'><columns><column><sections>
+              <section name='sec_a' columns='1'><rows>
+                <row><cell><control id='anchor' datafieldname='anchor' /></cell></row>
+                <row><cell><control id='f1' datafieldname='f1' /></cell></row>
+                <row><cell><control id='other' datafieldname='other' /></cell></row>
+                <row><cell><control id='f2' datafieldname='f2' /></cell></row>
+                <row><cell><control id='f3' datafieldname='f3' /></cell></row>
+              </rows></section>
+            </sections></column></columns></tab></tabs></form>
+            """);
+        using var opDoc = JsonDocument.Parse($$"""
+            {"action":"manage_fields","manage_action":"move","tab":"tab_main","section":"sec_a","fields":["f3","f1","f2"],"position":"{{position}}"}
+            """);
+
+        var summary = FormFieldEventOperations.ExecuteMoveFields(formDoc, opDoc.RootElement);
+
+        StringAssert.Contains(summary, "3 field(s) moved");
+        var order = formDoc.Descendants("control").Select(c => c.Attribute("datafieldname")!.Value).ToArray();
+        CollectionAssert.AreEqual(expectedOrder, order);
+    }
+
+    [TestMethod]
+    public void ExecuteMoveFields_DuplicateFieldInRequest_DoesNotDuplicateCell()
+    {
+        var formDoc = XDocument.Parse("""
+            <form><tabs><tab name='tab_main'><columns><column><sections>
+              <section name='sec_a' columns='1'><rows>
+                <row><cell><control id='f1' datafieldname='f1' /></cell></row>
+                <row><cell><control id='f2' datafieldname='f2' /></cell></row>
+                <row><cell><control id='f3' datafieldname='f3' /></cell></row>
+              </rows></section>
+            </sections></column></columns></tab></tabs></form>
+            """);
+        using var opDoc = JsonDocument.Parse("""
+            {"action":"manage_fields","manage_action":"move","tab":"tab_main","section":"sec_a","fields":["f3","f1","f3"],"position":"first"}
+            """);
+
+        var summary = FormFieldEventOperations.ExecuteMoveFields(formDoc, opDoc.RootElement);
+
+        StringAssert.Contains(summary, "2 field(s) moved");
+        var order = formDoc.Descendants("control").Select(c => c.Attribute("datafieldname")!.Value).ToArray();
+        CollectionAssert.AreEqual(new[] { "f3", "f1", "f2" }, order);
+    }
+
     private static string ResolvePosition(string json, string positionKey = "position", string referenceKey = null)
     {
         using var doc = JsonDocument.Parse(json);
