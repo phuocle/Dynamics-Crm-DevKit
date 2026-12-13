@@ -531,7 +531,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "ribbon update. RibbonDiffXml operations (call read_instruction(docs://instructions_for_manage_ribbon, 'operation_contract') for per-operation fields).",
                         ObjectWith("Operation parameters depend on the action.", new JsonObject
                         {
-                            ["action"] = StrEnum("Ribbon operation to perform.", ["add_button", "update_button", "hide_button", "show_button", "add_split_button", "update_split_button", "add_flyout_static", "update_flyout_static", "hide_flyout_item", "show_flyout_item"])
+                            ["action"] = StrEnum("Ribbon operation to perform.", ["add_button", "update_button", "hide_button", "show_button", "uncustomise_button", "add_split_button", "update_split_button", "add_flyout_static", "update_flyout_static", "hide_flyout_item", "show_flyout_item"])
                         }),
                         acceptString: true),
                     ["ribbonxml"] = Str("ribbon update. Inline RibbonDiffXml or file path."),

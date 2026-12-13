@@ -66,21 +66,83 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             return el;
         }
 
-        internal static void UpsertLocLabel(XElement root, int lcid, string locLabelId, string description)
+        internal static void UpsertLocLabel(XElement root, int lcid, string locLabelId, string description) =>
+            UpsertLocLabelTranslations(root, lcid, locLabelId, description, translations: null, mergeExisting: false);
+
+        internal static void UpsertLocLabelTranslations(
+            XElement root,
+            int baseLcid,
+            string locLabelId,
+            string baseDescription,
+            Dictionary<int, string> translations,
+            bool mergeExisting)
         {
             var locLabelsEl = GetOrCreateElement(root, "LocLabels");
-
-            var existing = locLabelsEl.Elements("LocLabel")
+            var existingLabels = locLabelsEl.Elements("LocLabel")
                 .Where(e => string.Equals(e.Attribute("Id")?.Value, locLabelId, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            foreach (var e in existing) e.Remove();
+
+            var merged = new Dictionary<int, string>();
+            if (mergeExisting)
+            {
+                foreach (var title in existingLabels.SelectMany(l => l.Elements("Titles").Elements("Title")))
+                {
+                    if (int.TryParse(title.Attribute("languagecode")?.Value, out var code) && code > 0)
+                    {
+                        var desc = title.Attribute("description")?.Value;
+                        if (!string.IsNullOrWhiteSpace(desc))
+                            merged[code] = desc;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(baseDescription))
+                merged[baseLcid] = baseDescription;
+
+            if (translations != null)
+            {
+                foreach (var (code, desc) in translations)
+                    merged[code] = desc;
+            }
+
+            if (merged.Count == 0)
+                return;
+
+            foreach (var e in existingLabels) e.Remove();
+
+            var titlesEl = new XElement("Titles",
+                merged.OrderBy(kv => kv.Key)
+                    .Select(kv => new XElement("Title",
+                        new XAttribute("description", kv.Value),
+                        new XAttribute("languagecode", kv.Key))));
 
             locLabelsEl.Add(new XElement("LocLabel",
                 new XAttribute("Id", locLabelId),
-                new XElement("Titles",
-                    new XElement("Title",
-                        new XAttribute("description", description),
-                        new XAttribute("languagecode", lcid)))));
+                titlesEl));
+        }
+
+        internal static (Dictionary<int, string> Translations, string Error, string Hint) ReadTranslations(
+            JsonElement op, string propertyName)
+        {
+            if (!op.TryGetProperty(propertyName, out var prop))
+                return (null, null, null);
+            if (prop.ValueKind != JsonValueKind.Object)
+                return (null, $"'{propertyName}' must be a JSON object mapping LCID strings to text (e.g. {{\"1033\":\"Approve\",\"1066\":\"Duyệt\"}}).",
+                    $"Pass '{propertyName}' as an object with numeric LCID keys and non-empty string values.");
+
+            var result = new Dictionary<int, string>();
+            foreach (var entry in prop.EnumerateObject())
+            {
+                if (!int.TryParse(entry.Name.Trim(), out var lcid) || lcid <= 0)
+                    return (null, $"'{propertyName}' has invalid LCID key '{entry.Name}'.",
+                        "Use positive integer language codes such as \"1033\" (English) or \"1066\" (Vietnamese).");
+                if (entry.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(entry.Value.GetString()))
+                    return (null, $"'{propertyName}.{entry.Name}' must be a non-empty string.",
+                        "Provide a non-empty translated string for each LCID.");
+                result[lcid] = entry.Value.GetString().Trim();
+            }
+
+            return (result, null, null);
         }
 
         internal static XElement GetOrCreateElement(XElement parent, string name)
