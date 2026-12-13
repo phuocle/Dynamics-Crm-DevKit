@@ -336,6 +336,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                         paramRoot = new XElement("parameters");
                         existing.Add(paramRoot);
                     }
+                    EnsurePowerAppsOneGridItemsDataset(paramRoot, controlName);
                     MergeParameters(paramRoot, newParams);
                 }
                 else
@@ -344,6 +345,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     var paramRoot = new XElement("parameters");
                     foreach (var p in newParams)
                         paramRoot.Add(new XElement(p));
+                    EnsurePowerAppsOneGridItemsDataset(paramRoot, controlName);
 
                     desc.Add(new XElement("customControl",
                         new XAttribute("formFactor", ffStr),
@@ -351,6 +353,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                         paramRoot));
                 }
             }
+        }
+
+        private static void EnsurePowerAppsOneGridItemsDataset(XElement paramRoot, string controlName)
+        {
+            if (!string.Equals(controlName, PowerAppsOneGridName, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            if (paramRoot.Elements("data-set").Any(e => string.Equals(e.Attribute("name")?.Value, "Items", StringComparison.OrdinalIgnoreCase)))
+                return;
+
+            paramRoot.AddFirst(new XElement("data-set",
+                new XAttribute("name", "Items"),
+                new XElement("columnsDefaultView")));
         }
 
         internal static void MergeParameters(XElement paramRoot, IEnumerable<XElement> newParams)

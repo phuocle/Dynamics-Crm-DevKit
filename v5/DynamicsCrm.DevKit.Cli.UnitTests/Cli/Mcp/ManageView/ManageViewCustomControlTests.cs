@@ -94,6 +94,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 });
             Assert.IsFalse(bindRes.IsError == true);
             StringAssert.Contains(currentLayout, ViewCustomControlOperations.PowerAppsOneGridName);
+            StringAssert.Contains(currentLayout, "<data-set name=\"Items\"><columnsDefaultView /></data-set>");
             StringAssert.Contains(currentLayout, "<EnableEditing type=\"Enum\" static=\"true\">yes</EnableEditing>");
             StringAssert.Contains(currentLayout, "<RelationshipName>contact_customer_accounts</RelationshipName>");
 
@@ -109,6 +110,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 });
             Assert.IsFalse(updRes.IsError == true);
             StringAssert.Contains(currentLayout, "<EnableJumpBar type=\"Enum\" static=\"true\">yes</EnableJumpBar>");
+            var phoneItemsCount = System.Xml.Linq.XDocument.Parse(currentLayout).Root!
+                .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "0")
+                .Element("parameters")!.Elements("data-set")
+                .Count(ds => (string?)ds.Attribute("name") == "Items");
+            Assert.AreEqual(1, phoneItemsCount);
 
             // 4. Unbind control
             var unbindRes = await tool.InvokeAsync(

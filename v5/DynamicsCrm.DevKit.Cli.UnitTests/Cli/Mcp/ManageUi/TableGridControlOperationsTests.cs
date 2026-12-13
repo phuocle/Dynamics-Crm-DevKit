@@ -138,6 +138,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             Assert.AreEqual("AddSolutionComponentRequest(Entity)", bindJson.GetProperty("addToSolutionMethod").GetString());
             Assert.AreEqual(JsonValueKind.Null, bindJson.GetProperty("solutionWarning").ValueKind);
             Assert.AreEqual(1, publishCount);
+            StringAssert.Contains(currentXml, "<data-set name=\"Items\"><columnsDefaultView /></data-set>");
             StringAssert.Contains(currentXml, "<EnableDropdownColor type=\"Enum\" static=\"true\">yes</EnableDropdownColor>");
             StringAssert.Contains(currentXml, "<EnableEditing type=\"Enum\" static=\"true\">yes</EnableEditing>");
             StringAssert.Contains(currentXml, "<GridCustomizerControlFullName type=\"SingleLine.Text\" static=\"true\">Contoso.HolidayGridCustomizer</GridCustomizerControlFullName>");
@@ -163,6 +164,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             StringAssert.Contains(currentXml, "<EnableDropdownColor type=\"Enum\" static=\"true\">yes</EnableDropdownColor>");
             StringAssert.Contains(currentXml, "<GridCustomizerControlFullName type=\"SingleLine.Text\" static=\"true\">Contoso.HolidayGridCustomizer</GridCustomizerControlFullName>");
             StringAssert.Contains(currentXml, "<RelationshipName>abiz_holiday_details</RelationshipName>");
+            var webItemsCount = System.Xml.Linq.XDocument.Parse(currentXml!).Root!
+                .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "2")
+                .Element("parameters")!.Elements("data-set")
+                .Count(ds => (string?)ds.Attribute("name") == "Items");
+            Assert.AreEqual(1, webItemsCount);
             var backupPath = updRes.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
             Assert.IsTrue(File.Exists(backupPath));
 

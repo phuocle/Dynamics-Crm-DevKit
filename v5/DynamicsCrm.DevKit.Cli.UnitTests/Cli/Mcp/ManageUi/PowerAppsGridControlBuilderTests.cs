@@ -231,6 +231,10 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             Assert.AreEqual("yes", webParams.Element("EnableDropdownColor")!.Value);
             Assert.AreEqual("yes", webParams.Element("EnableEditing")!.Value);
             Assert.AreEqual("yes", webParams.Element("EnableGrouping")!.Value);
+            var itemsDatasets = webParams.Elements("data-set").Where(ds => (string?)ds.Attribute("name") == "Items").ToList();
+            Assert.HasCount(1, itemsDatasets);
+            Assert.AreEqual("data-set", webParams.Elements().First().Name.LocalName);
+            Assert.IsNotNull(itemsDatasets[0].Element("columnsDefaultView"));
 
             // Partial unbind factor 0
             var (changed, unbound) = PowerAppsGridControlBuilder.UnbindControlDescriptions(doc.Root!, [0], keepEmptyRoot: true);
@@ -242,6 +246,48 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             var (changedAll, _) = PowerAppsGridControlBuilder.UnbindControlDescriptions(doc.Root!, null, keepEmptyRoot: true);
             Assert.IsTrue(changedAll);
             Assert.AreEqual("<controlDescriptions />", doc.ToString(SaveOptions.DisableFormatting));
+        }
+
+        [TestMethod]
+        public void ApplyControlDescriptionsBinding_PreservesExistingItemsDataset_AndSkipsNonPowerAppsOneGrid()
+        {
+            var doc = XDocument.Parse("""
+                <controlDescriptions>
+                  <controlDescription>
+                    <customControl id="{E7A81278-8635-4d9e-8D4D-59480B391C5B}"><parameters /></customControl>
+                    <customControl formFactor="2" name="Microsoft.PowerApps.PowerAppsOneGrid">
+                      <parameters>
+                        <data-set name="Items"><columnsDefaultView /><CustomChild>kept</CustomChild></data-set>
+                        <EnableEditing type="Enum" static="true">yes</EnableEditing>
+                      </parameters>
+                    </customControl>
+                  </controlDescription>
+                </controlDescriptions>
+                """);
+
+            var p = PowerAppsGridControlBuilder.BuildParameterElements(McpPayload.From(new JsonObject
+            {
+                ["enable_dropdown_color"] = true
+            }));
+            PowerAppsGridControlBuilder.ApplyControlDescriptionsBinding(
+                doc.Root!, PowerAppsGridControlBuilder.PowerAppsOneGridName, [2], p, mergeExisting: true);
+
+            var webParams = doc.Root!.Descendants("customControl")
+                .Single(c => (string?)c.Attribute("formFactor") == "2")
+                .Element("parameters")!;
+            var items = webParams.Elements("data-set").Where(ds => (string?)ds.Attribute("name") == "Items").ToList();
+            Assert.HasCount(1, items);
+            Assert.AreEqual("kept", items[0].Element("CustomChild")!.Value);
+            Assert.AreEqual("yes", webParams.Element("EnableDropdownColor")!.Value);
+
+            // Non-PowerAppsOneGrid should not get an automatic Items dataset
+            var otherDoc = new XDocument(new XElement("controlDescriptions"));
+            PowerAppsGridControlBuilder.ApplyControlDescriptionsBinding(
+                otherDoc.Root!, "Contoso.CustomGrid", [2], p, mergeExisting: false);
+            var otherParams = otherDoc.Root!.Descendants("customControl")
+                .Single(c => (string?)c.Attribute("formFactor") == "2")
+                .Element("parameters")!;
+            Assert.IsEmpty(otherParams.Elements("data-set").ToList());
         }
     }
 }
