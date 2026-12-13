@@ -44,6 +44,9 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             new DefaultAzureTypeMetadata(),
             new ManagedIdentityTypeMetadata(),
             new WorkloadIdentityTypeMetadata(),
+
+            // Phase 9: Pre-acquired Access Token (CLI/MCP only)
+            new AccessTokenTypeMetadata(),
         };
 
         /// <summary>

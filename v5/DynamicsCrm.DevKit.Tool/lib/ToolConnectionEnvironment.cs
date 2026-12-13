@@ -41,6 +41,7 @@ namespace DynamicsCrm.DevKit.Tool.Lib
                 Url = Get(values, ProjectEnvironment.Url),
                 ClientId = Get(values, ProjectEnvironment.ClientId),
                 ClientSecret = Get(values, ProjectEnvironment.ClientSecret),
+                AccessToken = Get(values, ProjectEnvironment.AccessToken),
                 PacProfile = Get(values, ProjectEnvironment.PacProfile),
                 UserName = Get(values, ProjectEnvironment.Username),
                 Password = Get(values, ProjectEnvironment.Password),

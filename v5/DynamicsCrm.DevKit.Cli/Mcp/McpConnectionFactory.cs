@@ -81,8 +81,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             if (!ConnectionBuilderFactory.IsSupported(settings.AuthType))
             {
                 if (groupId != null)
-                    throw new Exception($"Environment group '{groupId}': Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD.");
-                throw new Exception($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD.");
+                    throw new Exception($"Environment group '{groupId}': Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, AccessToken, FromPac, OAuth, AD.");
+                throw new Exception($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, AccessToken, FromPac, OAuth, AD.");
             }
 
             var builder = ConnectionBuilderFactory.GetBuilder(settings.AuthType);
@@ -99,6 +99,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Password = settings.Password,
                 ClientId = settings.ClientId,
                 ClientSecret = clientSecret,
+                AccessToken = settings.AccessToken,
                 TenantId = settings.TenantId,
                 CertificateThumbprint = settings.CertThumbprint,
                 CertificatePath = settings.CertPath,
@@ -148,6 +149,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     throw new Exception($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.ClientId, groupId)} or --clientid is required for Certificate authentication.");
                 if (string.IsNullOrEmpty(connection.CertificateThumbprint) && string.IsNullOrEmpty(connection.CertificatePath))
                     throw new Exception($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.CertThumbprint, groupId)} (or --certthumbprint) or {ProjectEnvironment.GetGroupKey(ProjectEnvironment.CertPath, groupId)} (or --certpath) is required for Certificate authentication.");
+            }
+            else if (authType.Equals("AccessToken", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(connection.AccessToken))
+                    throw new Exception($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.AccessToken, groupId)} or --accesstoken is required for AccessToken authentication.");
             }
             else if (authType.Equals("OAuth", StringComparison.OrdinalIgnoreCase))
             {

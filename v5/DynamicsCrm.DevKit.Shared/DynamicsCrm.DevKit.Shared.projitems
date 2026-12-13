@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\ADTypeMetadata.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\AccessTokenTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\CertificateTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\ClientSecretTypeMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\Metadata\DefaultAzureTypeMetadata.cs" />
@@ -112,6 +113,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\DefaultAzureConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\ManagedIdentityConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\WorkloadIdentityConnectionBuilder.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\AccessTokenConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\OAuthConnectionBuilder.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)ConnectionBuilder\ADConnectionBuilder.cs" />
     <!-- Phase 4: Integration -->

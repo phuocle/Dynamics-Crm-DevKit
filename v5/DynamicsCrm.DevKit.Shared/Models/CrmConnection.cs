@@ -38,6 +38,11 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string ClientSecret { get; set; }
 
         /// <summary>
+        /// Pre-acquired OAuth2 bearer access token (supports plain or DevKit-encrypted value).
+        /// </summary>
+        public string AccessToken { get; set; }
+
+        /// <summary>
         /// Certificate thumbprint in the OS certificate store.
         /// </summary>
         public string CertificateThumbprint { get; set; }

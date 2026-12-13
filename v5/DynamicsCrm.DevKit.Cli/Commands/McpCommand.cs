@@ -22,10 +22,10 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static string RedactConnectionError(string message, McpCommandArgs settings)
         {
             var text = message ?? "";
-            foreach (var secret in new[] { settings.ClientSecret, settings.Password, settings.CertPassword, settings.Connection })
+            foreach (var secret in new[] { settings.ClientSecret, settings.AccessToken, settings.Password, settings.CertPassword, settings.Connection })
                 if (!string.IsNullOrEmpty(secret)) text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
             return System.Text.RegularExpressions.Regex.Replace(text,
-                @"(?i)(clientsecret|client_secret|certificatepassword|cert_password|password|access_token|refresh_token)\s*=\s*[^;\r\n]+", "$1=[redacted]");
+                @"(?i)(clientsecret|client_secret|certificatepassword|cert_password|password|access_token|accesstoken|refresh_token)\s*=\s*[^;\r\n]+", "$1=[redacted]");
         }
 
         public Task<int> ExecuteAsyncForTesting(CommandContext context, McpCommandArgs settings, CancellationToken cancellationToken)
@@ -462,6 +462,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 - DefaultAzure uses URL (optional TENANT_ID, CLIENT_ID) via Azure.Identity DefaultAzureCredential (az login, VS, Managed Identity).
                 - ManagedIdentity uses URL (optional CLIENT_ID for User-Assigned MI; omit for System-Assigned MI).
                 - WorkloadIdentity uses URL (optional TENANT_ID, CLIENT_ID) for secretless OIDC in GitHub Actions / Azure DevOps.
+                - AccessToken uses URL and ACCESS_TOKEN (pre-acquired Dataverse bearer token).
                 - Interactive and DeviceCode use URL (optional TENANT_ID).
                 - OAuth (legacy) and AD (on-premises) use URL, USERNAME and PASSWORD.
                   AD also accepts an optional DOMAIN.

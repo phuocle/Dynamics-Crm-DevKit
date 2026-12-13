@@ -98,6 +98,7 @@ namespace DynamicsCrm.DevKit.Cli
                   --url [cyan]URL[/]                 Dynamics 365 environment URL
                   --clientid [cyan]GUID[/]           Application (client) ID
                   --clientsecret [cyan]SECRET[/]     Client secret (plain or encrypted)
+                  --accesstoken [cyan]TOKEN[/]       Pre-acquired Dataverse bearer access token (for AccessToken auth)
                   --tenantid [cyan]GUID_OR_DOMAIN[/] Optional Microsoft Entra Tenant ID
                   --certthumbprint [cyan]HEX[/]      Certificate thumbprint in OS store (for Certificate auth)
                   --certpath [cyan]FILE[/]           Path to .pfx/.p12/.pem certificate file (for Certificate auth)
@@ -116,6 +117,7 @@ namespace DynamicsCrm.DevKit.Cli
                   [cyan]DefaultAzure[/]           Azure.Identity credential chain (az login, VS, Managed Identity)
                   [cyan]ManagedIdentity[/]        Azure Managed Identity (System or User-Assigned, CLI/MCP)
                   [cyan]WorkloadIdentity[/]       Secretless OIDC for GitHub Actions / Azure DevOps (CLI/MCP)
+                  [cyan]AccessToken[/]            Pre-acquired Dataverse OAuth2 bearer token (CLI/MCP)
                   [cyan]FromPac[/]                Use a PAC CLI auth profile
                   [cyan]OAuth[/]                  Username and password (legacy)
                   [cyan]AD[/]                     On-premises Active Directory

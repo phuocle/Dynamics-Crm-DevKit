@@ -73,5 +73,8 @@ namespace DynamicsCrm.DevKit.Shared
 
         /// <summary>Workload Identity Federation / OIDC for CI/CD pipelines (GitHub Actions, Azure DevOps, AKS)</summary>
         public const string WorkloadIdentity = "WorkloadIdentity";
+
+        /// <summary>Pre-acquired OAuth2 bearer access token (CLI/MCP only)</summary>
+        public const string AccessToken = "AccessToken";
     }
 }

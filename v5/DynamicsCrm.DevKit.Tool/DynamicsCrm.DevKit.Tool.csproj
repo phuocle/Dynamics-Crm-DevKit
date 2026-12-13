@@ -58,6 +58,7 @@
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\DefaultAzureConnectionBuilder.cs" Link="Lib\ConnectionBuilder\DefaultAzureConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\ManagedIdentityConnectionBuilder.cs" Link="Lib\ConnectionBuilder\ManagedIdentityConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\WorkloadIdentityConnectionBuilder.cs" Link="Lib\ConnectionBuilder\WorkloadIdentityConnectionBuilder.cs" />
+	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\AccessTokenConnectionBuilder.cs" Link="Lib\ConnectionBuilder\AccessTokenConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\OAuthConnectionBuilder.cs" Link="Lib\ConnectionBuilder\OAuthConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\ADConnectionBuilder.cs" Link="Lib\ConnectionBuilder\ADConnectionBuilder.cs" />
 	  <Compile Include="..\DynamicsCrm.DevKit.Shared\ConnectionBuilder\FromPacConnectionBuilder.cs" Link="Lib\ConnectionBuilder\FromPacConnectionBuilder.cs" />
