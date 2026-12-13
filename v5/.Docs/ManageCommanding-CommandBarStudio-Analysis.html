@@ -304,8 +304,8 @@
           <span class="meta-pill">Repo tham chiếu: <strong>mohsinonxrm/pptb-mxrm-commandbar-studio (dev)</strong></span>
           <span class="meta-pill">Target: <strong>DynamicsCrm.DevKit.Cli/Mcp/Tools/Ribbon &amp; Command</strong></span>
           <span class="meta-pill">Cập nhật: <strong>2026-12-13</strong></span>
-          <span class="meta-pill">CLI Build: <strong>4.44.44.44 (13.12.2026 12:54:28)</strong></span>
-          <span class="meta-pill">Focused Unit Tests: <strong>446/446 PASS (net10.0)</strong></span>
+          <span class="meta-pill">CLI Build: <strong>4.44.44.44 (13.12.2026 14:53:59)</strong></span>
+          <span class="meta-pill">Focused Unit Tests: <strong>451/451 PASS (net10.0)</strong></span>
         </div>
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -382,20 +382,20 @@
               <tr>
                 <td><strong>Rules &amp; Platform Enable Rules</strong></td>
                 <td>Đầy đủ 30 <code>RuleKind</code> (<code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>FormStateRule</code>, <code>OptionSetRule</code>, <code>OrRule</code>, v.v.) + 3 platform rules: <code>Mscrm.ShowOnGrid</code>, <code>Mscrm.ShowOnQuickAction</code>, <code>Mscrm.ShowOnGridAndQuickAction</code>.</td>
-                <td>Hỗ trợ <code>CustomRule</code> (JS <code>enable_function</code> + tùy biến <code>enable_parameters</code>), <code>SelectionCountRule</code> (<code>selection_min/max</code>) và <code>dependency_libraries</code> (<code>isNaN</code>). Structured 30 rules còn ở <strong>P2</strong>.</td>
-                <td><span class="badge b-p2">P2</span></td>
+                <td><strong>Đã xong (P2.1 — <code>RibbonRuleBuilder</code>):</strong> Hỗ trợ 7 rule cốt lõi (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + 3 platform rules <code>Mscrm.ShowOnGrid*</code> + <code>dependency_libraries</code>.</td>
+                <td><span class="badge b-ok">Đã xong (P2.1)</span></td>
               </tr>
               <tr>
                 <td><strong>Actions (<code>&lt;Url&gt;</code> &amp; Parameters)</strong></td>
                 <td>Hỗ trợ cả <code>JavaScriptFunction</code> và <code>Url</code> action (<code>Address</code>, <code>PassParams</code>, <code>WinMode</code>, named <code>CrmParameter</code>, auto-pack <code>data=</code> cho HTML webresource), kèm 23 <code>CrmParameter</code> values.</td>
-                <td><strong>Đã xong phần JS Parameters (<code>CommandParameterBuilder</code>):</strong> Hỗ trợ đầy đủ 23 <code>CrmParameter</code> + 4 static types (<code>string</code>, <code>bool</code>, <code>int</code>, <code>decimal</code>) cho cả Classic &amp; Modern. <code>&lt;Url&gt;</code> action còn ở <strong>P2</strong>.</td>
+                <td><strong>Đã xong phần JS Parameters (<code>CommandParameterBuilder</code>):</strong> Hỗ trợ đầy đủ 23 <code>CrmParameter</code> + 4 static types (<code>string</code>, <code>bool</code>, <code>int</code>, <code>decimal</code>) cho cả Classic &amp; Modern. <code>&lt;Url&gt;</code> action còn ở <strong>P2.4</strong>.</td>
                 <td><span class="badge b-ok">JS Params ✓</span></td>
               </tr>
               <tr>
                 <td><strong>OOB Override &amp; Uncustomise</strong></td>
                 <td>Override OOB button/flyout/split giữ nguyên menu; hỗ trợ <strong>Remove override / Uncustomise</strong> (xóa <code>CustomAction</code>/<code>CommandDefinition</code>/<code>Rule</code> khỏi unmanaged layer để khôi phục OOB gốc).</td>
-                <td><code>hide_button</code> / <code>show_button</code> trên OOB; <code>update_button</code> từ chối OOB; chưa có <code>uncustomise</code> / <code>override_button</code> có cấu trúc.</td>
-                <td><span class="badge b-p2">P2</span></td>
+                <td><strong>Đã xong <code>uncustomise_button</code> (P2.3):</strong> Gỡ <code>HideCustomAction</code> / <code>CustomAction</code> kèm dọn dẹp <code>CommandDefinition</code>, <code>EnableRule</code>/<code>DisplayRule</code> và <code>LocLabel</code> không còn tham chiếu (idempotent).</td>
+                <td><span class="badge b-ok">Đã xong (P2.3)</span></td>
               </tr>
               <tr>
                 <td><strong>Modern Commanding (<code>appaction</code>)</strong></td>
@@ -819,12 +819,21 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
         <ul>
           <li><strong>6 file mới:</strong> <code>CommandParameterBuilder.cs</code>, <code>CommandRevert.cs</code>, <code>RibbonLayerReader.cs</code>, cùng 3 bộ unit test (<code>CommandParameterBuilderTests.cs</code>, <code>CommandRevertAndConcurrencyTests.cs</code>, <code>RibbonLayerReaderAndSemanticsTests.cs</code>).</li>
           <li><strong>19 file cập nhật:</strong> <code>RibbonButtonOperations.cs</code>, <code>RibbonFlyoutOperations.cs</code>, <code>RibbonJavaScript.cs</code>, <code>RibbonMutateActions.cs</code>, <code>RibbonReadActions.cs</code>, <code>RibbonValidation.cs</code>, <code>RibbonCore.cs</code>, <code>RibbonButtonInfo.cs</code>, <code>CommandCreateUpdate.cs</code>, <code>CommandFlyout.cs</code>, <code>CommandHelpers.cs</code>, <code>CommandListDetail.cs</code>, <code>CommandEntry.cs</code>, <code>ManageCommandTool.cs</code>, <code>ManageRibbonTool.cs</code>, <code>ManageCommandingTool.cs</code>, <code>McpInputSchemaEnricher.cs</code>, <code>instructions_for_manage_command.md</code>, <code>instructions_for_manage_ribbon.md</code>, kèm test.</li>
-          <li><strong>Kiểm thử Unit &amp; Build:</strong> Nhóm test <code>ManageRibbon|ManageCommand</code> (<code>DynamicsCrm.DevKit.Cli.UnitTests</code>, <code>net10.0</code>) đạt <strong>446 / 446 PASS</strong>; CLI Release đã build &amp; cài đặt lại ở bản <code>4.44.44.44 Build: 13.12.2026 12:54:28</code> (0 warnings, 0 errors).</li>
+          <li><strong>Kiểm thử Unit &amp; Build (P2.1 + P2.3):</strong> Nhóm test <code>ManageRibbon|ManageCommand</code> (<code>DynamicsCrm.DevKit.Cli.UnitTests</code>, <code>net10.0</code>) đạt <strong>451 / 451 PASS</strong> (bao gồm <code>RibbonP2RulesTranslationsUncustomiseTests.cs</code>); CLI Release đã build &amp; cài đặt lại ở bản <code>4.44.44.44 Build: 13.12.2026 14:53:59</code> (0 warnings, 0 errors).</li>
           <li><strong>Kết quả Live Verification trên <code>UNION-MCP</code> (<code>abiz_bank</code> / <code>Union Hub</code>) &amp; 2 bản vá sau test:</strong>
             <ul>
               <li><strong>TC2–TC6 PASS:</strong> Semantic validator, <code>CommandParameterBuilder</code> (<code>[12, 23, 21, 18, 20]</code>), <code>expected_version</code> concurrency conflict, <code>publish_scope="entity"</code> (27s) + <code>enable_parameters</code>, và cleanup đều đạt 100%.</li>
               <li><strong>Vá 1 (TC1 — loại bỏ fallback 43s khi unmanaged layer rỗng):</strong> <code>RibbonLayerReader.TryReadUnmanagedRibbonLayer</code> phân biệt rõ "query thành công nhưng 0 dòng" với "query lỗi", không còn kích hoạt fallback <code>ExportSolution</code> trên bảng chưa có custom ribbon. (<code>managedSolutionName</code> chỉ xuất hiện với nút <code>origin="managed"</code> ngoài <code>System</code>, không áp dụng cho nút OOB <code>System</code>.)</li>
               <li><strong>Vá 2 (TC3/TC4 — expose <code>versionNumber</code> &amp; <code>javaScriptParameters</code>):</strong> <code>CommandEntry</code>, <code>CommandHelpers.MapCommandEntry</code> và <code>CommandListDetail.GetList</code> trả về đầy đủ <code>versionNumber</code> và <code>javaScriptParameters</code> trong <code>action='detail'</code> và <code>action='list'</code>.</li>
+            </ul>
+          </li>
+          <li><strong>Kết quả Live Verification P2.1 + P2.3 trên <code>UNION-MCP</code> (<code>abiz_bank</code>, Build <code>13.12.2026 14:53:59</code>): 5 / 5 PASS</strong>
+            <ul>
+              <li><strong>TC1 (Tốc độ <code>buttons</code>):</strong> <code>10s</code> (không còn fallback <code>ExportSolution</code> 43s).</li>
+              <li><strong>TC2 (Negative validation):</strong> Chặn đúng <code>Display-only</code>, <code>Enable-only</code> và <code>Unknown platform_enable_rules</code> trước khi import.</li>
+              <li><strong>TC3 (Declarative <code>add_button</code> + multi-LCID + <code>publish_scope="entity"</code>):</strong> <code>36s</code>, XML publish đủ <code>Mscrm.ShowOnGridAndQuickAction</code>, <code>StructuredEnableRule</code>, <code>StructuredDisplayRule</code> và <code>LocLabel</code> <code>1033</code>/<code>1066</code>.</li>
+              <li><strong>TC4 (<code>update_button</code> merge LCID + replace/clear rules):</strong> <code>28s</code>, giữ <code>1033</code>/<code>1066</code> + thêm <code>1036</code>, đổi sang <code>Mscrm.ShowOnQuickAction</code>, xóa sạch <code>StructuredEnableRule</code>.</li>
+              <li><strong>TC5 (<code>uncustomise_button</code>):</strong> Gỡ sạch <code>HideCustomAction</code> (OOB <code>Delete</code>) và toàn bộ artifact của nút custom (<code>0 CustomAction, 0 CommandDefinition, 0 EnableRule, 0 LocLabel</code>); gọi lại lần 2 xác nhận idempotent (<code>already clean</code>).</li>
             </ul>
           </li>
         </ul>
@@ -885,22 +894,22 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
                 <td>Quản lý trọn vòng đời nút modern kể cả nút Microsoft managed mà không để lại Active layer rác.</td>
               </tr>
               <tr>
-                <td><span class="badge b-p2">Còn lại (P2)</span></td>
-                <td><strong>Structured Rules &amp; Platform Rules</strong>: Mở rộng <code>add_button</code>/<code>update_button</code> và <code>manage_rule</code> hỗ trợ <code>display_rules</code>/<code>enable_rules</code> có cấu trúc (<code>ValueRule</code>, <code>FormStateRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>OrRule</code>, <code>Mscrm.ShowOnGrid*</code>).</td>
-                <td><code>RibbonButtonOperations.cs</code>, <code>RibbonXmlHelpers.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
-                <td>Không còn phải viết raw XML khi cần ẩn nút theo trạng thái form/column value hoặc gắn quick action trên subgrid.</td>
+                <td><span class="badge b-ok">Đã xong (P2.1)</span></td>
+                <td><strong>Structured 7 Rules &amp; Platform Rules</strong>: <code>RibbonRuleBuilder.cs</code> hỗ trợ <code>enable_rules</code>/<code>display_rules</code> (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + <code>platform_enable_rules</code> (<code>Mscrm.ShowOnGrid*</code>).</td>
+                <td><code>RibbonRuleBuilder.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>instructions_for_manage_ribbon.md</code></td>
+                <td>Không cần viết JS <code>CustomRule</code> hay raw XML khi ẩn/hiện nút theo trạng thái form, field value, quyền user hoặc quick action subgrid.</td>
               </tr>
               <tr>
-                <td><span class="badge b-p2">Còn lại (P2)</span></td>
-                <td><strong><code>&lt;Url&gt;</code> Action &amp; OOB <code>uncustomise</code></strong>: Hỗ trợ action mở URL / HTML webresource (auto-pack <code>data=</code>), và <code>override_button</code> / <code>uncustomise_button</code> cho nút OOB.</td>
+                <td><span class="badge b-ok">Đã xong (P2.3)</span></td>
+                <td><strong>Multi-LCID <code>translations</code> &amp; <code>uncustomise_button</code></strong>: Hỗ trợ <code>translations</code> / <code>tooltip_title_translations</code> / <code>tooltip_description_translations</code> (merge LCID khi update) và <code>action='uncustomise_button'</code> dọn sạch OOB/custom button + orphan commands/rules/labels.</td>
+                <td><code>RibbonXmlHelpers.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>RibbonMutateActions.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
+                <td>Hỗ trợ dự án đa ngôn ngữ (Anh/Việt...) trong 1 lần gọi và gỡ override nút OOB sạch sẽ.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-p2">Còn lại (P2.4)</span></td>
+                <td><strong><code>&lt;Url&gt;</code> Action &amp; OOB <code>override_button</code></strong>: Hỗ trợ action mở URL / HTML webresource (auto-pack <code>data=</code>), và <code>override_button</code> có cấu trúc cho nút OOB.</td>
                 <td><code>RibbonButtonOperations.cs</code>, <code>RibbonMutateActions.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
-                <td>Phủ toàn bộ các kịch bản phổ biến nhất của Ribbon Workbench qua MCP JSON thuần.</td>
-              </tr>
-              <tr>
-                <td><span class="badge b-p2">Còn lại (P2)</span></td>
-                <td><strong>Multi-LCID Translations &amp; Tab Display Rules</strong>: Cho phép truyền <code>translations: {"1033":"...","1066":"..."}</code> và cấu hình <code>EntityRule</code>/<code>PageRule</code> cho custom tab.</td>
-                <td><code>RibbonButtonOperations.cs</code>, <code>RibbonXmlHelpers.cs</code></td>
-                <td>Hỗ trợ dự án đa ngôn ngữ (Anh/Việt/Nhật...) ngay trong 1 lần gọi tool.</td>
+                <td>Có thể để sau vì app hiện đại ưu tiên <code>JavaScriptFunction</code> + <code>Xrm.Navigation.navigateTo</code>.</td>
               </tr>
               <tr>
                 <td><span class="badge b-p3">Còn lại (P3)</span></td>
@@ -912,7 +921,7 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
           </table>
         </div>
 
-        <h3>Ví dụ Contract MCP mục tiêu sau khi hoàn tất cả P2 (hiện đã hỗ trợ <code>publish_scope</code>, <code>parameters</code>, <code>enable_parameters</code>)</h3>
+        <h3>Ví dụ Contract MCP hiện tại (đã hỗ trợ đầy đủ sau P2.1 + P2.3)</h3>
         <pre>{
   <span class="at">"resource"</span>: <span class="st">"ribbon"</span>,
   <span class="at">"action"</span>: <span class="st">"update"</span>,
@@ -927,10 +936,9 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
         <span class="at">"library"</span>: <span class="st">"abiz_/js/holiday.js"</span>,
         <span class="at">"function"</span>: <span class="st">"Abiz.Holiday.approve"</span>,
         <span class="at">"parameters"</span>: [<span class="st">"SelectedControl"</span>, <span class="st">"SelectedControlSelectedItemIds"</span>],
-        <span class="at">"enable_parameters"</span>: [<span class="st">"SelectedControlSelectedItemCount"</span>],
-        <span class="at">"translations"</span>: { <span class="st">"1033"</span>: <span class="st">"Approve Holiday"</span>, <span class="st">"1066"</span>: <span class="st">"Duyệt ngày nghỉ"</span> }, <span class="cm">// P2</span>
-        <span class="at">"platform_enable_rules"</span>: [<span class="st">"Mscrm.ShowOnGridAndQuickAction"</span>], <span class="cm">// P2</span>
-        <span class="at">"enable_rules"</span>: [ <span class="cm">// P2</span>
+        <span class="at">"translations"</span>: { <span class="st">"1033"</span>: <span class="st">"Approve Holiday"</span>, <span class="st">"1066"</span>: <span class="st">"Duyệt ngày nghỉ"</span> },
+        <span class="at">"platform_enable_rules"</span>: [<span class="st">"Mscrm.ShowOnGridAndQuickAction"</span>],
+        <span class="at">"enable_rules"</span>: [
           { <span class="at">"kind"</span>: <span class="st">"SelectionCountRule"</span>, <span class="at">"minimum"</span>: <span class="nm">1</span> },
           { <span class="at">"kind"</span>: <span class="st">"ValueRule"</span>, <span class="at">"field"</span>: <span class="st">"statecode"</span>, <span class="at">"value"</span>: <span class="st">"0"</span> }
         ]
