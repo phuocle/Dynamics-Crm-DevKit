@@ -1,0 +1,287 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
+{
+    [TestClass]
+    public sealed class RibbonP2RulesTranslationsUncustomiseTests
+    {
+        private sealed class FakeValidation : IRibbonValidation
+        {
+            public HashSet<string> ValidWebResources { get; } = new(StringComparer.OrdinalIgnoreCase)
+            {
+                "abiz_/js/holiday.js",
+                "abiz_/js/enable.js"
+            };
+
+            public string? ValidateEntityExists(string entityName) => null;
+
+            public string? ValidateWebResourceExists(string webResourceName) =>
+                ValidWebResources.Contains(webResourceName) ? null : $"Web resource '{webResourceName}' not found.";
+
+            public bool IsOobButton(string entityName, string buttonId) =>
+                buttonId.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static JsonElement ParseOp(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        private static XDocument EmptyDoc() => XDocument.Parse(RibbonXmlHelpers.GetEmptyRibbonDiffXml());
+
+        [TestMethod]
+        public void AddButton_WithAll7StructuredRulesAndPlatformRules_PassesXsdAndSemantics()
+        {
+            var ops = new RibbonButtonOperations(new FakeValidation(), 1033);
+            var doc = EmptyDoc();
+            var op = ParseOp("""
+            {
+              "action": "add_button",
+              "surface": "sub_grid",
+              "label": "Approve Holiday",
+              "library": "abiz_/js/holiday.js",
+              "function": "Abiz.Holiday.approve",
+              "platform_enable_rules": ["Mscrm.ShowOnGridAndQuickAction"],
+              "enable_rules": [
+                { "kind": "FormStateRule", "state": "Existing" },
+                { "kind": "ValueRule", "field": "statecode", "value": 0 },
+                { "kind": "RecordPrivilegeRule", "privilege_type": "Write", "applies_to": "PrimaryEntity" },
+                { "kind": "SelectionCountRule", "minimum": 1, "maximum": 5 },
+                { "kind": "CustomRule", "library": "abiz_/js/enable.js", "function": "Abiz.canApprove", "parameters": ["SelectedControl", { "bool": true }] },
+                {
+                  "kind": "OrRule",
+                  "or": [
+                    { "kind": "ValueRule", "field": "statuscode", "value": "1" },
+                    [
+                      { "kind": "FormStateRule", "state": "ReadOnly", "invert": true },
+                      { "kind": "SelectionCountRule", "minimum": 2 }
+                    ]
+                  ]
+                }
+              ],
+              "display_rules": [
+                { "kind": "EntityPrivilegeRule", "privilege_type": "Write", "privilege_depth": "Basic" },
+                { "kind": "FormStateRule", "state": "Existing", "default": true }
+              ]
+            }
+            """);
+
+            var (error, hint, summary) = ops.ExecuteAddButton(doc, "abiz_holiday", op);
+            Assert.IsNull(error, hint);
+            StringAssert.Contains(summary, "enable=structured");
+
+            var xml = doc.ToString(SaveOptions.None);
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(xml);
+            Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+
+            var (semErrors, _) = RibbonValidation.ValidateRibbonSemantics(xml);
+            Assert.AreEqual(0, semErrors.Count, string.Join("\n", semErrors));
+
+            StringAssert.Contains(xml, "Mscrm.ShowOnGridAndQuickAction");
+            StringAssert.Contains(xml, "StructuredEnableRule");
+            StringAssert.Contains(xml, "StructuredDisplayRule");
+            StringAssert.Contains(xml, "<EntityPrivilegeRule PrivilegeType=\"Write\" PrivilegeDepth=\"Basic\" EntityName=\"abiz_holiday\"");
+        }
+
+        [TestMethod]
+        public void AddButton_InvalidStructuredRulePlacementOrOrRule_ReturnsFriendlyError()
+        {
+            var ops = new RibbonButtonOperations(new FakeValidation(), 1033);
+
+            var (err1, _, _) = ops.ExecuteAddButton(EmptyDoc(), "account", ParseOp("""
+            {
+              "action": "add_button", "surface": "form", "label": "T1",
+              "library": "abiz_/js/holiday.js", "function": "Abiz.run",
+              "enable_rules": [{ "kind": "EntityPrivilegeRule", "privilege_type": "Read", "privilege_depth": "Basic" }]
+            }
+            """));
+            StringAssert.Contains(err1, "Display-only");
+
+            var (err2, _, _) = ops.ExecuteAddButton(EmptyDoc(), "account", ParseOp("""
+            {
+              "action": "add_button", "surface": "form", "label": "T2",
+              "library": "abiz_/js/holiday.js", "function": "Abiz.run",
+              "enable_library": "abiz_/js/enable.js", "enable_function": "Abiz.en",
+              "display_rules": [{ "kind": "SelectionCountRule", "minimum": 1 }]
+            }
+            """));
+            StringAssert.Contains(err2, "Enable-only");
+
+            var (err3, _, _) = ops.ExecuteAddButton(EmptyDoc(), "account", ParseOp("""
+            {
+              "action": "add_button", "surface": "form", "label": "T3",
+              "library": "abiz_/js/holiday.js", "function": "Abiz.run",
+              "enable_rules": [{ "kind": "OrRule", "or": [{ "kind": "FormStateRule", "state": "Existing" }] }]
+            }
+            """));
+            StringAssert.Contains(err3, "at least 2 alternatives");
+
+            var (err4, _, _) = ops.ExecuteAddButton(EmptyDoc(), "account", ParseOp("""
+            {
+              "action": "add_button", "surface": "form", "label": "T4",
+              "library": "abiz_/js/holiday.js", "function": "Abiz.run",
+              "enable_rules": [{
+                "kind": "OrRule",
+                "or": [
+                  { "kind": "FormStateRule", "state": "Existing" },
+                  { "kind": "OrRule", "or": [{ "kind": "ValueRule", "field": "a", "value": "1" }, { "kind": "ValueRule", "field": "b", "value": "2" }] }
+                ]
+              }]
+            }
+            """));
+            StringAssert.Contains(err4, "cannot be nested");
+
+            var (err5, _, _) = ops.ExecuteAddButton(EmptyDoc(), "account", ParseOp("""
+            {
+              "action": "add_button", "surface": "main_grid", "label": "T5",
+              "library": "abiz_/js/holiday.js", "function": "Abiz.run",
+              "platform_enable_rules": ["Mscrm.DoesNotExist"]
+            }
+            """));
+            StringAssert.Contains(err5, "Unknown platform_enable_rules");
+        }
+
+        [TestMethod]
+        public void UpdateButton_ReplacesAndClearsStructuredAndPlatformRules()
+        {
+            var ops = new RibbonButtonOperations(new FakeValidation(), 1033);
+            var doc = EmptyDoc();
+
+            var (addErr, _, _) = ops.ExecuteAddButton(doc, "account", ParseOp("""
+            {
+              "action": "add_button", "surface": "sub_grid", "label": "Review",
+              "library": "abiz_/js/holiday.js", "function": "Abiz.review",
+              "platform_enable_rules": ["Mscrm.ShowOnGrid"],
+              "enable_rules": [{ "kind": "SelectionCountRule", "minimum": 1 }]
+            }
+            """));
+            Assert.IsNull(addErr);
+
+            var (updErr, _, _) = ops.ExecuteUpdateButton(doc, "account", ParseOp("""
+            {
+              "action": "update_button",
+              "button_id": "devkit.account.Review.SubGrid.Button",
+              "platform_enable_rules": ["Mscrm.ShowOnQuickAction"],
+              "enable_rules": [],
+              "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+            }
+            """));
+            Assert.IsNull(updErr);
+
+            var xml = doc.ToString(SaveOptions.None);
+            Assert.IsFalse(xml.Contains("Mscrm.ShowOnGrid\""), "Old platform rule should be replaced.");
+            StringAssert.Contains(xml, "Mscrm.ShowOnQuickAction");
+            Assert.IsFalse(xml.Contains("StructuredEnableRule"), "Empty enable_rules array should clear StructuredEnableRule.");
+            StringAssert.Contains(xml, "StructuredDisplayRule");
+        }
+
+        [TestMethod]
+        public void MultiLcidTranslations_AddAndMergeUpdate_AndRejectInvalidLcid()
+        {
+            var ops = new RibbonButtonOperations(new FakeValidation(), 1033);
+            var doc = EmptyDoc();
+
+            var (addErr, _, _) = ops.ExecuteAddButton(doc, "abiz_holiday", ParseOp("""
+            {
+              "action": "add_button", "surface": "form", "label": "Approve",
+              "translations": { "1033": "Approve", "1066": "Duyệt" },
+              "tooltip_title_translations": { "1033": "Approve Record", "1066": "Duyệt bản ghi" },
+              "library": "abiz_/js/holiday.js", "function": "Abiz.approve",
+              "enable_library": "abiz_/js/enable.js", "enable_function": "Abiz.canApprove"
+            }
+            """));
+            Assert.IsNull(addErr);
+
+            // Merge French (1036) on update while keeping 1033 and 1066
+            var (updErr, _, _) = ops.ExecuteUpdateButton(doc, "abiz_holiday", ParseOp("""
+            {
+              "action": "update_button",
+              "button_id": "devkit.abiz_holiday.Approve.Form.Button",
+              "translations": { "1036": "Approuver" }
+            }
+            """));
+            Assert.IsNull(updErr);
+
+            var labelLoc = doc.Root!.Element("LocLabels")!.Elements("LocLabel")
+                .Single(l => (string?)l.Attribute("Id") == "devkit.abiz_holiday.Approve.Form.Button.LabelText");
+            var titles = labelLoc.Element("Titles")!.Elements("Title").ToList();
+            Assert.AreEqual(3, titles.Count);
+            Assert.AreEqual("Approve", (string?)titles.Single(t => (string?)t.Attribute("languagecode") == "1033").Attribute("description"));
+            Assert.AreEqual("Approuver", (string?)titles.Single(t => (string?)t.Attribute("languagecode") == "1036").Attribute("description"));
+            Assert.AreEqual("Duyệt", (string?)titles.Single(t => (string?)t.Attribute("languagecode") == "1066").Attribute("description"));
+
+            var (badErr, _, _) = ops.ExecuteAddButton(EmptyDoc(), "abiz_holiday", ParseOp("""
+            {
+              "action": "add_button", "surface": "form", "label": "Bad",
+              "translations": { "en-US": "Bad" },
+              "library": "abiz_/js/holiday.js", "function": "Abiz.approve",
+              "enable_library": "abiz_/js/enable.js", "enable_function": "Abiz.canApprove"
+            }
+            """));
+            StringAssert.Contains(badErr, "invalid LCID");
+        }
+
+        [TestMethod]
+        public void UncustomiseButton_RemovesHideAndCustomActionsAndOrphanRules_PreservingSharedRules_IsIdempotent()
+        {
+            var ops = new RibbonButtonOperations(new FakeValidation(), 1033);
+            var doc = EmptyDoc();
+
+            // 1. Add custom button + another button sharing an EnableRule + HideCustomAction for OOB button
+            Assert.IsNull(ops.ExecuteAddButton(doc, "account", ParseOp("""
+            {
+              "action": "add_button", "surface": "form", "label": "Solo",
+              "library": "abiz_/js/holiday.js", "function": "Abiz.solo",
+              "enable_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+            }
+            """)).error);
+            Assert.IsNull(ops.ExecuteHideButton(doc, "account", ParseOp("""
+            { "action": "hide_button", "button_id": "Mscrm.Form.account.Delete" }
+            """)).error);
+
+            // Inject a shared EnableRule referenced by both Solo and KeepMe
+            var soloCmd = doc.Root!.Element("CommandDefinitions")!.Elements("CommandDefinition").Single();
+            soloCmd.Element("EnableRules")!.Add(new XElement("EnableRule", new XAttribute("Id", "devkit.Shared.Rule")));
+            doc.Root!.Element("RuleDefinitions")!.Element("EnableRules")!.Add(
+                new XElement("EnableRule", new XAttribute("Id", "devkit.Shared.Rule"), new XElement("FormStateRule", new XAttribute("State", "Existing"))));
+            doc.Root!.Element("CustomActions")!.Add(new XElement("CustomAction",
+                new XAttribute("Id", "devkit.KeepMe.CA"),
+                new XElement("CommandUIDefinition", new XElement("Button", new XAttribute("Id", "devkit.KeepMe.Button"), new XAttribute("Command", "devkit.KeepMe.Cmd")))));
+            doc.Root!.Element("CommandDefinitions")!.Add(new XElement("CommandDefinition",
+                new XAttribute("Id", "devkit.KeepMe.Cmd"),
+                new XElement("EnableRules", new XElement("EnableRule", new XAttribute("Id", "devkit.Shared.Rule")))));
+
+            // Uncustomise OOB hide
+            var (errHide, _, sumHide) = ops.ExecuteUncustomiseButton(doc, "account", ParseOp("""
+            { "action": "uncustomise_button", "button_id": "Mscrm.Form.account.Delete" }
+            """));
+            Assert.IsNull(errHide);
+            StringAssert.Contains(sumHide, "HideCustomAction=1");
+            Assert.AreEqual(0, doc.Root!.Element("CustomActions")!.Elements("HideCustomAction").Count());
+
+            // Uncustomise Solo button: removes its CustomAction, CommandDefinition, StructuredEnableRule, LocLabel, but preserves Shared.Rule
+            var (errSolo, _, sumSolo) = ops.ExecuteUncustomiseButton(doc, "account", ParseOp("""
+            { "action": "uncustomise_button", "button_id": "devkit.account.Solo.Form.Button" }
+            """));
+            Assert.IsNull(errSolo);
+            StringAssert.Contains(sumSolo, "CustomAction=1, CommandDefinition=1, Rules=1, LocLabels=1");
+            Assert.IsTrue(doc.Root!.Element("RuleDefinitions")!.Element("EnableRules")!.Elements("EnableRule")
+                .Any(e => (string?)e.Attribute("Id") == "devkit.Shared.Rule"), "Shared rule must be preserved.");
+
+            // Idempotent second call
+            var (errIdem, _, sumIdem) = ops.ExecuteUncustomiseButton(doc, "account", ParseOp("""
+            { "action": "uncustomise_button", "button_id": "devkit.account.Solo.Form.Button" }
+            """));
+            Assert.IsNull(errIdem);
+            StringAssert.Contains(sumIdem, "already clean");
+        }
+    }
+}
