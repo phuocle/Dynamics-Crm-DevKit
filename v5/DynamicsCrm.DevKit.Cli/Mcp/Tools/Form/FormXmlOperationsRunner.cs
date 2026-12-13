@@ -143,8 +143,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                             "update" => FormSubgridOperations.ExecuteUpdateSubgrid(formDoc, op),
                             "move"   => FormSubgridOperations.ExecuteMoveSubgrid(formDoc, op),
                             "remove" => FormSubgridOperations.ExecuteRemoveSubgrid(formDoc, op),
+                            "bind_control" or "update_control" or "unbind_control" =>
+                                (customControls ??= new FormCustomControlOperations(_orgService, entityName)).ApplySubgridGridControl(formDoc, op, manageAction),
                             _ => throw new InvalidOperationException(
-                                $"Unknown manage_action '{manageAction}' for manage_subgrid. Valid: add, update, move, remove")
+                                $"Unknown manage_action '{manageAction}' for manage_subgrid. Valid: add, update, move, remove, bind_control, update_control, unbind_control")
                         });
                         break;
                     case "manage_webresource":

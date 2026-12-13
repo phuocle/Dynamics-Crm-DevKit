@@ -376,7 +376,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["form", "dashboard", "theme", "view", "chart", "app", "sitemap", "offline_profile"],
+                    ["resource"] = ["form", "dashboard", "theme", "view", "table_grid", "chart", "app", "sitemap", "offline_profile"],
                     ["action"] =
                     [
                         "list", "detail", "navigation_list", "get_roles", "set_roles", "set_order", "set_state",
@@ -408,23 +408,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_layoutjson"] = Bool("view. Include the layout as JSON.", false),
                     ["user_id"] = Str("view share or unshare. User GUID. Provide one principal."),
                     ["team_id"] = Str("view share or unshare. Team GUID. Provide one principal."),
-                    ["publish"] = Bool("view or chart. Publish the customization when the action supports it.", true),
-                    ["custom_control_name"] = Str("view grid binding. PCF control name."),
-                    ["form_factors"] = ArrayOf("view grid binding. Device codes: 0 Phone, 1 Tablet, 2 Web.", new JsonObject { ["type"] = "integer", ["enum"] = new JsonArray(0, 1, 2) }),
-                    ["enable_editing"] = Bool("view grid binding. Enable inline editing."),
-                    ["enable_filtering"] = Bool("view grid binding. Enable filtering."),
-                    ["enable_grouping"] = Bool("view grid binding. Enable grouping."),
-                    ["enable_aggregation"] = Bool("view grid binding. Enable aggregation."),
-                    ["enable_jump_bar"] = Bool("view grid binding. Enable the jump bar."),
-                    ["nested_grid"] = ObjectWith("view grid binding. Nested grid configuration.", new JsonObject
+                    ["publish"] = Bool("view, table_grid, or chart. Publish the customization when the action supports it.", true),
+                    ["view_type"] = StrEnum("view grid binding. Resolve a system view by type when id is omitted.", ["public", "associated", "quick_find", "lookup", "advanced_find"]),
+                    ["custom_control_name"] = Str("table_grid or view grid binding. PCF control name (defaults to Microsoft.PowerApps.PowerAppsOneGrid)."),
+                    ["form_factors"] = ArrayOf("table_grid or view grid binding. Device codes: 0 Phone, 1 Tablet, 2 Web.", new JsonObject { ["type"] = "integer", ["enum"] = new JsonArray(0, 1, 2) }),
+                    ["enable_dropdown_color"] = Bool("table_grid or view grid binding. Enable OptionSet / StatusCode colors (EnableDropdownColor)."),
+                    ["enable_status_icons"] = Bool("table_grid or view grid binding. Enable status icons (EnableStatusIcons)."),
+                    ["enable_type_icons"] = Bool("table_grid or view grid binding. Enable record type icons (EnableTypeIcons)."),
+                    ["enable_status_column"] = Bool("table_grid or view grid binding. Enable status column (EnableStatusColumn)."),
+                    ["enable_editing"] = Bool("table_grid or view grid binding. Enable inline editing (EnableEditing)."),
+                    ["disable_child_items_editing"] = Bool("table_grid or view grid binding. Disable editing on nested child items (DisableChildItemsEditing)."),
+                    ["enable_filtering"] = Bool("table_grid or view grid binding. Enable filtering (EnableFiltering)."),
+                    ["enable_sorting"] = Bool("table_grid or view grid binding. Enable sorting (EnableSorting)."),
+                    ["enable_grouping"] = Bool("table_grid or view grid binding. Enable grouping (EnableGrouping)."),
+                    ["enable_aggregation"] = Bool("table_grid or view grid binding. Enable aggregation (EnableAggregation)."),
+                    ["enable_column_moving"] = Bool("table_grid or view grid binding. Enable column reordering (EnableColumnMoving)."),
+                    ["enable_multiple_selection"] = Bool("table_grid or view grid binding. Enable multi-row selection (EnableMultipleSelection)."),
+                    ["enable_range_selection"] = Bool("table_grid or view grid binding. Enable range selection (EnableRangeSelection)."),
+                    ["enable_jump_bar"] = new JsonObject
+                    {
+                        ["type"] = new JsonArray("boolean", "string"),
+                        ["description"] = "table_grid or view grid binding. Enable the jump bar (boolean or 'yes'|'auto'|'no')."
+                    },
+                    ["enable_pagination"] = Bool("table_grid or view grid binding. Enable pagination (EnablePagination)."),
+                    ["navigation_types_allowed"] = StrEnum("table_grid or view grid binding. Allowed navigation links (NavigationTypesAllowed).", ["all", "primaryOnly", "none"]),
+                    ["reflow_behavior"] = StrEnum("table_grid or view grid binding. Responsive reflow behavior (ReflowBehavior).", ["Reflow", "GridOnly", "ListOnly"]),
+                    ["show_avatar"] = Bool("table_grid or view grid binding. Show row avatar in list view (ShowAvatar)."),
+                    ["show_column_names_for_list_view"] = Bool("table_grid or view grid binding. Show column names in list view (ShowColumnNamesForListView)."),
+                    ["enable_banded_rows_for_list_view"] = Bool("table_grid or view grid binding. Enable banded rows in list view (EnableBandedRowsForListView)."),
+                    ["number_of_list_columns"] = Int("table_grid or view grid binding. Number of columns in list view (NumberOfListColumns)."),
+                    ["show_footer"] = Bool("table_grid or view grid binding. Show grid footer (ShowFooter)."),
+                    ["show_column_headers"] = Bool("table_grid or view grid binding. Show column headers (ShowColumnHeaders)."),
+                    ["date_time_format"] = StrEnum("table_grid or view grid binding. Date-time display format (DateTimeFormat).", ["longDate", "shortDate", "shortDateTime", "none"]),
+                    ["date_only_format"] = StrEnum("table_grid or view grid binding. Date-only display format (DateOnlyFormat).", ["longDate", "shortDate", "none"]),
+                    ["grid_customizer_control_full_name"] = Str("table_grid or view grid binding. Customizer control full name (GridCustomizerControlFullName)."),
+                    ["nested_grid"] = ObjectWith("table_grid or view grid binding. Nested child grid configuration.", new JsonObject
                     {
                         ["target_entity"] = Str("Related table logical name."),
                         ["view_id"] = Str("Nested view GUID."),
-                        ["relationship_name"] = Str("Relationship schema name.")
+                        ["relationship_name"] = Str("Relationship schema name."),
+                        ["parent_entity_reference"] = Str("Optional parent entity reference column.")
                     }),
-                    ["parameters"] = ObjectWith("view grid binding. Additional PCF parameter names and string values.", new JsonObject
+                    ["parameters"] = ObjectWith("table_grid or view grid binding. Additional PCF parameter names and string values.", new JsonObject
                     {
-                        ["EnableEditing"] = Str("Example Power Apps grid parameter.")
+                        ["EnableDropdownColor"] = Str("Example Power Apps grid parameter.")
                     }),
                     ["chart_type"] = StrEnum("chart. Series type.", ["Column", "Bar", "Line", "Pie", "Doughnut", "Funnel", "Area", "Bubble", "Radar"]),
                     ["group_by_column"] = Str("chart. Logical name of the grouping column."),
