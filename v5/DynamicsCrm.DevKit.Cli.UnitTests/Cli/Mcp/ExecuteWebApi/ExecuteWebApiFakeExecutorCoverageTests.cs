@@ -73,6 +73,19 @@ public sealed class ExecuteWebApiFakeExecutorCoverageTests
         JsonDocument.Parse(result.StructuredContent!.Value.GetRawText()).RootElement;
 
     [TestMethod]
+    [DataRow("POST", "usersettingscollection")]
+    [DataRow("PUT", "UserSettingsCollection(00000000-0000-0000-0000-000000000001)/paginglimit")]
+    [DataRow("PATCH", "usersettingscollection%2800000000-0000-0000-0000-000000000001%29")]
+    [DataRow("DELETE", "usersettingscollection(00000000-0000-0000-0000-000000000001)")]
+    public void UserSettingsRejectsDirectWritesButAllowsGet(string method, string url)
+    {
+        var tool = NewTool();
+        StringAssert.Contains(tool.execute_webapi(method, url, "{}").GetText(), "manage_admin(resource='user_setting')");
+        var read = tool.execute_webapi("GET", "usersettingscollection?$select=paginglimit");
+        Assert.AreEqual(200, Structured(read).GetProperty("statusCode").GetInt32());
+    }
+
+    [TestMethod]
     public void Get_Success_ReturnsBodyAndStatus()
     {
         var result = NewTool().execute_webapi("GET", "accounts?$top=1", include_headers: true);

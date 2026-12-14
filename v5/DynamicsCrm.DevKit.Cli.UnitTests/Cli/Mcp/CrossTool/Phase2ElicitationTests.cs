@@ -308,6 +308,7 @@ public sealed class Phase2ElicitationTests
     [DataRow("role")]
     [DataRow("theme")]
     [DataRow("savedquery")]
+    [DataRow("usersettings")]
     public async Task BulkDelete_And_BulkDeleteJob_BlockProtectedSystemTables(string systemTable)
     {
         using var fake = new FakeSdkClient();

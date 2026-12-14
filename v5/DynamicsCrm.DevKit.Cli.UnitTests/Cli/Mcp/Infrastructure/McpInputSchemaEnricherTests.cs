@@ -511,7 +511,40 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.AreEquivalent(new[] { "on", "off" }, GetStringArray(dataPayload["turn"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(dataPayload["access_rights"]!["items"]!.AsObject(), "enum"), "AppendTo");
 
-        var adminPayload = ParseSchema(tools["manage_admin"])["properties"]!["payload"]!["properties"]!.AsObject();
+        var admin = ParseSchema(tools["manage_admin"])["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(admin["resource"]!.AsObject(), "enum"), "user_setting");
+        CollectionAssert.Contains(GetStringArray(admin["action"]!.AsObject(), "enum"), "list_timezones");
+        var adminPayload = admin["payload"]!["properties"]!.AsObject();
+        var writable = new[] { "date_format_string", "date_separator", "time_format_string", "time_separator",
+            "time_zone", "locale_id", "ui_language_id", "help_language_id", "paging_limit", "currency_format_code",
+            "currency_decimal_precision", "number_separator", "decimal_symbol", "transaction_currency_id",
+            "workday_start_time", "workday_stop_time", "show_week_number", "is_send_as_allowed" };
+        foreach (var action in new[] { "copy", "compare", "list_currencies", "list_languages", "list_locales" })
+            CollectionAssert.Contains(GetStringArray(admin["action"]!.AsObject(), "enum"), action);
+        foreach (var action in new[] { "bulk_set", "bulk_copy", "export", "import", "list_presets", "apply_preset", "save_preset", "delete_preset", "preview" })
+            CollectionAssert.Contains(GetStringArray(admin["action"]!.AsObject(), "enum"), action);
+        foreach (var action in new[] { "list_targets", "bulk_compare", "validate", "prepare_batch", "apply_batch",
+            "batch_status", "resume_batch", "batch_detail", "history" })
+            CollectionAssert.Contains(GetStringArray(admin["action"]!.AsObject(), "enum"), action);
+        CollectionAssert.AreEquivalent(new[] { "direct", "team", "effective" },
+            GetStringArray(adminPayload["role_membership"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "exact", "role_family" },
+            GetStringArray(adminPayload["role_scope"]!.AsObject(), "enum"));
+        foreach (var key in new[] { "fetch_xml", "role_id", "role_name", "batch_id", "plan_path" })
+            Assert.AreEqual("string", adminPayload[key]!["type"]!.GetValue<string>());
+        foreach (var key in new[] { "all_users", "exclude_admins", "exclude_self", "include_reason", "include_excluded" })
+            Assert.AreEqual("boolean", adminPayload[key]!["type"]!.GetValue<string>());
+        Assert.AreEqual(17, adminPayload["overrides"]!["properties"]!.AsObject().Count);
+        Assert.IsNull(adminPayload["overrides"]!["properties"]!["is_send_as_allowed"]);
+        Assert.AreEqual("string", adminPayload["source_user"]!["type"]!.GetValue<string>());
+        CollectionAssert.AreEquivalent(new[] { "timezone", "regional", "language", "number", "currency", "calendar", "display" },
+            GetStringArray(adminPayload["groups"]!["items"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(writable.Where(key => key != "is_send_as_allowed").ToArray(),
+            GetStringArray(adminPayload["setting_names"]!["items"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(writable, GetStringArray(adminPayload["setting"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(writable, adminPayload["settings"]!["properties"]!.AsObject().Select(k => k.Key).ToArray());
+        Assert.IsFalse(adminPayload["settings"]!["additionalProperties"]!.GetValue<bool>());
+        Assert.AreEqual("boolean", adminPayload["sync_date_separator"]!["type"]!.GetValue<string>());
         CollectionAssert.Contains(GetStringArray(adminPayload["privileges"]!["items"]!["properties"]!["depth"]!.AsObject(), "enum"), "Parent:ChildBU");
         CollectionAssert.Contains(GetStringArray(adminPayload["type"]!.AsObject(), "enum"), "secret");
         CollectionAssert.AreEquivalent(new[] { "bulk_delete", "partitions" }, GetStringArray(adminPayload["mode"]!.AsObject(), "enum"));
@@ -524,8 +557,13 @@ public sealed class McpInputSchemaEnricherTests
         Assert.IsFalse(appSections.IsError == true);
         var adminSections = await reader.read_instruction(
             JsonValue.Create("docs://instructions_for_manage_admin"),
-            JsonValue.Create("search_index"));
+            JsonValue.Create("search_index, user_setting"));
         Assert.IsFalse(adminSections.IsError == true);
+        StringAssert.Contains(adminSections.StructuredContent!.Value.GetProperty("content").GetString(), "bulk_copy");
+        var batchGuide = await reader.read_instruction(JsonValue.Create("docs://instructions_for_manage_admin"),
+            JsonValue.Create("user_setting_batches"));
+        Assert.IsFalse(batchGuide.IsError == true);
+        StringAssert.Contains(batchGuide.StructuredContent!.Value.GetProperty("content").GetString(), "resume_batch");
     }
 
     [TestMethod]

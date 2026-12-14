@@ -113,6 +113,39 @@ public sealed class Phase1SafetyAndBypassTests
     }
 
     [TestMethod]
+    public async Task PersonalOptionsRequireDedicatedToolForRecordAndBulkWrites()
+    {
+        using var fake = new FakeSdkClient();
+        var table = TestMetadata.Entity("usersettings", "User Settings", TestMetadata.String("dateseparator", "Date Separator"));
+        var currency = TestMetadata.Entity("transactioncurrency", "Currency");
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { table, currency } } },
+            RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = table } },
+            _ => throw new InvalidOperationException(request.RequestName)
+        };
+        var options = new McpDryRunOptions { DryRun = false };
+        var context = new McpExecutionContext(false);
+        var record = new ManageRecordTool(fake.Client, options, context);
+        var id = Guid.NewGuid().ToString();
+        foreach (var action in new[] { "create", "update", "delete" })
+        {
+            var result = record.manage_record(action: action, entity_name: "User Settings",
+                record_id: action == "create" ? "" : id, fields_json: """{"dateseparator":"."}""");
+            StringAssert.Contains(Text(result), "manage_admin(resource='user_setting')");
+        }
+        foreach (var action in new[] { "associate", "disassociate" })
+        {
+            var result = record.manage_record(action: action, entity_name: "Currency", record_id: id,
+                related_entity_name: "User Settings", related_record_id: Guid.NewGuid().ToString(), relationship_name: "currency_settings");
+            StringAssert.Contains(Text(result), "manage_admin(resource='user_setting')");
+        }
+        var bulk = await new UpsertRecordsTool(fake.Client, options, context)
+            .upsert_records("usersettings", """[{"dateseparator":"."}]""");
+        StringAssert.Contains(Text(bulk), "manage_admin(resource='user_setting')");
+    }
+
+    [TestMethod]
     [DataRow("organization", "update")]
     [DataRow("organization", "delete")]
     [DataRow("solution", "delete")]
