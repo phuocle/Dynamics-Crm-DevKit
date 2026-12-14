@@ -1613,20 +1613,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             void CliLogSecureUnsecure()
             {
-                if (SecureConfigurationAction == CliAction.DO_NOTHING)
+                if (!string.IsNullOrWhiteSpace(SecureConfigurationAction))
                 {
-                    SpectreLog.ActionWithLevel4(CliAction.DO_NOTHING, "Secure", "Configuration", attribute.SecureConfiguration);
-                }
-                else if (!string.IsNullOrWhiteSpace(SecureConfigurationAction))
-                {
-                    if (string.IsNullOrWhiteSpace(attribute.SecureConfiguration))
-                    {
-                        SpectreLog.ActionWithLevel4(CliAction.UNREGISTERED, "Secure", "Configuration", (string)null);
-                    }
-                    else
-                    {
-                        SpectreLog.ActionWithLevel4(SecureConfigurationAction.Trim(), "Secure", "Configuration", attribute.SecureConfiguration);
-                    }
+                    // Log only the action. Secure values must never reach either console renderer.
+                    SpectreLog.ActionWithLevel4(SecureConfigurationAction.Trim(), "Secure", "Configuration");
                 }
                 if (rows.Count == 0 && !string.IsNullOrWhiteSpace(attribute.UnSecureConfiguration))
                 {

@@ -628,13 +628,6 @@ namespace DynamicsCrm.DevKit.Shared.Services
             return (T)aliased.Value;
         }
 
-        // Provider messages bind to distinct GUID columns, even when their plug-in
-        // step equivalents share validation rules (e.g. Update and UpdateMultiple).
-        private static readonly string[] DataProviderMessages =
-        [
-            "Retrieve", "RetrieveMultiple", "Create", "Update", "Delete",
-            "Upsert", "CreateMultiple", "UpdateMultiple", "DeleteMultiple", "UpsertMultiple"
-        ];
         private IReadOnlyDictionary<string, AttributeMetadata> _dataProviderColumns;
 
         internal async Task<IReadOnlyDictionary<string, AttributeMetadata>> GetDataProviderColumnsAsync()
@@ -652,7 +645,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
                 .Where(a => a.AttributeType == AttributeTypeCode.Uniqueidentifier && a.IsValidForRead == true)
                 .ToDictionary(a => a.LogicalName, StringComparer.OrdinalIgnoreCase);
             var columns = new Dictionary<string, AttributeMetadata>(StringComparer.OrdinalIgnoreCase);
-            foreach (var message in DataProviderMessages)
+            foreach (var message in DataProviderMessages.All)
             {
                 if (attributes.TryGetValue(message + "plugin", out var column))
                     columns.Add(message, column);

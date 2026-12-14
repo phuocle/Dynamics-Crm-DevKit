@@ -109,7 +109,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             (TemplateKind.Item, TemplateCatalog.CustomActionId) => "Custom action handler (T4-generated)",
             (TemplateKind.Item, TemplateCatalog.CustomApiId) => "Custom API handler (T4-generated)",
             (TemplateKind.Item, TemplateCatalog.WorkflowId) => "Workflow activity class (T4-generated)",
-            (TemplateKind.Item, TemplateCatalog.DataProviderId) => "Virtual entity CRUD classes (T4-generated)",
+            (TemplateKind.Item, TemplateCatalog.DataProviderId) => "Virtual table provider (5 events, 10 with --all-events)",
             (TemplateKind.Item, TemplateCatalog.TestId) => "Plugin or workflow unit test (T4-generated)",
             (TemplateKind.Item, TemplateCatalog.DataverseTestId) => "Dataverse server unit test (T4-generated)",
             (TemplateKind.Item, TemplateCatalog.UiTestId) => "Selenium UI test class (T4-generated)",

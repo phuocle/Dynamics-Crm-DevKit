@@ -96,7 +96,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates.T4
         }
 
         /// <summary>
-        /// Context shared by the 5 DataProvider*.tt templates. Mirrors
+        /// Context shared by the DataProvider*.tt templates. Mirrors
         /// T4Helper.BuildDataProviderContextAsync.
         /// </summary>
         public static T4Context BuildDataProviderContext(ItemTemplateInput input, WorkspaceContext workspace)

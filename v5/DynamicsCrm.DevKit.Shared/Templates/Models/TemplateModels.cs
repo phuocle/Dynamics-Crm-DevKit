@@ -110,6 +110,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Models
         public int Order { get; set; } = 1;
         public string Class { get; set; }
         public string DataSource { get; set; }
+        public bool AllEvents { get; set; }
 
         /// <summary>
         /// The full class name of the plugin/workflow the test targets

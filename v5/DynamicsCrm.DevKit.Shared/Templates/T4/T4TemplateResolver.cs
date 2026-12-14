@@ -47,19 +47,8 @@ namespace DynamicsCrm.DevKit.Shared.Templates.T4
                 return await TemplatePayload.ReadSharedResourceAsync("tt.Test.tt");
             if (itemType == ItemType.UiTest)
                 return await TemplatePayload.ReadSharedResourceAsync("tt.UiTest.tt");
-            if (itemType == ItemType.DataProvider)
-            {
-                if (subType == "Create")
-                    return await TemplatePayload.ReadSharedResourceAsync("tt.DataProviderCreate.tt");
-                if (subType == "Update")
-                    return await TemplatePayload.ReadSharedResourceAsync("tt.DataProviderUpdate.tt");
-                if (subType == "Delete")
-                    return await TemplatePayload.ReadSharedResourceAsync("tt.DataProviderDelete.tt");
-                if (subType == "Retrieve")
-                    return await TemplatePayload.ReadSharedResourceAsync("tt.DataProviderRetrieve.tt");
-                if (subType == "RetrieveMultiple")
-                    return await TemplatePayload.ReadSharedResourceAsync("tt.DataProviderRetrieveMultiple.tt");
-            }
+            if (itemType == ItemType.DataProvider && DataProviderMessages.All.Contains(subType))
+                return await TemplatePayload.ReadSharedResourceAsync($"tt.DataProvider{subType}.tt");
             return null;
         }
 

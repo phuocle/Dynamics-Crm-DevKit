@@ -55,6 +55,10 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [Description("Data source logical name (DataProvider item)")]
         public string Datasource { get; set; } = string.Empty;
 
+        [CommandOption("--all-events")]
+        [Description("Generate all 10 DataProvider events including Upsert and bulk operations (default 5)")]
+        public bool AllEvents { get; set; }
+
         [CommandOption("--test-target")]
         [Description("Full class name of the server component to test (Test or DataverseTest)")]
         public string TestTarget { get; set; } = string.Empty;

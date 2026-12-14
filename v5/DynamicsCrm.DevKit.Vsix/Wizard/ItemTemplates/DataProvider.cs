@@ -5,8 +5,9 @@ using DynamicsCrm.DevKit.Shared.Models;
 using EnvDTE;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.TemplateWizard;
-using Microsoft.Xrm.Sdk.Metadata;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Input;
 
@@ -14,8 +15,7 @@ namespace DynamicsCrm.DevKit.Wizard.ItemTemplates
 {
     internal class DataProvider : ItemTemplateBase, IWizard
     {
-        private EntityMetadata EntityMetadata { get; set; }
-
+        private readonly HashSet<string> _selectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public void BeforeOpeningFile(ProjectItem projectItem)
         {
@@ -48,11 +48,12 @@ namespace DynamicsCrm.DevKit.Wizard.ItemTemplates
                         await VS.StatusBar.StartAnimationAsync(StatusAnimation.Deploy);
 
                         var t4Context = await T4Helper.BuildDataProviderContextAsync(form);
-                        await AddDataProviderReplacementAsync(replacementsDictionary, t4Context, "Create", "$DataProviderCreate$");
-                        await AddDataProviderReplacementAsync(replacementsDictionary, t4Context, "Update", "$DataProviderUpdate$");
-                        await AddDataProviderReplacementAsync(replacementsDictionary, t4Context, "Delete", "$DataProviderDelete$");
-                        await AddDataProviderReplacementAsync(replacementsDictionary, t4Context, "Retrieve", "$DataProviderRetrieve$");
-                        await AddDataProviderReplacementAsync(replacementsDictionary, t4Context, "RetrieveMultiple", "$DataProviderRetrieveMultiple$");
+                        _selectedFiles.Clear();
+                        foreach (var message in DataProviderMessages.SelectEvents(form.AllEvents))
+                        {
+                            await AddDataProviderReplacementAsync(replacementsDictionary, t4Context, message, $"$DataProvider{message}$");
+                            _selectedFiles.Add(message + ".cs");
+                        }
 
                         replacementsDictionary.Add("$Class$", t4Context.Class);
                         replacementsDictionary.Add("$PluginOrder$", string.Empty);
@@ -71,7 +72,7 @@ namespace DynamicsCrm.DevKit.Wizard.ItemTemplates
         {
             using (TraceShouldAddProjectItem(filePath))
             {
-                return true;
+                return _selectedFiles.Contains(Path.GetFileName(filePath));
             }
         }
 

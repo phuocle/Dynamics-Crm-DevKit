@@ -686,18 +686,7 @@ namespace DynamicsCrm.DevKit.Lib
                 else if (itemType == ItemType.UiTest)
                     return await VsixHelper.ReadEmbeddedResourceAsync("tt.UiTest.tt");
                 else if (itemType == ItemType.DataProvider)
-                {
-                    if (subType == $"Create")
-                        return await VsixHelper.ReadEmbeddedResourceAsync("tt.DataProviderCreate.tt");
-                    else if (subType == $"Update")
-                        return await VsixHelper.ReadEmbeddedResourceAsync("tt.DataProviderUpdate.tt");
-                    else if (subType == $"Delete")
-                        return await VsixHelper.ReadEmbeddedResourceAsync("tt.DataProviderDelete.tt");
-                    else if (subType == $"Retrieve")
-                        return await VsixHelper.ReadEmbeddedResourceAsync("tt.DataProviderRetrieve.tt");
-                    else if (subType == $"RetrieveMultiple")
-                        return await VsixHelper.ReadEmbeddedResourceAsync("tt.DataProviderRetrieveMultiple.tt");
-                }
+                    return await Shared.Templates.T4.T4TemplateResolver.GetDefaultTemplateBodyAsync(itemType, subType) ?? string.Empty;
                 return string.Empty;
             }
         }

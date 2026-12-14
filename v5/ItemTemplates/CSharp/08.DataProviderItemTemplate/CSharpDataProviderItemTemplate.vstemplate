@@ -2,7 +2,7 @@
 <VSTemplate Version="3.0.0" Type="Item" xmlns="http://schemas.microsoft.com/developer/vstemplate/2005" xmlns:sdk="http://schemas.microsoft.com/developer/vstemplate-sdkextension/2010">
 	<TemplateData>
 		<Name>08. C# Data Provider Class</Name>
-		<Description>Creates a set of C# Dataverse Custom Data Provider operation classes: Retrieve, RetrieveMultiple, Create, Update, and Delete. Scaffolds structured to accelerate implementation of a virtual table data provider.</Description>
+		<Description>Create five virtual table provider classes. Optionally include Upsert, CreateMultiple, UpdateMultiple, DeleteMultiple and UpsertMultiple.</Description>
 		<DefaultName>Class.cs</DefaultName>
 		<TemplateID>AAAAAAAA-AAAA-AAAA-BBBB-000000000015</TemplateID>
 		<Icon>icon.png</Icon>
@@ -19,6 +19,11 @@
 		<ProjectItem ReplaceParameters="true" TargetFileName="Create.cs">Create.cs</ProjectItem>
 		<ProjectItem ReplaceParameters="true" TargetFileName="Update.cs">Update.cs</ProjectItem>
 		<ProjectItem ReplaceParameters="true" TargetFileName="Delete.cs">Delete.cs</ProjectItem>
+		<ProjectItem ReplaceParameters="true" TargetFileName="Upsert.cs">Upsert.cs</ProjectItem>
+		<ProjectItem ReplaceParameters="true" TargetFileName="CreateMultiple.cs">CreateMultiple.cs</ProjectItem>
+		<ProjectItem ReplaceParameters="true" TargetFileName="UpdateMultiple.cs">UpdateMultiple.cs</ProjectItem>
+		<ProjectItem ReplaceParameters="true" TargetFileName="DeleteMultiple.cs">DeleteMultiple.cs</ProjectItem>
+		<ProjectItem ReplaceParameters="true" TargetFileName="UpsertMultiple.cs">UpsertMultiple.cs</ProjectItem>
 	</TemplateContent>
 	<WizardExtension>
 		<Assembly>DynamicsCrm.DevKit, Version=4.44.44.44, Culture=Neutral, PublicKeyToken=null</Assembly>

@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Shared.Models;
 using DynamicsCrm.DevKit.Shared.Templates.Models;
 using DynamicsCrm.DevKit.Shared.Templates.T4;
 using System;
@@ -8,50 +9,22 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
 {
     /// <summary>
-    /// Item handler for the Data Provider item template (VSIX
-    /// 08.DataProviderItemTemplate): renders the five built-in T4
-    /// templates DataProvider{Create,Update,Delete,Retrieve,
-    /// RetrieveMultiple}.tt with the T4Context the wizard builds from
-    /// FormPlugin and writes the five data provider operation classes
-    /// Create.cs, Update.cs, Delete.cs, Retrieve.cs and
-    /// RetrieveMultiple.cs — the vstemplate's five payload stubs are just
-    /// $DataProvider{SubType}$ tokens, so the CLI writes the T4 renders
-    /// directly instead of substituting tokens.
-    /// Cross-platform port of the VSIX wizard
-    /// DynamicsCrm.DevKit.Wizard.ItemTemplates.DataProvider. The dialog
-    /// is FormPlugin with the entity combo relabeled "Data Source" and
-    /// filled from Metadata.GetAllDataSourceAsync (the virtual tables
-    /// backed by the DevKit data provider) — the class, message, stage
-    /// and execution fields are collapsed, so the selected data source
-    /// logical name is the only dialog input. The five class names are
-    /// hard-coded in the templates (the vstemplate's TargetFileName is
-    /// fixed too and Context.Class is never read), the registration
-    /// order is 1 and the template panel is hidden: the wizard renders
-    /// the five built-in templates only (GetDefaultCustomTemplateBodyAsync
-    /// — no DynamicsCrm.DevKit.Cli.json lookup, no --template/--t4).
+    /// Renders the same built-in DataProvider operations as the VSIX wizard.
+    /// The five original operations remain the default for existing projects.
     /// </summary>
     public sealed class DataProviderItemTemplateHandler : ITemplateHandler
     {
-        /// <summary>
-        /// The five vstemplate files, in
-        /// CSharpDataProviderItemTemplate.vstemplate order — each payload
-        /// stub carries the BOM the wizard writes through and each target
-        /// name is fixed (no $Class$).
-        /// </summary>
-        private static readonly string[] SubTypes = { "Retrieve", "RetrieveMultiple", "Create", "Update", "Delete" };
-
         public string TemplateId
         {
             get { return TemplateCatalog.DataProviderId; }
         }
 
         /// <summary>
-        /// The payload declarations, mirroring the five file entries of
-        /// CSharpDataProviderItemTemplate.vstemplate: payload stubs whose
-        /// content is just $DataProvider{SubType}$ (the T4 render), named
-        /// {SubType}.cs (ReplaceParameters on).
+        /// The selected fixed-name payloads in .vstemplate order.
         /// </summary>
-        public static TemplateManifest CreateManifest()
+        public static TemplateManifest CreateManifest() => CreateManifest(false);
+
+        public static TemplateManifest CreateManifest(bool allEvents)
         {
             var manifest = new TemplateManifest
             {
@@ -59,7 +32,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
                 Kind = TemplateKind.Item,
             };
             var prefix = TemplatePayload.Prefix(TemplateKind.Item, TemplateCatalog.DataProviderId);
-            foreach (var subType in SubTypes)
+            foreach (var subType in DataProviderMessages.SelectEvents(allEvents))
             {
                 manifest.Files.Add(new TemplatePayloadFile { ResourceName = prefix + subType + ".cs", TargetFileName = subType + ".cs", ReplaceParameters = true });
             }
@@ -83,20 +56,16 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
                 return result;
             }
             // The wizard's template panel is hidden for a data provider
-            // and its renderer reads the five built-in resources only —
+            // and its renderer reads the built-in resources only —
             // a custom T4 source has no wizard counterpart to mirror.
             var hasCustomTitle = !string.IsNullOrWhiteSpace(input.TemplateTitle) &&
                                  !string.Equals(input.TemplateTitle, T4TemplateResolver.DefaultTemplateTitle, StringComparison.Ordinal);
             if (hasCustomTitle || !string.IsNullOrWhiteSpace(input.T4Path))
             {
-                result.AddError("--template/--t4: not supported for template 'DataProvider' — the wizard renders the five built-in templates.");
+                result.AddError("--template/--t4: not supported for template 'DataProvider' — the wizard renders the built-in templates.");
                 return result;
             }
 
-            // The data source is the only dialog input: FormPlugin
-            // relabels the entity combo "Data Source", fills it with
-            // Metadata.GetAllDataSourceAsync and collapses every other
-            // field (the class textbox included).
             if (string.IsNullOrWhiteSpace(input.DataSource))
             {
                 result.AddError("--datasource: required for template 'DataProvider' — the virtual table data source logical name.");
@@ -123,11 +92,12 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
             }
 
             // The wizard renders every template BEFORE Visual Studio
-            // writes the first file — one context, five renders; a broken
+            // writes the first file — one context, all renders; a broken
             // template errors out with nothing written.
+            var subTypes = DataProviderMessages.SelectEvents(input.AllEvents);
             var t4Context = T4ContextFactory.BuildDataProviderContext(input, workspace);
             var renders = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var subType in SubTypes)
+            foreach (var subType in subTypes)
             {
                 var t4Code = await T4TemplateResolver.GetDefaultTemplateBodyAsync(ItemType.DataProvider, subType);
                 if (t4Code == null)
@@ -148,12 +118,12 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
                 renders[subType] = code;
             }
 
-            // Five user files, fixed names (the vstemplate's
+            // User files, fixed names (the vstemplate's
             // TargetFileName): created when missing, never overwritten
             // unless force, each decided on its own — a rerun completes
             // the missing ones. Byte-faithful: the payload stubs carry a
             // BOM and the wizard writes one.
-            foreach (var subType in SubTypes)
+            foreach (var subType in subTypes)
             {
                 var targetFileName = subType + ".cs";
                 var fullPath = Path.Combine(outputDirectory, targetFileName);

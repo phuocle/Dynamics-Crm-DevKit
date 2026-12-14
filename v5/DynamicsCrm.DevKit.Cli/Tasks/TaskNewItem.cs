@@ -84,7 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 {
                     // FormPlugin.DataProviderItem collapses the class,
                     // message, stage and execution fields — the data source
-                    // combo (the relabeled entity list) is the only input.
+                    // combo (the relabeled entity list) is the only required input.
                     if (string.IsNullOrWhiteSpace(args.Datasource)) missing.Add("--datasource <data-source-logical-name>");
                 }
                 else if (typeDescriptor?.Id == TemplateCatalog.DataverseTestId)
@@ -214,6 +214,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 throw new DevKitValidationException($"--type '{args.Type}': unknown item template. Run 'devkit new-item list' to see all templates.");
             }
+
+            if (args.AllEvents && descriptor.Id != TemplateCatalog.DataProviderId)
+                throw new DevKitValidationException("--all-events: only supported for template 'DataProvider'.");
 
             // The named project resolves up front so the workspace scan and
             // the default output directory anchor there.
@@ -372,11 +375,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             else if (isDataProvider)
             {
-                // The FormPlugin twin for DataProvider: data source (the
-                // dialog's relabeled entity combo, filled from the
-                // provider's virtual tables) → nothing else — the dialog
-                // collapses the class, message, stage and execution
-                // fields and hides the template panel.
                 await PromptDataProviderItemAsync(args);
             }
             else if (isTest)
@@ -440,6 +438,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 Order = args.Order,
                 Class = args.Name,
                 DataSource = args.Datasource,
+                AllEvents = args.AllEvents,
                 TestTarget = args.TestTarget,
                 Language = args.Language,
                 TemplateTitle = args.Template,
@@ -982,17 +981,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         }
 
         /// <summary>
-        /// The DataProvider item prompt chain — the CLI twin of FormPlugin
-        /// with ItemType.DataProvider: data source (the dialog's relabeled
-        /// entity combo, filled from
-        /// MetadataService.GetAllDataSourceAsync — the virtual tables
-        /// backed by the DevKit data provider) and nothing else. The
-        /// dialog collapses the class, message, stage and execution
-        /// fields (the five classes are named Create, Update, Delete,
-        /// Retrieve and RetrieveMultiple in the templates themselves) and
-        /// hides the template panel, so there is no class, order or
-        /// template prompt. A --datasource given up front is verified
-        /// against the org list like the Plugin entity lookup.
+        /// Prompt for the event set only during interactive data source selection.
+        /// Existing commands with --datasource keep their non-interactive default.
         /// </summary>
         private static async Task PromptDataProviderItemAsync(NewItemCommandArgs args)
         {
@@ -1022,6 +1012,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 {
                     args.Datasource = AnsiConsole.Prompt(new TextPrompt<string>("Data source [green]logical name[/] [grey](--datasource)[/]:"));
                 }
+                if (!args.AllEvents)
+                    args.AllEvents = AnsiConsole.Confirm("Include Upsert and bulk operations (10 events) [grey](--all-events)[/]?", false);
             }
             else if (args.ServiceClient != null)
             {

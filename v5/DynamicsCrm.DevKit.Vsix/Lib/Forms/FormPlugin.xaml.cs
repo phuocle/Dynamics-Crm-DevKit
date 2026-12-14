@@ -42,6 +42,7 @@ namespace DynamicsCrm.DevKit.Lib.Forms
             }
         }
         public string DataSource => PluginLogicalName;
+        public bool AllEvents => CheckBoxAllEvents.IsChecked == true;
         public string PluginMessage
         {
             get
@@ -238,6 +239,7 @@ namespace DynamicsCrm.DevKit.Lib.Forms
                     LabelClass.Visibility = System.Windows.Visibility.Collapsed;
                     TextboxClass.Visibility = System.Windows.Visibility.Collapsed;
                     LabelEntity.Content = "Data Source";
+                    CheckBoxAllEvents.Visibility = System.Windows.Visibility.Visible;
                     TemplatePanel.Visibility = System.Windows.Visibility.Hidden;
                 }
                 void UiTestItem()

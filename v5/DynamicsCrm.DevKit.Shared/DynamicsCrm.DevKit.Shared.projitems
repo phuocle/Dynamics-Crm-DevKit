@@ -217,6 +217,11 @@
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderRetrieve.tt" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderRetrieveMultiple.tt" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderUpdate.tt" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderUpsert.tt" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderCreateMultiple.tt" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderUpdateMultiple.tt" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderDeleteMultiple.tt" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\DataProviderUpsertMultiple.tt" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\Test.tt" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\UiTest.tt" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Resources\tt\Workflow.tt" />
@@ -482,6 +487,11 @@
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\Retrieve.cs" LogicalName="Resources.templates.item.dataprovider.Retrieve.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\RetrieveMultiple.cs" LogicalName="Resources.templates.item.dataprovider.RetrieveMultiple.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\Update.cs" LogicalName="Resources.templates.item.dataprovider.Update.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\Upsert.cs" LogicalName="Resources.templates.item.dataprovider.Upsert.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\CreateMultiple.cs" LogicalName="Resources.templates.item.dataprovider.CreateMultiple.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\UpdateMultiple.cs" LogicalName="Resources.templates.item.dataprovider.UpdateMultiple.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\DeleteMultiple.cs" LogicalName="Resources.templates.item.dataprovider.DeleteMultiple.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\08.DataProviderItemTemplate\UpsertMultiple.cs" LogicalName="Resources.templates.item.dataprovider.UpsertMultiple.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\09.TestItemTemplate\Class.cs" LogicalName="Resources.templates.item.test.Class.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\10.UiTestItemTemplate\Class.cs" LogicalName="Resources.templates.item.uitest.Class.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)..\ItemTemplates\CSharp\11.ResourceStringItemTemplate\ResourceString.resx" LogicalName="Resources.templates.item.resourcestring.ResourceString.resx">
