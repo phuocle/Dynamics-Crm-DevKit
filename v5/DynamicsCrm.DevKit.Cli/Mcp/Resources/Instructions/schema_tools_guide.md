@@ -91,6 +91,7 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `is_visible_in_mobile_client` | Visibility in the mobile client (`IsVisibleInMobileClient`) |
 | `is_read_only_in_mobile_client` | Read-only mode in the mobile client (`IsReadOnlyInMobileClient`) |
 | `is_retention_enabled` | Table eligibility for long-term retention (`IsRetentionEnabled`). Retention policies run separately. Data already retained cannot be made active by switching this setting off. |
+| `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). When `true`, Dataverse only permits status changes listed in each `statuscode` option's `allowed_transitions` (`StatusOptionMetadata.TransitionData`). |
 
 ### Irreversible Table Settings (`enable_capabilities`)
 One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
@@ -245,16 +246,33 @@ Optional column payload fields include string `description` and booleans `is_aud
 
 ### StatusType (statuscode) Options
 `statuscode` is a system attribute of type StatusType. Use `manage_schema(resource='column')` with
-top-level `name='statuscode'` and `payload.add_options`, `payload.update_options`, or `payload.delete_options`.
+top-level `name='statuscode'` and `payload.options`, `payload.add_options`, `payload.update_options`, or `payload.delete_options`.
 
-Each option in `add_options` can include a `"state"` field (integer) that links the
+Each option in `add_options` (or new items in `options`) can include a `"state"` field (integer) that links the
 status to a `statecode` value (0=Active, 1=Inactive by default). Defaults to 0 if omitted.
 
-add_options:    [{"label":"Under Review","value":100000001,"state":0,"color":"#008000"}]
-update_options: [{"label":"Renamed Status","value":100000001,"color":"#008000"}]
+```json
+add_options:    [{"label":"Under Review","value":100000001,"state":0,"color":"#008000","allowed_transitions":[2]}]
+update_options: [{"label":"Renamed Status","value":100000001,"color":"#008000","allowed_transitions":[100000002,2]}]
 delete_options: [100000001]
+```
 
-`state` is required to control which statecode the new status appears under. Set `"color"` (`#RRGGBB`) directly on `add_options` or `update_options` items (do not pass `option_colors`, which is for `resource='choice'` only).
+#### Status Reason Transitions (`allowed_transitions`)
+To enforce a state machine on a table:
+1. Enable transition enforcement on the table via `manage_schema(resource='table', action='update', name='prefix_invoice', payload={"enforce_state_transitions":true})`.
+2. Set `allowed_transitions` (array of target `statuscode` integers) on each item in `options`, `add_options`, or `update_options` for `name='statuscode'`. Pass `[]` for a terminal status with no outgoing transitions. The tool generates Dataverse `<allowedtransitions xmlns="http://schemas.microsoft.com/crm/2009/WebServices">` XML into `StatusOptionMetadata.TransitionData`, updates the attribute metadata, and publishes the table.
+3. Verify live with `inspect_metadata(resource='tables', name='prefix_invoice', filter='statuscode', detail_level='standard')` — returns `enforceStateTransitions` on the table and `allowedTransitions` on each `statuscode` option.
+
+```json
+{"resource":"column","action":"update","entity_name":"prefix_invoice","name":"statuscode","solution_name":"MySolution",
+ "payload":{"update_options":[
+   {"value":1,"label":"Draft","allowed_transitions":[288720001]},
+   {"value":288720001,"label":"Ready for Posting","allowed_transitions":[2]},
+   {"value":2,"label":"Posted","allowed_transitions":[]}
+ ]}}
+```
+
+`state` is required to control which statecode the new status appears under. Set `"color"` (`#RRGGBB`) directly on `options`, `add_options`, or `update_options` items (do not pass `option_colors`, which is for `resource='choice'` only).
 `statecode` option values cannot be added, updated, or deleted via `manage_schema(resource='column')`, though column-level labels (`display_name`, `description`) on `statecode` can be updated.
 
 Autonumber columns (`auto_number_format`, `auto_number_seed`) have their own rules and examples: read section `column_autonumber` of this guide.
