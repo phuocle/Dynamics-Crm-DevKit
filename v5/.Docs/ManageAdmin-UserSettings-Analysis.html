@@ -248,6 +248,34 @@
       text-align: center; color: var(--text-dim); font-size: 0.8rem; padding: 1.5rem 0 2.5rem 0;
     }
 
+    .kpi-note { color: var(--text-muted); }
+    .kpi-value del { font-size: 0.7em; }
+    .kpi-update { display: block; }
+    .kpi-value .kpi-update { font-size: 1.05rem; }
+    .revision { vertical-align: middle; line-height: 1.4; text-transform: none; }
+    del { color: var(--text-muted); text-decoration: line-through var(--crit) 1.5px; }
+    del code { color: inherit; }
+    .hide-removed del { display: none; }
+    .review { border-left-color: var(--purple); font-size: 0.93rem; }
+    .review a { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
+    .main :is(h3, .hero)[id] { scroll-margin-top: 5rem; }
+    .main :is(p, li, h1, h2, h3, h4, .meta-pill, .flow-step, .mini-card, .kpi-card) { overflow-wrap: anywhere; }
+    .table-wrap code { overflow-wrap: anywhere; }
+    .flow-step, .mini-card, .meta-pill { min-width: 0; }
+    @media (max-width: 760px) {
+      pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .topbar { padding: 0.55rem 0.8rem; flex-wrap: wrap; gap: 0.4rem; }
+      .topbar-brand { font-size: 0.85rem; }
+      .topbar-badge { display: none; }
+      .btn { font-size: 0.78rem; padding: 0.38rem 0.55rem; }
+      .layout { padding: 0.75rem; }
+      .hero, section.card { padding: 1rem; }
+      .hero h1 { font-size: 1.35rem; }
+      .main [id] { scroll-margin-top: 6rem !important; }
+      .table-wrap table { min-width: 760px; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
     @media (max-width: 980px) {
       .layout { grid-template-columns: 1fr; }
       .sidebar { position: static; max-height: none; }
@@ -261,6 +289,7 @@
       <span class="topbar-badge">Zero New Tool — Reuse manage_admin</span>
     </div>
     <div class="topbar-actions">
+      <button class="btn" id="removedToggle" type="button" aria-controls="analysisContent analysisToc">Ẩn phần đã bỏ</button>
       <button class="btn" id="themeToggle" type="button" onclick="toggleTheme()">☀️ Light Mode</button>
     </div>
   </header>
@@ -268,11 +297,11 @@
   <div class="layout">
     <aside class="sidebar">
       <p class="sidebar-title">Mục lục phân tích</p>
-      <ul class="toc">
+      <ul class="toc" id="analysisToc">
         <li><a href="#overview">1. Tổng quan &amp; Khuyến nghị Cốt lõi</a></li>
         <li><a href="#tool-reuse">2. Đánh giá 5 Phương án Re-use Tool</a></li>
         <li><a class="toc-sub" href="#reuse-matrix">2.1 Ma trận So sánh 5 Phương án</a></li>
-        <li><a class="toc-sub" href="#reuse-workaround">2.2 Hạn chế của Workaround hiện tại</a></li>
+        <li><a class="toc-sub" href="#reuse-workaround">2.2 <del>Hạn chế của Workaround hiện tại</del> Luồng ghi được hỗ trợ</a></li>
         <li><a href="#dataverse-deep">3. Kiến trúc Dataverse usersettings &amp; Bẫy kỹ thuật</a></li>
         <li><a class="toc-sub" href="#dv-model">3.1 Quan hệ 1:1 &amp; Application User (SP)</a></li>
         <li><a class="toc-sub" href="#dv-quirks">3.2 5 Bẫy thực chiến cần xử lý</a></li>
@@ -284,13 +313,22 @@
         <li><a class="toc-sub" href="#contract-schema">5.1 Tham số &amp; Tái sử dụng Schema</a></li>
         <li><a class="toc-sub" href="#contract-catalog">5.2 Danh mục Curated User Settings</a></li>
         <li><a class="toc-sub" href="#contract-examples">5.3 5 Ví dụ Prompt → Request / Response</a></li>
+        <li><a class="toc-sub" href="#p1-examples">5.4 Ví dụ P1 và quy tắc Send As</a></li>
+        <li><a class="toc-sub" href="#p2-examples">5.5 So sánh, sao chép và tra cứu</a></li>
+        <li><a class="toc-sub" href="#p3-bulk">5.6 Cập nhật hàng loạt và xem trước</a></li>
+        <li><a class="toc-sub" href="#p3-portable">5.7 Export và Import</a></li>
+        <li><a class="toc-sub" href="#p3-presets">5.8 Preset có sẵn và tùy chỉnh</a></li>
+        <li><a class="toc-sub" href="#p4-targets">5.9 Chọn và so sánh người dùng</a></li>
+        <li><a class="toc-sub" href="#p4-batch">5.10 Chạy và khôi phục từng lượt</a></li>
+        <li><a class="toc-sub" href="#p4-validate">5.11 Kiểm tra lỗi cấu hình</a></li>
         <li><a href="#safety">6. An toàn: Dry-Run, Backup v2, Undo &amp; Guard</a></li>
         <li><a href="#architecture">7. Bản đồ Code &amp; Tái sử dụng Helper</a></li>
         <li><a href="#roadmap">8. Lộ trình Triển khai &amp; Kế hoạch Test</a></li>
+        <li><a href="#references">9. Nguồn đối chiếu</a></li>
       </ul>
     </aside>
 
-    <main class="main">
+    <main class="main" id="analysisContent">
       <!-- HERO -->
       <section class="hero" id="overview">
         <h1>Phân tích Chỉnh sửa Dataverse User Settings qua MCP — Tái sử dụng <code>manage_admin</code></h1>
@@ -301,10 +339,19 @@
         </p>
         <div class="meta-row">
           <span class="meta-pill">Tool tái sử dụng: <strong><code>manage_admin</code></strong> (giữ nguyên 14 MCP tools)</span>
-          <span class="meta-pill">Resource đề xuất: <strong><code>resource='user_setting'</code></strong> (song song <code>env_setting</code>)</span>
+          <span class="meta-pill"><del>Resource đề xuất:</del> Resource đã hỗ trợ <strong><code>resource='user_setting'</code></strong> (song song <code>env_setting</code>)</span>
           <span class="meta-pill">Dataverse Table: <strong><code>usersettings</code></strong> (PK = <code>systemuserid</code>)</span>
           <span class="meta-pill">Ngày phân tích: <strong>2026-12-13</strong></span>
           <span class="meta-pill">Component: <strong><code>DynamicsCrm.DevKit.Cli/Mcp/</code></strong></span>
+        </div>
+        <div class="callout review">
+          <div class="callout-title"><span class="badge b-pur revision">astra6.3</span> Rà soát ngày <del>14/12/2026</del> 15/12/2026 · <del>Đề xuất thiết kế</del> Đã triển khai P0, P1, P2, P3 và P4</div>
+          <p>CLI hiện có 14 tool. <code>manage_admin</code> <del>hỗ trợ 12 resource và chưa nhận <code>user_setting</code>. Các ví dụ ở <a href="#contract-examples">mục 5.3</a> mô tả giao diện dự kiến.</del> hỗ trợ 13 resource, gồm <code>user_setting</code> với <strong>18 tùy chọn có thể ghi</strong> và <code>date_format_code</code> chỉ đọc.</p>
+          <p><strong>P1 bổ sung 10 tùy chọn</strong> về tiền tệ, số, phân trang, lịch và email. Xem <a href="#p1-examples">ví dụ P1</a> và <a href="#roadmap">kết quả kiểm thử</a>. Chưa chạy live MCP trên Dataverse.</p>
+          <p><span class="badge b-pur revision">astra6.3</span> <strong>P2.1–P2.6</strong> bổ sung so sánh, sao chép, nguồn giá trị và ba tra cứu. Xem <a href="#p2-examples">nhóm trường và ví dụ ở mục 5.5</a>.</p>
+          <p><span class="badge b-pur revision">astra6.3</span> <strong>P3.1–P3.8</strong> nâng tổng số lên 18 action chính, chưa tính tên thay thế <code>list</code>. Xem <a href="#p3-bulk">cập nhật hàng loạt</a>, <a href="#p3-portable">di chuyển cấu hình</a> và <a href="#p3-presets">10 preset có sẵn</a>.</p>
+          <p><span class="badge b-pur revision">astra6.3</span> <strong>P4.1–P4.9</strong> bổ sung 9 action, nâng tổng số lên 27. Xem <a href="#p4-targets">chọn người dùng</a>, <a href="#p4-batch">kế hoạch tối đa 5.000 người</a> và <a href="#p4-validate">16 quy tắc kiểm tra</a>.</p>
+          <p><strong>Giữ phương án A.</strong> Khi đổi định dạng ngày, chỉ ghi các cột đã xác định. Khi nhận “+7 GMT”, <a href="#dv-timezone">kiểm tra số múi giờ phù hợp</a> trước khi ghi. Khi <a href="#safety">hoàn tác</a>, xác minh lại môi trường, người dùng và giá trị hiện tại.</p>
         </div>
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -315,11 +362,11 @@
           <div class="kpi-card">
             <div class="kpi-label">Schema Delta</div>
             <div class="kpi-value">+1 Resource</div>
-            <div class="kpi-note"><code>user_setting</code> + tái sử dụng 5 payload keys sẵn có</div>
+            <div class="kpi-note"><del>+ tái sử dụng 5 payload keys sẵn có</del><span class="kpi-update"><span class="badge b-pur revision">astra6.3</span> <code>user_setting</code><br/><del>1 action mới, 3 khóa mới và 5 khóa dùng lại</del> <del>4 action mới, 6 khóa mới và 6 khóa dùng lại</del> <del>18</del> 27 action trên một resource</span></div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Concurrency Safety</div>
-            <div class="kpi-value">100% Stateless</div>
+            <div class="kpi-value"><del>100% Stateless</del> <span class="kpi-update"><span class="badge b-pur revision">astra6.3</span> Giữ <code>CallerId</code></span></div>
             <div class="kpi-note">Dùng <code>Update("usersettings", id)</code>, <strong>không</strong> đổi <code>CallerId</code></div>
           </div>
           <div class="kpi-card">
@@ -335,7 +382,7 @@
             Tái sử dụng <strong><code>manage_admin</code></strong> bằng cách bổ sung <code>resource='user_setting'</code> (người anh em song song của <code>resource='env_setting'</code> hiện quản lý bảng <code>organization</code>).
             Trong <code>OrganizationSettings.cs</code> (dòng 21–22), codebase đã ghi sẵn hint:
             <code>"Individual users' Personal Options (usersettings) override org-level defaults if customized."</code>
-            Phương án này giữ nguyên số lượng MCP tool (<strong>14 tools</strong>), tái sử dụng toàn bộ hạ tầng Admin (<code>RoleGateHelper</code>, <code>McpUndoPipeline</code>, <code>DataverseMutationExecutor</code>, validator định dạng ngày/giờ/LCID, resolver user theo email/GUID), đồng thời giải quyết triệt để các bẫy Dataverse (<code>timezonecode</code>, đồng bộ <code>dateseparator</code>, quyền sửa cho bản thân vs sửa hộ user khác, cảnh báo khi target là Application User).
+            Phương án này giữ nguyên số lượng MCP tool (<strong>14 tools</strong>), <del>tái sử dụng toàn bộ hạ tầng Admin</del> <span class="badge b-pur revision">astra6.3</span> có thể tận dụng hạ tầng Admin (<code>RoleGateHelper</code>, <code>McpUndoPipeline</code>, <code>DataverseMutationExecutor</code>, validator định dạng ngày/giờ/LCID, resolver user theo email/GUID), đồng thời <del>giải quyết triệt để</del> cần xử lý các bẫy Dataverse (<code>timezonecode</code>, đồng bộ <code>dateseparator</code>, quyền sửa cho bản thân vs sửa hộ user khác, cảnh báo khi target là Application User).
           </p>
         </div>
       </section>
@@ -366,11 +413,11 @@
                   • <strong>0 tool mới</strong>; khớp hoàn toàn kiến trúc router của <code>manage_admin</code>.<br/>
                   • Song song tự nhiên với <code>env_setting</code> (Org-level) và các resource user-centric sẵn có (<code>role</code>, <code>field_security</code>, <code>team</code>).<br/>
                   • Tái sử dụng trực tiếp <code>user_id</code>, <code>value</code>, <code>filter</code>, <code>max_records</code>, <code>backup_path</code> trong <code>McpInputSchemaEnricher</code>.<br/>
-                  • Tích hợp sẵn Backup Envelope v2, <code>undo</code>, <code>dry-run</code>, smart timezone resolver, auto-sync <code>dateseparator</code>, và readback verification.
+                  • <del>Tích hợp sẵn</del> <span class="badge b-pur revision">astra6.3</span> <del>Cần tích hợp</del> Đã tích hợp Backup Envelope v2, <code>undo</code>, <code>dry-run</code>, smart timezone resolver, auto-sync <code>dateseparator</code>, và readback verification.
                 </td>
                 <td>
-                  • Thêm 1 giá trị vào enum <code>resource</code> của <code>manage_admin</code> (12 → 13 resources) và 1 action <code>list_timezones</code>.<br/>
-                  • Cần viết ~1 class mới <code>Tools/Admin/UserSettingsOperations.cs</code> + unit tests.
+                  • Thêm 1 giá trị vào enum <code>resource</code> của <code>manage_admin</code> (12 → 13 resources) và <del>1 action <code>list_timezones</code></del> <span class="badge b-pur revision">astra6.3</span> 4 action tra cứu. P3 dùng lại <code>export</code>, <code>import</code>, <code>undo</code> và bổ sung 7 giá trị enum.<br/>
+                  • <del>Cần viết ~1 class mới <code>Tools/Admin/UserSettingsOperations.cs</code> + unit tests.</del> <span class="badge b-pur revision">astra6.3</span> Xem các lớp xử lý, kiểm tra đầu vào và hoàn tác ở <a href="#architecture">mục 7</a>.
                 </td>
               </tr>
               <tr>
@@ -380,17 +427,17 @@
                   • Không thêm cả giá trị <code>resource</code> mới.
                 </td>
                 <td>
-                  • <strong>Nhầm lẫn ngữ nghĩa nghiêm trọng:</strong> <code>env_setting</code> luôn là cấp Organization (ảnh hưởng mọi user, bắt buộc SysAdmin), trong khi <code>usersettings</code> là Personal Options (non-SysAdmin tự sửa được cho mình).<br/>
+                  • <strong>Nhầm lẫn ngữ nghĩa nghiêm trọng:</strong> <code>env_setting</code> luôn là cấp Organization (<del>ảnh hưởng mọi user, bắt buộc SysAdmin</del> <span class="badge b-pur revision">astra6.3</span> ghi thay đổi cần SysAdmin), trong khi <code>usersettings</code> là Personal Options (<del>non-SysAdmin tự sửa được cho mình</del> phụ thuộc quyền của người gọi).<br/>
                   • <code>env_setting</code> đã gánh 3 backend (<code>organization</code>, <code>OrgDBOrgSettings</code>, <code>settingdefinition</code>); nhồi thêm backend thứ 4 gây phình logic &amp; LLM dễ chọn nhầm scope Org vs User.<br/>
                   • Nhiều setting chỉ có ở User (<code>timezonecode</code>, <code>paginglimit</code>, <code>uilanguageid</code>, <code>workdaystarttime</code>) không tồn tại trên <code>organization</code>.
                 </td>
               </tr>
               <tr>
                 <td><strong>C. Dùng sẵn <code>manage_data(resource='record')</code> + <code>query_data</code></strong><br/>(Zero code change)</td>
-                <td><span class="badge b-p2">Workaround</span></td>
+                <td><span class="badge b-p2"><del>Workaround</del> Chỉ đọc</span></td>
                 <td>
-                  • <strong>Chạy được ngay hôm nay</strong> vì <code>usersettings</code> hiện chưa nằm trong <code>ProtectedSystemTables.cs</code>.<br/>
-                  • Không cần sửa code CLI hay rebuild MCP.
+                  • <del><strong>Chạy được ngay hôm nay</strong></del> <span class="badge b-pur revision">astra6.3</span> <del>Có thể thử nếu Dataverse cho phép vì <code>usersettings</code> hiện chưa nằm trong <code>ProtectedSystemTables.cs</code>.</del> P1 đã bảo vệ <code>usersettings</code> trong <code>ProtectedSystemTables.cs</code>.<br/>
+                  • <del>Không cần sửa code CLI hay rebuild MCP.</del> <span class="badge b-pur revision">astra6.3</span> Có thể tiếp tục đọc qua <code>query_data</code> nếu có quyền.
                 </td>
                 <td>
                   • AI phải thực hiện chuỗi <strong>4–5 tool calls</strong> rời rạc (tìm user → tra <code>timezonedefinition</code> → read → update → readback).<br/>
@@ -401,13 +448,13 @@
               </tr>
               <tr>
                 <td><strong>D. Dùng sẵn <code>execute_webapi</code></strong><br/>(<code>PATCH usersettingscollection(id)</code>)</td>
-                <td><span class="badge b-p0">Tránh dùng</span></td>
+                <td><span class="badge b-p0"><del>Tránh dùng</del> Đã chặn ghi</span></td>
                 <td>
-                  • <code>usersettingscollection</code> không bị chặn trong <code>ExecuteWebApiTool.BlockedEndpoints</code>.
+                  • <del><code>usersettingscollection</code> không bị chặn trong <code>ExecuteWebApiTool.BlockedEndpoints</code>.</del> <span class="badge b-pur revision">astra6.3</span> P1 chặn ghi vào <code>usersettingscollection</code>. Vẫn cho phép GET theo quyền của người gọi.
                 </td>
                 <td>
                   • Raw OData HTTP, không validate, không backup, không undo, không resolve email/timezone.<br/>
-                  • <strong>Rủi ro bảo mật:</strong> Nếu AI tự chèn header <code>MSCRMCallerID</code> hoặc <code>CallerObjectId</code> vào <code>headers</code> sẽ phá vỡ chính sách impersonation cố định tại startup (<code>--as-user</code> / <code>DEVKIT_*_AS_USER</code>).
+                  • <strong>Rủi ro bảo mật:</strong> Nếu AI tự chèn header <code>MSCRMCallerID</code> hoặc <code>CallerObjectId</code> vào <code>headers</code> <del>sẽ phá vỡ chính sách impersonation cố định tại startup</del> <span class="badge b-pur revision">astra6.3</span> cần kiểm tra tác động tới danh tính đã chọn. <code>RequestOverrideHeaders</code> chỉ liệt kê các header đổi phương thức và URL. Chưa kiểm chứng hiệu lực của hai header danh tính với SDK (<code>--as-user</code> / <code>DEVKIT_*_AS_USER</code>).
                 </td>
               </tr>
               <tr>
@@ -417,7 +464,7 @@
                   • <code>get_context</code> đã xử lý <code>whoami</code> (danh tính hiện tại).
                 </td>
                 <td>
-                  • <code>GetContextTool</code> khai báo <code>[McpServerTool(ReadOnly = true, Destructive = false)]</code>. Thêm thao tác ghi sẽ <strong>vi phạm contract MCP</strong> (client auto-approve các tool ReadOnly mà không xin phép người dùng).<br/>
+                  • <code>GetContextTool</code> khai báo <code>[McpServerTool(ReadOnly = true, Destructive = false)]</code>. Thêm thao tác ghi sẽ <strong>vi phạm contract MCP</strong> (<del>client auto-approve các tool ReadOnly mà không xin phép người dùng</del> <span class="badge b-pur revision">astra6.3</span> mỗi client có chính sách phê duyệt riêng).<br/>
                   • Chỉ nên giữ <code>get_context(action='whoami')</code> ở vai trò bổ trợ đọc danh tính.
                 </td>
               </tr>
@@ -425,9 +472,9 @@
           </table>
         </div>
 
-        <h3 id="reuse-workaround">2.2 Phân tích Workaround hiện tại (Trước khi implement Phương án A)</h3>
+        <h3 id="reuse-workaround">2.2 <del>Phân tích Workaround hiện tại (Trước khi implement Phương án A)</del> <span class="badge b-pur revision">astra6.3</span> Luồng ghi được hỗ trợ từ P1</h3>
         <p>
-          Nếu cần chạy thử ngay trên bản CLI hiện hành mà chưa sửa code, AI agent bắt buộc phải điều phối thủ công 4 bước sau — điều này cho thấy rõ lý do tại sao nên đóng gói vào <code>manage_admin(resource='user_setting')</code>:
+          <del>Nếu cần chạy thử ngay trên bản CLI hiện hành mà chưa sửa code, AI agent</del>  <del>bắt buộc phải điều phối thủ công 4 bước sau</del> <span class="badge b-pur revision">astra6.3</span> <del>có thể thực hiện luồng sau nếu có quyền đọc và ghi — điều này cho thấy rõ lý do tại sao nên đóng gói vào <code>manage_admin(resource='user_setting')</code>:</del> Dùng <code>manage_admin(resource='user_setting')</code> để đọc và cập nhật tùy chọn cá nhân. Các bước tra cứu dưới đây chỉ cần khi còn thiếu thông tin.
         </p>
         <div class="flow">
           <div class="flow-step">1. <code>get_context(action='whoami')</code> hoặc <code>query_data</code> bảng <code>systemuser</code></div>
@@ -436,10 +483,12 @@
           <div class="flow-arrow">→</div>
           <div class="flow-step">3. <code>manage_data(resource='record', action='read', entity_name='usersettings', record_id=userId)</code></div>
           <div class="flow-arrow">→</div>
-          <div class="flow-step">4. <code>manage_data(resource='record', action='update', entity_name='usersettings', ...)</code></div>
+          <div class="flow-step">4. <del><code>manage_data(resource='record', action='update', entity_name='usersettings', ...)</code></del> <span class="badge b-pur revision">astra6.3</span> <code>manage_admin(resource='user_setting', action='set', payload=...)</code></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><span class="badge b-pur revision">astra6.3</span> 5. Đọc lại các cột vừa ghi để đối chiếu</div>
         </div>
         <p style="font-size: 0.88rem; color: var(--text-muted);">
-          Với Phương án A (<code>manage_admin(resource='user_setting')</code>), toàn bộ 4 bước trên + backup + validation + đồng bộ separator + readback rút gọn xuống còn <strong>đúng 1 tool call</strong>.
+          <del>Với Phương án A (<code>manage_admin(resource='user_setting')</code>), toàn bộ 4 bước trên + backup + validation + đồng bộ separator + readback rút gọn xuống còn <strong>đúng 1 tool call</strong>.</del> <span class="badge b-pur revision">astra6.3</span> Phương án A có thể xử lý trong một lần gọi khi xác định được đúng người và giá trị. Nếu còn nhiều múi giờ phù hợp, cần xác nhận lựa chọn trước khi gọi lại <code>set</code>.
         </p>
       </section>
 
@@ -455,14 +504,14 @@
               <li><strong>Logical Name:</strong> <code>usersettings</code></li>
               <li><strong>Web API EntitySet:</strong> <code>usersettingscollection</code> (lưu ý không phải <code>usersettingses</code>!)</li>
               <li><strong>Primary Key:</strong> <code>systemuserid</code> — trùng khớp 1:1 với <code>systemuser.systemuserid</code>.</li>
-              <li><strong>Vòng đời:</strong> Dataverse tự động seed 1 bản ghi <code>usersettings</code> cho mỗi user active (kể cả <strong>Application User / Service Principal</strong>).</li>
+              <li><del><strong>Vòng đời:</strong> Dataverse tự động seed 1 bản ghi <code>usersettings</code> cho mỗi user active (kể cả <strong>Application User / Service Principal</strong>).</del> <span class="badge b-pur revision">astra6.3</span> Đọc <code>usersettings</code> theo <code>systemuserid</code> của người đích. Nếu thiếu bản ghi hoặc không đủ quyền đọc, dừng và báo nguyên nhân tương ứng. Không tự tạo bản ghi hoặc chuyển sang người khác.</li>
             </ul>
           </div>
           <div class="mini-card">
             <h4>Vì sao Service Principal cũng cần chỉnh <code>usersettings</code>?</h4>
             <ul>
-              <li>Khi MCP hoặc integration/plugin/batch chạy dưới danh tính SP (<code>ClientSecret</code> / <code>Certificate</code> / <code>ManagedIdentity</code>), các phép chuyển đổi múi giờ server-side (<code>LocalTimeFromUtcTime</code>, <code>UtcTimeFromLocalTime</code>, report/export, hoặc query hiển thị theo user context) đều đọc <code>usersettings.timezonecode</code> của chính SP đó.</li>
-              <li>Mặc định SP mới tạo thường mang <code>timezonecode</code> UTC (hoặc theo timezone tenant), nên yêu cầu <em>“SP chỉnh múi giờ về +7 GMT”</em> là nhu cầu thực tế rất hợp lệ.</li>
+              <li><del>Khi MCP hoặc integration/plugin/batch chạy dưới danh tính SP (<code>ClientSecret</code> / <code>Certificate</code> / <code>ManagedIdentity</code>), các phép chuyển đổi múi giờ server-side (<code>LocalTimeFromUtcTime</code>, <code>UtcTimeFromLocalTime</code>, report/export, hoặc query hiển thị theo user context) đều đọc <code>usersettings.timezonecode</code> của chính SP đó.</del> <span class="badge b-pur revision">astra6.3</span> Ứng dụng có thể đọc múi giờ của SP để truyền cho <code>LocalTimeFromUtcTime</code> hoặc <code>UtcTimeFromLocalTime</code>. Cả hai hàm đều yêu cầu tham số <code>TimeZoneCode</code>.</li>
+              <li><del>Mặc định SP mới tạo thường mang <code>timezonecode</code> UTC (hoặc theo timezone tenant), nên yêu cầu <em>“SP chỉnh múi giờ về +7 GMT”</em> là nhu cầu thực tế rất hợp lệ.</del> <span class="badge b-pur revision">astra6.3</span> Đọc giá trị hiện có của SP trước khi so sánh với múi giờ yêu cầu.</li>
             </ul>
           </div>
         </div>
@@ -474,7 +523,7 @@
           <p style="margin: 0;">
             Trong <code>McpConnectionRegistry.cs</code>, mỗi environment group chia sẻ <strong>1 thực thể <code>ServiceClient</code> duy nhất (singleton)</strong> cho toàn bộ các MCP tool calls chạy đồng thời.
             Nếu code tạm gán <code>serviceClient.CallerId = targetUserId</code> để sửa setting cho <code>abc@gmail.com</code> rồi gán lại <code>Guid.Empty</code>, mọi tool call song song khác sẽ bị chạy nhầm dưới danh tính <code>abc@gmail.com</code> (<strong>Race Condition nghiêm trọng</strong>) và phá vỡ bất biến bảo mật của <code>--as-user</code>!
-            <br/><strong>Giải pháp chuẩn:</strong> Gọi trực tiếp <code>DataverseMutationExecutor.Update(conn.Context, conn.OrgService, new Entity("usersettings", targetUserId) { ... })</code>. Thao tác này hoàn toàn <strong>stateless, thread-safe 100%</strong>, không đụng tới <code>CallerId</code>.
+            <br/><strong>Giải pháp chuẩn:</strong> Gọi trực tiếp <code>DataverseMutationExecutor.Update(conn.Context, conn.OrgService, new Entity("usersettings", targetUserId) { ... })</code>. <del>Thao tác này hoàn toàn <strong>stateless, thread-safe 100%</strong>, không đụng tới <code>CallerId</code>.</del> <span class="badge b-pur revision">astra6.3</span> Cách này giữ nguyên <code>CallerId</code>. Hai yêu cầu cùng sửa một cột vẫn có thể ghi đè lẫn nhau.
           </p>
         </div>
 
@@ -482,20 +531,20 @@
           <div class="callout-title">Bẫy #2 — <code>UpdateUserSettingsSystemUserRequest</code> đã bị Microsoft Deprecate</div>
           <p style="margin: 0;">
             Theo tài liệu Microsoft Learn, cả <code>UpdateUserSettingsSystemUserRequest</code> và <code>RetrieveUserSettingsSystemUserRequest</code> đều đã <strong>deprecated</strong>.
-            Microsoft khuyến nghị dùng trực tiếp chuẩn <code>IOrganizationService.Retrieve</code> / <code>RetrieveMultiple</code> và <code>IOrganizationService.Update</code> (hoặc <code>UpdateRequest</code>) trên bảng <code>usersettings</code> với <code>Id = targetSystemUserId</code>. Cách này đồng thời tương thích hoàn hảo với <code>DataverseMutationExecutor.Update(...)</code> (đảm bảo fail-closed <code>dry-run</code>).
+            <del>Microsoft khuyến nghị dùng trực tiếp chuẩn</del> <span class="badge b-pur revision">astra6.3</span> SDK hướng dẫn dùng <code>RetrieveMultipleRequest</code> và <code>UpdateRequest</code> thay cho hai lớp cũ. Bảng này cũng hỗ trợ <code>IOrganizationService.Retrieve</code> / <code>RetrieveMultiple</code> và <code>IOrganizationService.Update</code> (hoặc <code>UpdateRequest</code>) trên bảng <code>usersettings</code> với <code>Id = targetSystemUserId</code>. Cách này đồng thời tương thích hoàn hảo với <code>DataverseMutationExecutor.Update(...)</code> (đảm bảo fail-closed <code>dry-run</code>).
           </p>
         </div>
 
         <div class="callout callout-warn">
           <div class="callout-title">Bẫy #3 — Lệch đồng bộ <code>dateformatstring</code> / <code>dateseparator</code> / <code>dateformatcode</code> / <code>localeid</code></div>
           <p style="margin: 0;">
-            Dataverse không tự ép ràng buộc toàn vẹn giữa 4 cột ngày tháng trên <code>usersettings</code>:
+            <del>Dataverse không tự ép ràng buộc toàn vẹn giữa 4 cột ngày tháng trên <code>usersettings</code>:</del> <span class="badge b-pur revision">astra6.3</span> Kiểm tra bộ giá trị sau khi ghép yêu cầu với dữ liệu hiện tại trước khi ghi.
             <br/>• Nếu chỉ đổi <code>dateformatstring = "dd/MM/yyyy"</code> trong khi <code>dateseparator</code> đang là <code>"-"</code> hoặc <code>"."</code>, các control cũ, Advanced Find filter, hoặc Excel Export có thể parse lỗi ngày tháng.
             <br/>• Định dạng phân biệt hoa/thường theo .NET: <code>dd/MM/yyyy</code> hợp lệ, còn <code>DD/MM/YYYY</code> hoặc <code>dd/mm/yyyy</code> (<code>mm</code> là phút!) làm hỏng hiển thị.
             <br/>• <strong>Cơ chế bảo vệ trong <code>UserSettingsOperations</code>:</strong>
             (1) Validate <code>date_format_string</code> theo danh sách chuẩn case-sensitive (tái sử dụng từ <code>OrganizationSettings.cs</code>);
-            (2) Mặc định <code>sync_date_separator = true</code>: tự trích ký tự phân cách (<code>/</code>, <code>-</code>, <code>.</code>) từ <code>date_format_string</code> và cập nhật đồng thời <code>dateseparator</code> (trừ khi caller truyền tường minh <code>date_separator</code> khác);
-            (3) Tự ánh xạ <code>dateformatcode</code> chuẩn khi tương ứng hoặc trả cảnh báo nếu <code>localeid</code> (vd <code>1033</code> en-US) xung đột với format <code>dd/MM/yyyy</code>, gợi ý kèm <code>locale_id</code> (vd <code>1066</code> vi-VN hoặc <code>2057</code> en-GB) nếu cần đồng nhất toàn diện.
+            (2) Mặc định <code>sync_date_separator = true</code>: tự trích ký tự phân cách (<code>/</code>, <code>-</code>, <code>.</code>) từ <code>date_format_string</code> và cập nhật đồng thời <code>dateseparator</code> <del>(trừ khi caller truyền tường minh <code>date_separator</code> khác);</del> <span class="badge b-pur revision">astra6.3</span> nếu caller bỏ qua <code>date_separator</code>.
+            <del>(3) Tự ánh xạ <code>dateformatcode</code> chuẩn khi tương ứng hoặc trả cảnh báo nếu <code>localeid</code> (vd <code>1033</code> en-US) xung đột với format <code>dd/MM/yyyy</code>, gợi ý kèm <code>locale_id</code> (vd <code>1066</code> vi-VN hoặc <code>2057</code> en-GB) nếu cần đồng nhất toàn diện.</del> <span class="badge b-pur revision">astra6.3</span> (3) Giữ nguyên <code>dateformatcode</code> khi đổi chuỗi định dạng. Chỉ đổi <code>localeid</code> nếu người dùng yêu cầu. Khi bật đồng bộ, từ chối cặp định dạng và dấu phân cách mâu thuẫn.
           </p>
         </div>
 
@@ -510,13 +559,13 @@
         <div class="callout">
           <div class="callout-title">Bẫy #5 — Effective Value (User Override vs Org Default) &amp; UI Cache</div>
           <p style="margin: 0;">
-            Một số user mới hoặc Application User có thể có cột format ở trạng thái <code>null</code> (kế thừa từ <code>organization</code>). Do đó action <code>detail</code> nên trả kèm cả giá trị trực tiếp trên <code>usersettings</code> và (khi cần) chú thích fallback từ <code>organization</code>. Ngoài ra, sau khi cập nhật <code>usersettings</code> thành công, trả kèm <code>hint</code> nhắc user tải lại trình duyệt (hard refresh / sign out &amp; sign in) để Unified Interface (UCI) áp dụng ngay.
+            Một số user mới hoặc Application User có thể có cột format ở trạng thái <code>null</code> <del>(kế thừa từ <code>organization</code>)</del> <span class="badge b-pur revision">astra6.3</span> (chưa đủ dữ liệu để kết luận giá trị kế thừa). Do đó action <code>detail</code> nên trả kèm cả giá trị trực tiếp trên <code>usersettings</code> và (khi cần) chú thích fallback từ <code>organization</code>. Ngoài ra, sau khi cập nhật <code>usersettings</code> thành công, trả kèm <code>hint</code> nhắc user tải lại trình duyệt (hard refresh / sign out &amp; sign in) để Unified Interface (UCI) áp dụng ngay.
           </p>
         </div>
 
         <h3 id="dv-timezone">3.3 Thuật toán Smart TimeZone Resolver (Xử lý prompt <code>"+7GMT"</code>, <code>"UTC+7"</code>, <code>"Hanoi"</code>, <code>205</code>)</h3>
         <p>
-          Trong bảng <code>timezonedefinition</code> của Dataverse, <strong>một offset UTC+07:00 có nhiều múi giờ khác nhau</strong> (ví dụ: <code>205</code> SE Asia Standard Time — Bangkok, Hanoi, Jakarta; <code>201</code> N. Central Asia Standard Time — Novosibirsk; <code>207</code> North Asia Standard Time — Krasnoyarsk; <code>206</code> Hovd; <code>208</code> Barnaul; <code>209</code> Tomsk). Không thể hardcode cứng 1 bảng tĩnh vì Microsoft cập nhật <code>timezonedefinition</code> theo từng vùng/năm. Thay vào đó, query trực tiếp <code>timezonedefinition</code> (chỉ ~140 dòng, rất nhẹ) theo thứ tự ưu tiên sau:
+          <del>Trong bảng <code>timezonedefinition</code> của Dataverse, <strong>một offset UTC+07:00 có nhiều múi giờ khác nhau</strong> (ví dụ: <code>205</code> SE Asia Standard Time — Bangkok, Hanoi, Jakarta; <code>201</code> N. Central Asia Standard Time — Novosibirsk; <code>207</code> North Asia Standard Time — Krasnoyarsk; <code>206</code> Hovd; <code>208</code> Barnaul; <code>209</code> Tomsk). Không thể hardcode cứng 1 bảng tĩnh vì Microsoft cập nhật <code>timezonedefinition</code> theo từng vùng/năm. Thay vào đó, query trực tiếp <code>timezonedefinition</code> (chỉ ~140 dòng, rất nhẹ) theo thứ tự ưu tiên sau:</del> <span class="badge b-pur revision">astra6.3</span> Tra cứu <code>timezonedefinition</code> của môi trường đang chọn với <code>retiredorder = 0</code> để lấy phiên bản mới nhất. Các mã như <code>205</code> trong ví dụ chỉ minh họa dữ liệu tra cứu. Phân biệt số nguyên <code>7</code> (mã) và chuỗi <code>"+7"</code> (độ lệch).
         </p>
         <div class="flow">
           <div class="flow-step">1. Integer <code>205</code><br/><small>Match exact <code>timezonecode</code></small></div>
@@ -529,10 +578,12 @@
         </div>
         <ul>
           <li><strong>Chuyển đổi dấu Bias:</strong> Dataverse lưu <code>bias</code> theo công thức <code>UTC = Local + Bias</code>, nên <code>GMT+7</code> tương ứng <code>bias = -420</code> phút (<code>-7 × 60</code>), còn <code>GMT-5</code> là <code>+300</code> phút.</li>
+          <li><span class="badge b-pur revision">astra6.3</span> <code>bias</code> là độ lệch cơ sở. Muốn tính giờ địa phương tại một thời điểm cụ thể, dùng mã múi giờ và thời điểm đó để xét cả giờ mùa hè.</li>
           <li><strong>Xử lý Ambiguity cho Offset thuần túy (ví dụ chỉ truyền <code>"+7GMT"</code>):</strong>
             <ul>
               <li>Nếu khớp duy nhất 1 timezone active trong <code>timezonedefinition</code> → chọn luôn.</li>
-              <li>Nếu khớp nhiều hơn 1 timezone cùng <code>bias = -420</code> → <strong>không đoán mù</strong> (vì các vùng cùng offset có thể khác quy tắc DST hoặc khác lịch sử thay đổi múi giờ!). Tool trả lỗi <code>ambiguous_timezone</code> kèm danh sách <code>candidates</code> (đầy đủ <code>timezonecode</code>, <code>standardname</code>, <code>userinterfacename</code>, <code>bias</code>) để AI chọn chính xác (ví dụ chọn <code>205</code> cho Bangkok/Hanoi/Jakarta khi ngữ cảnh Việt Nam/Đông Nam Á, hoặc hỏi lại user nếu không rõ).</li>
+              <li>Nếu khớp nhiều hơn 1 timezone cùng <code>bias = -420</code> → <strong>không đoán mù</strong> (vì các vùng cùng offset có thể khác quy tắc DST hoặc khác lịch sử thay đổi múi giờ!). Tool trả lỗi <code>ambiguous_timezone</code> kèm danh sách <code>candidates</code> (đầy đủ <code>timezonecode</code>, <code>standardname</code>, <code>userinterfacename</code>, <code>bias</code>) <del>để AI chọn chính xác (ví dụ chọn <code>205</code> cho Bangkok/Hanoi/Jakarta khi ngữ cảnh Việt Nam/Đông Nam Á, hoặc hỏi lại user nếu không rõ)</del> <span class="badge b-pur revision">astra6.3</span> để người dùng chọn. Không ghi và không tạo bản sao lưu khi còn nhiều kết quả.</li>
+              <li><span class="badge b-pur revision">astra6.3</span> Nếu không có kết quả, trả <code>timezone_not_found</code>. Với tên thành phố cũng phải kiểm tra tính duy nhất. Chỉ áp dụng <code>max_records</code> khi hiển thị danh sách, sau khi đã đếm các mã khác nhau.</li>
               <li>Ngoài ra, AI có thể gọi trước <code>action='list_timezones'</code> với <code>payload.filter='+07:00'</code> hoặc <code>'Hanoi'</code> để lấy đúng <code>timezonecode</code> trước khi gọi <code>set</code>.</li>
             </ul>
           </li>
@@ -544,15 +595,16 @@
         <h2>4. Ma trận Danh tính &amp; Phân quyền (Identity Resolution &amp; RBAC)</h2>
 
         <h3 id="id-resolution">4.1 Quy tắc Resolve Target User ("không mention = chính tôi")</h3>
+        <p><span class="badge b-pur revision">astra6.3</span> Quy tắc mặc định này áp dụng cho <code>detail</code>, tên thay thế <code>list</code> và <code>set</code>. Nếu caller truyền chuỗi trống, GUID rỗng hoặc định danh không khớp, trả lỗi. Với <code>undo</code>, đọc người đích từ bản sao lưu. Các lệnh tra cứu không nhận người đích. <span class="badge b-pur revision">astra6.3</span> <code>copy</code> và <code>compare</code> yêu cầu cả nguồn và đích.</p>
         <div class="flow">
           <div class="flow-step">Gọi <code>WhoAmIRequest</code> → <code>callerUserId</code></div>
           <div class="flow-arrow">→</div>
-          <div class="flow-step"><code>target</code> &amp; <code>payload.user_id</code> đều trống?</div>
+          <div class="flow-step"><code>target</code> &amp; <code>payload.user_id</code> <del>đều trống?</del> <span class="badge b-pur revision">astra6.3</span> đều vắng mặt?</div>
           <div class="flow-arrow">→</div>
           <div class="flow-step"><strong>YES:</strong> <code>targetUserId = callerUserId</code><br/><small>(<code>isSelf = true</code>)</small></div>
         </div>
         <ul>
-          <li><strong>Khi có chỉ định user</strong> (qua top-level <code>target</code> hoặc fallback <code>payload.user_id</code>; nếu truyền cả 2 mà khác nhau thì báo lỗi ngay để tránh nhầm):
+          <li><strong>Khi có chỉ định user</strong> (qua top-level <code>target</code> hoặc fallback <code>payload.user_id</code>; <del>nếu truyền cả 2 mà khác nhau</del> <span class="badge b-pur revision">astra6.3</span> nếu hai định danh trỏ tới hai GUID khác nhau thì báo lỗi ngay để tránh nhầm):
             <ol>
               <li>Nếu là GUID hợp lệ → query <code>systemuser</code> theo <code>systemuserid</code>.</li>
               <li>Nếu không phải GUID (email/UPN/domainname, vd <code>abc@gmail.com</code>) → query <code>systemuser</code> khớp exact (case-insensitive trong Dataverse) theo <code>internalemailaddress</code> <strong>HOẶC</strong> <code>domainname</code> <strong>HOẶC</strong> <code>windowsliveid</code> (<code>TopCount = 2</code> để phát hiện trùng lặp!).</li>
@@ -561,7 +613,7 @@
               <li>Kiểm tra <code>isdisabled == true</code>:
                 <ul>
                   <li>Với <code>detail</code> (đọc): cho phép đọc kèm flag <code>isDisabled: true</code>.</li>
-                  <li>Với <code>set</code> (ghi): cảnh báo hoặc chặn (khuyến nghị chặn mặc định khi user disabled, vì Dataverse/business logic hiếm khi cần sửa Personal Options cho tài khoản đã khóa, tương tự <code>McpCommand.ResolveAsUser</code> dòng 255).</li>
+                  <li><del>Với <code>set</code> (ghi): cảnh báo hoặc chặn (khuyến nghị chặn mặc định khi user disabled, vì Dataverse/business logic hiếm khi cần sửa Personal Options cho tài khoản đã khóa, tương tự <code>McpCommand.ResolveAsUser</code> dòng 255).</del> <span class="badge b-pur revision">astra6.3</span> Chặn <code>set</code>, <code>copy</code> và <code>undo</code> với tài khoản đã vô hiệu hóa. Kiểm tra lại trạng thái khi hoàn tác.</li>
                 </ul>
               </li>
               <li>Nhận diện Application User (SP): đọc thêm cột <code>applicationid</code> trên <code>systemuser</code> → <code>isApplicationUser = (applicationId != null &amp;&amp; applicationId != Guid.Empty)</code>.</li>
@@ -588,9 +640,9 @@
                 <td><strong>SP (SysAdmin)</strong><br/>không <code>--as-user</code></td>
                 <td><em>“Chỉnh múi giờ về +7 GMT”</em> (không mention user)</td>
                 <td>Chính <strong>Application User (SP)</strong> (<code>WhoAmI().UserId</code>)</td>
-                <td><code>isSelf == true</code> → <strong>Cho phép</strong> (không cần thêm gate).</td>
+                <td><code>isSelf == true</code> → <del><strong>Cho phép</strong> (không cần thêm gate)</del> <span class="badge b-pur revision">astra6.3</span> <del>không yêu cầu vai trò SysAdmin khi tự sửa.</del> không yêu cầu SysAdmin khi tự sửa múi giờ. Vẫn cần quyền Dataverse.</td>
                 <td>
-                  Cập nhật <code>usersettings(spUserId)</code> thành <code>timezonecode=205</code>.<br/>
+                  <del>Cập nhật <code>usersettings(spUserId)</code> thành <code>timezonecode=205</code>.</del> <span class="badge b-pur revision">astra6.3</span> Nếu “+7 GMT” khớp nhiều vùng, trả <code>ambiguous_timezone</code>. Chỉ ghi <code>timezonecode</code> sau khi đã xác định một vùng duy nhất.<br/>
                   Trả <code>targetUser.isApplicationUser = true</code> + <strong>note nhắc rõ</strong> đang chỉnh cho Application User (SP); nếu muốn chỉnh cho user cá nhân hãy chỉ định email.
                 </td>
               </tr>
@@ -610,9 +662,9 @@
                 <td><strong>Interactive / OAuth User</strong><br/>(Non-SysAdmin)</td>
                 <td>(a) <em>“Chỉnh format ngày của tôi thành dd/MM/yyyy”</em><br/>(b) <em>“Chỉnh cho abc@gmail.com”</em></td>
                 <td>(a) Chính user đang login<br/>(b) <code>abc@gmail.com</code></td>
-                <td>(a) <code>isSelf == true</code> → <strong>PASS</strong> (mọi user đều sửa được settings của chính mình).<br/>(b) <code>isSelf == false</code> → <strong>BLOCKED</strong> (thiếu quyền SysAdmin).</td>
+                <td>(a) <code>isSelf == true</code> → <del><strong>PASS</strong> (mọi user đều sửa được settings của chính mình)</del> <span class="badge b-pur revision">astra6.3</span> <del>bỏ qua bước kiểm tra SysAdmin.</del> tự đổi định dạng ngày không cần SysAdmin. Dataverse vẫn kiểm tra quyền ghi.<br/>(b) <code>isSelf == false</code> → <strong>BLOCKED</strong> (thiếu quyền SysAdmin).</td>
                 <td>
-                  (a) Thực thi thành công, lưu backup cá nhân.<br/>
+                  (a) <del>Thực thi thành công, lưu backup cá nhân.</del> <span class="badge b-pur revision">astra6.3</span> Nếu đủ quyền và có thay đổi, lưu bản sao trước khi ghi.<br/>
                   (b) Trả lỗi rõ ràng liệt kê roles hiện có của caller (từ <code>RoleGateHelper</code>), không bắn raw SecLib exception.
                 </td>
               </tr>
@@ -621,7 +673,7 @@
                 <td><strong>SP + <code>--as-user john@contoso.com</code></strong></td>
                 <td><em>“Chỉnh múi giờ về +7 GMT”</em> (không mention user)</td>
                 <td><strong><code>john@contoso.com</code></strong> (vì <code>CallerId</code> đã cố định lúc startup)</td>
-                <td><code>WhoAmI()</code> trả về <code>john</code>; <code>isSelf == true</code> → sửa cho <code>john</code>. Nếu <code>john</code> không có SysAdmin và đòi sửa cho <code>abc@gmail.com</code> → <strong>BLOCKED</strong>.</td>
+                <td><code>WhoAmI()</code> trả về <code>john</code>; <code>isSelf == true</code> → <del>sửa cho <code>john</code></del> <span class="badge b-pur revision">astra6.3</span> đích là <code>john</code>. Vẫn cần xác định duy nhất múi giờ. Nếu <code>john</code> không có SysAdmin và đòi sửa cho <code>abc@gmail.com</code> → <strong>BLOCKED</strong>.</td>
                 <td>
                   Tôn trọng tuyệt đối nguyên tắc least-privilege của <code>--as-user</code>; hiển thị <code>impersonatedUser</code> trong metadata output.
                 </td>
@@ -629,14 +681,15 @@
             </tbody>
           </table>
         </div>
+        <p class="callout review"><span class="badge b-pur revision">astra6.3</span> <strong>Ngoại lệ cho Send As.</strong> Mọi thay đổi <code>is_send_as_allowed</code> đều cần vai trò System Administrator gán trực tiếp, kể cả khi tự sửa hoặc hoàn tác. Vai trò qua Team không đáp ứng điều kiện này. Xem <a href="#p1-examples">quy trình xác nhận</a>.</p>
 
         <div class="callout">
           <div class="callout-title">Quyết định thiết kế RBAC khi <code>isSelf == false</code> (Sửa cho user khác)</div>
           <p style="margin: 0;">
             Có 2 mức kiểm tra quyền:
-            <strong>(1) <code>RoleGateHelper.EnsureSystemAdministrator(orgService)</code></strong> — đơn giản, nhất quán 100% với <code>env_setting</code>, <code>role</code>, <code>field_security</code>, <code>audit</code> trong <code>manage_admin</code>, chi phí chỉ 1 FetchXML nhẹ;
+            <strong>(1) <code>RoleGateHelper.EnsureSystemAdministrator(orgService)</code></strong> <del>— đơn giản, nhất quán 100% với <code>env_setting</code>, <code>role</code>, <code>field_security</code>, <code>audit</code> trong <code>manage_admin</code>, chi phí chỉ 1 FetchXML nhẹ;</del> <span class="badge b-pur revision">astra6.3</span> gọi <code>WhoAmI</code> rồi truy vấn <code>systemuserroles</code> để so tên vai trò được gán trực tiếp. Khi từ chối, helper truy vấn lại để liệt kê vai trò. Vai trò qua team không nằm trong phép kiểm tra này.
             <strong>(2) Kiểm tra quyền cụ thể <code>prvWriteUserSettings</code> ở mức Organization/Parent:ChildBU</strong> — hỗ trợ cả Delegated Admin không phải SysAdmin.
-            <br/><strong>Khuyến nghị:</strong> Giai đoạn P0 dùng <code>RoleGateHelper.EnsureSystemAdministrator</code> cho các thao tác ghi sang user khác (<code>set</code> / <code>undo</code> / <code>copy</code> khi <code>!isSelf</code>) để đồng nhất toàn bộ chính sách bảo mật <code>manage_admin</code>; còn với <code>detail</code> (read-only) để Dataverse tự enforce <code>prvReadUserSettings</code> (SysAdmin đọc được mọi user, user thường đọc được của mình).
+            <br/><strong>Khuyến nghị:</strong> Từ P0 dùng <code>RoleGateHelper.EnsureSystemAdministrator</code> cho các thao tác ghi sang user khác (<code>set</code> / <code>undo</code> / <code>copy</code> <span class="badge b-pur revision">astra6.3</span> từ P2 khi <code>!isSelf</code>) <del>để đồng nhất toàn bộ chính sách bảo mật <code>manage_admin</code>; còn với <code>detail</code> (read-only) để Dataverse tự enforce <code>prvReadUserSettings</code> (SysAdmin đọc được mọi user, user thường đọc được của mình).</del> <span class="badge b-pur revision">astra6.3</span> trước khi ghi thực tế. Với <code>detail</code>, chỉ trả thông tin mà Dataverse cho phép đọc. Với <code>undo</code>, lấy GUID đích từ bản sao lưu rồi so với <code>WhoAmI</code> của phiên hiện tại.
           </p>
         </div>
       </section>
@@ -649,6 +702,16 @@
         <p>
           Thiết kế tận dụng tối đa chữ ký hàm sẵn có của <code>ManageAdminTool.InvokeAsync</code> (<code>resource</code>, <code>action</code>, <code>target</code>, <code>entity_name</code>, <code>solution_name</code>, <code>payload</code>, <code>env</code>) và các key đã khai báo trong <code>McpInputSchemaEnricher.cs</code>:
         </p>
+        <div class="callout review">
+          <div class="callout-title"><span class="badge b-pur revision">astra6.3</span> Giới hạn tham số theo từng action</div>
+          <p>Enum của <code>manage_admin</code> đã có <code>list</code> và <code>detail</code>, chưa có <code>get</code>. Dùng <code>detail</code> mặc định và chỉ chấp nhận <code>list</code> làm tên thay thế. P0 chỉ thêm <code>list_timezones</code> vào enum action.</p>
+          <ul>
+            <li><code>detail</code> và <code>set</code> cho phép <code>target</code> hoặc <code>payload.user_id</code>. Nếu cả hai có mặt, đối chiếu GUID đã tra cứu. Từ chối nếu khác nhau. Chỉ mặc định về người gọi khi không chỉ định ai.</li>
+            <li><code>set</code> nhận một trong hai dạng, gồm <code>settings</code> có ít nhất một khóa hoặc cặp <code>setting</code> và <code>value</code>. Kiểm tra cả khóa lồng bên trong, kiểu và giá trị trước khi ghi. Chỉ nhận <code>sync_date_separator</code> khi có <code>date_format_string</code>.</li>
+            <li><span class="badge b-pur revision">astra6.3</span> <code>compare</code> và <code>copy</code> nhận <code>source_user</code>, <code>groups</code> và <code>setting_names</code> trong payload. Chỉ <code>compare</code> nhận thêm <code>only_differences</code>. Xem <a href="#p2-examples">mục 5.5</a>.</li>
+            <li><code>list_timezones</code>, <code>list_currencies</code>, <code>list_languages</code> và <code>list_locales</code> chỉ nhận <code>filter</code> và <code>max_records</code> trong payload. <code>undo</code> <del>chỉ nhận <code>backup_path</code></del> <span class="badge b-pur revision">astra6.3</span> nhận <code>backup_path</code> và cho phép thêm <code>targets</code> khi chọn một phần manifest. Các lệnh này đều từ chối <code>target</code> và <code>payload.user_id</code>.</li>
+          </ul>
+        </div>
 
         <div class="table-wrap">
           <table>
@@ -669,17 +732,18 @@
                 <td><code>action</code></td>
                 <td><span class="badge b-p3">Thêm 1 enum</span></td>
                 <td>
-                  • <code>"detail"</code> (mặc định khi bỏ trống; chấp nhận alias <code>"list"</code> / <code>"get"</code>): đọc toàn bộ curated user settings + thông tin target user.<br/>
+                  • <code>"detail"</code> (mặc định khi bỏ trống; chấp nhận alias <code>"list"</code><del> / <code>"get"</code></del> <span class="badge b-pur revision">astra6.3</span>): đọc toàn bộ curated user settings + thông tin target user.<br/>
                   • <code>"set"</code>: cập nhật 1 hoặc nhiều user settings trong 1 lần <code>Update</code> atomic.<br/>
-                  • <code>"list_timezones"</code> <em>(duy nhất action mới trong enum)</em>: tra cứu bảng <code>timezonedefinition</code> theo tên/thành phố/offset.<br/>
+                  • <code>"list_timezones"</code> <del>(duy nhất action mới trong enum)</del> <span class="badge b-pur revision">astra6.3</span> (P0): tra cứu bảng <code>timezonedefinition</code> theo tên/thành phố/offset.<br/>
                   • <code>"undo"</code>: rollback từ <code>payload.backup_path</code> (Envelope v2).<br/>
-                  • <code>"copy"</code> <em>(Phase 2 — enum đã có sẵn!)</em>: sao chép settings từ user mẫu sang target user.
+                  • <code>"copy"</code> <del>(Phase 2 — enum đã có sẵn!)</del> <span class="badge b-pur revision">astra6.3</span> sao chép từ tài khoản mẫu sang người đích. Dùng <code>compare</code> để đối chiếu trước.<br/>
+                  • <code>list_currencies</code>, <code>list_languages</code> và <code>list_locales</code> tra cứu tiền tệ, ngôn ngữ và định dạng vùng.
                 </td>
               </tr>
               <tr>
                 <td><code>target</code></td>
                 <td><span class="badge b-ok">Có sẵn</span></td>
-                <td><strong>Tùy chọn.</strong> User GUID, email (<code>abc@gmail.com</code>), hoặc <code>domainname</code>. <strong>Bỏ trống = chính user đang kết nối (<code>WhoAmI</code>)</strong>. (Cấm truyền với <code>list_timezones</code> và <code>undo</code>.)</td>
+                <td><strong>Tùy chọn.</strong> User GUID, email (<code>abc@gmail.com</code>), hoặc <code>domainname</code>. <strong><del>Bỏ trống</del> <span class="badge b-pur revision">astra6.3</span> Không truyền cả hai định danh = chính user đang kết nối (<code>WhoAmI</code>)</strong>. <del>(Cấm truyền với <code>list_timezones</code> và <code>undo</code>.)</del> <span class="badge b-pur revision">astra6.3</span> Bắt buộc với <code>copy</code> và <code>compare</code>. Không truyền với các lệnh tra cứu và <code>undo</code>.</td>
               </tr>
               <tr>
                 <td><code>entity_name</code> / <code>solution_name</code></td>
@@ -689,7 +753,7 @@
               <tr>
                 <td><code>payload.user_id</code></td>
                 <td><span class="badge b-ok">Có sẵn</span></td>
-                <td>Alias dự phòng của <code>target</code> (GUID/email/domainname) phòng trường hợp LLM đặt user trong payload (giống <code>role</code>). Báo lỗi nếu cả <code>target</code> và <code>payload.user_id</code> cùng có nhưng khác nhau.</td>
+                <td>Alias dự phòng của <code>target</code> (GUID/email/domainname) phòng trường hợp LLM đặt user trong payload (giống <code>role</code>). Báo lỗi nếu cả <code>target</code> và <code>payload.user_id</code> <del>cùng có nhưng khác nhau</del> <span class="badge b-pur revision">astra6.3</span> trỏ tới hai GUID khác nhau.</td>
               </tr>
               <tr>
                 <td><code>payload.settings</code></td>
@@ -709,7 +773,7 @@
               <tr>
                 <td><code>payload.filter</code> / <code>payload.max_records</code></td>
                 <td><span class="badge b-ok">Có sẵn</span></td>
-                <td>Dùng cho <code>action='list_timezones'</code> (vd <code>filter: "+07:00"</code> hoặc <code>"Bangkok"</code>; <code>max_records</code> mặc định <code>50</code>).</td>
+                <td>Dùng cho cả bốn lệnh tra cứu, gồm <code>action='list_timezones'</code> (vd <code>filter: "+07:00"</code> hoặc <code>"Bangkok"</code>; <code>max_records</code> mặc định <code>50</code>).</td>
               </tr>
               <tr>
                 <td><code>payload.backup_path</code></td>
@@ -724,6 +788,7 @@
         <p>
           Chia làm 3 nhóm ưu tiên, tuân thủ naming <code>snake_case</code> đồng nhất 100% với <code>OrganizationSettings.cs</code> (<code>env_setting</code>):
         </p>
+        <p><span class="badge b-pur revision">astra6.3</span> Các tập giá trị dưới đây là <del>giới hạn đề xuất cho MCP. Trước khi cho ghi, đối chiếu</del> giới hạn của MCP. Trước khi ghi, CLI đối chiếu kiểu và khả năng cập nhật của từng cột với metadata trong môi trường đích.</p>
         <div class="table-wrap">
           <table>
             <thead>
@@ -741,7 +806,7 @@
                 <td><code>time_zone</code></td>
                 <td><code>timezonecode</code></td>
                 <td><code>int</code> hoặc <code>string</code> (code, <code>standardname</code>, city, hoặc offset <code>"+7"</code> / <code>"GMT+7"</code>)</td>
-                <td>Query <code>timezonedefinition</code>; chỉ ghi <code>timezonecode</code>; readback kiểm chứng <code>timezonebias</code> &amp; <code>userinterfacename</code>.</td>
+                <td><del>Query <code>timezonedefinition</code>; chỉ ghi <code>timezonecode</code>; readback kiểm chứng <code>timezonebias</code> &amp; <code>userinterfacename</code>.</del> <span class="badge b-pur revision">astra6.3</span> Chỉ ghi <code>timezonecode</code>. Đọc lại mã và <code>timezonebias</code> từ <code>usersettings</code>, tra nhãn <code>userinterfacename</code> từ <code>timezonedefinition</code> theo mã.</td>
               </tr>
               <tr>
                 <td><code>date_format_string</code></td>
@@ -758,7 +823,7 @@
               <tr>
                 <td><code>date_format_code</code></td>
                 <td><code>dateformatcode</code></td>
-                <td>Integer (<code>0</code>..<code>8</code>)</td>
+                <td><del>Integer (<code>0</code>..<code>8</code>)</del> <span class="badge b-pur revision">astra6.3</span> Chỉ đọc ở P0. Metadata mô tả <code>Integer</code> và chưa xác nhận bảng ánh xạ định dạng.</td>
                 <td>Mã layout ngày cho các thành phần legacy / Excel export.</td>
               </tr>
               <tr>
@@ -808,7 +873,7 @@
                 <td><code>transaction_currency_id</code></td>
                 <td><code>transactioncurrencyid</code></td>
                 <td>Lookup <code>transactioncurrency</code> (chấp nhận GUID hoặc ISO code như <code>"VND"</code>, <code>"USD"</code>)</td>
-                <td>Đơn vị tiền tệ mặc định khi user tạo bản ghi mới.</td>
+                <td><del>Đơn vị tiền tệ mặc định khi user tạo bản ghi mới.</del> <span class="badge b-pur revision">astra6.3</span> Chỉ nhận một loại tiền đang hoạt động. Kết quả và bản sao lưu dùng GUID, kể cả khi đầu vào là mã ISO.</td>
               </tr>
               <tr>
                 <td rowspan="4"><span class="badge b-p1">P1</span><br/>UI, Grid &amp; Workday</td>
@@ -833,13 +898,14 @@
                 <td><code>is_send_as_allowed</code></td>
                 <td><code>issendasallowed</code></td>
                 <td>Boolean</td>
-                <td>Cho phép gửi email thay mặt user này (thường dùng trong cấu hình automation/SP).</td>
+                <td><del>Cho phép gửi email thay mặt user này (thường dùng trong cấu hình automation/SP).</del> <span class="badge b-pur revision">astra6.3</span> Cho phép gửi thư thay mặt người dùng. Khi đổi giá trị, cần SysAdmin và xác nhận theo chính sách của máy chủ.</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <h3 id="contract-examples">5.3 5 Ví dụ Thực tế (Prompt → MCP Tool Call → Structured Output)</h3>
+        <p class="callout review"><span class="badge b-pur revision">astra6.3</span> Ví dụ giả lập. Tên file cũ <del><code>20261213191500-abc_gmail.com.json</code></del> và <del><code>20261213191602-DevKit-MCP-SP.json</code></del> được thay theo quy tắc của <code>DevKitWorkspaceHelper</code>. Khi hoàn tác, dùng nguyên <code>backupPath</code> nhận được từ bước ghi.</p>
 
         <h4>Ví dụ 1: SP SysAdmin sửa format ngày thành <code>dd/MM/yyyy</code> cho <code>abc@gmail.com</code></h4>
         <pre><span class="cm">// Prompt: "Chỉnh format ngày thành dd/MM/yyyy cho user abc@gmail.com"</span>
@@ -872,11 +938,11 @@
     { <span class="at">"name"</span>: <span class="st">"date_format_string"</span>, <span class="at">"previousValue"</span>: <span class="st">"M/d/yyyy"</span>, <span class="at">"currentValue"</span>: <span class="st">"dd/MM/yyyy"</span> },
     { <span class="at">"name"</span>: <span class="st">"date_separator"</span>, <span class="at">"previousValue"</span>: <span class="st">"-"</span>, <span class="at">"currentValue"</span>: <span class="st">"/"</span>, <span class="at">"autoSynced"</span>: <span class="kw">true</span> }
   ],
-  <span class="at">"backupPath"</span>: <span class="st">".devkit/dev/user_setting/20261213191500-abc_gmail.com.json"</span>,
+  <span class="at">"backupPath"</span>: <span class="st">".devkit/dev/user_setting/a1b2c3d4000040008000000000000001-20261213191500-set.json"</span>,
   <span class="at">"hint"</span>: <span class="st">"User may need to refresh the browser or sign out/in for Model-Driven App (UCI) to reflect updated Personal Options. Current locale_id is 1033 (en-US); consider setting locale_id=1066 or 2057 for full regional consistency."</span>
 }</pre>
 
-        <h4>Ví dụ 2: User SP tự chỉnh múi giờ của chính mình về <code>+7 GMT</code> (không mention user)</h4>
+        <h4>Ví dụ 2: User SP tự chỉnh múi giờ của chính mình về <del><code>+7 GMT</code></del> <span class="badge b-pur revision">astra6.3</span> <code>Hanoi</code> (UTC+07:00) (không mention user)</h4>
         <pre><span class="cm">// Prompt: "Chỉnh múi giờ của tôi về +7 GMT (Bangkok/Hanoi)"</span>
 {
   <span class="at">"tool"</span>: <span class="st">"manage_admin"</span>,
@@ -912,7 +978,7 @@
       <span class="at">"verifiedBiasMinutes"</span>: <span class="nm">-420</span>
     }
   ],
-  <span class="at">"backupPath"</span>: <span class="st">".devkit/dev/user_setting/20261213191602-DevKit-MCP-SP.json"</span>,
+  <span class="at">"backupPath"</span>: <span class="st">".devkit/dev/user_setting/f9e8d7c6000040008000000000000002-20261213191602-set.json"</span>,
   <span class="at">"warning"</span>: <span class="st">"Target resolved to the connected Application User (Service Principal) 'DevKit-MCP-SP'. If you intended to update a human user, pass target='user@domain.com'."</span>
 }</pre>
 
@@ -942,10 +1008,442 @@
     <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
     <span class="at">"action"</span>: <span class="st">"undo"</span>,
     <span class="at">"payload"</span>: {
-      <span class="at">"backup_path"</span>: <span class="st">".devkit/dev/user_setting/20261213191500-abc_gmail.com.json"</span>
+      <span class="at">"backup_path"</span>: <span class="st">".devkit/dev/user_setting/a1b2c3d4000040008000000000000001-20261213191500-set.json"</span>
     }
   }
 }</pre>
+
+        <h3 id="p1-examples">5.4 Ví dụ P1 và quy tắc Send As <span class="badge b-pur revision">astra6.3</span></h3>
+        <p>Đổi tiền tệ mặc định sang VND, dùng dấu chấm để phân nhóm và dấu phẩy cho phần thập phân. Gửi cả hai dấu trong cùng yêu cầu để tránh trạng thái trung gian trùng ký tự.</p>
+        <pre>{
+  <span class="at">"tool"</span>: <span class="st">"manage_admin"</span>,
+  <span class="at">"arguments"</span>: {
+    <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+    <span class="at">"action"</span>: <span class="st">"set"</span>,
+    <span class="at">"payload"</span>: {
+      <span class="at">"settings"</span>: {
+        <span class="at">"transaction_currency_id"</span>: <span class="st">"VND"</span>,
+        <span class="at">"currency_decimal_precision"</span>: <span class="nm">0</span>,
+        <span class="at">"number_separator"</span>: <span class="st">"."</span>,
+        <span class="at">"decimal_symbol"</span>: <span class="st">","</span>,
+        <span class="at">"paging_limit"</span>: <span class="nm">100</span>
+      }
+    }
+  }
+}</pre>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>Giờ làm việc</h4>
+            <p>Nếu giờ kết thúc hiện tại là 17:00, chỉ đổi giờ bắt đầu thành 18:00 sẽ bị từ chối. Để chuyển ca, gửi cả hai mốc trong <code>payload.settings</code>.</p>
+            <pre>{
+  <span class="at">"workday_start_time"</span>: <span class="st">"18:00"</span>,
+  <span class="at">"workday_stop_time"</span>: <span class="st">"22:00"</span>,
+  <span class="at">"show_week_number"</span>: <span class="kw">true</span>
+}</pre>
+          </div>
+          <div class="mini-card">
+            <h4>Gửi thư thay mặt người khác</h4>
+            <p>Đổi <code>is_send_as_allowed</code> theo cả hai chiều đều cần SysAdmin gán trực tiếp. Máy chủ gửi yêu cầu xác nhận <code>confirmUserSendAs</code> trước khi tạo backup. Nếu từ chối, toàn bộ yêu cầu dừng lại.</p>
+            <p>Nếu client không hỗ trợ xác nhận, mặc định máy chủ chặn thao tác. Chính sách bỏ qua xác nhận đã bật khi khởi động vẫn áp dụng. Chạy thử và yêu cầu không làm đổi giá trị sẽ không hỏi xác nhận.</p>
+          </div>
+        </div>
+
+        <h3 id="p2-examples">5.5 So sánh, sao chép và tra cứu <span class="badge b-pur revision">astra6.3</span></h3>
+        <p>Khi tạo tài khoản cho nhân viên mới, dùng <code>compare</code> để xem từng giá trị trước khi sao chép. Ví dụ dưới đây chuyển định dạng vùng, múi giờ và số dòng mỗi trang. Hai yêu cầu dùng cùng một danh sách trường.</p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>P2.3 · Xem khác biệt</h4>
+            <pre class="p2-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"compare"</span>,
+  <span class="at">"target"</span>: <span class="st">"newuser@example.com"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"source_user"</span>: <span class="st">"template@example.com"</span>,
+    <span class="at">"groups"</span>: [
+      <span class="st">"regional"</span>,
+      <span class="st">"timezone"</span>
+    ],
+    <span class="at">"setting_names"</span>: [
+      <span class="st">"paging_limit"</span>
+    ]
+  }
+}</pre>
+            <p>Mặc định chỉ trả những dòng khác nhau. Đặt <code>payload.only_differences=false</code> để xem cả dòng trùng nhau. <code>total</code> đếm số trường đã chọn, <code>differences</code> đếm số trường khác nhau, kể cả trường bị bỏ qua khi sao chép.</p>
+          </div>
+          <div class="mini-card">
+            <h4>P2.1 · Sao chép sang một người</h4>
+            <pre class="p2-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"copy"</span>,
+  <span class="at">"target"</span>: <span class="st">"newuser@example.com"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"source_user"</span>: <span class="st">"template@example.com"</span>,
+    <span class="at">"groups"</span>: [
+      <span class="st">"regional"</span>,
+      <span class="st">"timezone"</span>
+    ],
+    <span class="at">"setting_names"</span>: [
+      <span class="st">"paging_limit"</span>
+    ]
+  }
+}</pre>
+            <p>Với máy chủ chạy <code>--dry-run</code>, kiểm tra <code>changes</code> và <code>skipped</code>. Khi ghi thật, CLI lưu bản sao trước khi cập nhật và đọc lại kết quả. Dùng <code>backupPath</code> để hoàn tác.</p>
+          </div>
+        </div>
+        <p>Hai thao tác yêu cầu <code>target</code> và <code>payload.source_user</code> là hai người khác nhau trong cùng môi trường. Dùng GUID, email hoặc tên miền kèm tài khoản. Dataverse kiểm tra quyền đọc cả hai bản ghi. Ghi cho người khác cần vai trò System Administrator gán trực tiếp.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Nhóm trong <code>groups</code></th><th>Mặc định</th><th>Khóa trong <code>setting_names</code></th></tr></thead>
+            <tbody>
+              <tr><td><code>timezone</code></td><td>Có</td><td><code>time_zone</code></td></tr>
+              <tr><td><code>regional</code></td><td>Có</td><td><code>locale_id</code>, <code>date_format_string</code>, <code>date_separator</code>, <code>time_format_string</code>, <code>time_separator</code></td></tr>
+              <tr><td><code>language</code></td><td>Có</td><td><code>ui_language_id</code>, <code>help_language_id</code></td></tr>
+              <tr><td><code>number</code></td><td>Có</td><td><code>number_separator</code>, <code>decimal_symbol</code></td></tr>
+              <tr><td><code>currency</code></td><td>Không</td><td><code>transaction_currency_id</code>, <code>currency_format_code</code>, <code>currency_decimal_precision</code></td></tr>
+              <tr><td><code>calendar</code></td><td>Không</td><td><code>workday_start_time</code>, <code>workday_stop_time</code>, <code>show_week_number</code></td></tr>
+              <tr><td><code>display</code></td><td>Không</td><td><code>paging_limit</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Bỏ cả hai mảng để dùng 10 trường mặc định. Khi chọn cụ thể, CLI gộp hai mảng và loại khóa trùng. Mỗi mảng được gửi phải có ít nhất một phần tử. Chọn cả mẫu ngày và dấu phân cách nếu cần chuyển cả hai. Trường nguồn trống được đánh dấu <code>skipped</code> và giữ nguyên giá trị đích. CLI từ chối <code>is_send_as_allowed</code> và <code>date_format_code</code> trong cả hai thao tác.</p>
+        <div class="callout review">
+          <div class="callout-title">P2.2 · Cách đọc <code>effectiveValues</code></div>
+          <p><code>detail</code> giữ nguyên <code>settings</code> và trả thêm một dòng cho mỗi trường. Khi bản ghi có giá trị, kể cả <code>0</code> và <code>false</code>, nguồn là <code>user</code>. Khi thiếu giá trị, CLI trả <code>unknown</code> vì chưa xác minh được quy tắc kế thừa. Microsoft mô tả thiết lập vùng mặc định khi người dùng đăng nhập lần đầu.</p>
+          <pre class="p2-json">{
+  "setting": "currency_decimal_precision",
+  "userValue": null,
+  "effectiveValue": null,
+  "source": "unknown"
+}</pre>
+        </div>
+        <h4>P2.4 – P2.6 · Tìm giá trị trước khi ghi</h4>
+        <p>Các lệnh sau nhận <code>payload.filter</code> không phân biệt hoa thường và <code>payload.max_records</code> nguyên dương, mặc định 50. Không truyền người đích. <code>total</code> đếm toàn bộ kết quả sau khi lọc, trước khi giới hạn số dòng.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Action</th><th>Ví dụ filter</th><th>Nguồn và cách dùng</th></tr></thead>
+            <tbody>
+              <tr><td><code>list_currencies</code></td><td>VND</td><td><code>currencies</code> gồm GUID, mã ISO, tên và ký hiệu tiền tệ đang hoạt động. Dùng GUID nếu trùng mã.</td></tr>
+              <tr><td><code>list_languages</code></td><td>1066</td><td><code>languages</code> từ <code>RetrieveProvisionedLanguagesRequest</code> cho giao diện và trợ giúp.</td></tr>
+              <tr><td><code>list_locales</code></td><td>vi-VN</td><td><code>locales</code> gồm các LCID định dạng vùng mà CLI chấp nhận qua .NET. Môi trường có thể chưa bật ngôn ngữ giao diện tương ứng.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="p3-bulk">5.6 Cập nhật hàng loạt và xem trước <span class="badge b-pur revision">astra6.3</span></h3>
+        <p>Ví dụ dưới đây dùng hai tài khoản mẫu. Xem trước danh sách thay đổi, kiểm tra người đích rồi mới gửi lệnh ghi. Mỗi khối JSON là phần đối số của <code>manage_admin</code>.</p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>P3.8 · Xem trước</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"preview"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"operation"</span>: <span class="st">"bulk_set"</span>,
+    <span class="at">"targets"</span>: [
+      <span class="st">"an@example.com"</span>,
+      <span class="st">"binh@example.com"</span>
+    ],
+    <span class="at">"settings"</span>: {
+      <span class="at">"time_zone"</span>: <span class="st">"Hanoi"</span>,
+      <span class="at">"paging_limit"</span>: 100
+    }
+  }
+}</pre>
+            <p>Xem <code>counts</code>, <code>items</code> và <code>failures</code>. Dòng <code>would_update</code> cho biết trường nào sẽ đổi. CLI không ghi file, không hỏi xác nhận và không cập nhật Dataverse.</p>
+          </div>
+          <div class="mini-card">
+            <h4>P3.1 · Ghi thay đổi</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"bulk_set"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"targets"</span>: [
+      <span class="st">"an@example.com"</span>,
+      <span class="st">"binh@example.com"</span>
+    ],
+    <span class="at">"settings"</span>: {
+      <span class="at">"time_zone"</span>: <span class="st">"Hanoi"</span>,
+      <span class="at">"paging_limit"</span>: 100
+    }
+  }
+}</pre>
+            <p>CLI kiểm tra lại giá trị, phân quyền và các cặp trường phụ thuộc. Nếu mọi giá trị đều khớp, trả <code>no_changes</code> và không tạo backup.</p>
+          </div>
+        </div>
+        <p><code>preview</code> hỗ trợ <code>set</code>, <code>copy</code>, <code>bulk_set</code>, <code>bulk_copy</code>, <code>apply_preset</code>, <code>import</code> và <code>undo</code>. Dùng đúng đối số của thao tác dự kiến và đặt tên thao tác trong <code>payload.operation</code>. Máy chủ chạy với <code>--dry-run</code> vẫn chặn mọi lần ghi.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Chọn một cách</th><th>Đối tượng</th><th>Điều kiện</th></tr></thead>
+            <tbody>
+              <tr><td><code>targets</code></td><td>1–100 email, domain name hoặc GUID</td><td>Gộp các định danh trùng GUID. Chỉ đưa Application User vào bằng GUID, có cảnh báo.</td></tr>
+              <tr><td><code>team_id</code></td><td>Thành viên theo GUID của Team</td><td>Chỉ chọn người dùng đang hoạt động, loại Application User.</td></tr>
+              <tr><td><code>business_unit_id</code></td><td>Người thuộc đúng đơn vị</td><td>Không lấy đơn vị con. Nếu nhóm hoặc đơn vị vượt 100 người, <del>thu hẹp phạm vi rồi chạy lại.</del> <span class="badge b-pur revision">astra6.3</span> dùng <a href="#p4-batch">prepare_batch</a>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>P3.2 · Sao chép từ một tài khoản mẫu</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"bulk_copy"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"source_user"</span>: <span class="st">"template@example.com"</span>,
+    <span class="at">"team_id"</span>: <span class="st">"11111111-1111-1111-1111-111111111111"</span>,
+    <span class="at">"groups"</span>: [
+      <span class="st">"regional"</span>,
+      <span class="st">"timezone"</span>
+    ]
+  }
+}</pre>
+            <p>CLI đọc nguồn một lần cho cả đợt, bỏ qua chính nguồn và giữ nguyên trường đích khi nguồn không có giá trị. Dùng 7 nhóm ở mục 5.5. Send As bị loại khỏi các luồng P3.</p>
+          </div>
+          <div class="mini-card">
+            <h4>P3.7 · Hoàn tác có chọn lọc</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"undo"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"backup_path"</span>: <span class="st">".devkit/dev/user_setting/bulk/20261214-143000-a8f325b186bd4551ade019fb9b3db9a1/manifest.json"</span>,
+    <span class="at">"targets"</span>: [
+      <span class="st">"an@example.com"</span>
+    ]
+  }
+}</pre>
+            <p>Thay đường dẫn ví dụ bằng <code>backupPath</code> thực tế. Bỏ <code>targets</code> để khôi phục toàn đợt. Kiểm tra tổ chức, host, checksum, quyền và giá trị hiện tại. Nếu gặp xung đột, xem lại hoặc chọn riêng các tài khoản còn an toàn.</p>
+          </div>
+        </div>
+        <div class="callout review">
+          <div class="callout-title"><span class="badge b-pur revision">astra6.3</span> Khi một đợt cập nhật bị gián đoạn</div>
+          <ol>
+            <li>Các lệnh hàng loạt yêu cầu System Administrator gán trực tiếp. Máy chủ hỏi xác nhận theo chính sách elicitation, trên 20 người thay đổi phải nhập đúng số người và xác nhận tương tác.</li>
+            <li>Ở chế độ mặc định, nếu dữ liệu đầu vào của một người không hợp lệ thì dừng trước khi ghi. CLI lưu từng backup v2 và <code>manifest.json</code>, sau đó ghi tuần tự theo nhóm 20 người. Mỗi lần ghi có bước đọc lại riêng.</li>
+            <li>Nếu lỗi phát sinh khi đang ghi, các lần ghi trước có thể đã thành công. Đặt <code>continue_on_error=true</code> để tiếp tục khi một người gặp lỗi riêng. Lỗi cấu hình chung vẫn dừng cả đợt.</li>
+            <li><code>counts</code> cho biết số đã cập nhật, không đổi, bị bỏ qua, lỗi, chưa xử lý và chưa rõ kết quả. Phản hồi hiển thị tối đa 20 dòng chi tiết. Xem <code>result.json</code> khi hoàn tất hoặc <code>manifest.json</code> nếu bị ngắt.</li>
+            <li>Dùng <code>preview</code> với <code>operation="undo"</code> và <code>backup_path</code>. CLI đọc lại các lần ghi chưa rõ kết quả và bỏ qua người chưa được xử lý. Không tự ghi lại sau timeout.</li>
+          </ol>
+        </div>
+
+        <h3 id="p3-portable">5.7 Di chuyển cấu hình giữa các môi trường <span class="badge b-pur revision">astra6.3</span></h3>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>P3.3 · Xuất từ môi trường nguồn</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"export"</span>,
+  <span class="at">"target"</span>: <span class="st">"template@example.com"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"output_path"</span>: <span class="st">"profiles/vietnam.json"</span>,
+    <span class="at">"groups"</span>: [
+      <span class="st">"regional"</span>,
+      <span class="st">"timezone"</span>,
+      <span class="st">"currency"</span>
+    ]
+  }
+}</pre>
+            <p>Mặc định dùng tài khoản hiện tại và 10 trường như <code>copy</code>. File mới dùng khóa <code>user-001</code>, <code>user-002</code>… Email chỉ được thêm nếu bật <code>include_identity</code>. Xuất hàng loạt kèm email yêu cầu xác nhận.</p>
+          </div>
+          <div class="mini-card">
+            <h4>P3.4 · Nhập vào môi trường đích</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"import"</span>,
+  <span class="at">"env"</span>: <span class="st">"uat"</span>,
+  <span class="at">"target"</span>: <span class="st">"an@example.com"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"file_path"</span>: <span class="st">"profiles/vietnam.json"</span>,
+    <span class="at">"profile"</span>: <span class="st">"user-001"</span>
+  }
+}</pre>
+            <p>Chọn môi trường đã cấu hình bằng <code>env</code>. Chỉ rõ người đích hoặc một bộ chọn hàng loạt. Có thể thu hẹp bằng <code>groups</code> và <code>setting_names</code>. CLI không tự lấy email trong file làm đích.</p>
+          </div>
+        </div>
+        <p>Với file nhiều hồ sơ, chọn một <code>profile</code> hoặc dùng <code>user_mapping</code> gồm các cặp <code>profile</code> và <code>target</code>. Không cho phép hai hồ sơ ghi vào cùng một người.</p>
+        <details><summary>Ví dụ ánh xạ hai hồ sơ sang hai người</summary><pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"import"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"file_path"</span>: <span class="st">"profiles/staff.json"</span>,
+    <span class="at">"user_mapping"</span>: [
+      {
+        <span class="at">"profile"</span>: <span class="st">"user-001"</span>,
+        <span class="at">"target"</span>: <span class="st">"an@example.com"</span>
+      },
+      {
+        <span class="at">"profile"</span>: <span class="st">"user-002"</span>,
+        <span class="at">"target"</span>: <span class="st">"binh@example.com"</span>
+      }
+    ]
+  }
+}</pre></details>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Loại file</th><th>Thao tác</th><th>Phạm vi và dữ liệu</th></tr></thead>
+            <tbody>
+              <tr><td>Backup v2 và manifest v1</td><td><code>undo</code></td><td>Cùng host và tổ chức. Khôi phục theo GUID đích và giá trị trước lần ghi.</td></tr>
+              <tr><td><code>user_settings_export</code> v1</td><td><code>export</code> → <code>import</code></td><td>File JSON trong workspace, tối đa 5 MB, 100 hồ sơ. Dùng tên chuẩn của múi giờ và ISO tiền tệ. Tra lại trên đích, kiểm tra LCID và ngôn ngữ được bật khi ghi.</td></tr>
+              <tr><td><code>user_settings_preset</code> v1</td><td><code>apply_preset</code></td><td>Cấu hình dùng lại được, không lưu định danh người dùng. Không thể dùng thay cho file export hay backup.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Thư mục xuất mặc định là <code>.devkit/{env}/user_setting/exports/</code>. Có thể chọn <code>output_path</code> mới trong workspace. Nếu file đích đã tồn tại, lệnh xuất dừng để tránh ghi đè.</p>
+
+        <h3 id="p3-presets">5.8 Preset có sẵn và preset của dự án <span class="badge b-pur revision">astra6.3</span></h3>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>P3.5 · Áp dụng preset Việt Nam</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"apply_preset"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"preset"</span>: <span class="st">"vi-VN"</span>,
+    <span class="at">"overrides"</span>: {
+      <span class="at">"paging_limit"</span>: 100
+    }
+  }
+}</pre>
+            <p>Khi bỏ trống đích, CLI áp dụng cho người gọi hiện tại. Ví dụ này đặt thêm 100 dòng mỗi trang. Mặc định giữ nguyên tiền tệ và ngôn ngữ giao diện.</p>
+          </div>
+          <div class="mini-card">
+            <h4>P3.6 · Lưu preset của dự án</h4>
+            <pre class="p3-json">{
+  <span class="at">"resource"</span>: <span class="st">"user_setting"</span>,
+  <span class="at">"action"</span>: <span class="st">"save_preset"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"preset"</span>: <span class="st">"company-sales"</span>,
+    <span class="at">"source_user"</span>: <span class="st">"template@example.com"</span>,
+    <span class="at">"groups"</span>: [
+      <span class="st">"regional"</span>,
+      <span class="st">"display"</span>
+    ]
+  }
+}</pre>
+            <p>Có thể bỏ <code>source_user</code> để dùng chính mình hoặc truyền riêng <code>settings</code>. Khi áp dụng, CLI chọn các nhóm hoặc trường trước rồi mới ghép <code>overrides</code>.</p>
+          </div>
+        </div>
+        <p><code>list_presets</code> nhận <code>filter</code> và <code>max_records</code>. Các mẫu sau dùng nhóm mặc định <code>regional</code>, <code>number</code> và <code>timezone</code> nếu có. Muốn đổi tiền tệ hoặc ngôn ngữ, chọn rõ nhóm đó cùng các nhóm cần giữ.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Preset</th><th>LCID</th><th>Ngày</th><th>Giờ</th><th>Tiền tệ tùy chọn</th><th>Múi giờ</th></tr></thead>
+            <tbody>
+              <tr><td><code>vi-VN</code></td><td>1066</td><td>dd/MM/yyyy</td><td>HH:mm</td><td>VND</td><td>SE Asia Standard Time</td></tr>
+              <tr><td><code>en-US</code></td><td>1033</td><td>MM/dd/yyyy</td><td>h:mm tt</td><td>USD</td><td>Giữ nguyên</td></tr>
+              <tr><td><code>en-GB</code></td><td>2057</td><td>dd/MM/yyyy</td><td>HH:mm</td><td>GBP</td><td>GMT Standard Time</td></tr>
+              <tr><td><code>ja-JP</code></td><td>1041</td><td>yyyy/MM/dd</td><td>HH:mm</td><td>JPY</td><td>Tokyo Standard Time</td></tr>
+              <tr><td><code>ko-KR</code></td><td>1042</td><td>yyyy-MM-dd</td><td>HH:mm</td><td>KRW</td><td>Korea Standard Time</td></tr>
+              <tr><td><code>zh-CN</code></td><td>2052</td><td>yyyy/MM/dd</td><td>HH:mm</td><td>CNY</td><td>China Standard Time</td></tr>
+              <tr><td><code>fr-FR</code></td><td>1036</td><td>dd/MM/yyyy</td><td>HH:mm</td><td>EUR</td><td>Romance Standard Time</td></tr>
+              <tr><td><code>de-DE</code></td><td>1031</td><td>dd.MM.yyyy</td><td>HH:mm</td><td>EUR</td><td>W. Europe Standard Time</td></tr>
+              <tr><td><code>en-AU</code></td><td>3081</td><td>dd/MM/yyyy</td><td>HH:mm</td><td>AUD</td><td>Giữ nguyên</td></tr>
+              <tr><td><code>en-SG</code></td><td>18441</td><td>dd/MM/yyyy</td><td>HH:mm</td><td>SGD</td><td>Singapore Standard Time</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Preset của dự án nằm tại <code>.devkit/presets/user_setting/</code>. Tên dài 1–64 ký tự ASCII, bắt đầu bằng chữ hoặc số, có thể có dấu gạch dưới và gạch nối. Mẫu có sẵn được bảo vệ. Ghi đè cần <code>overwrite=true</code>. Cả ghi đè và <code>delete_preset</code> đều cần xác nhận theo chính sách của máy chủ, sau đó lưu bản cũ vào <code>backups/</code>.</p>
+        <h3 id="p4-targets">5.9 Chọn người dùng và kiểm tra cấu hình <span class="badge b-pur revision">astra6.3</span></h3>
+        <p>Dùng <code>list_targets</code> để xem ai sẽ được chọn và ai bị loại. Với nhóm lớn, kiểm tra số người đủ điều kiện trước khi tạo kế hoạch. Các thao tác hàng loạt yêu cầu người gọi có vai trò System Administrator được gán trực tiếp.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Phạm vi</th><th>Đầu vào</th><th>Điều cần kiểm tra</th></tr></thead>
+            <tbody>
+              <tr><td>P4.1 · Vai trò</td><td><code>role_id</code> mặc định chọn đúng GUID. <code>role_name</code> mặc định chọn các bản sao cùng vai trò gốc.</td><td><code>role_scope</code> nhận <code>exact</code> hoặc <code>role_family</code>. <code>role_membership</code> nhận <code>direct</code>, <code>team</code> hoặc <code>effective</code> (mặc định, gộp theo GUID). Nếu trùng tên ở nhiều vai trò gốc, chọn GUID.</td></tr>
+              <tr><td>P4.2 · FetchXML</td><td><code>fetch_xml</code> dùng bảng gốc <code>systemuser</code>. Chỉ được chọn cột <code>systemuserid</code>.</td><td>Tối đa 64 KiB, 5 liên kết trong và 50 điều kiện. CLI kiểm tra cột, phép lọc, quan hệ và tự phân trang. Truy vấn bao phủ toàn tổ chức phải qua kế hoạch trước khi ghi.</td></tr>
+              <tr><td>P4.3 · Toàn tổ chức</td><td><code>all_users=true</code>. Có thể loại thêm bằng <code>exclude_self</code>, <code>exclude_admins</code>, <code>exclude_user_ids</code>.</td><td>Mặc định loại quản trị viên trực tiếp và qua team. Khi chọn nhóm, CLI loại tài khoản bị khóa, ứng dụng, tích hợp, không tương tác hoặc không xác định được loại.</td></tr>
+              <tr><td>P4.4 · Danh sách</td><td><code>list_targets</code> với đúng một bộ chọn.</td><td><code>include_excluded</code> kèm <code>include_reason</code> hiển thị lý do loại. Email chỉ hiện khi bật <code>include_identity</code>. Trang đầu là 1, mặc định 50, tối đa 100 dòng.</td></tr>
+              <tr><td>P4.5 · So sánh</td><td><code>bulk_compare</code> dùng một nguồn chuẩn trong <code>settings</code>, <code>source_user</code> hoặc <code>preset</code>.</td><td>Tỷ lệ khớp chỉ tính các tài khoản có đủ dữ liệu. Xem riêng <code>unknown</code> và <code>differencesBySetting</code>. Đặt <code>only_differences=false</code> để xem cả tài khoản đã khớp.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>Xem thành viên theo vai trò</h4>
+            <pre class="p4-json">{
+  <span class="at">"resource"</span>: "user_setting",
+  <span class="at">"action"</span>: "list_targets",
+  <span class="at">"payload"</span>: {
+    <span class="at">"role_name"</span>: "Sales",
+    <span class="at">"role_membership"</span>: "effective",
+    <span class="at">"include_excluded"</span>: true,
+    <span class="at">"include_reason"</span>: true
+  }
+}</pre>
+          </div>
+          <div class="mini-card">
+            <h4>So sánh với preset Việt Nam</h4>
+            <pre class="p4-json">{
+  <span class="at">"resource"</span>: "user_setting",
+  <span class="at">"action"</span>: "bulk_compare",
+  <span class="at">"payload"</span>: {
+    <span class="at">"role_name"</span>: "Sales",
+    <span class="at">"preset"</span>: "vi-VN",
+    <span class="at">"output_path"</span>: "reports/sales.json"
+  }
+}</pre>
+          </div>
+        </div>
+        <h3 id="p4-batch">5.10 Chạy và khôi phục theo từng lượt <span class="badge b-pur revision">astra6.3</span></h3>
+        <p><strong>P4.6 · Lập kế hoạch.</strong> Dùng <code>prepare_batch</code> cho toàn tổ chức hoặc khi có hơn 100 người. Hỗ trợ <code>bulk_set</code>, <code>bulk_copy</code>, <code>apply_preset</code> và <code>import</code>. Chốt tối đa 5.000 người cùng giá trị trước và sau. Kiểm tra <code>counts</code>, <code>batch_detail</code> và bắt đầu trong vòng 60 phút.</p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>1 · Lưu kế hoạch, chưa ghi Dataverse</h4>
+            <pre class="p4-json">{
+  <span class="at">"resource"</span>: "user_setting",
+  <span class="at">"action"</span>: "prepare_batch",
+  <span class="at">"payload"</span>: {
+    <span class="at">"operation"</span>: "bulk_set",
+    <span class="at">"all_users"</span>: true,
+    <span class="at">"exclude_self"</span>: true,
+    <span class="at">"settings"</span>: {
+      <span class="at">"paging_limit"</span>: 100
+    }
+  }
+}</pre>
+          </div>
+          <div class="mini-card">
+            <h4>2 · Điền planPath từ bước 1</h4>
+            <pre class="p4-json">{
+  <span class="at">"resource"</span>: "user_setting",
+  <span class="at">"action"</span>: "apply_batch",
+  <span class="at">"payload"</span>: {
+    <span class="at">"plan_path"</span>: "&lt;planPath&gt;"
+  }
+}</pre>
+          </div>
+        </div>
+        <div class="callout review">
+          <div class="callout-title">Xác nhận từng lượt trong <code>apply_batch</code>, <code>resume_batch</code> và <code>undo</code></div>
+          <p>Mỗi lần xử lý tối đa 100 người, ghi tuần tự theo nhóm 20. Luôn cần xác nhận tương tác. Trên 20 người có thay đổi, nhập số người của lượt hiện tại. Trên 100 người hoặc khi chọn toàn tổ chức, nhập thêm tên môi trường. Trên 1.000 người, nhập thêm mã batch. Dùng chính xác chuỗi hiển thị trong hộp xác nhận.</p>
+        </div>
+        <p><strong>P4.7 · Tiếp tục.</strong> Gửi <code>batch_id</code> bằng <code>batchId</code> đã nhận cho <code>batch_status</code> và <code>resume_batch</code>. Khi gặp <code>uncertain</code>, CLI đọc lại trước khi thử tiếp. Nếu giá trị đã khớp, CLI bỏ qua lần ghi. Nếu dữ liệu hoặc quyền thay đổi, kiểm tra xung đột trước khi tiếp tục. Thành viên mới không được tự thêm vào kế hoạch.</p>
+        <p><strong>P4.8 · Lịch sử.</strong> Dùng <code>batch_detail</code> với <code>status_filter</code> để tra từng người. <code>history</code> mặc định xem 30 ngày trong workspace của môi trường hiện tại. <code>backup_only</code> cho biết có bản sao lưu, chưa chứng minh đã ghi thành công. Kế hoạch gắn với người tạo. Giữ nguyên cả hai thư mục <code>plans/</code> và <code>batches/</code> bên dưới <code>.devkit/{env}/user_setting/</code>.</p>
+        <p>Để hoàn tác, xem trước <code>operation=undo</code>, sau đó gọi <code>undo</code> với <code>backup_path</code> trỏ tới manifest trả về trong <code>backupPath</code>. Có thể chọn một phần bằng <code>targets</code>. Hoàn tác lần lượt từ lượt cuối. Sau khi bắt đầu hoàn tác, CLI chặn chạy tiếp chiều ghi.</p>
+        <h3 id="p4-validate">5.11 Kiểm tra lỗi cấu hình <span class="badge b-pur revision">astra6.3</span></h3>
+        <p><strong>P4.9 · <code>validate</code></strong> kiểm tra người gọi, một <code>target</code> hoặc nhóm. Kết quả gồm mã quy tắc, mức độ, trường và mô tả. Lệnh chỉ chẩn đoán. <code>validate</code> và <code>bulk_compare</code> cho phép lưu báo cáo vào file JSON mới trong workspace qua <code>output_path</code>. Chế độ <code>--dry-run</code> không tạo file.</p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>Kiểm tra tài khoản hiện tại</h4>
+            <pre class="p4-json">{
+  <span class="at">"resource"</span>: "user_setting",
+  <span class="at">"action"</span>: "validate",
+  <span class="at">"payload"</span>: {
+    <span class="at">"checks"</span>: [
+      "timezone",
+      "language",
+      "regional"
+    ]
+  }
+}</pre>
+          </div>
+          <div class="mini-card">
+            <h4>Đọc mã chẩn đoán</h4>
+            <ul>
+              <li>US001–US003 kiểm tra bản ghi, múi giờ và độ lệch.</li>
+              <li>US004–US008 kiểm tra vùng, ngôn ngữ, ngày và giờ.</li>
+              <li>US009–US013 kiểm tra số, tiền tệ, phân trang và giờ làm việc.</li>
+              <li>US014–US016 lưu ý tài khoản ứng dụng, Send As và giá trị chưa xác định.</li>
+            </ul>
+          </div>
+        </div>
       </section>
 
       <!-- SECTION 6 -->
@@ -964,18 +1462,29 @@
             <h4>2. Backup Envelope v2 &amp; Cross-Env Hard-Block</h4>
             <ul>
               <li>Lưu snapshot trước khi ghi bằng <code>McpUndoPipeline.SaveEnvelopeBackup(...)</code> với <code>tool="manage_admin"</code>, <code>resource="user_setting"</code>, <code>objectId=targetUserId</code>.</li>
-              <li>Đường dẫn: <code>.devkit/{envId}/user_setting/{yyyyMMddHHmmss}-{sanitizedUser}.json</code>.</li>
-              <li><code>action='undo'</code> gọi <code>McpUndoPipeline.LoadEnvelope(..., expectedResource: "user_setting", currentEnvironmentHost: currentHost)</code> → chặn tuyệt đối việc undo file backup của môi trường DEV sang PROD!</li>
+              <li>Đường dẫn: <del><code>.devkit/{envId}/user_setting/{yyyyMMddHHmmss}-{sanitizedUser}.json</code></del> <span class="badge b-pur revision">astra6.3</span> <code>.devkit/{envId}/user_setting/{userId:N}-{yyyyMMddHHmmss}-set.json</code> <del>với hậu tố đề xuất <code>set.json</code></del> cho <code>set</code>. <span class="badge b-pur revision">astra6.3</span> Thao tác <code>copy</code> dùng hậu tố <code>copy.json</code>. Helper thêm số thứ tự nếu trùng tên.</li>
+              <li><code>action='undo'</code> gọi <code>McpUndoPipeline.LoadEnvelope(..., expectedResource: "user_setting", currentEnvironmentHost: currentHost)</code> → <del>chặn tuyệt đối việc undo file backup của môi trường DEV sang PROD!</del> <span class="badge b-pur revision">astra6.3</span> chặn khi hai host khác nhau. <code>ValidateEnvironmentHost</code> cho qua nếu cả hai cùng thiếu. <del>Đề xuất yêu cầu đủ hai host và đối chiếu cả <code>OrganizationId</code> trước khi hoàn tác.</del> <code>user_setting</code> yêu cầu đủ hai host và đối chiếu cả <code>OrganizationId</code> trước khi hoàn tác.</li>
             </ul>
           </div>
         </div>
+        <div class="callout review">
+          <div class="callout-title"><span class="badge b-pur revision">astra6.3</span> Quy tắc ghi và hoàn tác <del>đề xuất cho P0</del> đã áp dụng từ P0 đến <del>P3</del> P4</div>
+          <ol>
+            <li>Lập danh sách cột thực sự thay đổi, kể cả dấu phân cách tự đồng bộ. Nếu không có thay đổi hoặc đang chạy thử, dừng trước bước tạo file. Bản xem trước không xác nhận quyền ghi thực tế.</li>
+            <li>Kiểm tra quyền, lưu <code>previousValues</code>, giá trị dự kiến sau khi ghi và <code>OrganizationId</code> vào envelope. Nếu lưu thất bại, dừng trước <code>Update</code>. Đọc lại từng cột sau khi ghi.</li>
+            <li><span class="badge b-pur revision">astra6.3</span> Nếu lệnh ghi báo lỗi, CLI giữ file và trả <code>details.status = "update_failed"</code> cùng <code>details.backupPath</code>. Khi hết thời gian chờ, Dataverse có thể đã ghi xong. Đọc <code>detail</code> để kiểm tra trước khi thử lại hoặc hoàn tác.</li>
+            <li>Nếu Dataverse đã nhận lệnh nhưng kết quả khác dự kiến hoặc không đọc lại được, trả <code>Partial</code> kèm <code>backupPath</code> và <code>updated_readback_mismatch</code> hoặc <code>updated_readback_failed</code>, theo mẫu của <code>OrganizationSettings.cs</code>. Không tự ghi lại.</li>
+            <li>Khi hoàn tác, giới hạn <code>allowedActions</code> ở <del><code>set</code> và <code>copy</code></del> <span class="badge b-pur revision">astra6.3</span> <code>set</code>, <code>copy</code>, <code>import</code> và <code>apply_preset</code> khi hoàn tác riêng lẻ. Với batch, từng file phải khớp thao tác trong manifest. Bản sao của <code>copy</code> chỉ được chứa các trường cho phép sao chép. Kiểm tra thêm <code>tool</code>, <code>undoSupported</code>, GUID đích, danh sách cột và kiểu dữ liệu. Kiểm tra quyền hiện tại như khi ghi. Không đưa nguyên JSON trong file vào <code>Update</code>.</li>
+            <li>Nếu mọi cột đã trở về giá trị cũ, trả <code>no_changes</code>. Nếu có cột khác giá trị dự kiến sau lần ghi, dừng để tránh ghi đè chỉnh sửa mới. Việc so sánh trước khi ghi vẫn có khoảng trống giữa hai thao tác. Chỉ dùng kiểm tra phiên bản khi bảng hỗ trợ.</li>
+          </ol>
+        </div>
 
         <div class="callout callout-warn">
-          <div class="callout-title">Chính sách với <code>ProtectedSystemTables.cs</code> (Cân nhắc ở Phase 1)</div>
+          <div class="callout-title">Chính sách với <code>ProtectedSystemTables.cs</code> <del>(Cân nhắc ở Phase 1)</del> <span class="badge b-pur revision">astra6.3</span> đã áp dụng trong P1</div>
           <p style="margin: 0;">
-            Hiện tại <code>ProtectedSystemTables.cs</code> chặn <code>manage_data(resource='record')</code> và <code>execute_webapi</code> ghi trực tiếp lên <code>organization</code> và redirect về <code>manage_admin(resource='env_setting')</code>.
-            Sau khi <code>manage_admin(resource='user_setting')</code> đi vào ổn định, <strong>khuyến nghị bổ sung <code>usersettings</code> vào <code>ProtectedSystemTables.ByLogicalName</code></strong> với redirect về <code>manage_admin(resource='user_setting')</code>.
-            Lợi ích: AI không thể vô tình bỏ qua bước backup/validation/auto-sync <code>dateseparator</code> bằng cách gọi <code>manage_data</code> hay <code>execute_webapi</code>, đồng thời vẫn cho phép đọc <code>usersettings</code> bằng <code>query_data</code> bình thường (vì <code>ProtectedSystemTables</code> chỉ chặn mutation create/update/delete).
+            <del>Hiện tại <code>ProtectedSystemTables.cs</code> chặn <code>manage_data(resource='record')</code> và <code>execute_webapi</code> ghi trực tiếp lên <code>organization</code> và redirect về <code>manage_admin(resource='env_setting')</code>.</del> <span class="badge b-pur revision">astra6.3</span> <code>manage_data</code> dùng <code>ProtectedSystemTables.CheckRecordMutation</code> để kiểm tra bảng <code>organization</code>. Với <code>execute_webapi</code>, quy tắc cho <code>organizations(</code> nằm riêng trong <code>ExecuteWebApiTool.BlockedEndpoints</code>.
+            <del>Sau khi <code>manage_admin(resource='user_setting')</code> đi vào ổn định, <strong>khuyến nghị bổ sung <code>usersettings</code> vào <code>ProtectedSystemTables.ByLogicalName</code></strong> với redirect về <code>manage_admin(resource='user_setting')</code>.</del> <span class="badge b-pur revision">astra6.3</span> P1 chặn tạo, sửa, xóa, liên kết và hủy liên kết với <code>usersettings</code> qua <code>manage_data</code>. Ghi hàng loạt và tác vụ xóa hàng loạt cũng bị chặn. Thông báo lỗi hướng dẫn dùng <code>manage_admin(resource='user_setting')</code>.
+            <del>Lợi ích: AI không thể vô tình bỏ qua bước backup/validation/auto-sync <code>dateseparator</code> bằng cách gọi <code>manage_data</code> hay <code>execute_webapi</code>, đồng thời vẫn cho phép đọc <code>usersettings</code> bằng <code>query_data</code> bình thường (vì <code>ProtectedSystemTables</code> chỉ chặn mutation create/update/delete).</del> <span class="badge b-pur revision">astra6.3</span> <del>Bổ sung riêng quy tắc chặn ghi vào <code>usersettingscollection</code> trong <code>ExecuteWebApiTool</code>. Kiểm tra cả thao tác ghi đơn, ghi hàng loạt và Web API.</del> <code>ExecuteWebApiTool</code> chặn ghi vào <code>usersettingscollection</code> và vẫn cho phép GET. Giữ nguyên quyền đọc qua <code>query_data</code>.
           </p>
         </div>
       </section>
@@ -1000,30 +1509,70 @@
               <tr>
                 <td><code>Tools/Admin/RegionalSettingValidation.cs</code></td>
                 <td><span class="badge b-p3">Tách dùng chung</span></td>
-                <td>Tách các hằng số &amp; validator dùng chung từ <code>OrganizationSettings.cs</code>: <code>AllowedDateFormats</code>, <code>AllowedDateSeparators</code>, <code>AllowedTimeFormats</code>, <code>CurrencyFormatChoices</code>, <code>TryValidateLocaleId</code>. <em>(Giữ nguyên hành vi 100% của <code>env_setting</code>.)</em></td>
+                <td><del>Tách các hằng số &amp; validator dùng chung</del> <span class="badge b-pur revision">astra6.3</span> <del>Đề xuất đặt tên cho các danh sách hiện khai báo trực tiếp trong <code>Settings</code> và tách hàm kiểm tra từ <code>OrganizationSettings.cs</code>: <code>AllowedDateFormats</code>, <code>AllowedDateSeparators</code>, <code>AllowedTimeFormats</code>, <code>CurrencyFormatChoices</code>, <code>TryValidateLocaleId</code>.</del> <code>RegionalSettingValidation</code> dùng chung các danh sách định dạng ngày, giờ, dấu phân cách và hàm <code>TryValidateLocaleId</code>. <em>(Giữ nguyên hành vi 100% của <code>env_setting</code>.)</em></td>
               </tr>
               <tr>
-                <td><code>Tools/Admin/UserResolverHelper.cs</code></td>
-                <td><span class="badge b-p3">Tách dùng chung</span></td>
-                <td>Hợp nhất logic resolve user bằng GUID / <code>internalemailaddress</code> / <code>domainname</code> / <code>windowsliveid</code> (hiện nằm rải rác ở <code>RoleDiagnosticsOperations.cs</code> &amp; <code>McpCommand.cs</code>), trả thêm <code>isDisabled</code> và <code>isApplicationUser</code> (<code>applicationid</code>).</td>
+                <td><del><code>Tools/Admin/UserResolverHelper.cs</code></del> <span class="badge b-pur revision">astra6.3</span> <code>UserSettingsOperations.ResolveUser</code></td>
+                <td><span class="badge b-p3"><del>Tách dùng chung</del> Riêng cho user_setting</span></td>
+                <td><del>Hợp nhất logic resolve user bằng GUID / <code>internalemailaddress</code> / <code>domainname</code> / <code>windowsliveid</code> (hiện nằm rải rác ở <code>RoleDiagnosticsOperations.cs</code> &amp; <code>McpCommand.cs</code>), trả thêm <code>isDisabled</code> và <code>isApplicationUser</code> (<code>applicationid</code>).</del> <span class="badge b-pur revision">astra6.3</span> Tạo bộ tra cứu riêng cho thao tác ghi. <code>RoleDiagnosticsOperations</code> có thể chọn kết quả đầu tiên, còn <code>McpCommand.ResolveUserByEmail</code> chỉ đối chiếu <code>internalemailaddress</code>. Giữ hành vi cũ của hai luồng này. Với <code>user_setting</code>, yêu cầu một kết quả duy nhất theo mục 4.1.</td>
               </tr>
               <tr>
                 <td><code>Tools/Admin/UserSettingsOperations.cs</code></td>
                 <td><span class="badge b-p0">File mới (Core)</span></td>
                 <td>
-                  Cài đặt <code>RunAsync</code> (<code>detail</code>/<code>set</code>/<code>list_timezones</code>) và <code>UndoAsync</code>:
+                  <del>Cài đặt <code>RunAsync</code> (<code>detail</code>/<code>set</code>/<code>list_timezones</code>) và <code>UndoAsync</code>:</del> <span class="badge b-pur revision">astra6.3</span> <code>RunAsync</code> xử lý <code>detail</code>, <code>set</code>, <code>list_timezones</code> và <code>undo</code>. <span class="badge b-pur revision">astra6.3</span> P2 bổ sung <code>compare</code>, <code>copy</code>, ba tra cứu và <code>effectiveValues</code>.<br/>
                   • Resolve caller (<code>WhoAmI</code>) vs target user.<br/>
-                  • RBAC gate: <code>!isSelf</code> → <code>RoleGateHelper.EnsureSystemAdministrator</code>.<br/>
+                  • RBAC gate: <del><code>!isSelf</code></del> <span class="badge b-pur revision">astra6.3</span> <del><code>!isSelf</code> khi ghi thực tế</del> ghi cho người khác hoặc đổi <code>is_send_as_allowed</code> → <code>RoleGateHelper.EnsureSystemAdministrator</code>.<br/>
                   • Smart TimeZone resolver (query <code>timezonedefinition</code>).<br/>
                   • Atomic multi-setting <code>Update</code> + auto-sync <code>dateseparator</code> + Backup v2 + Readback verification.
                 </td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsInput.cs</code><br/><code>UserSettingsValues.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P1</td>
+                <td>Kiểm tra kiểu và miền giá trị của 18 khóa, đối chiếu giờ và dấu phân cách với dữ liệu hiện tại, tra cứu tiền tệ và chuyển GUID thành <code>EntityReference</code> khi ghi.</td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsRequest.cs</code><br/><code>UserSettingsWorkflow.cs</code><br/><code>UserSettingsChangePlan.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P3</td>
+                <td>Kiểm tra tham số theo từng action, tính thay đổi trên từng người, dùng chung kiểm tra phiên bản, ghi và đọc lại dữ liệu.</td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsTargets.cs</code><br/><code>UserSettingsBulk.cs</code><br/><code>UserSettingsBulkManifest.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P3</td>
+                <td>Tra cứu user, kiểm tra quyền, xác nhận số người, lưu từng backup và cập nhật manifest sau mỗi lần ghi.</td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsFiles.cs</code><br/><code>UserSettingsPortable.cs</code><br/><code>UserSettingsPresets.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P3</td>
+                <td>Kiểm tra file trong workspace, ánh xạ hồ sơ và nạp mẫu từ <code>Mcp/Resources/UserSettingPresets/</code>.</td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsAdvancedRequest.cs</code><br/><code>UserSettingsAdvancedTargets.cs</code><br/><code>UserSettingsFetchXml.cs</code><br/><code>UserSettingsCompliance.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P4</td>
+                <td>Kiểm tra bộ chọn, phân trang, so sánh và chẩn đoán.</td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsBatchPlan.cs</code><br/><code>UserSettingsBatchExecution.cs</code><br/><code>UserSettingsBatchReports.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P4</td>
+                <td>Lưu và kiểm tra kế hoạch, theo dõi từng lần ghi, tiếp tục, hoàn tác và xem lịch sử.</td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsSelection.cs</code><br/><code>UserSettingsLookups.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P2</td>
+                <td>Chọn nhóm và từng trường, so sánh, kiểm tra giá trị nguồn. Tra cứu tiền tệ, ngôn ngữ đã bật và LCID.</td>
+              </tr>
+              <tr>
+                <td><code>UserSettingsBackup.cs</code><br/><code>UserTimeZones.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P0 và P1</td>
+                <td>Kiểm tra bản sao lưu trước khi hoàn tác. Tra cứu múi giờ theo dữ liệu đang hoạt động của môi trường.</td>
               </tr>
               <tr>
                 <td><code>Tools/ManageAdminTool.cs</code></td>
                 <td><span class="badge b-p1">Cập nhật nhỏ</span></td>
                 <td>
                   • Thêm <code>"user_setting"</code> vào danh sách <code>resource</code> hợp lệ và tool <code>Description</code>.<br/>
-                  • Thêm <code>UserSettingSetKeys</code>, <code>UserSettingListTimeZonesKeys</code>, <code>UserSettingUndoKeys</code>, <code>UserSettingReadKeys</code> vào <code>allowedKeys</code>.<br/>
+                  • Thêm <code>UserSettingSetKeys</code>, <del><code>UserSettingListTimeZonesKeys</code>, <code>UserSettingUndoKeys</code></del> <span class="badge b-pur revision">astra6.3</span> <code>EnvSettingListDefinitionsKeys</code>, <code>EnvSettingUndoKeys</code>, <code>UserSettingReadKeys</code>, <code>UserSettingCopyKeys</code>, <code>UserSettingCompareKeys</code> vào <code>allowedKeys</code>.<br/>
                   • Route <code>normalizedResource == "user_setting"</code> sang <code>UserSettingsOperations</code>.
                 </td>
               </tr>
@@ -1032,8 +1581,8 @@
                 <td><span class="badge b-p1">Cập nhật nhỏ</span></td>
                 <td>
                   • Thêm <code>"user_setting"</code> vào <code>manage_admin</code> <code>Enums["resource"]</code>.<br/>
-                  • Thêm <code>"list_timezones"</code> vào <code>Enums["action"]</code>.<br/>
-                  • Thêm <code>settings</code>, <code>setting</code>, <code>sync_date_separator</code> vào <code>ObjectProperties</code>; cập nhật mô tả cho <code>user_id</code>, <code>value</code>, <code>filter</code>, <code>backup_path</code>.
+                  • Thêm <code>"list_timezones"</code>, <code>"list_currencies"</code>, <code>"list_languages"</code>, <code>"list_locales"</code> vào <code>Enums["action"]</code>.<br/>
+                  • Thêm <code>settings</code>, <code>setting</code>, <code>sync_date_separator</code>, <code>source_user</code>, <code>groups</code> và <code>setting_names</code> vào <code>ObjectProperties</code>. Cập nhật mô tả cho <code>user_id</code>, <code>value</code>, <code>filter</code>, <code>backup_path</code>.
                 </td>
               </tr>
               <tr>
@@ -1043,13 +1592,18 @@
               </tr>
               <tr>
                 <td><code>Tools/Helper/ProtectedSystemTables.cs</code></td>
-                <td><span class="badge b-p2">Tùy chọn (P1)</span></td>
+                <td><span class="badge b-p2"><del>Tùy chọn (P1)</del> Đã áp dụng</span></td>
                 <td>Thêm <code>["usersettings"]</code> redirect về <code>manage_admin(resource='user_setting')</code> giống <code>["organization"]</code>.</td>
               </tr>
               <tr>
-                <td><code>DynamicsCrm.DevKit.Cli.UnitTests/Mcp/...</code></td>
+                <td><code>Tools/ExecuteWebApiTool.cs</code></td>
+                <td><span class="badge b-pur revision">astra6.3</span> P1</td>
+                <td>Thêm quy tắc cho entity set <code>usersettingscollection</code> ở nhánh ghi của <code>GetBlocked</code>. Hướng dẫn dùng <code>manage_admin(resource='user_setting')</code> và kiểm thử riêng nhánh GET.</td>
+              </tr>
+              <tr>
+                <td><del><code>DynamicsCrm.DevKit.Cli.UnitTests/Mcp/...</code></del> <span class="badge b-pur revision">astra6.3</span> <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/</code></td>
                 <td><span class="badge b-p0">Unit Tests</span></td>
-                <td>Thêm <code>UserSettingsOperationsTests.cs</code> + cập nhật test schema contract của <code>ManageAdminTool</code> (net10.0 MSTest).</td>
+                <td>Thêm <code>UserSettingsOperationsTests.cs</code> + cập nhật <del>test schema contract của <code>ManageAdminTool</code></del> <span class="badge b-pur revision">astra6.3</span> các test định tuyến và schema của <code>manage_admin</code> (net10.0 MSTest).</td>
               </tr>
             </tbody>
           </table>
@@ -1058,7 +1612,14 @@
 
       <!-- SECTION 8 -->
       <section class="card" id="roadmap">
-        <h2>8. Lộ trình Triển khai (P0 → P2) &amp; Kế hoạch Kiểm thử</h2>
+        <h2>8. Lộ trình Triển khai (<del>P0 → P2</del> <del>P0 → P3</del> P0 → P4) &amp; Kế hoạch Kiểm thử</h2>
+        <div class="callout callout-ok">
+          <div class="callout-title"><span class="badge b-pur revision">astra6.3</span> P0 và P1 đã triển khai · <del>P2 chưa triển khai</del> P2.1–P2.6, P3.1–P3.8 và P4.1–P4.9 đã triển khai</div>
+          <p id="p4-results"><span class="badge b-pur revision">astra6.3</span> <strong>P4 · 15/12/2026</strong> Đã qua 451/451 test tập trung trong 9 giây. Toàn bộ 8.725/8.725 test CLI .NET 10 đã qua trong 54 giây, gồm 209 ca mới. Không có test bị bỏ qua. Chưa chạy live MCP.</p>
+          <p>Kết quả P1 ngày 14/12/2026, <strong>350/350</strong> test liên quan và <strong>8.362/8.362</strong> test toàn bộ CLI trên .NET 10 đã qua. Nhóm 350 test nằm trong bộ CLI.</p>
+          <p><span class="badge b-pur revision">astra6.3</span> <strong>P3 · 14/12/2026</strong> Đã qua 242/242 test tập trung trong 3 giây. Toàn bộ 8.516/8.516 test CLI .NET 10 đã qua trong 43 giây, gồm 131 ca mới. Không có test bị bỏ qua. Chưa chạy live MCP.</p>
+          <p><span class="badge b-pur revision">astra6.3</span> <strong>P2 · 14/12/2026</strong> Đã qua 111/111 test tập trung và 8.385/8.385 test CLI .NET 10 trong 46 giây. Bộ CLI đã bao gồm 111 test trên. Không có test bị bỏ qua. Chưa chạy live MCP.</p>
+        </div>
 
         <div class="table-wrap">
           <table>
@@ -1071,40 +1632,53 @@
             </thead>
             <tbody>
               <tr>
-                <td><span class="badge b-p0">Phase P0 (MVP)</span></td>
+                <td><span class="badge b-p0"><del>Phase P0 (MVP)</del> P0 · Đã triển khai</span></td>
                 <td>
                   • <code>manage_admin(resource='user_setting')</code> với <code>detail</code> (default), <code>set</code>, <code>list_timezones</code>, <code>undo</code>.<br/>
                   • Target mặc định = <code>WhoAmI</code>; hỗ trợ email/domainname/GUID cho user khác.<br/>
-                  • Core settings: <code>time_zone</code>, <code>date_format_string</code> (+ auto-sync <code>date_separator</code>), <code>date_separator</code>, <code>date_format_code</code>, <code>time_format_string</code>, <code>time_separator</code>, <code>locale_id</code>, <code>ui_language_id</code>, <code>help_language_id</code>, <code>paging_limit</code>.<br/>
-                  • RBAC gate (<code>!isSelf</code> → SysAdmin), Dry-run, Backup Envelope v2, Readback verification, <code>isApplicationUser</code> warning.
+                  • Core settings: <code>time_zone</code>, <code>date_format_string</code> (+ auto-sync <code>date_separator</code>), <code>date_separator</code><del>, <code>date_format_code</code></del>, <code>time_format_string</code>, <code>time_separator</code>, <code>locale_id</code>, <code>ui_language_id</code>, <code>help_language_id</code><del>, <code>paging_limit</code></del>. <span class="badge b-pur revision">astra6.3</span> Chỉ đọc <code>date_format_code</code>.<br/>
+                  • RBAC gate (<del><code>!isSelf</code> → SysAdmin</del> <span class="badge b-pur revision">astra6.3</span> ghi cho người khác → SysAdmin), Dry-run, Backup Envelope v2, Readback verification, <code>isApplicationUser</code> warning.
+                  <br/>• <span class="badge b-pur revision">astra6.3</span> Kiểm tra ngôn ngữ đã bật bằng <code>RetrieveProvisionedLanguagesRequest</code> ngay khi hỗ trợ ghi <code>ui_language_id</code> và <code>help_language_id</code>.
                 </td>
                 <td>
-                  • Đáp ứng trọn vẹn 2 kịch bản user nêu ra trong 1 tool call.<br/>
+                  • <del>Đáp ứng trọn vẹn 2 kịch bản user nêu ra trong 1 tool call.</del> <span class="badge b-pur revision">astra6.3</span> Một lần gọi nếu người đích và giá trị đều rõ. Trả danh sách lựa chọn khi “+7 GMT” khớp nhiều vùng.<br/>
                   • <code>devkit mcp --tools</code> vẫn đúng <strong>14 tools</strong>.<br/>
                   • Full unit tests PASS trên <code>net10.0</code>.
                 </td>
               </tr>
               <tr>
-                <td><span class="badge b-p1">Phase P1 (Hardening)</span></td>
+                <td><span class="badge b-p1"><del>Phase P1 (Hardening)</del> P1 · Đã triển khai</span></td>
                 <td>
-                  • Validate <code>ui_language_id</code> / <code>help_language_id</code> qua <code>RetrieveProvisionedLanguagesRequest</code>.<br/>
+                  • <del>Validate <code>ui_language_id</code> / <code>help_language_id</code> qua <code>RetrieveProvisionedLanguagesRequest</code>.</del> <span class="badge b-pur revision">astra6.3</span> Bổ sung <code>paging_limit</code> và <code>currency_decimal_precision</code> theo mục 5.2.<br/>
                   • Bổ sung nhóm Number/Currency/Workday/Mail (<code>currency_format_code</code>, <code>number_separator</code>, <code>decimal_symbol</code>, <code>workday_start_time</code>, <code>workday_stop_time</code>, <code>show_week_number</code>, <code>is_send_as_allowed</code>, <code>transaction_currency_id</code>).<br/>
                   • Thêm <code>usersettings</code> vào <code>ProtectedSystemTables.cs</code>.
+                  <br/>• <span class="badge b-pur revision">astra6.3</span> Đồng thời cập nhật <code>ExecuteWebApiTool.BlockedEndpoints</code> cho <code>usersettingscollection</code>.
                 </td>
                 <td>
-                  • Chặn ngôn ngữ chưa provision và ký tự thập phân/phân nhóm trùng nhau.<br/>
-                  • Generic CRUD trên <code>usersettings</code> redirect sạch về <code>manage_admin(resource='user_setting')</code>.
+                  • <del>Chặn ngôn ngữ chưa provision và ký tự thập phân/phân nhóm trùng nhau.</del> <span class="badge b-pur revision">astra6.3</span> Kiểm tra <code>paging_limit</code> và từ chối dấu thập phân trùng dấu phân nhóm.<br/>
+                  • <del>Generic CRUD trên <code>usersettings</code></del> <span class="badge b-pur revision">astra6.3</span> Các thao tác ghi được bảo vệ trên <code>usersettings</code> redirect sạch về <code>manage_admin(resource='user_setting')</code>.
+                  <br/>• <span class="badge b-pur revision">astra6.3</span> Kiểm tra kết quả gộp các cột phụ thuộc nhau. Khi đổi Send As, kiểm tra vai trò và xác nhận trước khi ghi.
                 </td>
               </tr>
               <tr>
-                <td><span class="badge b-p2">Phase P2 (Optional)</span></td>
+                <td><span class="badge b-p2"><del>Phase P2 (Optional)</del> P2 · Đã triển khai</span></td>
                 <td>
-                  • <code>action='copy'</code> (sao chép cấu hình Regional/TimeZone/UI từ <code>payload.source_user</code> sang <code>target</code> — rất tiện khi onboarding nhân sự mới).<br/>
-                  • Hỗ trợ hiển thị Effective Value (kết hợp fallback từ <code>organization</code> khi cột <code>usersettings</code> là null).
+                  • <code>action='copy'</code> (sao chép cấu hình Regional/TimeZone/UI từ <code>payload.source_user</code> sang <code>target</code> — <del>rất tiện khi onboarding nhân sự mới</del> <span class="badge b-pur revision">astra6.3</span> kiểm tra quyền đọc nguồn và quyền ghi đích trước khi sao chép).<br/>
+                  • Hỗ trợ hiển thị Effective Value (<del>kết hợp fallback từ <code>organization</code> khi cột <code>usersettings</code> là null</del> <span class="badge b-pur revision">astra6.3</span> chỉ hiển thị giá trị kế thừa sau khi xác minh quy tắc cho từng cột).
                 </td>
                 <td>
-                  • Hỗ trợ đầy đủ dry-run preview diff và backup trước khi copy.
+                  • Chạy thử hiển thị thay đổi. Khi ghi thật, lưu backup trước, đọc lại sau và hỗ trợ hoàn tác.<br/><span class="badge b-pur revision">astra6.3</span> <a href="#p2-examples">P2.3–P2.6</a> so sánh và tra cứu tiền tệ, ngôn ngữ, LCID.
                 </td>
+              </tr>
+              <tr>
+                <td><span class="badge b-pur revision">astra6.3</span> <strong>P3 · Đã triển khai</strong></td>
+                <td>P3.1–P3.2 cập nhật và sao chép hàng loạt. P3.3–P3.4 xuất và nhập JSON. P3.5–P3.6 dùng và quản lý preset. P3.7–P3.8 hoàn tác theo manifest và xem trước.</td>
+                <td>Đã kiểm tra với Dataverse giả lập. Cần xác minh sau trên MCP thật, gồm quyền, truy vấn nhóm, xác nhận và khôi phục khi gián đoạn.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-pur revision">astra6.3</span> <strong>P4 · Đã triển khai</strong></td>
+                <td>P4.1–P4.5 chọn và so sánh người dùng. P4.6–P4.8 lập kế hoạch, chạy, phục hồi và tra cứu. P4.9 kiểm tra cấu hình.</td>
+                <td>Chờ live MCP để xác minh phân trang, vai trò qua team, xác nhận và khôi phục sau gián đoạn trên Dataverse.</td>
               </tr>
             </tbody>
           </table>
@@ -1114,15 +1688,42 @@
         <ol>
           <li><strong>TC1 — Self Read (SP, no target):</strong> <code>manage_admin(resource='user_setting')</code> resolve đúng <code>WhoAmI().UserId</code>, đánh dấu <code>isSelf=true, isApplicationUser=true</code>.</li>
           <li><strong>TC2 — SP tự chỉnh múi giờ <code>+7 GMT</code>:</strong> <code>set</code> với <code>time_zone="Hanoi"</code> (hoặc <code>205</code>) → ghi <code>timezonecode=205</code>, readback xác nhận <code>timezonebias=-420</code>, sinh backup v2, kèm warning nhận diện SP.</li>
-          <li><strong>TC3 — Ambiguous Offset <code>"+7GMT"</code>:</strong> Khi org có nhiều múi giờ cùng <code>bias=-420</code> (205, 201, 207...), trả <code>ambiguous_timezone</code> + danh sách <code>candidates</code> rõ ràng thay vì đoán mù.</li>
+          <li><strong>TC3 — Ambiguous Offset <code>"+7GMT"</code>:</strong> Khi org có nhiều múi giờ cùng <code>bias=-420</code> <del>(205, 201, 207...)</del> <span class="badge b-pur revision">astra6.3</span> và <code>retiredorder=0</code>, trả <code>ambiguous_timezone</code> + danh sách <code>candidates</code> rõ ràng thay vì đoán mù.</li>
           <li><strong>TC4 — SP SysAdmin chỉnh <code>dd/MM/yyyy</code> cho <code>abc@gmail.com</code>:</strong> Resolve email → GUID, kiểm tra SysAdmin pass, tự đồng bộ <code>dateseparator="/"</code>, readback xác nhận, lưu backup.</li>
-          <li><strong>TC5 — Non-SysAdmin tự sửa chính mình vs sửa user khác:</strong> <code>isSelf=true</code> → thành công; <code>isSelf=false</code> → bị chặn bởi <code>RoleGateHelper</code> với danh sách roles hiện tại.</li>
+          <li><strong>TC5 — Non-SysAdmin tự sửa chính mình vs sửa user khác:</strong> <del><code>isSelf=true</code> → thành công</del> <span class="badge b-pur revision">astra6.3</span> <code>isSelf=true</code> → kiểm thử cả hai trường hợp Dataverse cho phép và từ chối; <code>isSelf=false</code> → bị chặn bởi <code>RoleGateHelper</code> với danh sách roles hiện tại.</li>
           <li><strong>TC6 — Validation âm tính:</strong> Chặn <code>date_format_string="DD/MM/YYYY"</code> (sai casing), <code>paging_limit=99</code>, <code>locale_id=-1</code>, <code>target</code> là user disabled hoặc email trùng nhiều bản ghi.</li>
           <li><strong>TC7 — Idempotent No-Op &amp; Dry-Run:</strong> Set trùng giá trị hiện tại → <code>status="no_changes"</code> (không ghi, không tạo backup); chạy ở chế độ <code>--dry-run</code> → trả preview diff, 0 mutation call.</li>
-          <li><strong>TC8 — Atomic Multi-Setting Update + Undo:</strong> Cập nhật đồng thời <code>date_format_string</code> + <code>time_zone</code> + <code>paging_limit</code> trong 1 lần <code>Update</code>; gọi <code>action='undo'</code> với <code>backup_path</code> khôi phục nguyên trạng cả 3 giá trị; chặn undo chéo môi trường (Cross-Env Hard-Block).</li>
+          <li><strong>TC8 — Atomic Multi-Setting Update + Undo:</strong> Cập nhật đồng thời <code>date_format_string</code> + <code>time_zone</code> + <code>paging_limit</code> trong 1 lần <code>Update</code>; gọi <code>action='undo'</code> với <code>backup_path</code> <del>khôi phục nguyên trạng cả 3 giá trị</del> <span class="badge b-pur revision">astra6.3</span> khôi phục cả ba giá trị và <code>date_separator</code> nếu đã tự đồng bộ (kiểm thử từ P1); chặn undo chéo môi trường (Cross-Env Hard-Block).</li>
           <li><strong>TC9 — Concurrency / Thread-Safety:</strong> Xác minh <code>ServiceClient.CallerId</code> không bao giờ bị mutate trong suốt quá trình sửa setting cho user khác.</li>
           <li><strong>TC10 — Contract &amp; Tool Count Guard:</strong> Xác nhận <code>McpServerHost.GetToolCatalog()</code> vẫn đúng <strong>14 tools</strong> và <code>McpInputSchemaEnricher</code> sinh schema hợp lệ cho <code>manage_admin</code>.</li>
         </ol>
+
+        <h3><span class="badge b-pur revision">astra6.3</span> <del>Các ca kiểm thử bổ sung trước khi triển khai</del> Các ca kiểm thử bổ sung</h3>
+        <ul>
+          <li><span class="badge b-pur revision">astra6.3</span> <strong>P4 · Chờ live MCP.</strong> Đối chiếu thành viên gán trực tiếp và qua team, kiểm tra danh sách loại trừ, rồi thử một lượt nhỏ trong môi trường thử nghiệm. Kiểm tra xác nhận, giá trị sau ghi, tiếp tục sau gián đoạn và hoàn tác bằng manifest.</li>
+          <li><strong>Định danh.</strong> Với <code>--as-user</code>, kiểm tra cả khi bỏ trống đích và khi nhập hai định danh khác nhau. Thử thiếu bản ghi SP, trùng email, hoặc người đích bị vô hiệu hóa sau lần ghi.</li>
+          <li><strong>Schema.</strong> Thử <code>get</code>, khóa lạ trong <code>settings</code>, đối tượng rỗng, hai dạng payload cùng lúc và <code>undo</code> có <code>user_id</code>. Mỗi trường hợp đều phải dừng trước khi ghi.</li>
+          <li><strong>Múi giờ.</strong> Loại phiên bản cũ, kiểm tra các trường hợp không có, có một hoặc nhiều kết quả. Giới hạn hiển thị một dòng không được làm mất cảnh báo trùng.</li>
+          <li><strong>Khôi phục.</strong> Thử lỗi tạo file, lỗi đọc lại, sai resource, thiếu cả hai host, khác tổ chức, chỉnh sửa sau khi sao lưu và hoàn tác lần hai. Kiểm tra số lần ghi và đường dẫn trả về.</li>
+          <li><strong>Phân quyền và đường ghi.</strong> Thử vai trò trực tiếp, vai trò qua team và tài khoản đã mất quyền. Từ P1, kiểm tra riêng <code>manage_data</code> cho record và bulk, cùng PATCH và GET qua <code>execute_webapi</code>.</li>
+          <li><span class="badge b-pur revision">astra6.3</span> <strong>P1.</strong> Kiểm tra tiền tệ theo ISO và GUID, khôi phục lookup rỗng, đổi hai dấu cùng lúc, kiểm tra giờ khi chỉ sửa một mốc, xác nhận Send As và giữ backup khi lệnh ghi lỗi.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="references">
+        <h2>9. Nguồn đối chiếu <span class="badge b-pur revision">astra6.3</span></h2>
+        <p>Đã đối chiếu mã nguồn, các ca kiểm thử hiện có và danh sách từ <code>devkit mcp --tools</code>. <del>Các ca kiểm thử ở mục 8 là kế hoạch cho tính năng đề xuất.</del> <span class="badge b-pur revision">astra6.3</span> Các ca tự động dùng Dataverse giả lập. Việc xác nhận hành vi thực tế trên môi trường Dataverse dành cho đợt live MCP sau.</p>
+        <ul>
+          <li><span class="badge b-pur revision">astra6.3</span> Đối chiếu <code>UserSettingsOperationsTests.cs</code> và Microsoft Learn về <a href="https://learn.microsoft.com/en-us/power-platform/admin/customize-regional-options-admins">thiết lập vùng khi đăng nhập lần đầu</a>, <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/retrieveprovisionedlanguages?view=dataverse-latest">ngôn ngữ đã cấp</a> và <a href="https://learn.microsoft.com/en-us/power-apps/user/set-personal-options">tùy chọn cá nhân</a>.</li>
+          <li><span class="badge b-pur revision">astra6.3</span> P4 đối chiếu <code>UserSettingsP4Tests.cs</code> và tài liệu Microsoft về <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles">vai trò bảo mật</a>, <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/systemuser">SystemUser</a> và <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/fetchxml/page-results">phân trang FetchXML</a>. Xem hướng dẫn CLI tại <code>docs://instructions_for_manage_admin</code>, mục <code>user_setting_batches</code>.</li>
+          <li><span class="badge b-pur revision">astra6.3</span> P3 đối chiếu <code>UserSettingsWorkflowTests.cs</code>, LCID của .NET và <a href="https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/default-time-zones?view=windows-11">tên múi giờ của Windows</a>. Định dạng ngày và giờ trong preset là lựa chọn của dự án, có thể ghi đè khi áp dụng.</li>
+          <li>Định tuyến và schema trong <code>ManageAdminTool.cs</code> và <code>McpInputSchemaEnricher.cs</code>. Đối chiếu với <code>ManageAdminRoutingValidationCoverageTests.cs</code> và <code>McpInputSchemaEnricherTests.cs</code>.</li>
+          <li>Quy trình ghi và hoàn tác trong <code>OrganizationSettings.cs</code>, <code>McpUndoPipeline.cs</code> và <code>DevKitWorkspaceHelper.cs</code>. Các test <code>OrganizationSettingsTests.cs</code> và <code>EnvSettingExpansionTests.cs</code> hiện kiểm tra <code>env_setting</code>.</li>
+          <li><span class="badge b-pur revision">astra6.3</span> Microsoft Learn mô tả <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/transactioncurrency">mã ISO của tiền tệ</a> và <a href="https://learn.microsoft.com/en-us/power-platform/admin/manage-teams">cách Dataverse cấp vai trò qua Team</a>. Yêu cầu gán trực tiếp là chính sách của DevKit.</li>
+          <li>Microsoft Learn mô tả <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/usersettings">khóa và cột UserSettings</a>, <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/usersettings?view=dataverse-latest">các trường múi giờ do hệ thống tính</a> và <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/timezonedefinition">bias cùng phiên bản TimeZoneDefinition</a>.</li>
+          <li>Tham số chuyển đổi giờ trong <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/localtimefromutctime?view=dataverse-latest">LocalTimeFromUtcTime</a> và <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/utctimefromlocaltime?view=dataverse-latest">UtcTimeFromLocalTime</a>.</li>
+          <li>Khuyến nghị thay thế hai lớp SDK cũ trong tài liệu <a href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.retrieveusersettingssystemuserrequest?view=dataverse-sdk-latest">RetrieveUserSettingsSystemUserRequest</a> và <a href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.crm.sdk.messages.updateusersettingssystemuserrequest?view=dataverse-sdk-latest">UpdateUserSettingsSystemUserRequest</a>.</li>
+        </ul>
       </section>
 
       <footer>
@@ -1132,6 +1733,12 @@
   </div>
 
   <script>
+    const removedToggle = document.getElementById("removedToggle");
+    removedToggle.addEventListener("click", () => {
+      const hidden = document.body.classList.toggle("hide-removed");
+      removedToggle.textContent = hidden ? "Hiện phần đã bỏ" : "Ẩn phần đã bỏ";
+    });
+
     function toggleTheme() {
       const root = document.documentElement;
       const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
