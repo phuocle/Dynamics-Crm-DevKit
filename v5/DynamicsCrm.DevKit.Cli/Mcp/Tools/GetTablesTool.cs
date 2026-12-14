@@ -330,6 +330,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsCustom = summary.IsCustom,
                 IsActivity = summary.IsActivity,
                 IsAuditEnabled = summary.IsAuditEnabled,
+                EnforceStateTransitions = metadata.EnforceStateTransitions,
                 PrimaryIdAttribute = metadata.PrimaryIdAttribute,
                 PrimaryNameAttribute = metadata.PrimaryNameAttribute,
                 Attributes = attributes.Count > 0 ? attributes : null,
@@ -818,7 +819,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Value = o.Value ?? 0,
                         Label = o.Label?.UserLocalizedLabel?.Label ?? "",
                         Color = o.Color,
-                        Description = Norm(o.Description?.UserLocalizedLabel?.Label)
+                        Description = Norm(o.Description?.UserLocalizedLabel?.Label),
+                        AllowedTransitions = o is StatusOptionMetadata statusOpt
+                            ? StatusTransitionHelper.ParseAllowedTransitions(statusOpt.TransitionData)
+                            : null
                     })
                     .ToList();
                 entry.Options = options.Count > 0 ? options : null;

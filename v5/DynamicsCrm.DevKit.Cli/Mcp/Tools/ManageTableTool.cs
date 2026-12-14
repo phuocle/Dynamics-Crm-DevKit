@@ -86,7 +86,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Show this table in Dynamics 365 for phones. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile = null,
             [Description("Show this table in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile_client = null,
             [Description("Make this table read-only in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_read_only_in_mobile_client = null,
-            [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null)
+            [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
+            [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
@@ -97,7 +98,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     is_search_enabled, primary_attribute_max_length, schema_name, logical_name, primary_attribute_schema_name, icon_vector_name,
                     is_duplicate_detection_enabled, is_access_teams_enabled, is_document_management_enabled, is_onenote_integration_enabled, is_mail_merge_enabled,
                     is_custom_help_enabled, custom_help_url, is_mobile_offline_enabled, is_available_offline,
-                    is_visible_in_mobile, is_visible_in_mobile_client, is_read_only_in_mobile_client, is_retention_enabled));
+                    is_visible_in_mobile, is_visible_in_mobile_client, is_read_only_in_mobile_client, is_retention_enabled,
+                    enforce_state_transitions));
             }, cancellationToken);
         }
 
@@ -130,7 +132,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Show this table in Dynamics 365 for phones. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile = null,
             [Description("Show this table in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile_client = null,
             [Description("Make this table read-only in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_read_only_in_mobile_client = null,
-            [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null)
+            [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
+            [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null)
         {
             try
             {
@@ -167,6 +170,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     IsReadOnlyInMobileClient = ToManagedProperty(is_read_only_in_mobile_client),
                     IsRetentionEnabled = is_retention_enabled
                 };
+                StatusTransitionHelper.SetEnforceStateTransitions(tableOptions, enforce_state_transitions);
 
                 string resolvedPrefix = null;
                 string resolvedSolutionUniqueName = null;
@@ -841,6 +845,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ApplyBoolean("isVisibleInMobileClient", existing?.IsVisibleInMobileClient?.Value, options.IsVisibleInMobileClient?.Value, value => target.IsVisibleInMobileClient = new BooleanManagedProperty(value));
             ApplyBoolean("isReadOnlyInMobileClient", existing?.IsReadOnlyInMobileClient?.Value, options.IsReadOnlyInMobileClient?.Value, value => target.IsReadOnlyInMobileClient = new BooleanManagedProperty(value));
             ApplyBoolean("isRetentionEnabled", existing?.IsRetentionEnabled, options.IsRetentionEnabled, value => target.IsRetentionEnabled = value);
+            ApplyBoolean("enforceStateTransitions", existing?.EnforceStateTransitions, options.EnforceStateTransitions, value => StatusTransitionHelper.SetEnforceStateTransitions(target, value));
 
             if (options.EntityHelpUrl != null && options.EntityHelpUrl != existing?.EntityHelpUrl)
             {

@@ -25,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_onenote_integration_enabled", "is_mail_merge_enabled", "is_custom_help_enabled",
             "custom_help_url", "is_mobile_offline_enabled", "is_available_offline",
             "is_visible_in_mobile", "is_visible_in_mobile_client", "is_read_only_in_mobile_client",
-            "is_retention_enabled"
+            "is_retention_enabled", "enforce_state_transitions"
         ];
 
         private static readonly string[] ColumnKeys =
@@ -226,7 +226,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableBool("is_visible_in_mobile"),
                                 p.GetNullableBool("is_visible_in_mobile_client"),
                                 p.GetNullableBool("is_read_only_in_mobile_client"),
-                                p.GetNullableBool("is_retention_enabled"));
+                                p.GetNullableBool("is_retention_enabled"),
+                                p.GetNullableBool("enforce_state_transitions"));
                         }
 
                         case "column":

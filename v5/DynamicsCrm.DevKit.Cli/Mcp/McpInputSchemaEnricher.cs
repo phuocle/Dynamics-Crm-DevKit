@@ -115,7 +115,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ["label"] = Str("Option label."),
                 ["value"] = Int("Numeric option value."),
                 ["state"] = Int("Linked state code for a Status Reason option."),
-                ["color"] = Str("Optional hex color (#RRGGBB) for column choice or statuscode options.")
+                ["color"] = Str("Optional hex color (#RRGGBB) for column choice or statuscode options."),
+                ["allowed_transitions"] = ArrayOf("Optional target statuscode integer values allowed from this status (statuscode only; [] for terminal status).", new JsonObject { ["type"] = "integer" })
             }), acceptString: true);
 
         private static JsonObject CustomApiItems(string desc, bool includeIsOptional = true)
@@ -308,6 +309,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_visible_in_mobile_client"] = Bool("table. Show the table in the mobile client."),
                     ["is_read_only_in_mobile_client"] = Bool("table. Make the table read-only on mobile."),
                     ["is_retention_enabled"] = Bool("table. Enable long-term retention."),
+                    ["enforce_state_transitions"] = Bool("table. Enforce status reason transitions (EntityMetadata.EnforceStateTransitions)."),
                     ["attribute_type"] = StrEnum("column. Dataverse column data type.", ["string", "memo", "integer", "bigint", "decimal", "money", "float", "boolean", "datetime", "lookup", "customer", "picklist", "multipicklist", "image", "file"]),
                     ["required_level"] = StrEnum("column. Requirement level.", ["None", "Recommended", "ApplicationRequired"]),
                     ["max_length"] = Int("column. Maximum text length."),
@@ -324,7 +326,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["true_label"] = Str("column. Label for true."),
                     ["false_label"] = Str("column. Label for false."),
                     ["add_options"] = ChoiceOptions("Options to add. Use the same format as options."),
-                    ["update_options"] = ChoiceOptions("Options to update. For a column use an array (supports label, value, and optional color '#RRGGBB'); for a global choice use semicolon-separated Old:New pairs."),
+                    ["update_options"] = ChoiceOptions("Options to update. For a column use an array (supports label, value, optional color '#RRGGBB', and allowed_transitions int[] for statuscode); for a global choice use semicolon-separated Old:New pairs."),
                     ["delete_options"] = ArrayOf("column. Option values to delete.", new JsonObject { ["type"] = "integer" }, acceptString: true),
                     ["is_valid_for_advanced_find"] = Bool("column. Expose the column in Advanced Find."),
                     ["is_secured"] = Bool("column. Enable field-level security."),

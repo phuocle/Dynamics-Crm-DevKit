@@ -48,6 +48,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("isAuditEnabled")]
         public bool IsAuditEnabled { get; set; }
 
+        [JsonPropertyName("enforceStateTransitions")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? EnforceStateTransitions { get; set; }
+
         [JsonPropertyName("primaryIdAttribute")]
         public string PrimaryIdAttribute { get; set; }
 

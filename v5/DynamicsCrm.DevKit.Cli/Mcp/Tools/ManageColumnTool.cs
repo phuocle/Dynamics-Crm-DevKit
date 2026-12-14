@@ -536,7 +536,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, behavior, precision_source,
                     default_value, can_store_full_image,
                     autoNumberFormat, clearAutoNumber, autoNumberSeed, autoNumberWarnings, autoNumberMinLength,
-                    is_primary_image, cancellationToken).ConfigureAwait(false);
+                    is_primary_image, cancellationToken, options).ConfigureAwait(false);
             }
 
             if (string.Equals(RequestedAction, "update", StringComparison.OrdinalIgnoreCase))
@@ -3114,10 +3114,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string Color { get; set; }
             public string Description { get; set; }
             public int? State { get; set; }
+
+            [JsonPropertyName("allowed_transitions")]
+            public List<int> AllowedTransitions { get; set; }
         }
 
         private static string ValidateAndNormalizeOptions(List<OptionItem> items, string paramName,
-            bool requireLabel, bool autoAssignValues, int optionValuePrefix = 0)
+            bool requireLabel, bool autoAssignValues, int optionValuePrefix = 0, bool allowTransitions = false)
         {
             if (items == null) return null;
             var seenValues = new HashSet<int>();
@@ -3130,6 +3133,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return $"{paramName}[{i}].label is required and cannot be empty.";
                 if (opt.Value.HasValue && !seenValues.Add(opt.Value.Value))
                     return $"Duplicate option value {opt.Value.Value} at {paramName}[{i}].";
+                if (opt.AllowedTransitions != null)
+                {
+                    if (!allowTransitions)
+                        return $"{paramName}[{i}].allowed_transitions is only supported on Status (statuscode) columns.";
+                    if (string.Equals(paramName, "update_options", StringComparison.Ordinal) && !opt.Value.HasValue)
+                        return $"{paramName}[{i}].value is required when setting allowed_transitions.";
+                }
                 if (!string.IsNullOrWhiteSpace(opt.Color))
                 {
                     if (!ManageChoiceTool.TryNormalizeHexColor(opt.Color, out var normalizedHex))
@@ -3283,7 +3293,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string defaultValue = "", bool? canStoreFullImage = null,
             string autoNumberFormat = "", bool clearAutoNumber = false, long? autoNumberSeed = null,
             List<string> autoNumberWarnings = null, int autoNumberMinLength = 0,
-            bool? isPrimaryImage = null, CancellationToken cancellationToken = default)
+            bool? isPrimaryImage = null, CancellationToken cancellationToken = default, string statusOptions = "")
         {
             try
             {
@@ -3300,12 +3310,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // Pre-validate picklist/status option payloads before DryRun or any SDK mutation.
                 if (metadata is PicklistAttributeMetadata or MultiSelectPicklistAttributeMetadata or StatusAttributeMetadata)
                 {
+                    var isStatusAttr = metadata is StatusAttributeMetadata;
                     if (!string.IsNullOrWhiteSpace(addOptions))
                     {
                         var (addParsed, addErr) = ParseOptions(addOptions);
                         if (addErr != null)
                             return Error($"Invalid add_options JSON — {addErr}.", "Expected JSON array of options with non-empty 'label'.");
-                        var addValErr = ValidateAndNormalizeOptions(addParsed, "add_options", requireLabel: true, autoAssignValues: false);
+                        var addValErr = ValidateAndNormalizeOptions(addParsed, "add_options", requireLabel: true, autoAssignValues: false, allowTransitions: isStatusAttr);
                         if (addValErr != null)
                             return Error(addValErr, "Fix add_options items and retry.");
                     }
@@ -3314,9 +3325,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         var (updParsed, updErr) = ParseOptions(updateOptions);
                         if (updErr != null)
                             return Error($"Invalid update_options JSON — {updErr}.", "Expected JSON array of options with integer 'value' and 'label'.");
-                        var updValErr = ValidateAndNormalizeOptions(updParsed, "update_options", requireLabel: false, autoAssignValues: false);
+                        var updValErr = ValidateAndNormalizeOptions(updParsed, "update_options", requireLabel: false, autoAssignValues: false, allowTransitions: isStatusAttr);
                         if (updValErr != null)
                             return Error(updValErr, "Fix update_options items and retry.");
+                    }
+                    if (isStatusAttr && !string.IsNullOrWhiteSpace(statusOptions))
+                    {
+                        var (optParsed, optErr) = ParseOptions(statusOptions);
+                        if (optErr != null)
+                            return Error($"Invalid options JSON — {optErr}.", "Expected JSON array of status options.");
+                        var optValErr = ValidateAndNormalizeOptions(optParsed, "options", requireLabel: false, autoAssignValues: false, allowTransitions: true);
+                        if (optValErr != null)
+                            return Error(optValErr, "Fix options items and retry.");
+                        var existingStatusVals = new HashSet<int>(
+                            ((StatusAttributeMetadata)metadata).OptionSet?.Options?
+                                .Where(o => o?.Value.HasValue == true)
+                                .Select(o => o.Value.Value) ?? Enumerable.Empty<int>());
+                        if (optParsed != null)
+                        {
+                            for (int i = 0; i < optParsed.Count; i++)
+                            {
+                                var item = optParsed[i];
+                                var isExisting = item.Value.HasValue && existingStatusVals.Contains(item.Value.Value);
+                                if (!isExisting && string.IsNullOrWhiteSpace(item.Label))
+                                    return Error(
+                                        $"options[{i}].label is required when adding a new status option.",
+                                        "Provide a non-empty 'label' for new status options, or pass an existing integer 'value' to update.");
+                            }
+                        }
                     }
                 }
 
@@ -3509,9 +3545,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     };
                 }
 
+                var hasStatusOptions = metadata is StatusAttributeMetadata && !string.IsNullOrWhiteSpace(statusOptions);
                 var hasOptionRequests = !string.IsNullOrWhiteSpace(addOptions) ||
                     !string.IsNullOrWhiteSpace(updateOptions) ||
-                    !string.IsNullOrWhiteSpace(deleteOptions);
+                    !string.IsNullOrWhiteSpace(deleteOptions) ||
+                    hasStatusOptions;
 
                 var allDryRunWarnings = new List<string>();
                 if (autoNumberWarnings is { Count: > 0 }) allDryRunWarnings.AddRange(autoNumberWarnings);
@@ -3523,6 +3561,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (_options.DryRun && (changes.Count > 0 || hasOptionRequests || seedRequested || alternateKeyRequested || allDryRunWarnings.Count > 0))
                 {
                     var plannedParts = new List<string>(changes);
+                    if (hasStatusOptions) plannedParts.Add("update status options");
                     if (!string.IsNullOrWhiteSpace(addOptions)) plannedParts.Add("add options");
                     if (!string.IsNullOrWhiteSpace(updateOptions)) plannedParts.Add("update options");
                     if (!string.IsNullOrWhiteSpace(deleteOptions)) plannedParts.Add("delete options");
@@ -3736,8 +3775,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // --- StatusCode (statuscode / StatusType) option management ---
                 if (metadata is StatusAttributeMetadata)
                 {
-                    var statusResults = ManageStatusCodeOptions(entityName, attributeName, metadata,
-                        addOptions, updateOptions, deleteOptions);
+                    var statusResults = ManageStatusCodeOptionsCore(entityName, attributeName, metadata,
+                        addOptions, updateOptions, deleteOptions, statusOptions);
                     optionResults.AddRange(statusResults);
                 }
 
@@ -4382,13 +4421,106 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         // ========== StatusCode Option Management ==========
 
         private List<string> ManageStatusCodeOptions(string entityName, string attributeName,
-            AttributeMetadata metadata, string addOptionsJson, string updateOptionsJson, string deleteOptionsJson)
+            AttributeMetadata metadata, string addOptionsJson, string updateOptionsJson, string deleteOptionsJson) =>
+            ManageStatusCodeOptionsCore(entityName, attributeName, metadata, addOptionsJson, updateOptionsJson, deleteOptionsJson, "");
+
+        private List<string> ManageStatusCodeOptionsCore(string entityName, string attributeName,
+            AttributeMetadata metadata, string addOptionsJson, string updateOptionsJson, string deleteOptionsJson,
+            string optionsJson = "")
         {
             var results = new List<string>();
             if (metadata is not StatusAttributeMetadata statusMeta)
                 return results;
 
             var statusOptionSet = statusMeta.OptionSet;
+            var existingValues = new HashSet<int>(
+                statusOptionSet?.Options?
+                    .Where(o => o?.Value.HasValue == true)
+                    .Select(o => o.Value.Value) ?? Enumerable.Empty<int>());
+            var transitionUpdates = new Dictionary<int, List<int>>();
+            var mutatedOptionValues = false;
+            int? cachedBaseLcid = null;
+            int GetBaseLcid() => cachedBaseLcid ??= McpHelper.GetBaseLanguageCode(_orgService);
+
+            void InsertStatusOption(OptionItem opt)
+            {
+                var baseLcid = GetBaseLcid();
+                var stateValue = opt.State ?? 0;
+                var req = new InsertStatusValueRequest
+                {
+                    EntityLogicalName = entityName,
+                    AttributeLogicalName = attributeName,
+                    Label = new Label(opt.Label.Trim(), baseLcid),
+                    StateCode = stateValue
+                };
+                if (!string.IsNullOrWhiteSpace(opt.Description))
+                    req.Description = new Label(opt.Description.Trim(), baseLcid);
+                if (opt.Value.HasValue) req.Value = opt.Value.Value;
+                string hexAdd = null;
+                if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexAdd))
+                    req.Parameters["Color"] = hexAdd;
+                SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
+                var resp = (InsertStatusValueResponse)DataverseMutationExecutor.Execute(_context, _orgService, req);
+                var assignedValue = resp?.NewOptionValue is int newVal && newVal != 0
+                    ? newVal
+                    : (opt.Value ?? 0);
+                existingValues.Add(assignedValue);
+                mutatedOptionValues = true;
+                results.Add(hexAdd == null
+                    ? $"OptionsAdded: {opt.Label.Trim()} ({assignedValue}) [state={stateValue}]"
+                    : $"OptionsAdded: {opt.Label.Trim()} ({assignedValue}) [state={stateValue}] [{hexAdd}]");
+                if (opt.AllowedTransitions != null)
+                    transitionUpdates[assignedValue] = opt.AllowedTransitions.Distinct().ToList();
+            }
+
+            void UpdateStatusOption(OptionItem opt)
+            {
+                if (!opt.Value.HasValue) return;
+                var hasValueProps = !string.IsNullOrWhiteSpace(opt.Label) ||
+                    !string.IsNullOrWhiteSpace(opt.Description) ||
+                    !string.IsNullOrWhiteSpace(opt.Color);
+                if (hasValueProps)
+                {
+                    var baseLcid = GetBaseLcid();
+                    var req = new UpdateOptionValueRequest
+                    {
+                        EntityLogicalName = entityName,
+                        AttributeLogicalName = attributeName,
+                        Value = opt.Value.Value,
+                        MergeLabels = true
+                    };
+                    if (!string.IsNullOrWhiteSpace(opt.Label))
+                        req.Label = new Label(opt.Label.Trim(), baseLcid);
+                    if (!string.IsNullOrWhiteSpace(opt.Description))
+                        req.Description = new Label(opt.Description.Trim(), baseLcid);
+                    string hexUpd = null;
+                    if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexUpd))
+                        req.Parameters["Color"] = hexUpd;
+                    SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
+                    DataverseMutationExecutor.Execute(_context, _orgService, req);
+                    mutatedOptionValues = true;
+                    RecordOptionUpdateResult(results, statusOptionSet, opt, hexUpd);
+                }
+                if (opt.AllowedTransitions != null)
+                    transitionUpdates[opt.Value.Value] = opt.AllowedTransitions.Distinct().ToList();
+            }
+
+            if (!string.IsNullOrWhiteSpace(optionsJson))
+            {
+                var (opts, parseError) = ParseOptions(optionsJson);
+                if (parseError != null)
+                    results.Add($"[Error] options: {parseError}");
+                else if (opts != null)
+                {
+                    foreach (var opt in opts)
+                    {
+                        if (opt.Value.HasValue && existingValues.Contains(opt.Value.Value))
+                            UpdateStatusOption(opt);
+                        else
+                            InsertStatusOption(opt);
+                    }
+                }
+            }
 
             if (!string.IsNullOrWhiteSpace(addOptionsJson))
             {
@@ -4397,29 +4529,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     results.Add($"[Error] add_options: {parseError}");
                 else if (opts != null)
                 {
-                    var baseLcid = McpHelper.GetBaseLanguageCode(_orgService);
                     foreach (var opt in opts)
-                    {
-                        var stateValue = opt.State ?? 0;
-                        var req = new InsertStatusValueRequest
-                        {
-                            EntityLogicalName = entityName,
-                            AttributeLogicalName = attributeName,
-                            Label = new Label(opt.Label.Trim(), baseLcid),
-                            StateCode = stateValue
-                        };
-                        if (!string.IsNullOrWhiteSpace(opt.Description))
-                            req.Description = new Label(opt.Description.Trim(), baseLcid);
-                        if (opt.Value.HasValue) req.Value = opt.Value.Value;
-                        string hexAdd = null;
-                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexAdd))
-                            req.Parameters["Color"] = hexAdd;
-                        SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
-                        var resp = (InsertStatusValueResponse)DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        results.Add(hexAdd == null
-                            ? $"OptionsAdded: {opt.Label.Trim()} ({resp.NewOptionValue}) [state={stateValue}]"
-                            : $"OptionsAdded: {opt.Label.Trim()} ({resp.NewOptionValue}) [state={stateValue}] [{hexAdd}]");
-                    }
+                        InsertStatusOption(opt);
                 }
             }
 
@@ -4430,28 +4541,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     results.Add($"[Error] update_options: {parseError}");
                 else if (opts != null)
                 {
-                    var baseLcid = McpHelper.GetBaseLanguageCode(_orgService);
                     foreach (var opt in opts)
-                    {
-                        if (!opt.Value.HasValue) continue;
-                        var req = new UpdateOptionValueRequest
-                        {
-                            EntityLogicalName = entityName,
-                            AttributeLogicalName = attributeName,
-                            Value = opt.Value.Value,
-                            MergeLabels = true
-                        };
-                        if (!string.IsNullOrWhiteSpace(opt.Label))
-                            req.Label = new Label(opt.Label.Trim(), baseLcid);
-                        if (!string.IsNullOrWhiteSpace(opt.Description))
-                            req.Description = new Label(opt.Description.Trim(), baseLcid);
-                        string hexUpd = null;
-                        if (!string.IsNullOrWhiteSpace(opt.Color) && ManageChoiceTool.TryNormalizeHexColor(opt.Color, out hexUpd))
-                            req.Parameters["Color"] = hexUpd;
-                        SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
-                        DataverseMutationExecutor.Execute(_context, _orgService, req);
-                        RecordOptionUpdateResult(results, statusOptionSet, opt, hexUpd);
-                    }
+                        UpdateStatusOption(opt);
                 }
             }
 
@@ -4471,8 +4562,58 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         };
                         SolutionComponentCreateHelper.ApplySolutionUniqueName(req, _effectiveSolutionName);
                         DataverseMutationExecutor.Execute(_context, _orgService, req);
+                        mutatedOptionValues = true;
                         results.Add($"OptionsDeleted: {val}");
                     }
+            }
+
+            if (transitionUpdates.Count > 0)
+            {
+                StatusAttributeMetadata targetStatusMeta = statusMeta;
+                if (mutatedOptionValues)
+                {
+                    try
+                    {
+                        var refreshed = (_orgService.Execute(new RetrieveAttributeRequest
+                        {
+                            EntityLogicalName = entityName,
+                            LogicalName = attributeName,
+                            RetrieveAsIfPublished = true
+                        }) as RetrieveAttributeResponse)?.AttributeMetadata as StatusAttributeMetadata;
+                        if (refreshed?.OptionSet?.Options != null)
+                            targetStatusMeta = refreshed;
+                    }
+                    catch
+                    {
+                        // Fall back to the initially retrieved metadata if re-retrieve is unavailable (e.g. unit test mocks).
+                    }
+                }
+
+                targetStatusMeta.OptionSet ??= new OptionSetMetadata();
+                foreach (var kvp in transitionUpdates)
+                {
+                    var sourceStatusId = kvp.Key;
+                    var allowedTargets = kvp.Value;
+                    var statusOpt = targetStatusMeta.OptionSet.Options
+                        .OfType<StatusOptionMetadata>()
+                        .FirstOrDefault(o => o.Value == sourceStatusId);
+                    if (statusOpt == null)
+                    {
+                        statusOpt = new StatusOptionMetadata { Value = sourceStatusId };
+                        targetStatusMeta.OptionSet.Options.Add(statusOpt);
+                    }
+                    statusOpt.TransitionData = StatusTransitionHelper.BuildTransitionDataXml(sourceStatusId, allowedTargets);
+                    results.Add($"OptionsUpdated: {sourceStatusId} (allowed_transitions=[{string.Join(",", allowedTargets)}])");
+                }
+
+                var attrUpdateReq = new UpdateAttributeRequest
+                {
+                    EntityName = entityName,
+                    Attribute = targetStatusMeta,
+                    MergeLabels = true
+                };
+                SolutionComponentCreateHelper.ApplySolutionUniqueName(attrUpdateReq, _effectiveSolutionName);
+                DataverseMutationExecutor.Execute(_context, _orgService, attrUpdateReq);
             }
 
             return results;
