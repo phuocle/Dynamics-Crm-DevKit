@@ -496,6 +496,7 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.Contains(GetStringArray(uiPayload["layout"]!.AsObject(), "enum"), "focal_left");
 
         var cmdPayload = ParseSchema(tools["manage_commanding"])["properties"]!["payload"]!["properties"]!.AsObject();
+        Assert.IsFalse(cmdPayload.ContainsKey("publish_scope"), "manage_commanding.payload must not advertise publish_scope.");
         CollectionAssert.Contains(GetStringArray(cmdPayload["location"]!.AsObject(), "enum"), "main_grid");
         CollectionAssert.AreEquivalent(new[] { "none", "javascript", "formula" }, GetStringArray(cmdPayload["onclick_type"]!.AsObject(), "enum"));
         CollectionAssert.AreEquivalent(new[] { "app", "table", "global" }, GetStringArray(cmdPayload["scope"]!.AsObject(), "enum"));

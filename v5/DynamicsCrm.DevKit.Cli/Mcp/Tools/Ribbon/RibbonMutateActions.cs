@@ -23,10 +23,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         // ── Action: update (from raw ribbonxml patch) ────────────────────
 
-        private CallToolResult UpdateRibbon(string entityName, string ribbonxml) =>
-            UpdateRibbonCore(entityName, ribbonxml, "all");
-
-        private CallToolResult UpdateRibbonCore(string entityName, string ribbonxml, string publishScope)
+        private CallToolResult UpdateRibbon(string entityName, string ribbonxml)
         {
             // Step 1: Resolve ribbonxml input (file path or inline)
             var resolvedXml = ResolveRibbonXmlInput(ribbonxml);
@@ -79,12 +76,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (PublishHelper.IsPublishSuppressed)
                 return BuildSkippedPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: null, summaries: null, xsdWarnings: null);
 
-            if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
-            {
-                reporter.Report(5, 5, $"Publishing entity '{entityName}' ribbon...", force: true);
-                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: null, summaries: null, solutionZip, targetDoc.Root);
-            }
-
             reporter.Report(5, 5, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
 
@@ -95,10 +86,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Action: update (from operations) ────────────────────────────
 
-        private CallToolResult UpdateRibbonFromOperations(string entityName, string operationsJson) =>
-            UpdateRibbonFromOperationsCore(entityName, operationsJson, "all");
-
-        private CallToolResult UpdateRibbonFromOperationsCore(string entityName, string operationsJson, string publishScope)
+        private CallToolResult UpdateRibbonFromOperations(string entityName, string operationsJson)
         {
             // Step 1: Validate entity
             var validation = new RibbonValidation(_orgService);
@@ -225,12 +213,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (PublishHelper.IsPublishSuppressed)
                 return BuildSkippedPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: ops.Count, summaries: summaries, xsdWarnings: xsdWarnings);
 
-            if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
-            {
-                reporter.Report(6, 6, $"Publishing entity '{entityName}' ribbon...", force: true);
-                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: ops.Count, summaries: summaries, solutionZip, ribbonDoc.Root);
-            }
-
             reporter.Report(6, 6, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
 
@@ -257,140 +239,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     NeedsWait = false,
                     FunctionSignatures = functionSignatures.Count > 0 ? functionSignatures : null
                 });
-        }
-
-        private CallToolResult BuildEntityPublishUpdateResult(string entityName, string backupPath,
-            List<RibbonFunctionSignature> functionSignatures, int? opsCount, List<string> summaries,
-            byte[] solutionZip, XElement expectedRibbonDiffXml)
-        {
-            var opsText = opsCount.HasValue
-                ? $"{opsCount.Value} operation{(opsCount.Value == 1 ? "" : "s")} ({string.Join("; ", summaries)})"
-                : "ribbonxml patch applied";
-            var (published, verifyNote) = PublishAndVerifyEntityRibbon(entityName, solutionZip, expectedRibbonDiffXml);
-            var result = new ManageRibbonResult
-            {
-                Action = "update",
-                EntityName = entityName,
-                Status = published ? "updated" : "updated_publish_failed",
-                BackupPath = backupPath,
-                Published = published,
-                NeedsWait = false,
-                FunctionSignatures = functionSignatures.Count > 0 ? functionSignatures : null
-            };
-            if (!published)
-                return Partial($"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, but publishing entity '{entityName}' failed.", result);
-            var suffix = string.IsNullOrEmpty(verifyNote) ? "" : $" {verifyNote}";
-            return Success($"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, entity published.{suffix}", result);
-        }
-
-        /// <summary>
-        /// Publishes the target entity + ribbon node and verifies the published unmanaged ribbon layer by ID sets.
-        /// If Dataverse's first import/publish pass did not sync all nodes (a known Dataverse 9.2 cache quirk),
-        /// performs one conditional re-import + publish pass and re-verifies.
-        /// </summary>
-        private (bool Published, string VerifyNote) PublishAndVerifyEntityRibbon(string entityName, byte[] solutionZip, XElement expectedRibbonDiffXml)
-        {
-            var published = PublishHelper.PublishEntityRibbon(_context, _orgService, entityName);
-            if (!published)
-                return (false, null);
-
-            var (verified, matches, diffSummary) = VerifyPublishedRibbonLayer(entityName, expectedRibbonDiffXml);
-            if (!verified || matches)
-                return (true, null);
-
-            // Conditional double-import (Option B): Dataverse layer did not match after first publish; re-import once.
-            SolutionImportHelper.Import(_context, _orgService, solutionZip);
-            published = PublishHelper.PublishEntityRibbon(_context, _orgService, entityName);
-            if (!published)
-                return (false, null);
-
-            var (reVerified, reMatches, reDiffSummary) = VerifyPublishedRibbonLayer(entityName, expectedRibbonDiffXml);
-            if (!reVerified || reMatches)
-                return (true, "(Re-imported once to sync Dataverse ribbon layer.)");
-
-            return (true, $"(Warning: published ribbon layer still differs after re-import: {reDiffSummary ?? diffSummary})");
-        }
-
-        private (bool Verified, bool Matches, string DiffSummary) VerifyPublishedRibbonLayer(string entityName, XElement expectedRibbonDiffXml)
-        {
-            if (expectedRibbonDiffXml == null)
-                return (false, true, null);
-
-            var (layerReadOk, publishedXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
-            if (!layerReadOk || string.IsNullOrWhiteSpace(publishedXml))
-                return (false, true, null);
-
-            XElement publishedRoot;
-            try
-            {
-                publishedRoot = XDocument.Parse(publishedXml).Root;
-            }
-            catch
-            {
-                return (false, true, null);
-            }
-            if (publishedRoot == null)
-                return (false, true, null);
-
-            var expected = ExtractRibbonLayerIdSets(expectedRibbonDiffXml);
-            var actual = ExtractRibbonLayerIdSets(publishedRoot);
-
-            var diffs = new List<string>();
-            CompareIdSet("CustomAction", expected.CustomActions, actual.CustomActions, diffs);
-            CompareIdSet("HideCustomAction", expected.HideCustomActions, actual.HideCustomActions, diffs);
-            CompareIdSet("CommandDefinition", expected.CommandDefinitions, actual.CommandDefinitions, diffs);
-            CompareIdSet("EnableRule", expected.EnableRules, actual.EnableRules, diffs);
-            CompareIdSet("DisplayRule", expected.DisplayRules, actual.DisplayRules, diffs);
-
-            return diffs.Count == 0
-                ? (true, true, null)
-                : (true, false, string.Join("; ", diffs));
-        }
-
-        private static (HashSet<string> CustomActions, HashSet<string> HideCustomActions, HashSet<string> CommandDefinitions, HashSet<string> EnableRules, HashSet<string> DisplayRules) ExtractRibbonLayerIdSets(XElement root)
-        {
-            var customActions = new HashSet<string>(
-                root.Element("CustomActions")?.Elements("CustomAction")
-                    .Select(e => (string)e.Attribute("Id"))
-                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
-                StringComparer.OrdinalIgnoreCase);
-
-            var hideCustomActions = new HashSet<string>(
-                root.Element("CustomActions")?.Elements("HideCustomAction")
-                    .Select(e => (string)e.Attribute("Location"))
-                    .Where(loc => !string.IsNullOrWhiteSpace(loc)) ?? Enumerable.Empty<string>(),
-                StringComparer.OrdinalIgnoreCase);
-
-            var commandDefs = new HashSet<string>(
-                root.Element("CommandDefinitions")?.Elements("CommandDefinition")
-                    .Select(e => (string)e.Attribute("Id"))
-                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
-                StringComparer.OrdinalIgnoreCase);
-
-            var ruleDefs = root.Element("RuleDefinitions");
-            var enableRules = new HashSet<string>(
-                ruleDefs?.Element("EnableRules")?.Elements("EnableRule")
-                    .Select(e => (string)e.Attribute("Id"))
-                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
-                StringComparer.OrdinalIgnoreCase);
-
-            var displayRules = new HashSet<string>(
-                ruleDefs?.Element("DisplayRules")?.Elements("DisplayRule")
-                    .Select(e => (string)e.Attribute("Id"))
-                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
-                StringComparer.OrdinalIgnoreCase);
-
-            return (customActions, hideCustomActions, commandDefs, enableRules, displayRules);
-        }
-
-        private static void CompareIdSet(string label, HashSet<string> expected, HashSet<string> actual, List<string> diffs)
-        {
-            var missing = expected.Except(actual, StringComparer.OrdinalIgnoreCase).ToList();
-            var extra = actual.Except(expected, StringComparer.OrdinalIgnoreCase).ToList();
-            if (missing.Count > 0)
-                diffs.Add($"missing {label}: {string.Join(", ", missing.Take(5))}");
-            if (extra.Count > 0)
-                diffs.Add($"extra {label}: {string.Join(", ", extra.Take(5))}");
         }
 
         private CallToolResult BuildUpdateResult(string entityName, string backupPath, Guid asyncJobId,
@@ -426,10 +274,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Action: undo ─────────────────────────────────────────────────
 
-        private CallToolResult UndoRibbon(string entityName, string backupFilePath) =>
-            UndoRibbonCore(entityName, backupFilePath, "all");
-
-        private CallToolResult UndoRibbonCore(string entityName, string backupFilePath, string publishScope)
+        private CallToolResult UndoRibbon(string entityName, string backupFilePath)
         {
             var currentHost = McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
             var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
@@ -490,26 +335,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Published = false,
                         NeedsWait = false
                     });
-            }
-
-            if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
-            {
-                reporter.Report(3, 3, $"Publishing restored entity '{entityName}' ribbon...", force: true);
-                var (published, verifyNote) = PublishAndVerifyEntityRibbon(entityName, solutionZip, restoredXml.Root);
-                var undoResult = new ManageRibbonResult
-                {
-                    Action = "undo",
-                    EntityName = entityName,
-                    Status = published ? "restored" : "restored_publish_failed",
-                    BackupPath = preUndoBackupPath,
-                    RestoredFromBackup = resolvedBackupPath,
-                    Published = published,
-                    NeedsWait = false
-                };
-                if (!published)
-                    return Partial($"manage_commanding(resource='ribbon') undo — {entityName}: restored from {resolvedBackupPath}, but publishing entity '{entityName}' failed.", undoResult);
-                var suffix = string.IsNullOrEmpty(verifyNote) ? "" : $" {verifyNote}";
-                return Success($"manage_commanding(resource='ribbon') undo — {entityName}: restored from {resolvedBackupPath}, entity published.{suffix}", undoResult);
             }
 
             // Publish immediately after import completes (PublishAll async).

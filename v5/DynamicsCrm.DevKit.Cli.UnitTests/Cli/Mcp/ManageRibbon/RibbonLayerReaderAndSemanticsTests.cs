@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -190,12 +191,116 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
         }
 
         [TestMethod]
-        public async Task RibbonUpdate_WithPublishScopeEntity_UsesPublishXmlInsteadOfPublishAll()
+        public async Task RibbonUpdate_WithoutPublishScope_ExecutesPublishAllNeverPublishXml()
         {
             using var fake = new FakeSdkClient();
             var publishXmlCalled = false;
             var publishAllCalled = false;
+            var expectedJobId = Guid.NewGuid();
 
+            ConfigureBasicRibbonUpdateFake(fake,
+                onPublishXml: () => publishXmlCalled = true,
+                onPublishAll: () => { publishAllCalled = true; return expectedJobId; });
+
+            var tool = new ManageCommandingTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "ribbon",
+                action: "update",
+                entity_name: "account",
+                payload: new JsonObject
+                {
+                    ["ribbonxml"] = RibbonLayerReader.EmptyRibbonDiffXml
+                });
+
+            var text = string.Join("\n", res.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+            Assert.IsFalse(res.IsError == true, text);
+            Assert.IsTrue(publishAllCalled, "Expected PublishAllXmlAsyncRequest when publish_scope is omitted.");
+            Assert.IsFalse(publishXmlCalled, "Targeted PublishXmlRequest must never be called for ribbon updates.");
+            StringAssert.Contains(text, expectedJobId.ToString());
+            Assert.IsFalse(text.Contains("publish_scope", StringComparison.OrdinalIgnoreCase), "No ignored-publish_scope note should appear when publish_scope is omitted.");
+        }
+
+        [TestMethod]
+        public async Task RibbonUpdate_WithPublishScopeEntity_ForcesPublishAllNeverPublishXml()
+        {
+            using var fake = new FakeSdkClient();
+            var publishXmlCalled = false;
+            var publishAllCalled = false;
+            var expectedJobId = Guid.NewGuid();
+
+            ConfigureBasicRibbonUpdateFake(fake,
+                onPublishXml: () => publishXmlCalled = true,
+                onPublishAll: () => { publishAllCalled = true; return expectedJobId; });
+
+            var tool = new ManageCommandingTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "ribbon",
+                action: "update",
+                entity_name: "account",
+                payload: new JsonObject
+                {
+                    ["publish_scope"] = "entity",
+                    ["ribbonxml"] = RibbonLayerReader.EmptyRibbonDiffXml
+                });
+
+            var text = string.Join("\n", res.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+            Assert.IsFalse(res.IsError == true, text);
+            Assert.IsTrue(publishAllCalled, "Expected PublishAllXmlAsyncRequest even when publish_scope='entity' is passed.");
+            Assert.IsFalse(publishXmlCalled, "Targeted PublishXmlRequest must never be called even when publish_scope='entity' is passed.");
+            StringAssert.Contains(text, expectedJobId.ToString());
+        }
+
+        [TestMethod]
+        public async Task RibbonUndo_WithPublishScopeEntity_ForcesPublishAllNeverPublishXml()
+        {
+            using var fake = new FakeSdkClient();
+            var publishXmlCalled = false;
+            var publishAllCalled = false;
+            var expectedJobId = Guid.NewGuid();
+
+            ConfigureBasicRibbonUpdateFake(fake,
+                onPublishXml: () => publishXmlCalled = true,
+                onPublishAll: () => { publishAllCalled = true; return expectedJobId; });
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "devkit-ribbon-undo-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            var backupPath = Path.Combine(tempDir, "account.update.ribbon.json");
+            try
+            {
+                await File.WriteAllTextAsync(
+                    backupPath,
+                    TestBackupEnvelopeHelper.Wrap(
+                        "ribbon",
+                        new { entity = "account", ribbonDiffXml = RibbonLayerReader.EmptyRibbonDiffXml },
+                        tool: "manage_commanding",
+                        environmentHost: "wu04-test.example.invalid"));
+
+                var tool = new ManageCommandingTool(new SingleResolver(CreateBundle(fake)));
+                var res = await tool.InvokeAsync(
+                    resource: "ribbon",
+                    action: "undo",
+                    entity_name: "account",
+                    payload: new JsonObject
+                    {
+                        ["backup_path"] = backupPath,
+                        ["publish_scope"] = "entity"
+                    });
+
+                var text = string.Join("\n", res.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+                Assert.IsFalse(res.IsError == true, text);
+                Assert.IsTrue(publishAllCalled, "Expected PublishAllXmlAsyncRequest on ribbon undo even when publish_scope='entity' is passed.");
+                Assert.IsFalse(publishXmlCalled, "Targeted PublishXmlRequest must never be called on ribbon undo.");
+                StringAssert.Contains(text, expectedJobId.ToString());
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                    Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        private static void ConfigureBasicRibbonUpdateFake(FakeSdkClient fake, Action onPublishXml, Func<Guid> onPublishAll)
+        {
             fake.OnRetrieveMultiple = q =>
             {
                 if (q is FetchExpression fe)
@@ -223,44 +328,21 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                     resp.Results["EntityMetadata"] = new Microsoft.Xrm.Sdk.Metadata.EntityMetadata { LogicalName = rer.LogicalName };
                     return resp;
                 }
-                if (req is RetrieveMultipleRequest rmq)
-                {
+                if (req is RetrieveMultipleRequest)
                     return new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection() } };
-                }
                 if (req is ImportSolutionRequest)
                     return new ImportSolutionResponse();
-                if (req is PublishXmlRequest pxr)
+                if (req is PublishXmlRequest)
                 {
-                    publishXmlCalled = pxr.ParameterXml.Contains("<entity>account</entity>", StringComparison.OrdinalIgnoreCase)
-                        && pxr.ParameterXml.Contains("<ribbons><ribbon></ribbon></ribbons>", StringComparison.OrdinalIgnoreCase);
+                    onPublishXml();
                     return new PublishXmlResponse();
                 }
                 if (req is PublishAllXmlAsyncRequest)
-                {
-                    publishAllCalled = true;
-                    return new PublishAllXmlAsyncResponse { Results = { ["AsyncOperationId"] = Guid.NewGuid() } };
-                }
+                    return new PublishAllXmlAsyncResponse { Results = { ["AsyncOperationId"] = onPublishAll() } };
                 if (req is RetrieveOrganizationInfoRequest)
-                {
                     return new RetrieveOrganizationInfoResponse();
-                }
                 return new OrganizationResponse();
             };
-
-            var tool = new ManageCommandingTool(new SingleResolver(CreateBundle(fake)));
-            var res = await tool.InvokeAsync(
-                resource: "ribbon",
-                action: "update",
-                entity_name: "account",
-                payload: new JsonObject
-                {
-                    ["publish_scope"] = "entity",
-                    ["ribbonxml"] = "<RibbonDiffXml><CustomActions /><Templates><RibbonTemplates Id=\"Mscrm.Templates\" /></Templates><CommandDefinitions /><RuleDefinitions><TabDisplayRules /><DisplayRules /><EnableRules /></RuleDefinitions><LocLabels /></RibbonDiffXml>"
-                });
-
-            Assert.IsFalse(res.IsError == true, string.Join("\n", res.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text)));
-            Assert.IsTrue(publishXmlCalled, "Expected PublishXmlRequest for account.");
-            Assert.IsFalse(publishAllCalled, "PublishAllXmlAsyncRequest must not be called when publish_scope='entity'.");
         }
 
         [TestMethod]
@@ -412,41 +494,18 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
         }
 
         [TestMethod]
-        public async Task RibbonUpdate_PublishScopeEntity_ConditionalDoubleImport_ReimportsOnceWhenLayerStale()
+        public async Task RibbonUpdate_ImportBusyLock_RetriesOn0x8004f00eAndExecutesPublishAll()
         {
             using var fake = new FakeSdkClient();
             var importCount = 0;
             var publishXmlCount = 0;
+            var publishAllCount = 0;
 
             const string expectedRibbonXml =
                 "<RibbonDiffXml><CustomActions><CustomAction Id=\"devkit.account.Test.Form.CustomAction\" Location=\"Mscrm.Form.account.MainTab.Save.Controls._children\" Sequence=\"85\"><CommandUIDefinition><Button Id=\"devkit.account.Test.Form.Button\" Command=\"devkit.account.Test.Form.Command\" LabelText=\"Test\" Sequence=\"85\" /></CommandUIDefinition></CustomAction></CustomActions><Templates><RibbonTemplates Id=\"Mscrm.Templates\" /></Templates><CommandDefinitions><CommandDefinition Id=\"devkit.account.Test.Form.Command\"><EnableRules /><DisplayRules /><Actions><JavaScriptFunction FunctionName=\"Abiz.run\" Library=\"$webresource:abiz_/a.js\" /></Actions></CommandDefinition></CommandDefinitions><RuleDefinitions><TabDisplayRules /><DisplayRules /><EnableRules /></RuleDefinitions><LocLabels /></RibbonDiffXml>";
 
             fake.OnRetrieveMultiple = q =>
             {
-                if (q is QueryExpression qe)
-                {
-                    // Simulate stale Dataverse layer after 1st import; synced after 2nd import.
-                    if (importCount < 2)
-                        return new EntityCollection();
-
-                    if (qe.EntityName == "ribbondiffs")
-                        return new EntityCollection([
-                            new Entity("ribbondiffs", Guid.NewGuid())
-                            {
-                                ["difftype"] = new OptionSetValue(0),
-                                ["rdx"] = "<CustomAction Id=\"devkit.account.Test.Form.CustomAction\" Location=\"Mscrm.Form.account.MainTab.Save.Controls._children\" Sequence=\"85\" />"
-                            }
-                        ]);
-                    if (qe.EntityName == "ribboncommands")
-                        return new EntityCollection([
-                            new Entity("ribboncommands", Guid.NewGuid())
-                            {
-                                ["command"] = "devkit.account.Test.Form.Command",
-                                ["commanddefinition"] = "<CommandDefinition Id=\"devkit.account.Test.Form.Command\"><EnableRules /><DisplayRules /><Actions><JavaScriptFunction FunctionName=\"Abiz.run\" Library=\"$webresource:abiz_/a.js\" /></Actions></CommandDefinition>"
-                            }
-                        ]);
-                    return new EntityCollection();
-                }
                 if (q is FetchExpression fe)
                 {
                     if (fe.Query.Contains("logicalname", StringComparison.OrdinalIgnoreCase))
@@ -476,96 +535,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                 if (req is ImportSolutionRequest)
                 {
                     importCount++;
-                    // Simulate 0x8004f00e lock on very first attempt to verify busy retry too.
+                    // Simulate 0x8004f00e lock on very first attempt to verify busy retry.
                     if (importCount == 1)
                         throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
                             new OrganizationServiceFault { ErrorCode = unchecked((int)0x8004f00e), Message = "Another solution import is running" },
                             "Solution lock");
-                    return new ImportSolutionResponse();
-                }
-                if (req is PublishXmlRequest pxr)
-                {
-                    Assert.IsTrue(pxr.ParameterXml.Contains("<entity>account</entity>", StringComparison.OrdinalIgnoreCase));
-                    Assert.IsTrue(pxr.ParameterXml.Contains("<ribbons><ribbon></ribbon></ribbons>", StringComparison.OrdinalIgnoreCase));
-                    publishXmlCount++;
-                    return new PublishXmlResponse();
-                }
-                return new OrganizationResponse();
-            };
-
-            var tool = new ManageCommandingTool(new SingleResolver(CreateBundle(fake)));
-            var res = await tool.InvokeAsync(
-                resource: "ribbon",
-                action: "update",
-                entity_name: "account",
-                payload: new JsonObject
-                {
-                    ["publish_scope"] = "entity",
-                    ["ribbonxml"] = expectedRibbonXml
-                });
-
-            var text = string.Join("\n", res.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
-            Assert.IsFalse(res.IsError == true, text);
-            // Attempt 1 threw 0x8004f00e (busy retry), attempt 2 succeeded -> verify saw importCount==2 -> already synced!
-            Assert.AreEqual(2, importCount, "Expected busy retry on 0x8004f00e.");
-            Assert.AreEqual(1, publishXmlCount);
-        }
-
-        [TestMethod]
-        public async Task RibbonUpdate_PublishScopeEntity_ReimportsOnceWhenFirstPublishIsStale()
-        {
-            using var fake = new FakeSdkClient();
-            var successfulImports = 0;
-            var publishXmlCount = 0;
-
-            const string expectedRibbonXml =
-                "<RibbonDiffXml><CustomActions><CustomAction Id=\"devkit.account.Sync.Form.CustomAction\" Location=\"Mscrm.Form.account.MainTab.Save.Controls._children\" Sequence=\"85\" /></CustomActions><Templates><RibbonTemplates Id=\"Mscrm.Templates\" /></Templates><CommandDefinitions /><RuleDefinitions><TabDisplayRules /><DisplayRules /><EnableRules /></RuleDefinitions><LocLabels /></RibbonDiffXml>";
-
-            fake.OnRetrieveMultiple = q =>
-            {
-                if (q is QueryExpression qe)
-                {
-                    if (successfulImports < 2)
-                        return new EntityCollection(); // Stale after 1st import
-                    if (qe.EntityName == "ribbondiffs")
-                        return new EntityCollection([
-                            new Entity("ribbondiffs", Guid.NewGuid())
-                            {
-                                ["difftype"] = new OptionSetValue(0),
-                                ["rdx"] = "<CustomAction Id=\"devkit.account.Sync.Form.CustomAction\" Location=\"Mscrm.Form.account.MainTab.Save.Controls._children\" Sequence=\"85\" />"
-                            }
-                        ]);
-                    return new EntityCollection();
-                }
-                if (q is FetchExpression fe)
-                {
-                    if (fe.Query.Contains("logicalname", StringComparison.OrdinalIgnoreCase))
-                        return new EntityCollection([new Entity("entity", Guid.NewGuid()) { ["logicalname"] = "account" }]);
-                    if (fe.Query.Contains("systemuserroles", StringComparison.OrdinalIgnoreCase) || fe.Query.Contains("role", StringComparison.OrdinalIgnoreCase))
-                        return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
-                }
-                return new EntityCollection();
-            };
-
-            fake.OnExecute = req =>
-            {
-                if (req is WhoAmIRequest)
-                    return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
-                if (req is RetrieveAllEntitiesRequest)
-                {
-                    var resp = new RetrieveAllEntitiesResponse();
-                    resp.Results["EntityMetadata"] = new[] { new Microsoft.Xrm.Sdk.Metadata.EntityMetadata { LogicalName = "account" } };
-                    return resp;
-                }
-                if (req is RetrieveEntityRequest rer)
-                {
-                    var resp = new RetrieveEntityResponse();
-                    resp.Results["EntityMetadata"] = new Microsoft.Xrm.Sdk.Metadata.EntityMetadata { LogicalName = rer.LogicalName };
-                    return resp;
-                }
-                if (req is ImportSolutionRequest)
-                {
-                    successfulImports++;
                     return new ImportSolutionResponse();
                 }
                 if (req is PublishXmlRequest)
@@ -573,6 +547,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                     publishXmlCount++;
                     return new PublishXmlResponse();
                 }
+                if (req is PublishAllXmlAsyncRequest)
+                {
+                    publishAllCount++;
+                    return new PublishAllXmlAsyncResponse { Results = { ["AsyncOperationId"] = Guid.NewGuid() } };
+                }
                 return new OrganizationResponse();
             };
 
@@ -583,15 +562,14 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                 entity_name: "account",
                 payload: new JsonObject
                 {
-                    ["publish_scope"] = "entity",
                     ["ribbonxml"] = expectedRibbonXml
                 });
 
             var text = string.Join("\n", res.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
             Assert.IsFalse(res.IsError == true, text);
-            Assert.AreEqual(2, successfulImports, "Expected conditional second import when published layer was stale.");
-            Assert.AreEqual(2, publishXmlCount, "Expected second PublishXml after conditional re-import.");
-            StringAssert.Contains(text, "Re-imported once to sync Dataverse ribbon layer");
+            Assert.AreEqual(2, importCount, "Expected busy retry on 0x8004f00e.");
+            Assert.AreEqual(1, publishAllCount, "Expected PublishAllXmlAsyncRequest after import retry.");
+            Assert.AreEqual(0, publishXmlCount, "Targeted PublishXmlRequest must never be called for ribbon updates.");
         }
 
         private static ConnectionBundle CreateBundle(FakeSdkClient fake) =>

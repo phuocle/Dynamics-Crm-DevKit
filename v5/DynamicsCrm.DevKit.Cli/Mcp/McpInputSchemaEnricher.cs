@@ -538,7 +538,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         }),
                         acceptString: true),
                     ["ribbonxml"] = Str("ribbon update. Inline RibbonDiffXml or file path."),
-                    ["publish_scope"] = StrEnum("ribbon update. 'all' (default, async PublishAll) or 'entity' (targeted PublishXml for the updated table).", ["all", "entity"], "all"),
                     ["publish"] = Bool("Publish affected entity/ribbon/app after mutation (default: true). Set false when batching multiple ribbon or command changes across tables, then call manage_admin(resource='publish') once at the end.", true),
                     ["backup_path"] = Str("ribbon or command undo. Path to the Envelope v2 backup file."),
                     ["expected_version"] = Str("command update. Optional appaction versionnumber for optimistic concurrency check."),

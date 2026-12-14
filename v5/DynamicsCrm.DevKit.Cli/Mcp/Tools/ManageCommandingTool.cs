@@ -93,8 +93,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             entity_name ?? "",
                             p.GetJsonString("operations"),
                             p.GetString("ribbonxml"),
-                            p.GetString("backup_path"),
-                            p.GetString("publish_scope", "all")).ConfigureAwait(false);
+                            p.GetString("backup_path")).ConfigureAwait(false);
                     }
 
                     return await new ManageCommandTool(conn.OrgService, conn.Options, conn.Context)
