@@ -308,6 +308,17 @@ public sealed class TaskNewItemPromptCoverageTests
     }
 
     [TestMethod]
+    public async Task AllEvents_RejectsOtherItemTypes()
+    {
+        var args = Args("Workflow");
+        args.Name = "MyWorkflow";
+        args.Out = _root;
+        args.AllEvents = true;
+        var ex = await Assert.ThrowsExactlyAsync<DevKitValidationException>(() => TaskNewItem.RunAsync(args));
+        StringAssert.Contains(ex.Message, "--all-events: only supported for template 'DataProvider'");
+    }
+
+    [TestMethod]
     public async Task DataProvider_MissingDatasource_Throws()
     {
         var args = Args("DataProvider");

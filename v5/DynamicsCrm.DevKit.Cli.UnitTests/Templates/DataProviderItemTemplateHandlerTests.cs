@@ -15,22 +15,7 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 {
     /// <summary>
-    /// I.8 acceptance tests for the DataProvider item template: the five
-    /// T4 renders of DataProvider{Create,Update,Delete,Retrieve,
-    /// RetrieveMultiple}.tt (the payload stubs are just
-    /// $DataProvider{SubType}$ tokens — the CLI writes the renders
-    /// directly), the five fixed {SubType}.cs file names (the classes are
-    /// named in the templates themselves — the dialog's class field is
-    /// collapsed, so --name/--order change nothing), the collapsed dialog
-    /// (FormPlugin.DataProviderItem relabels the entity combo "Data
-    /// Source", fills it from Metadata.GetAllDataSourceAsync and hides
-    /// the class, message, stage and execution fields — the data source
-    /// logical name is the only input), the hidden template panel (no
-    /// --template/--t4 — the wizard renders the five built-in templates
-    /// only) and the project resolution (no project — no scaffold). The
-    /// rendered classes must parse cleanly (Roslyn) and carry the
-    /// [CrmPluginRegistration] the wizard's FormPlugin produces with
-    /// PluginType.DataProvider and the selected DataSource.
+    /// Verify both event sets, their registration attributes and safe reruns.
     /// </summary>
     [TestClass]
     public class DataProviderItemTemplateHandlerTests
@@ -75,14 +60,14 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
         }
 
         [TestMethod]
-        public void CreateManifest_MirrorsVstemplate_FiveFixedNameFiles()
+        public void CreateManifest_DefaultsToFiveFixedNameFiles()
         {
             var manifest = DataProviderItemTemplateHandler.CreateManifest();
 
             Assert.AreEqual("DataProvider", manifest.TemplateId);
             Assert.AreEqual(TemplateKind.Item, manifest.Kind);
             Assert.AreEqual(5, manifest.Files.Count);
-            // CSharpDataProviderItemTemplate.vstemplate: five payload
+            // CSharpDataProviderItemTemplate.vstemplate: five default payload
             // stubs, each just the $DataProvider{SubType}$ token, each
             // named {SubType}.cs (ReplaceParameters on, no $Class$).
             var expected = new[] { "Retrieve", "RetrieveMultiple", "Create", "Update", "Delete" };
@@ -151,6 +136,78 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 StringAssert.Contains(code, "GetExecutionContext7");
                 AssertParsedWithoutErrors(code);
             }
+        }
+
+        [TestMethod]
+        public async Task AllEvents_RendersTenDistinctRegistrations_AndCompilesAgainstSdk()
+        {
+            var input = Input();
+            input.AllEvents = true;
+            var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
+            Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+
+            var messages = new[] { "Retrieve", "RetrieveMultiple", "Create", "Update", "Delete",
+                "Upsert", "CreateMultiple", "UpdateMultiple", "DeleteMultiple", "UpsertMultiple" };
+            var names = messages.Select(m => m + ".cs").ToArray();
+            CollectionAssert.AreEqual(names, DataProviderItemTemplateHandler.CreateManifest(true).Files.Select(f => f.TargetFileName).ToArray());
+            CollectionAssert.AreEqual(names, result.Files.Select(f => f.FileName).ToArray());
+            foreach (var file in result.Files)
+            {
+                var message = Path.GetFileNameWithoutExtension(file.FileName);
+                var code = File.ReadAllText(file.FilePath);
+                StringAssert.Contains(code, $"[CrmPluginRegistration(\"Dev.Contoso.Server.{message}\", \"{message}\", PluginType.DataProvider, DataSource = \"contoso_datasource\")]");
+                StringAssert.Contains(code, $"public class {message} : IPlugin");
+                CollectionAssert.AreEqual(new byte[] { 0xef, 0xbb, 0xbf }, File.ReadAllBytes(file.FilePath).Take(3).ToArray());
+            }
+
+            // Supply only the project-specific helpers. All SDK types and extensions are real.
+            const string shared = """
+                using System;
+                using Microsoft.Xrm.Sdk;
+                namespace Contoso.Shared
+                {
+                    public enum PluginType { DataProvider }
+                    public class CrmPluginRegistrationAttribute : Attribute
+                    {
+                        public CrmPluginRegistrationAttribute(string name, string message, PluginType type) { }
+                        public string DataSource { get; set; }
+                    }
+                    public static class Extension
+                    {
+                        public static IPluginExecutionContext7 GetExecutionContext7(this IServiceProvider provider) => throw new NotImplementedException();
+                        public static void DebugContext(this ITracingService tracing, IExecutionContext context) { }
+                    }
+                }
+                """;
+            var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location);
+            var references = new[] { typeof(object).Assembly.Location, typeof(IServiceProvider).Assembly.Location,
+                typeof(Microsoft.Xrm.Sdk.Entity).Assembly.Location,
+                Path.Combine(runtime, "System.Runtime.dll"), Path.Combine(runtime, "System.Collections.dll"),
+                Path.Combine(runtime, "netstandard.dll") };
+            var compilation = CSharpCompilation.Create("Providers",
+                result.Files.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f.FilePath), path: f.FileName))
+                    .Append(CSharpSyntaxTree.ParseText(shared)),
+                references.Select(path => MetadataReference.CreateFromFile(path)),
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var emit = compilation.Emit(Stream.Null);
+            Assert.IsTrue(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+        }
+
+        [TestMethod]
+        public async Task AllEvents_UpgradesFiveFilesWithoutOverwritingUserChanges()
+        {
+            await ScaffoldingEngine.ScaffoldItemAsync(Input());
+            var path = Path.Combine(_serverDirectory, "Update.cs");
+            File.AppendAllText(path, "// custom update");
+            var input = Input();
+            input.AllEvents = true;
+            var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
+
+            Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+            Assert.AreEqual(5, result.Files.Count(f => f.Action == "Skipped"));
+            CollectionAssert.AreEquivalent(new[] { "Upsert.cs", "CreateMultiple.cs", "UpdateMultiple.cs", "DeleteMultiple.cs", "UpsertMultiple.cs" },
+                result.Files.Where(f => f.Action == "Created").Select(f => f.FileName).ToArray());
+            StringAssert.Contains(File.ReadAllText(path), "// custom update");
         }
 
         [TestMethod]
@@ -255,7 +312,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
         public async Task ScaffoldAsync_CustomT4Title_NotSupported()
         {
             // The wizard's template panel is hidden for a data provider
-            // and its renderer reads the five built-in resources only.
+            // and its renderer reads built-in resources only.
             var input = Input();
             input.TemplateTitle = "Mine";
             var result = await ScaffoldingEngine.ScaffoldItemAsync(input);

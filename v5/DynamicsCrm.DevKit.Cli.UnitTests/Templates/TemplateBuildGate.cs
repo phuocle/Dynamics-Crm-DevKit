@@ -32,15 +32,15 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             var localSource = LocalPackagesSource.Value;
             if (!string.IsNullOrEmpty(localSource))
             {
-                var localArgs = $"build \"{projectPath}\" --nologo --verbosity quiet -p:NuGetAudit=false -p:RestoreSources=\"{localSource}\" -p:RestoreFallbackFolders=\"\" -m:1";
-                var localResult = RunDotnet(localArgs, workingDirectory: null);
+                var localResult = RunDotnet("build", projectPath, "--nologo", "--verbosity", "quiet",
+                    "-p:NuGetAudit=false", $"-p:RestoreSources={localSource}", "-p:RestoreFallbackFolders=", "-m:1");
                 if (localResult.ExitCode == 0 || !NeedsOnlineRestore(localResult.Output))
                 {
                     return localResult;
                 }
             }
 
-            return RunDotnet($"build \"{projectPath}\" --nologo --verbosity quiet -p:NuGetAudit=false -m:1", workingDirectory: null);
+            return RunDotnet("build", projectPath, "--nologo", "--verbosity", "quiet", "-p:NuGetAudit=false", "-m:1");
         }
 
         public static async Task<(int ExitCode, string Output)> DotnetTestAsync(string workingDirectory, string projectFile, string trxName, TimeSpan timeout)
@@ -73,18 +73,19 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 || output.Contains("NU1103", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static (int ExitCode, string Output) RunDotnet(string arguments, string workingDirectory)
+        private static (int ExitCode, string Output) RunDotnet(params string[] arguments)
         {
             var startInfo = new ProcessStartInfo
             {
                 FileName = "dotnet",
-                Arguments = arguments,
-                WorkingDirectory = workingDirectory ?? string.Empty,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+            // A trailing backslash in the global packages path can escape a manually quoted argument.
+            foreach (var argument in arguments)
+                startInfo.ArgumentList.Add(argument);
             using var process = Process.Start(startInfo);
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
@@ -125,7 +126,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
             try
             {
-                var (exitCode, output) = RunDotnet("nuget locals global-packages --list", workingDirectory: null);
+                var (exitCode, output) = RunDotnet("nuget", "locals", "global-packages", "--list");
                 if (exitCode == 0 && !string.IsNullOrWhiteSpace(output))
                 {
                     var idx = output.IndexOf(':');

@@ -560,10 +560,26 @@ public class T4TemplateTests
     }
 
     [TestMethod]
+    [DataRow("Upsert", "Entity", "Target")]
+    [DataRow("CreateMultiple", "EntityCollection", "Targets")]
+    [DataRow("UpdateMultiple", "EntityCollection", "Targets")]
+    [DataRow("DeleteMultiple", "EntityReferenceCollection", "Targets")]
+    [DataRow("UpsertMultiple", "EntityCollection", "Targets")]
+    public void ExtendedProvider_UsesMatchingMessageAndFailsUntilImplemented(string message, string type, string key)
+    {
+        var output = SimpleT4Processor.Process(LoadTemplate($"DataProvider{message}.tt"), CreatePluginContext());
+        StringAssert.Contains(output, $"\"Dev.DevKit.Server.{message}\", \"{message}\", PluginType.DataProvider, DataSource = \"dev_datasource\"");
+        StringAssert.Contains(output, $"InputParameterOrDefault<{type}>(\"{key}\")");
+        StringAssert.Contains(output, "throw new InvalidPluginExecutionException");
+    }
+
+    [TestMethod]
     public void DataProviderTemplates_AllHaveDataSourceRetriever()
     {
         var ctx = CreatePluginContext();
-        var templates = new[] { "DataProviderCreate.tt", "DataProviderDelete.tt", "DataProviderRetrieve.tt", "DataProviderRetrieveMultiple.tt", "DataProviderUpdate.tt" };
+        var templates = new[] { "DataProviderCreate.tt", "DataProviderDelete.tt", "DataProviderRetrieve.tt", "DataProviderRetrieveMultiple.tt", "DataProviderUpdate.tt",
+            "DataProviderUpsert.tt", "DataProviderCreateMultiple.tt", "DataProviderUpdateMultiple.tt",
+            "DataProviderDeleteMultiple.tt", "DataProviderUpsertMultiple.tt" };
 
         foreach (var templateName in templates)
         {

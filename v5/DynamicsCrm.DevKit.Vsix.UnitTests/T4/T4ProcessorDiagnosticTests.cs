@@ -12,7 +12,9 @@ public class T4ProcessorDiagnosticTests
         "CustomAction.tt", "CustomApi.tt",
         "Workflow.tt", "UiTest.tt",
         "Test.tt",
-        "DataProviderCreate.tt", "DataProviderDelete.tt",
+        "DataProviderCreate.tt", "DataProviderDelete.tt", "DataProviderUpsert.tt",
+        "DataProviderCreateMultiple.tt", "DataProviderUpdateMultiple.tt",
+        "DataProviderDeleteMultiple.tt", "DataProviderUpsertMultiple.tt",
         "DataProviderRetrieve.tt", "DataProviderRetrieveMultiple.tt", "DataProviderUpdate.tt",
     };
 

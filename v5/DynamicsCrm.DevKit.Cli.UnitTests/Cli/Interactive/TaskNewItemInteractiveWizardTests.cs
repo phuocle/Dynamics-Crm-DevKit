@@ -204,10 +204,31 @@ public sealed class TaskNewItemInteractiveWizardTests
     public async Task DataProvider_Offline_DataSourcePrompt()
     {
         var args = Args("DataProvider");
-        _console.Input.PushTextWithEnter("new_datasource");
+        _console.Input.PushTextWithEnter("new_datasource").PushKey(ConsoleKey.Enter);
         await TaskNewItem.RunAsync(args);
+        Assert.IsFalse(args.AllEvents);
+        Assert.AreEqual(5, Directory.GetFiles(_root, "*.cs").Length);
         Assert.AreEqual("new_datasource", args.Datasource);
         Assert.AreEqual(string.Empty, args.Message, "DataProvider collapses class/message/stage/execution.");
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task DataProvider_AllEvents_FlagOrInteractiveChoice(bool flag)
+    {
+        var args = Args("DataProvider");
+        args.AllEvents = flag;
+        if (flag)
+            args.Datasource = "new_datasource";
+        else
+            _console.Input.PushTextWithEnter("new_datasource").PushTextWithEnter("y");
+
+        await TaskNewItem.RunAsync(args);
+
+        Assert.IsTrue(args.AllEvents);
+        Assert.AreEqual(10, Directory.GetFiles(_root, "*.cs").Length);
+        Assert.IsTrue(File.Exists(Path.Combine(_root, "UpsertMultiple.cs")));
     }
 
     [TestMethod]

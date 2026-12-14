@@ -202,7 +202,7 @@ public sealed class TaskNewItemConnectedWizardTests
         args.ServiceClient = fake.Client;
         _console.Input
             .PushKey(ConsoleKey.Enter)      // data source: new_datasource
-            .PushKey(ConsoleKey.Enter);     // class name: default (collapsed dialog auto-name)
+            .PushKey(ConsoleKey.Enter);     // all events: default (no)
         await TaskNewItem.RunAsync(args);
         Assert.AreEqual("new_datasource", args.Datasource);
     }
@@ -214,9 +214,8 @@ public sealed class TaskNewItemConnectedWizardTests
         var args = Args("DataProvider");
         args.Datasource = "new_datasource";
         args.ServiceClient = fake.Client;
-        _console.Input
-            .PushKey(ConsoleKey.Enter);     // class name: default
         await TaskNewItem.RunAsync(args);
+        Assert.IsFalse(args.AllEvents);
         Assert.AreEqual("new_datasource", args.Datasource, "the flag value survived the org-list resolution.");
     }
 

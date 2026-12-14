@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.Tasks;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using FakeItEasy;
@@ -264,7 +265,33 @@ public sealed class TaskServerHelperCoverageTests
     }
 
     [TestMethod]
-    public async Task TaskServer_PluginStepDeployment_CoversSecureCreateAndDeactivate()
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task TaskServer_PluginStepDeployment_LogsActionsWithoutSecureValues(bool plain)
+    {
+        var original = Console.Out;
+        var previous = SpectreLog.IsPlain;
+        using var output = new StringWriter();
+        using var console = ScriptedConsole.Install();
+        try
+        {
+            Console.SetOut(output);
+            SpectreLog.IsPlain = plain;
+            await DeployStepsWithSecureConfigurationAsync();
+            var log = plain ? output.ToString() : console.Output;
+            StringAssert.Contains(log, "Secure");
+            StringAssert.Contains(log, "Configuration");
+            Assert.IsFalse(log.Contains("secret"), "Secure configuration appeared in the deployment log.");
+        }
+        finally
+        {
+            SpectreLog.IsPlain = previous;
+            Console.SetOut(original);
+            ScriptedConsole.Restore();
+        }
+    }
+
+    private static async Task DeployStepsWithSecureConfigurationAsync()
     {
         var service = A.Fake<IOrganizationServiceAsync2>();
         var createdStepId = Guid.NewGuid();
@@ -334,6 +361,8 @@ public sealed class TaskServerHelperCoverageTests
             ["s.sdkmessageprocessingstepsecureconfigid"] = new AliasedValue("s", "sdkmessageprocessingstepsecureconfigid", secureId),
             ["s.secureconfig"] = new AliasedValue("s", "secureconfig", "old-secret")
         }));
+        var sameSecret = new CrmPluginRegistrationAttribute { Message = "Create", EntityLogicalName = "account", Name = "ExistingStep", PluginType = PluginType.Plugin, SecureConfiguration = "old-secret" };
+        await (Task<Guid?>)method.Invoke(task, new object?[] { existingTypeId, type, sameSecret })!;
         var removeSecret = new CrmPluginRegistrationAttribute { Message = "Create", EntityLogicalName = "account", Name = "ExistingStep", PluginType = PluginType.Plugin };
         await (Task<Guid?>)method.Invoke(task, new object?[] { existingTypeId, type, removeSecret })!;
         var replaceSecret = new CrmPluginRegistrationAttribute { Message = "Create", EntityLogicalName = "account", Name = "ExistingStep", PluginType = PluginType.Plugin, SecureConfiguration = "new-secret" };
@@ -341,6 +370,10 @@ public sealed class TaskServerHelperCoverageTests
 
         secureCache.Clear();
         await (Task<Guid?>)method.Invoke(task, new object?[] { existingTypeId, type, replaceSecret })!;
+        A.CallTo(() => service.CreateAsync(A<Entity>.That.Matches(e => e.GetAttributeValue<string>("secureconfig") == "secret")))
+            .MustHaveHappenedOnceExactly();
+        A.CallTo(() => service.UpdateAsync(A<Entity>.That.Matches(e => e.GetAttributeValue<string>("secureconfig") == "new-secret")))
+            .MustHaveHappenedOnceExactly();
     }
 
     [TestMethod]
