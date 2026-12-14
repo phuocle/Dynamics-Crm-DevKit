@@ -19,7 +19,7 @@ internal sealed record UserSettingsBackup(Guid UserId, string Path,
         if (string.IsNullOrWhiteSpace(host) || organizationId == Guid.Empty)
             return McpToolResults.Error("Cannot verify the environment host and organization for user_setting undo.");
 
-        var (loaded, error) = McpUndoPipeline.LoadEnvelope(path, workspace, "user_setting", host, batchAction == null ? ["set", "copy", "apply_preset", "import"] : [batchAction], ".json");
+        var (loaded, error) = McpUndoPipeline.LoadEnvelope(path, workspace, "user_setting", host, batchAction == null ? ["set", "copy", "apply_preset", "import", "reset_regional"] : [batchAction], ".json");
         if (error != null) return error;
         var envelope = loaded!.Envelope;
         var data = envelope.Data;

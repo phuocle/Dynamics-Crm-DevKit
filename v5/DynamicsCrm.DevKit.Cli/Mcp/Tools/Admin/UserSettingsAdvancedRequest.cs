@@ -86,7 +86,7 @@ internal sealed partial class UserSettingsRequest
             Text("role_membership") is not (null or "direct" or "team" or "effective"))
             throw new InvalidDataException("Invalid role scope or membership.");
         if (Text("fetch_xml") is string xml) Fetch = UserSettingsFetchXml.Parse(xml);
-        if (Organization && !Preparing && !preview && operation is "bulk_set" or "bulk_copy" or "import" or "apply_preset")
+        if (Organization && !Preparing && !preview && operation is "bulk_set" or "bulk_copy" or "import" or "apply_preset" or "reset_regional")
             throw new InvalidDataException("Use prepare_batch and apply_batch for organization-wide writes.");
     }
 }

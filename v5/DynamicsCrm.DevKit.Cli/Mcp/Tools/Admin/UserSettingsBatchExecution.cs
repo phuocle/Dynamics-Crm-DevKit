@@ -22,7 +22,7 @@ internal sealed partial class UserSettingsWorkflow
     private PlanHeader CheckPlan(string id, PlanHeader? plan)
     {
         if (plan is not { Version: 1, Size: >= 1 and <= 5000, Changes: >= 1, Hashes: not null, Selector: not null,
-                Operation: "bulk_set" or "bulk_copy" or "apply_preset" or "import" } ||
+                Operation: "bulk_set" or "bulk_copy" or "apply_preset" or "reset_regional" or "import" } ||
             plan.Changes > plan.Size || plan.Hashes.Length != (plan.Size + SegmentSize - 1) / SegmentSize ||
             id != Fingerprint(plan) || string.IsNullOrWhiteSpace(host) || plan.Host != host ||
             plan.Organization != who.OrganizationId || plan.Caller != who.UserId || who.OrganizationId == Guid.Empty)

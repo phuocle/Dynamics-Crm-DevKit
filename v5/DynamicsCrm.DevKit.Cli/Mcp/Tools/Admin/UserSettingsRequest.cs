@@ -26,8 +26,9 @@ internal sealed partial class UserSettingsRequest(string operation, bool preview
     internal bool Flag(string key) => payload.GetJsonElement(key)?.GetBoolean() ?? false;
     internal string? Text(string key) => payload.GetJsonElement(key)?.GetString()?.Trim();
     internal UserSettingsInput? Legacy { get; private set; }
+    internal int? ResetLocaleId { get; private set; }
 
-    internal static readonly string[] PreviewOperations = ["set", "copy", "bulk_set", "bulk_copy", "import", "apply_preset", "undo"];
+    internal static readonly string[] PreviewOperations = ["set", "copy", "bulk_set", "bulk_copy", "import", "apply_preset", "reset_regional", "undo"];
     private static readonly string[] Selection = ["groups", "setting_names"];
     private static string[] Users => ["targets", "team_id", "business_unit_id", .. AdvancedSelectors];
     private static string[] Batch => [.. Users, "continue_on_error"];
@@ -52,6 +53,7 @@ internal sealed partial class UserSettingsRequest(string operation, bool preview
         "bulk_set" => [.. Batch, "settings", "sync_date_separator"],
         "bulk_copy" => [.. Batch, .. Selection, "source_user"],
         "apply_preset" => [.. Batch, .. Selection, "preset", "overrides"],
+        "reset_regional" => [.. Batch, .. Selection, "locale_id"],
         "list_presets" => ["filter", "max_records"],
         "save_preset" => ["preset", "source_user", "settings", "overwrite", .. Selection],
         "delete_preset" => ["preset"],
@@ -70,8 +72,8 @@ internal sealed partial class UserSettingsRequest(string operation, bool preview
         var operation = preview || prepare ? payload.GetJsonElement("operation") is { ValueKind: JsonValueKind.String } op
             ? op.GetString()! : "" : action;
         request = new(operation, preview, target?.Trim(), payload) { Preparing = prepare };
-        if (prepare && operation is not ("bulk_copy" or "bulk_set" or "apply_preset" or "import"))
-            return McpToolResults.Error("prepare_batch requires operation bulk_set, bulk_copy, import or apply_preset.");
+        if (prepare && operation is not ("bulk_copy" or "bulk_set" or "apply_preset" or "import" or "reset_regional"))
+            return McpToolResults.Error("prepare_batch requires operation bulk_set, bulk_copy, import, apply_preset or reset_regional.");
         if (Keys(operation) is not { } keys || (preview && !PreviewOperations.Contains(operation)))
             return McpToolResults.Error("Invalid user_setting operation.", $"Preview supports {string.Join(", ", PreviewOperations)}.");
         if (payload.ValidateAllowedKeys(preview || prepare ? [.. keys, "operation"] : keys, $"user_setting {operation}",
@@ -145,8 +147,18 @@ internal sealed partial class UserSettingsRequest(string operation, bool preview
             Legacy = settings;
         }
         if (payload.HasKey("overrides")) UserSettingsFiles.Values(payload.GetJsonElement("overrides"), false);
+        if (payload.HasKey("locale_id"))
+        {
+            if (payload.GetJsonElement("locale_id") is not { ValueKind: JsonValueKind.Number } locale ||
+                !locale.TryGetInt32(out var lcid) || !RegionalSettingValidation.TryValidateLocaleId(lcid, out _))
+                return McpToolResults.Error("locale_id must be a valid Windows LCID integer.");
+            ResetLocaleId = lcid;
+        }
         if (UserSettingsSelection.Select(payload, out var selected) is { } selectionError) return selectionError;
         Names = selected;
+        if (operation == "reset_regional" && HasSelection &&
+            !Names.Any(n => RegionalSettingValidation.RegionalResetKeys.Contains(n) || (ResetLocaleId != null && n == "locale_id")))
+            return McpToolResults.Error("No regional settings match the selection.");
         return null;
     }
 

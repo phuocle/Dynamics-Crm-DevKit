@@ -63,6 +63,7 @@ internal sealed partial class UserSettingsWorkflow
             "bulk_set" => request.Legacy!.Values,
             "bulk_copy" => SourceValues(source!),
             "apply_preset" => PresetValues(),
+            "reset_regional" when request.ResetLocaleId is int lcid => RegionalResetValues(lcid, includeLocaleId: true),
             _ => null
         };
         var metadata = UserSettingsChangePlan.Metadata(orgService);
@@ -70,8 +71,13 @@ internal sealed partial class UserSettingsWorkflow
         Dictionary<Guid, Entity>? snapshots = null;
         if (request.Preparing || targets.Count > 100)
         {
-            var columns = (shared?.Keys.AsEnumerable() ?? profiles!.Values.SelectMany(p => p.Keys))
-                .Distinct().Select(k => UserSettingsInput.Columns[k]).ToList();
+            var keys = shared?.Keys.AsEnumerable()
+                ?? (operation == "reset_regional"
+                    ? (request.HasSelection ? RegionalSettingValidation.RegionalResetKeys.Where(request.Names.Contains) : RegionalSettingValidation.RegionalResetKeys)
+                    : profiles!.Values.SelectMany(p => p.Keys));
+            var columns = keys.Distinct().Select(k => UserSettingsInput.Columns[k]).ToList();
+            if (operation == "reset_regional" && request.ResetLocaleId == null && !columns.Contains("localeid"))
+                columns.Add("localeid");
             var projection = new Microsoft.Xrm.Sdk.Query.ColumnSet(columns.ToArray());
             UserSettingsValues.IncludePairedColumns(projection);
             if (metadata.IsOptimisticConcurrencyEnabled == true && metadata.Attributes.Any(a => a.LogicalName == "versionnumber"))
@@ -93,11 +99,14 @@ internal sealed partial class UserSettingsWorkflow
                 continue;
             }
             if (!request.Bulk && user.Id != who.UserId) Require(RoleGateHelper.EnsureSystemAdministrator(orgService));
-            var values = shared ?? profiles![target.Profile ?? profiles.Keys.Single()];
             try
             {
                 if (snapshots != null && !snapshots.ContainsKey(user.Id)) throw new InvalidDataException("Missing user settings.");
-                Prepare(item, user, values, metadata, snapshots?.GetValueOrDefault(user.Id));
+                var snapshot = snapshots?.GetValueOrDefault(user.Id);
+                var values = shared ?? (operation == "reset_regional"
+                    ? RegionalResetValuesForUser(user.Id, snapshot)
+                    : profiles![target.Profile ?? profiles.Keys.Single()]);
+                Prepare(item, user, values, metadata, snapshot);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -107,6 +116,23 @@ internal sealed partial class UserSettingsWorkflow
         }
         if (request.Preparing) return PrepareBatch(items);
         return await Execute(items).ConfigureAwait(false);
+    }
+
+    private Dictionary<string, object?> RegionalResetValues(int lcid, bool includeLocaleId)
+    {
+        var values = RegionalSettingValidation.RegionalDefaultsForLocale(lcid, includeLocaleId);
+        if (request.HasSelection) values = Select(values);
+        if (values.Count == 0) throw new InvalidDataException("No regional settings match the selection.");
+        return values;
+    }
+
+    private Dictionary<string, object?> RegionalResetValuesForUser(Guid userId, Entity? snapshot)
+    {
+        var row = snapshot ?? orgService.Retrieve("usersettings", userId, new Microsoft.Xrm.Sdk.Query.ColumnSet("localeid"));
+        if (row == null || row.Id != userId) throw new InvalidDataException($"No usersettings record was returned for user '{userId}'.");
+        if (row.GetAttributeValue<int?>("localeid") is not int lcid || !RegionalSettingValidation.TryValidateLocaleId(lcid, out _))
+            throw new InvalidDataException("User does not have a valid locale_id. Supply payload.locale_id to reset.");
+        return RegionalResetValues(lcid, includeLocaleId: false);
     }
 
     private CallToolResult Report(List<Item> items, string? path, string status, string? error = null)

@@ -14,7 +14,8 @@ internal static class UserSettingsValues
     internal static AttributeTypeCode ExpectedType(string key) => key switch
     {
         "time_zone" or "locale_id" or "ui_language_id" or "help_language_id" or "paging_limit"
-            or "currency_format_code" or "currency_decimal_precision" => AttributeTypeCode.Integer,
+            or "currency_format_code" or "currency_decimal_precision"
+            or "negative_format_code" or "negative_currency_format_code" or "long_date_format_code" => AttributeTypeCode.Integer,
         "show_week_number" or "is_send_as_allowed" => AttributeTypeCode.Boolean,
         "transaction_currency_id" => AttributeTypeCode.Lookup,
         _ => AttributeTypeCode.String

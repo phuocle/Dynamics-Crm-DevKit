@@ -17,10 +17,10 @@ Use `resource='user_setting'` for personal settings, bulk changes and portable p
 | Group | Included by default | Setting names |
 |---|---|---|
 | `timezone` | Yes | `time_zone` |
-| `regional` | Yes | `locale_id`, `date_format_string`, `date_separator`, `time_format_string`, `time_separator` |
+| `regional` | Yes | `locale_id`, `date_format_string`, `date_separator`, `long_date_format_code`, `time_format_string`, `time_separator`, `am_symbol`, `pm_symbol` |
 | `language` | Yes | `ui_language_id`, `help_language_id` |
-| `number` | Yes | `number_separator`, `decimal_symbol` |
-| `currency` | No | `transaction_currency_id`, `currency_format_code`, `currency_decimal_precision` |
+| `number` | Yes | `number_separator`, `decimal_symbol`, `number_group_format`, `negative_format_code` |
+| `currency` | No | `transaction_currency_id`, `currency_format_code`, `currency_decimal_precision`, `negative_currency_format_code` |
 | `calendar` | No | `workday_start_time`, `workday_stop_time`, `show_week_number` |
 | `display` | No | `paging_limit` |
 
@@ -29,14 +29,19 @@ Use `resource='user_setting'` for personal settings, bulk changes and portable p
 | `time_zone` | Active integer code, standard name, city or offset string such as `"+7 GMT"` or `"UTC+07:00"`. |
 | `date_format_string` | `dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd`, `d/M/yyyy`, `M/d/yyyy`, `dd-MM-yyyy`, `MM-dd-yyyy`, `dd.MM.yyyy`, `yyyy/MM/dd` (case-sensitive). |
 | `date_separator` | `/`, `-` or `.`. A date pattern sets its separator by default. A conflicting separator requires explicit `payload.sync_date_separator=false` with the pattern. |
+| `long_date_format_code` | Non-negative integer index for the locale's long date pattern (`0` = locale default; maps to `usersettings.longdateformatcode`). |
 | `time_format_string` | `HH:mm`, `H:mm`, `h:mm tt`, `hh:mm tt`, `HH:mm:ss` or `h:mm:ss tt`. |
 | `time_separator` | `:` or `.`. |
+| `am_symbol`, `pm_symbol` | String designators for AM/PM (maps to `usersettings.amdesignator` / `pmdesignator`; empty string `""` allowed for 24-hour locales). |
 | `locale_id` | Specific Windows LCID such as 1066. |
 | `ui_language_id`, `help_language_id` | Language LCIDs provisioned in the organization. |
 | `paging_limit` | Integer 25, 50, 75, 100 or 250. |
 | `currency_format_code` | Integer 0, 1, 2 or 3 for `$123`, `123$`, `$ 123` or `123 $` respectively. |
 | `currency_decimal_precision` | Integer from 0 to 4. |
+| `negative_currency_format_code` | Integer from 0 to 15 (standard Windows/Dataverse negative currency layout; maps to `usersettings.negativecurrencyformatcode`). |
 | `number_separator`, `decimal_symbol` | Comma, period or a single space. They must differ. To swap separators, send both together. |
+| `number_group_format` | Comma-separated digit group sizes (`"3"`, `"0"`, `"3,2"`, etc.; each element `1`–`9`, last element may be `0`; maps to `usersettings.numbergroupformat`). |
+| `negative_format_code` | Integer from 0 to 4 (`0` = `(1.1)`, `1` = `-1.1`, `2` = `- 1.1`, `3` = `1.1-`, `4` = `1.1 -`; maps to `usersettings.negativeformatcode`). |
 | `transaction_currency_id` | Active currency GUID or unique three-letter ISO code. Detail, changes and backups use the GUID. |
 | `workday_start_time`, `workday_stop_time` | Same-day 24-hour `HH:mm`. Start must precede stop. Send both if either is unset. |
 | `show_week_number` | Boolean for calendar week numbers. |
@@ -64,7 +69,7 @@ If the update call itself fails, `details.status` is `update_failed`. Keep `deta
 
 ### Preview and bulk operations
 
-Use `preview` with `payload.operation` set to `set`, `copy`, `bulk_set`, `bulk_copy`, `apply_preset`, `import` or `undo` and the same arguments as the intended operation. It never writes files or records. Review `counts`, `items` and `failures`. A preview does not reserve values or grant permissions. Submit the actual action separately. Server `--dry-run` still applies. Send As stays restricted to individual set and its undo.
+Use `preview` with `payload.operation` set to `set`, `copy`, `bulk_set`, `bulk_copy`, `apply_preset`, `reset_regional`, `import` or `undo` and the same arguments as the intended operation. It never writes files or records. Review `counts`, `items` and `failures`. A preview does not reserve values or grant permissions. Submit the actual action separately. Server `--dry-run` still applies. Send As stays restricted to individual set and its undo.
 
 - `bulk_set` takes a nonempty `settings` object. `bulk_copy` reads `source_user` once, supports the copy field selection above and skips the source if present among the targets.
 - Choose exactly one bulk selector in payload. Supply `targets` (1–100 explicit GUIDs, emails or domain names), a `team_id` GUID, or a `business_unit_id` GUID. Groups select enabled human users only, excluding child units. Direct bulk writes allow up to 100 eligible users. See advanced selection and prepared batches below. Use an explicit GUID for an application user. Duplicate resolved IDs are counted once.
@@ -78,6 +83,7 @@ Use `preview` with `payload.operation` set to `set`, `copy`, `bulk_set`, `bulk_c
 - `import` takes `file_path` to a v1 `user_settings_export` file within the workspace, up to 5 MB and 100 profiles. Choose a profile with `profile` and specify an explicit target or a bulk selector. Alternatively supply `user_mapping` with profile and target pairs. Duplicate destinations are rejected. Imported email metadata never selects a destination. You may narrow fields with `groups` and `setting_names`. Import requires confirmation and the destination resolves active currency ISO codes and exact time zone standard names. Never use a backup or preset as an import file.
 - `list_presets` supports `filter` and `max_records`. Built-ins are vi-VN, en-US, en-GB, ja-JP, ko-KR, zh-CN, fr-FR, de-DE, en-AU and en-SG. `apply_preset` uses the current user, a single target or a bulk selector. Built-ins apply regional and number settings plus timezone except for en-US and en-AU, which leave timezone alone. Currency and language require explicit selection. Custom presets default to saved fields. Choose fields first and then supply optional `overrides`. Applying to others requires confirmation.
 - `save_preset` takes a `preset` ID and either explicit `settings` or a source user (default self) with optional group/field selection. IDs use 1–64 ASCII letters, digits, underscores and hyphens, starting with a letter or digit. Files live under `.devkit/presets/user_setting/`. Overwrite requires `overwrite=true`. Overwrite and `delete_preset` require confirmation and preserve the previous file under `backups/`. Built-ins cannot be replaced or deleted.
+- `reset_regional` resets the regional formatting options (Number, Currency, Time, and Date tabs) to the defaults of the target locale. Omit `target` and bulk selectors for self, pass `target` for one user, or supply a bulk selector. Omit `payload.locale_id` to reset each user to their current `locale_id`, or pass `payload.locale_id` (valid Windows LCID) to switch locale and reset formats together. Optional `groups` / `setting_names` narrow which regional fields are reset. Supports `preview`, `prepare_batch`, backups, and `undo`.
 
 Examples of arguments for manage_admin
 
@@ -90,6 +96,8 @@ Examples of arguments for manage_admin
 - `{"resource":"user_setting","action":"list_presets","payload":{"filter":"Vietnam"}}`
 - `{"resource":"user_setting","action":"apply_preset","payload":{"preset":"vi-VN","overrides":{"paging_limit":100}}}`
 - `{"resource":"user_setting","action":"save_preset","payload":{"preset":"company-sales","source_user":"template@example.com","groups":["regional","display"]}}`
+- `{"resource":"user_setting","action":"reset_regional"}`
+- `{"resource":"user_setting","action":"reset_regional","target":"an@example.com","payload":{"locale_id":1066}}`
 - `{"resource":"user_setting","action":"delete_preset","payload":{"preset":"company-sales"}}`
 - `{"resource":"user_setting","action":"undo","payload":{"backup_path":".devkit/dev/user_setting/bulk/20261214-143000-a8f325b186bd4551ade019fb9b3db9a1/manifest.json","targets":["an@example.com"]}}`
 
@@ -109,7 +117,7 @@ Use `all_users=true` deliberately. Organization-wide selection excludes direct a
 
 ### Prepared batches
 
-1. Run `list_targets` and `preview`. Use `prepare_batch` for more than 100 users, all_users or organization-wide FetchXML. Choose `operation` from bulk_set, bulk_copy, apply_preset or import. Up to 5,000 users. Review `counts` and `batch_detail` before writing. Keep the returned `planPath` and `batchId`. Preparation freezes IDs and values under the current workspace, environment and caller.
+1. Run `list_targets` and `preview`. Use `prepare_batch` for more than 100 users, all_users or organization-wide FetchXML. Choose `operation` from bulk_set, bulk_copy, apply_preset, reset_regional or import. Up to 5,000 users. Review `counts` and `batch_detail` before writing. Keep the returned `planPath` and `batchId`. Preparation freezes IDs and values under the current workspace, environment and caller.
 2. Within 60 minutes call `apply_batch` with `plan_path` set to that planPath. Each call processes one segment of up to 100 sequentially in chunks of 20. Interactive confirmation is mandatory. Above 20 planned changes type the segment count. Append the environment for more than 100 or any organization-wide plan. Above 1,000 append the batch ID too. Use the exact string shown.
 3. Use `batch_status`, `batch_detail` (optional `status_filter`) and `resume_batch` with `batch_id`. Resume only after reviewing uncertain results. The tool rechecks membership and current values before writing. It never adds newly matched users. A changed value can block execution. Keep the plan, progress files and backups together.
 4. To undo, preview `operation=undo` and then call `undo` with `backup_path` set to the batch manifest from `backupPath`. Optional `targets` restricts recovery. Repeat undo one segment at a time. Once recovery starts, forward resume is disabled. Startup dry-run creates no plans, backups or reports.

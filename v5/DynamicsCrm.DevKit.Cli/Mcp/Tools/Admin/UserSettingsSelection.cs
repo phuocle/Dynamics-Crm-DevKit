@@ -16,10 +16,10 @@ internal sealed record UserSettingsSelection(string Source, string[] Names, bool
     private static readonly Dictionary<string, string[]> Groups = new()
     {
         ["timezone"] = ["time_zone"],
-        ["regional"] = ["locale_id", "date_format_string", "date_separator", "time_format_string", "time_separator"],
+        ["regional"] = ["locale_id", "date_format_string", "date_separator", "long_date_format_code", "time_format_string", "time_separator", "am_symbol", "pm_symbol"],
         ["language"] = ["ui_language_id", "help_language_id"],
-        ["number"] = ["number_separator", "decimal_symbol"],
-        ["currency"] = ["transaction_currency_id", "currency_format_code", "currency_decimal_precision"],
+        ["number"] = ["number_separator", "decimal_symbol", "number_group_format", "negative_format_code"],
+        ["currency"] = ["transaction_currency_id", "currency_format_code", "currency_decimal_precision", "negative_currency_format_code"],
         ["calendar"] = ["workday_start_time", "workday_stop_time", "show_week_number"],
         ["display"] = ["paging_limit"]
     };

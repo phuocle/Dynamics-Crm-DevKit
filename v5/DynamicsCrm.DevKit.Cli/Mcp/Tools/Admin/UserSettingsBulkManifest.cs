@@ -73,7 +73,7 @@ internal sealed partial class UserSettingsWorkflow
         path = files.Checked(path);
         var batch = JsonSerializer.Deserialize<Manifest>(files.Read(path), UserSettingsFiles.Json);
         if (batch is not { SchemaVersion: 1, Resource: "user_setting", Kind: "user_settings_bulk_manifest",
-            Items.Count: >= 1 and <= 100, Action: "bulk_set" or "bulk_copy" or "import" or "apply_preset" } ||
+            Items.Count: >= 1 and <= 100, Action: "bulk_set" or "bulk_copy" or "import" or "apply_preset" or "reset_regional" } ||
             batch.BatchId == Guid.Empty || batch.Checksum != Digest(batch) || string.IsNullOrWhiteSpace(host) ||
             !string.Equals(batch.EnvironmentHost, host, StringComparison.OrdinalIgnoreCase) ||
             batch.OrganizationId != who.OrganizationId || who.OrganizationId == Guid.Empty)

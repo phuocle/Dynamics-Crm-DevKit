@@ -161,7 +161,7 @@ internal sealed partial class UserSettingsWorkflow
             all.Criteria.AddCondition("accessmode", ConditionOperator.In, 0, 1, 2);
             all.Criteria.AddCondition("isintegrationuser", ConditionOperator.Equal, false);
             wide = !Paged(all).Any(row => !members.ContainsKey(UserId(row)));
-            if (wide && !input.Preparing && !input.Preview && input.Operation is "bulk_set" or "bulk_copy" or "apply_preset" or "import")
+            if (wide && !input.Preparing && !input.Preview && input.Operation is "bulk_set" or "bulk_copy" or "apply_preset" or "reset_regional" or "import")
                 throw new InvalidDataException("FetchXML matches the organization. Use prepare_batch.");
         }
         organizationWide = wide;
