@@ -298,14 +298,14 @@
           Báo cáo kỹ thuật đối chiếu kiến trúc, cơ chế đọc/ghi Dataverse, kiểm tra ngữ nghĩa (validation), pipeline publish và mô hình hóa Unified Interface của
           <a href="https://github.com/mohsinonxrm/pptb-mxrm-commandbar-studio" target="_blank" rel="noopener">mohsinonxrm/pptb-mxrm-commandbar-studio</a> (nhánh <code>dev</code>)
           với công cụ MCP <code>manage_commanding</code> (<code>resource='ribbon'</code> &amp; <code>resource='command'</code>) trong <strong>DynamicsCrm.DevKit v5</strong>.
-          <strong>Trạng thái hiện tại:</strong> Đã triển khai xong <strong>P0 + P1 + Unified <code>CommandParameterBuilder</code></strong> (thay thế hoàn toàn 3/4 tham số cứng, không giữ code tương thích ngược).
+          <strong>Trạng thái hiện tại:</strong> Đã triển khai xong <strong>P0 + P1 + P2.1 + P2.3 + Nhóm 1/2/3</strong> (Read-Only Layer cho <code>list</code>/<code>buttons</code>/<code>detail</code>/<code>dry_run</code>, Unified <code>CommandParameterBuilder</code>, Busy Retry <code>0x8004f00e</code>, Entity+Ribbon <code>PublishXml</code> kèm Conditional Double-Import, và Structured Rules + Multi-LCID cho cả Button lẫn Flyout/SplitButton).
         </p>
         <div class="meta-row">
           <span class="meta-pill">Repo tham chiếu: <strong>mohsinonxrm/pptb-mxrm-commandbar-studio (dev)</strong></span>
           <span class="meta-pill">Target: <strong>DynamicsCrm.DevKit.Cli/Mcp/Tools/Ribbon &amp; Command</strong></span>
-          <span class="meta-pill">Cập nhật: <strong>2026-12-13</strong></span>
-          <span class="meta-pill">CLI Build: <strong>4.44.44.44 (13.12.2026 14:53:59)</strong></span>
-          <span class="meta-pill">Focused Unit Tests: <strong>451/451 PASS (net10.0)</strong></span>
+          <span class="meta-pill">Cập nhật: <strong>2026-12-14</strong></span>
+          <span class="meta-pill">CLI Build: <strong>4.44.44.44 (14.12.2026)</strong></span>
+          <span class="meta-pill">Focused Unit Tests: <strong>482/482 PASS (net10.0)</strong></span>
         </div>
         <div class="kpi-grid">
           <div class="kpi-card">
@@ -329,9 +329,9 @@
             <div class="kpi-note"><strong>Đã xong:</strong> <code>action='revert'</code> + <code>expected_version</code> concurrency</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">CLI Unit Tests</div>
-            <div class="kpi-value">515 / 515</div>
-            <div class="kpi-note">100% PASS trên <code>net10.0</code> + CLI Release đã cài lại</div>
+            <div class="kpi-label">Focused Unit Tests</div>
+            <div class="kpi-value">482 / 482</div>
+            <div class="kpi-note">100% PASS (<code>ManageRibbon|ManageCommand|RibbonFlyout</code>) + CLI Release đã cài lại</div>
           </div>
         </div>
       </section>
@@ -370,8 +370,8 @@
               <tr>
                 <td><strong>Publish Pipeline &amp; Verification</strong></td>
                 <td><code>ImportSolutionAsync</code> (không truyền <code>ComponentParameters=[]</code> tránh lỗi <code>0x80040216</code>), giữ nguyên metadata solution/publisher, <code>withBusyRetry</code>, pre-import concurrency check, <code>PublishXml</code> theo entity, double-import, post-publish verification + <code>mergedRibbonGaps</code>.</td>
-                <td><strong>Một phần (P0/P1):</strong> Đã hỗ trợ <code>publish_scope="entity"</code> (<code>PublishXml</code> theo entity). Phần <code>ImportSolutionAsync</code>, double-import &amp; <code>mergedRibbonGaps</code> còn ở <strong>P2</strong>.</td>
-                <td><span class="badge b-p1">Một phần</span></td>
+                <td><strong>Đã triển khai (Nhóm 2):</strong> Giữ nguyên <code>ImportSolutionRequest</code> đồng bộ + default <code>publish_scope="all"</code> (bảo toàn 100% live test). Đã bổ sung <code>withBusyRetry</code> (<code>0x8004f00e</code>), <code>PublishEntityRibbon</code> (<code>&lt;entities&gt;</code> + <code>&lt;ribbons&gt;</code>) cho cả <code>update</code> và <code>undo</code>, và <strong>Conditional Double-Import</strong> (verify theo tập ID, chỉ re-import khi layer bị stale). <em>Chủ đích không chuyển sang <code>ImportSolutionAsync</code>.</em></td>
+                <td><span class="badge b-ok">Đã xong (Sync + Verify)</span></td>
               </tr>
               <tr>
                 <td><strong>Pre-publish Semantic Validation</strong></td>
@@ -382,8 +382,8 @@
               <tr>
                 <td><strong>Rules &amp; Platform Enable Rules</strong></td>
                 <td>Đầy đủ 30 <code>RuleKind</code> (<code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>FormStateRule</code>, <code>OptionSetRule</code>, <code>OrRule</code>, v.v.) + 3 platform rules: <code>Mscrm.ShowOnGrid</code>, <code>Mscrm.ShowOnQuickAction</code>, <code>Mscrm.ShowOnGridAndQuickAction</code>.</td>
-                <td><strong>Đã xong (P2.1 — <code>RibbonRuleBuilder</code>):</strong> Hỗ trợ 7 rule cốt lõi (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + 3 platform rules <code>Mscrm.ShowOnGrid*</code> + <code>dependency_libraries</code>.</td>
-                <td><span class="badge b-ok">Đã xong (P2.1)</span></td>
+                <td><strong>Đã xong (P2.1 + Nhóm 3 — <code>RibbonRuleBuilder</code>):</strong> Hỗ trợ 7 rule cốt lõi (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + 3 platform rules <code>Mscrm.ShowOnGrid*</code> + <code>dependency_libraries</code> cho cả <strong>Button, Flyout và SplitButton</strong> (main + items).</td>
+                <td><span class="badge b-ok">Đã xong (P2.1+)</span></td>
               </tr>
               <tr>
                 <td><strong>Actions (<code>&lt;Url&gt;</code> &amp; Parameters)</strong></td>
@@ -400,8 +400,8 @@
               <tr>
                 <td><strong>Modern Commanding (<code>appaction</code>)</strong></td>
                 <td>Đọc <code>appaction</code> + expand classic rules (tự fallback khi thiếu quyền), diff-only PATCH lên managed command (tạo Active layer + <code>AddSolutionComponent</code> trước), revert qua <code>RemoveActiveCustomizations</code>, optimistic concurrency bằng <code>versionnumber</code>, công thức <code>appaction.sequence</code>.</td>
-                <td><strong>Đã xong P1:</strong> Thêm <code>action='revert'</code> (<code>RemoveSolutionComponent</code> + <code>RemoveActiveCustomizations</code>), kiểm tra <code>expected_version</code> trước <code>Update</code>, và thay thế 4 tham số cứng bằng <code>CommandParameterBuilder</code> với đúng mã <code>type</code> Dataverse.</td>
-                <td><span class="badge b-ok">Đã xong (P1)</span></td>
+                <td><strong>Đã xong P1 + Nhóm 1/2:</strong> Thêm <code>action='revert'</code> (<code>RemoveSolutionComponent</code> + <code>RemoveActiveCustomizations</code> kèm <code>withBusyRetry</code> <code>0x8004f00e</code>), kiểm tra <code>expected_version</code>, <code>AddSolutionComponent</code> trước <code>Update</code> cho managed command, fallback an toàn khi query <code>appactionrule</code> lỗi (non-auth), đọc <code>LocLabels</code> qua <code>RibbonLayerReader</code>, và <code>CommandParameterBuilder</code> với đúng mã <code>type</code> Dataverse.</td>
+                <td><span class="badge b-ok">Đã xong (P1+)</span></td>
               </tr>
               <tr>
                 <td><strong>UCI Preview &amp; Simulation</strong></td>
@@ -804,8 +804,8 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
     <span class="at">"label"</span>: <span class="st">"Quick Export"</span>,
     <span class="at">"onclick_type"</span>: <span class="st">"javascript"</span>,
     <span class="at">"library"</span>: <span class="st">"abiz_/js/holiday.js"</span>,
-    <span class="at">"function"</span>: <span class="st">"Abiz.Holiday.exportSelected"</span>,
-    <span class="at">"parameters"</span>: [
+    <span class="at">"javascript_function"</span>: <span class="st">"Abiz.Holiday.exportSelected"</span>,
+    <span class="at">"javascript_parameters"</span>: [
       <span class="st">"SelectedControl"</span>,
       <span class="st">"SelectedControlSelectedItemReferences"</span>,
       { <span class="at">"type"</span>: <span class="st">"int"</span>, <span class="at">"value"</span>: <span class="nm">100</span> }
@@ -836,6 +836,13 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
               <li><strong>TC5 (<code>uncustomise_button</code>):</strong> Gỡ sạch <code>HideCustomAction</code> (OOB <code>Delete</code>) và toàn bộ artifact của nút custom (<code>0 CustomAction, 0 CommandDefinition, 0 EnableRule, 0 LocLabel</code>); gọi lại lần 2 xác nhận idempotent (<code>already clean</code>).</li>
             </ul>
           </li>
+          <li><strong>Bổ sung đợt 2026-12-14 (Nhóm 1 + Nhóm 2 + Nhóm 3 — 482 / 482 PASS):</strong>
+            <ul>
+              <li><strong>Nhóm 1 (Read-Only &amp; An toàn):</strong> Chuyển <code>ribbon action='list'</code> và <code>command action='list'</code> (<code>LoadLocLabels</code>) sang <code>RibbonLayerReader</code>; sửa <code>ribbon update</code> dry-run không gọi <code>FetchExistingRibbonDiffXml</code>; gọi <code>AddSolutionComponent</code> trước <code>Update</code> cho managed <code>appaction</code>; fallback non-auth cho <code>GetRulesForCommand</code>.</li>
+              <li><strong>Nhóm 2 (Publish Pipeline an toàn cho live test):</strong> Thêm <code>withBusyRetry</code> (<code>0x8004f00e</code>) cho <code>SolutionImportHelper.Import</code> (giữ sync) &amp; <code>CommandRevert</code>; thêm <code>PublishHelper.PublishEntityRibbon</code> (<code>&lt;entities&gt;</code> + <code>&lt;ribbons&gt;</code>) cho cả <code>update</code> và <code>undo</code> (giữ default <code>publish_scope="all"</code>); thêm post-publish verification theo tập ID + <strong>Conditional Double-Import</strong> (chỉ re-import 1 lần nếu layer bị stale).</li>
+              <li><strong>Nhóm 3 (Flyout &amp; SplitButton Parity):</strong> Đồng bộ <code>enable_rules</code>, <code>display_rules</code>, <code>platform_enable_rules</code>, <code>translations</code>, <code>tooltip_title_translations</code>, <code>tooltip_description_translations</code> cho <code>add_split_button</code>, <code>update_split_button</code>, <code>add_flyout_static</code>, <code>update_flyout_static</code> (cả parent và từng item), cập nhật <code>instructions_for_manage_ribbon.md</code>.</li>
+            </ul>
+          </li>
         </ul>
       </section>
 
@@ -864,10 +871,10 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
                 <td>Loại bỏ mutation khi đọc; tự fallback an toàn nếu bảng không khả dụng.</td>
               </tr>
               <tr>
-                <td><span class="badge b-p1">Một phần (P0→P2)</span></td>
-                <td><strong>Publish Pipeline &amp; Verification</strong>: Đã có <code>publish_scope='entity'</code> (<code>PublishXml</code>). Còn lại: <code>ImportSolutionAsyncRequest</code> + poll <code>asyncoperation</code>, giữ metadata Solution/Publisher, double-import, post-publish verification + <code>mergedRibbonGaps</code>.</td>
-                <td><code>RibbonMutateActions.cs</code>, <code>SolutionImportHelper.cs</code>, <code>PublishHelper.cs</code></td>
-                <td>Giảm phạm vi publish về đúng entity; phần async double-import làm ở đợt P2.</td>
+                <td><span class="badge b-ok">Đã xong (Sync + Verify)</span></td>
+                <td><strong>Publish Pipeline &amp; Verification</strong>: Giữ <code>ImportSolutionRequest</code> đồng bộ + default <code>publish_scope='all'</code> (không đổi sang async theo quyết định thiết kế). Đã có <code>withBusyRetry</code> (<code>0x8004f00e</code>), <code>PublishEntityRibbon</code> (<code>&lt;entities&gt;</code> + <code>&lt;ribbons&gt;</code>) cho <code>update</code> &amp; <code>undo</code>, và Conditional Double-Import (verify theo tập ID, chỉ re-import khi stale).</td>
+                <td><code>RibbonMutateActions.cs</code>, <code>SolutionImportHelper.cs</code>, <code>MetadataRetryHelper.cs</code>, <code>PublishHelper.cs</code></td>
+                <td>An toàn tuyệt đối cho live test hiện có; tự cứu khi gặp lock <code>0x8004f00e</code> hoặc Dataverse cache stale.</td>
               </tr>
               <tr>
                 <td><span class="badge b-ok">Đã xong (P1)</span></td>
@@ -888,21 +895,21 @@ ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span c
                 <td>AI agent đọc được nhãn tiếng Anh/Việt thật thay vì chuỗi <code>$LocLabels:...</code>.</td>
               </tr>
               <tr>
-                <td><span class="badge b-ok">Đã xong (P1)</span></td>
-                <td><strong>Modern Command <code>revert</code> &amp; Concurrency</strong>: Thêm <code>action='revert'</code> (<code>RemoveActiveCustomizations</code>) và kiểm tra <code>expected_version</code> (<code>versionnumber</code>) trước <code>Update</code>. (Safe fallback khi expand <code>appactionrule</code> &amp; công thức <code>sequence</code> làm ở P2.)</td>
-                <td><code>CommandRevert.cs</code>, <code>CommandCreateUpdate.cs</code>, <code>ManageCommandTool.cs</code></td>
+                <td><span class="badge b-ok">Đã xong (P1+)</span></td>
+                <td><strong>Modern Command <code>revert</code>, Concurrency &amp; Safe Fallback</strong>: <code>action='revert'</code> (<code>RemoveActiveCustomizations</code> + busy retry <code>0x8004f00e</code>), kiểm tra <code>expected_version</code>, <code>AddSolutionComponent</code> trước <code>Update</code> cho managed command, fallback non-auth cho <code>appactionrule</code>, đọc <code>LocLabels</code> qua <code>RibbonLayerReader</code>. (Công thức <code>sequence</code> UCI để lại tùy chọn.)</td>
+                <td><code>CommandRevert.cs</code>, <code>CommandCreateUpdate.cs</code>, <code>CommandHelpers.cs</code>, <code>CommandListDetail.cs</code></td>
                 <td>Quản lý trọn vòng đời nút modern kể cả nút Microsoft managed mà không để lại Active layer rác.</td>
               </tr>
               <tr>
-                <td><span class="badge b-ok">Đã xong (P2.1)</span></td>
-                <td><strong>Structured 7 Rules &amp; Platform Rules</strong>: <code>RibbonRuleBuilder.cs</code> hỗ trợ <code>enable_rules</code>/<code>display_rules</code> (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + <code>platform_enable_rules</code> (<code>Mscrm.ShowOnGrid*</code>).</td>
-                <td><code>RibbonRuleBuilder.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>instructions_for_manage_ribbon.md</code></td>
+                <td><span class="badge b-ok">Đã xong (P2.1+)</span></td>
+                <td><strong>Structured 7 Rules &amp; Platform Rules (Button + Flyout + SplitButton)</strong>: <code>RibbonRuleBuilder.cs</code> hỗ trợ <code>enable_rules</code>/<code>display_rules</code> (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + <code>platform_enable_rules</code> (<code>Mscrm.ShowOnGrid*</code>) trên cả Button, Flyout và SplitButton.</td>
+                <td><code>RibbonRuleBuilder.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>RibbonFlyoutOperations.cs</code>, <code>instructions_for_manage_ribbon.md</code></td>
                 <td>Không cần viết JS <code>CustomRule</code> hay raw XML khi ẩn/hiện nút theo trạng thái form, field value, quyền user hoặc quick action subgrid.</td>
               </tr>
               <tr>
-                <td><span class="badge b-ok">Đã xong (P2.3)</span></td>
-                <td><strong>Multi-LCID <code>translations</code> &amp; <code>uncustomise_button</code></strong>: Hỗ trợ <code>translations</code> / <code>tooltip_title_translations</code> / <code>tooltip_description_translations</code> (merge LCID khi update) và <code>action='uncustomise_button'</code> dọn sạch OOB/custom button + orphan commands/rules/labels.</td>
-                <td><code>RibbonXmlHelpers.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>RibbonMutateActions.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
+                <td><span class="badge b-ok">Đã xong (P2.3+)</span></td>
+                <td><strong>Multi-LCID <code>translations</code> (Button + Flyout + SplitButton) &amp; <code>uncustomise_button</code></strong>: Hỗ trợ <code>translations</code> / <code>tooltip_title_translations</code> / <code>tooltip_description_translations</code> (merge LCID khi update) cho mọi loại nút và <code>action='uncustomise_button'</code> dọn sạch OOB/custom button + orphan commands/rules/labels.</td>
+                <td><code>RibbonXmlHelpers.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>RibbonFlyoutOperations.cs</code>, <code>RibbonMutateActions.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
                 <td>Hỗ trợ dự án đa ngôn ngữ (Anh/Việt...) trong 1 lần gọi và gỡ override nút OOB sạch sẽ.</td>
               </tr>
               <tr>
