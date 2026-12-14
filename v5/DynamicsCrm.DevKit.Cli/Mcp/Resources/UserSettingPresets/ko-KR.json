@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "user_settings_preset",
+  "id": "ko-KR",
+  "name": "South Korea",
+  "settings": {
+    "locale_id": 1042,
+    "time_zone": "Korea Standard Time",
+    "date_format_string": "yyyy-MM-dd",
+    "date_separator": "-",
+    "time_format_string": "HH:mm",
+    "time_separator": ":",
+    "number_separator": ",",
+    "decimal_symbol": ".",
+    "transaction_currency_id": "KRW",
+    "currency_decimal_precision": 0,
+    "ui_language_id": 1042,
+    "help_language_id": 1042
+  },
+  "default_groups": [
+    "regional",
+    "timezone",
+    "number"
+  ]
+}

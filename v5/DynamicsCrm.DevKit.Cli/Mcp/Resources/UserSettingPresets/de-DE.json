@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "user_settings_preset",
+  "id": "de-DE",
+  "name": "Germany",
+  "settings": {
+    "locale_id": 1031,
+    "time_zone": "W. Europe Standard Time",
+    "date_format_string": "dd.MM.yyyy",
+    "date_separator": ".",
+    "time_format_string": "HH:mm",
+    "time_separator": ":",
+    "number_separator": ".",
+    "decimal_symbol": ",",
+    "transaction_currency_id": "EUR",
+    "currency_decimal_precision": 2,
+    "ui_language_id": 1031,
+    "help_language_id": 1031
+  },
+  "default_groups": [
+    "regional",
+    "timezone",
+    "number"
+  ]
+}

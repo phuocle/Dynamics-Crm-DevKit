@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "user_settings_preset",
+  "id": "en-GB",
+  "name": "United Kingdom",
+  "settings": {
+    "locale_id": 2057,
+    "time_zone": "GMT Standard Time",
+    "date_format_string": "dd/MM/yyyy",
+    "date_separator": "/",
+    "time_format_string": "HH:mm",
+    "time_separator": ":",
+    "number_separator": ",",
+    "decimal_symbol": ".",
+    "transaction_currency_id": "GBP",
+    "currency_decimal_precision": 2,
+    "ui_language_id": 2057,
+    "help_language_id": 2057
+  },
+  "default_groups": [
+    "regional",
+    "timezone",
+    "number"
+  ]
+}

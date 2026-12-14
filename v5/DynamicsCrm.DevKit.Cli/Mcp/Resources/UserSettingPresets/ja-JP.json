@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "user_settings_preset",
+  "id": "ja-JP",
+  "name": "Japan",
+  "settings": {
+    "locale_id": 1041,
+    "time_zone": "Tokyo Standard Time",
+    "date_format_string": "yyyy/MM/dd",
+    "date_separator": "/",
+    "time_format_string": "HH:mm",
+    "time_separator": ":",
+    "number_separator": ",",
+    "decimal_symbol": ".",
+    "transaction_currency_id": "JPY",
+    "currency_decimal_precision": 0,
+    "ui_language_id": 1041,
+    "help_language_id": 1041
+  },
+  "default_groups": [
+    "regional",
+    "timezone",
+    "number"
+  ]
+}

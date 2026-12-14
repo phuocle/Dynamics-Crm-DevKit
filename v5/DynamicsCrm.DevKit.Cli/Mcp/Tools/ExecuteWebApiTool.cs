@@ -293,6 +293,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly (string UrlPattern, string RedirectTool, string Reason)[] BlockedEndpoints =
         [
+            ("usersettingscollection(", "manage_admin(resource='user_setting')",
+                "Personal options require user resolution, validation, permission checks and a backup."),
             ("organizations(", "manage_admin(resource='env_setting'), manage_admin(resource='audit'), or manage_admin(resource='search_index')",
                 "Organization settings control org-wide auditing and Dataverse Search. Disabling audit or search requires interactive Elicitation."),
             ("themes(", "manage_ui(resource='theme')",

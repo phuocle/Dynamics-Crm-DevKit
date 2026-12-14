@@ -7,7 +7,6 @@ using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -45,13 +44,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             new("max_upload_file_size_bytes", "maxuploadfilesize", "Maximum attachment upload size", SettingType.Integer,
                 Min: 1, Max: 131_072_000, Unit: "bytes"),
             new("date_format_string", "dateformatstring", "Date format", SettingType.StringChoice,
-                AllowedStrings: ["dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd", "d/M/yyyy", "M/d/yyyy", "dd-MM-yyyy", "MM-dd-yyyy", "dd.MM.yyyy", "yyyy/MM/dd"],
+                AllowedStrings: RegionalSettingValidation.DateFormats,
                 BehaviorHint: PersonalOptionsHint),
             new("date_separator", "dateseparator", "Date separator", SettingType.StringChoice,
-                AllowedStrings: ["/", "-", "."],
+                AllowedStrings: RegionalSettingValidation.DateSeparators,
                 BehaviorHint: PersonalOptionsHint),
             new("time_format_string", "timeformatstring", "Time format", SettingType.StringChoice,
-                AllowedStrings: ["HH:mm", "H:mm", "h:mm tt", "hh:mm tt", "HH:mm:ss", "h:mm:ss tt"],
+                AllowedStrings: RegionalSettingValidation.TimeFormats,
                 BehaviorHint: PersonalOptionsHint),
             new("locale_id", "localeid", "Locale ID (Windows LCID)", SettingType.LocaleId,
                 BehaviorHint: PersonalOptionsHint),
@@ -276,7 +275,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             (setting.Type, currentValue) switch
             {
                 (SettingType.IntegerChoice, int code) => setting.IntegerChoices!.FirstOrDefault(c => c.Value == code)?.Label,
-                (SettingType.LocaleId, int lcid) when TryValidateLocaleId(lcid, out var culture) => $"{culture!.Name} ({culture.EnglishName})",
+                (SettingType.LocaleId, int lcid) when RegionalSettingValidation.TryValidateLocaleId(lcid, out var culture) => $"{culture!.Name} ({culture.EnglishName})",
                 _ => null
             };
 
@@ -414,7 +413,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 (SettingType.Integer, { ValueKind: JsonValueKind.Number } number) when number.TryGetInt32(out var integer) &&
                     integer >= setting.Min && integer <= setting.Max => integer,
                 (SettingType.LocaleId, { ValueKind: JsonValueKind.Number } number) when number.TryGetInt32(out var lcid) &&
-                    TryValidateLocaleId(lcid, out _) => lcid,
+                    RegionalSettingValidation.TryValidateLocaleId(lcid, out _) => lcid,
                 (SettingType.Choice, { ValueKind: JsonValueKind.String } choice) => setting.Choices!
                     .FirstOrDefault(option => string.Equals(option.Name, choice.GetString()?.Trim(), StringComparison.OrdinalIgnoreCase))?.Name,
                 (SettingType.StringChoice, { ValueKind: JsonValueKind.String } text) => setting.AllowedStrings!
@@ -438,25 +437,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                  (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)))
                 return null;
             return trimmed;
-        }
-
-        private static bool TryValidateLocaleId(int lcid, out CultureInfo? culture)
-        {
-            culture = null;
-            if (lcid <= 0 || lcid == 127 || lcid == 0x1000)
-                return false;
-            try
-            {
-                var candidate = CultureInfo.GetCultureInfo(lcid);
-                if (candidate.LCID != lcid || string.IsNullOrEmpty(candidate.Name) || candidate.IsNeutralCulture)
-                    return false;
-                culture = candidate;
-                return true;
-            }
-            catch (CultureNotFoundException)
-            {
-                return false;
-            }
         }
 
         private enum SettingType { Boolean, Choice, Integer, StringChoice, LocaleId, IntegerChoice, FreeString }

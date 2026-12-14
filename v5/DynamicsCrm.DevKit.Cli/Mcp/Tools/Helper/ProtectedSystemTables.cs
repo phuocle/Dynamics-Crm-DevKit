@@ -15,6 +15,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         private static readonly Dictionary<string, Rule> ByLogicalName = new(StringComparer.OrdinalIgnoreCase)
         {
+            ["usersettings"] = new("usersettings", "manage_admin(resource='user_setting')",
+                "Personal options require user resolution, validation, permission checks and a backup."),
             ["organization"] = new("organization",
                 "manage_admin(resource='env_setting'), manage_admin(resource='audit'), or manage_admin(resource='search_index')",
                 "Organization settings control org-wide auditing, Dataverse Search, and platform behavior. Disabling audit or search requires interactive Elicitation."),
@@ -126,6 +128,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 return null;
             return ByLogicalName.TryGetValue(logicalName.Trim(), out var rule) ? rule : null;
         }
+
+        // A relationship change can also set or clear the personal default currency lookup.
+        internal static (string Message, string Hint)? CheckUserSettingsRelationship(string first, string second, string action) =>
+            string.Equals(first, "usersettings", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(second, "usersettings", StringComparison.OrdinalIgnoreCase)
+                ? CheckRecordMutation("usersettings", action) : null;
 
         internal static (string Message, string Hint)? CheckRecordMutation(string? logicalName, string action)
         {

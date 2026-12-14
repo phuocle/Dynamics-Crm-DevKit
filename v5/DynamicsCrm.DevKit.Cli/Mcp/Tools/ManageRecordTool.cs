@@ -710,6 +710,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!relatedEntityResult.IsSuccess)
                 return Error(relatedEntityResult.Error, "Use inspect_metadata(resource='tables') to discover valid related entity names.");
             var resolvedRelatedEntity = relatedEntityResult.Value.LogicalName;
+            if (ProtectedSystemTables.CheckUserSettingsRelationship(entityName, resolvedRelatedEntity, "associate") is { } blocked)
+                return Error(blocked.Message, blocked.Hint);
             var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)
@@ -760,6 +762,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!relatedEntityResult.IsSuccess)
                 return Error(relatedEntityResult.Error, "Use inspect_metadata(resource='tables') to discover valid related entity names.");
             var resolvedRelatedEntity = relatedEntityResult.Value.LogicalName;
+            if (ProtectedSystemTables.CheckUserSettingsRelationship(entityName, resolvedRelatedEntity, "disassociate") is { } blocked)
+                return Error(blocked.Message, blocked.Hint);
             var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)

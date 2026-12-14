@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "kind": "user_settings_preset",
+  "id": "en-US",
+  "name": "United States",
+  "settings": {
+    "locale_id": 1033,
+    "date_format_string": "MM/dd/yyyy",
+    "date_separator": "/",
+    "time_format_string": "h:mm tt",
+    "time_separator": ":",
+    "number_separator": ",",
+    "decimal_symbol": ".",
+    "transaction_currency_id": "USD",
+    "currency_decimal_precision": 2,
+    "ui_language_id": 1033,
+    "help_language_id": 1033
+  },
+  "default_groups": [
+    "regional",
+    "number"
+  ]
+}

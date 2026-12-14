@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "user_settings_preset",
+  "id": "en-SG",
+  "name": "Singapore",
+  "settings": {
+    "locale_id": 18441,
+    "time_zone": "Singapore Standard Time",
+    "date_format_string": "dd/MM/yyyy",
+    "date_separator": "/",
+    "time_format_string": "HH:mm",
+    "time_separator": ":",
+    "number_separator": ",",
+    "decimal_symbol": ".",
+    "transaction_currency_id": "SGD",
+    "currency_decimal_precision": 2,
+    "ui_language_id": 18441,
+    "help_language_id": 18441
+  },
+  "default_groups": [
+    "regional",
+    "timezone",
+    "number"
+  ]
+}

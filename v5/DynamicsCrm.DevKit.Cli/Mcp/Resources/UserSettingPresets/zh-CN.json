@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "user_settings_preset",
+  "id": "zh-CN",
+  "name": "China",
+  "settings": {
+    "locale_id": 2052,
+    "time_zone": "China Standard Time",
+    "date_format_string": "yyyy/MM/dd",
+    "date_separator": "/",
+    "time_format_string": "HH:mm",
+    "time_separator": ":",
+    "number_separator": ",",
+    "decimal_symbol": ".",
+    "transaction_currency_id": "CNY",
+    "currency_decimal_precision": 2,
+    "ui_language_id": 2052,
+    "help_language_id": 2052
+  },
+  "default_groups": [
+    "regional",
+    "timezone",
+    "number"
+  ]
+}

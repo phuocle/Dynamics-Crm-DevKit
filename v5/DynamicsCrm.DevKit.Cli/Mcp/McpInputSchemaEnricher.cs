@@ -39,6 +39,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         }
         private static JsonObject Bool(string desc, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
         private static JsonObject Int(string desc, int? defaultValue = null) => Prop("integer", desc, defaultValue);
+        private static JsonObject UserSettingFields(bool overrides)
+        {
+            var schema = new JsonObject
+            {
+                ["type"] = "object",
+                ["description"] = overrides ? "apply_preset overrides. Send As excluded." : "user_setting set, bulk_set or save_preset. One or more changes. Send As only on set. Do not combine with setting/value.",
+                ["minProperties"] = 1,
+                ["additionalProperties"] = false,
+                ["properties"] = new JsonObject
+                {
+                    ["time_zone"] = StringOrInt("Active code, standard name, city or UTC offset."),
+                    ["date_format_string"] = StrEnum("Case-sensitive date pattern.", Tools.Admin.RegionalSettingValidation.DateFormats),
+                    ["date_separator"] = StrEnum("Date separator.", Tools.Admin.RegionalSettingValidation.DateSeparators),
+                    ["time_format_string"] = StrEnum("Case-sensitive time pattern.", Tools.Admin.RegionalSettingValidation.TimeFormats),
+                    ["time_separator"] = StrEnum("Time separator.", Tools.Admin.RegionalSettingValidation.TimeSeparators),
+                    ["locale_id"] = Int("Specific Windows LCID."),
+                    ["ui_language_id"] = Int("Provisioned UI language LCID."),
+                    ["help_language_id"] = Int("Provisioned help language LCID."),
+                    ["paging_limit"] = IntEnum("Rows per page.", Tools.Admin.UserSettingsInput.PageSizes),
+                    ["currency_format_code"] = IntEnum("Currency symbol layout.", [0, 1, 2, 3]),
+                    ["currency_decimal_precision"] = IntEnum("Currency decimal places.", [0, 1, 2, 3, 4]),
+                    ["number_separator"] = StrEnum("Grouping separator. Must differ from decimal_symbol.", Tools.Admin.UserSettingsInput.NumberSeparators),
+                    ["decimal_symbol"] = StrEnum("Decimal separator. Must differ from number_separator.", Tools.Admin.UserSettingsInput.NumberSeparators),
+                    ["transaction_currency_id"] = Str("Active transaction currency GUID or ISO code (e.g. VND)."),
+                    ["workday_start_time"] = Str("HH:mm, before workday_stop_time."),
+                    ["workday_stop_time"] = Str("HH:mm, after workday_start_time."),
+                    ["show_week_number"] = Bool("Display calendar week numbers."),
+                    ["is_send_as_allowed"] = Bool("Allow sending email as this user. Changing this requires System Administrator and Elicitation.")
+                }
+            };
+            if (overrides) schema["properties"]!.AsObject().Remove("is_send_as_allowed");
+            return schema;
+        }
+
         private static JsonObject StrArray(string desc) => ArrayOf(desc, new JsonObject { ["type"] = "string" });
         private static JsonObject StrEnumArray(string desc, string[] values)
         {
@@ -718,11 +752,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["role", "field_security", "env_var", "env_setting", "publisher", "solution", "connection_ref", "audit", "diagnostics", "team", "search_index", "publish"],
+                    ["resource"] = ["role", "field_security", "env_var", "env_setting", "user_setting", "publisher", "solution", "connection_ref", "audit", "diagnostics", "team", "search_index", "publish"],
                     ["action"] =
                     [
                         "list", "detail", "create", "update", "set_permissions", "assign", "unassign", "user",
-                        "effective_privileges", "compare", "delete", "copy", "undo", "clear", "set", "list_definitions", "export",
+                        "effective_privileges", "compare", "delete", "copy", "undo", "clear", "set", "list_definitions", "list_timezones",
+                        "list_currencies", "list_languages", "list_locales", "export",
+                        "bulk_set", "bulk_copy", "list_presets", "apply_preset", "save_preset", "delete_preset", "preview",
+                        .. Tools.Admin.UserSettingsRequest.Actions,
                         "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "status",
                         "set_org", "set_table", "set_column", "delete_record_history", "purge_logs", "cleanup",
                         "remove_members", "set_find_columns", "publish"
@@ -731,8 +768,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["value"] = TypedValue("env_var or env_setting. Value matching the variable or setting type."),
-                    ["filter"] = Str("env_setting list_definitions. Optional case-insensitive filter on setting definition unique name or display name."),
+                    ["role_id"] = Str("user_setting. Security role GUID. Defaults to exact scope."),
+                    ["role_scope"] = StrEnum("user_setting. Default scope for role_name is role_family.", ["exact", "role_family"]),
+                    ["role_membership"] = StrEnum("user_setting role membership. Defaults to effective.", ["direct", "team", "effective"]),
+                    ["fetch_xml"] = Str("user_setting. Restricted systemuser FetchXML selector, no paging or aggregate."),
+                    ["all_users"] = Bool("user_setting. Explicit organization-wide selection. Writes require prepare_batch."),
+                    ["exclude_self"] = Bool("Exclude current caller from selected users."),
+                    ["exclude_admins"] = Bool("Exclude direct and team administrators. Defaults to true for organization-wide selectors."),
+                    ["exclude_user_ids"] = StrArray("User GUIDs to exclude."),
+                    ["include_excluded"] = Bool("list_targets. Include ineligible users."),
+                    ["include_reason"] = Bool("list_targets. Include exclusion reason."),
+                    ["page"] = Int("user_setting reports and history. 1-based page."),
+                    ["days"] = Int("user_setting history. Defaults to 30 days."),
+                    ["checks"] = StrEnumArray("user_setting validate. Rule groups.", Tools.Admin.UserSettingsRequest.Checks),
+                    ["plan_path"] = Str("apply_batch. Use the original planPath from prepare_batch."),
+                    ["batch_id"] = Str("batch_status, batch_detail or resume_batch. Use the batchId returned by prepare_batch."),
+                    ["targets"] = StrArray("user_setting bulk, import, export, apply_preset or manifest undo. Up to 100 direct or 5000 prepared identifiers."),
+                    ["operation"] = StrEnum("user_setting preview or prepare_batch. Prepare supports bulk_set, bulk_copy, apply_preset and import.", Tools.Admin.UserSettingsRequest.PreviewOperations),
+                    ["preset"] = Str("user_setting preset ID. Built-ins are read-only."),
+                    ["profile"] = Str("user_setting import. Profile key from a portable export."),
+                    ["user_mapping"] = ArrayOf("user_setting import. Explicit mapping of profiles to users.", ObjectWith("Profile mapping.", new JsonObject
+                    {
+                        ["profile"] = Str("Profile key."), ["target"] = Str("Destination user GUID, email or domain name.")
+                    })),
+                    ["continue_on_error"] = Bool("user_setting bulk. Continue after individual validation or update failures.", false),
+                    ["include_identity"] = Bool("user_setting export or list_targets. Include email.", false),
+                    ["overwrite"] = Bool("user_setting save_preset. Replace an existing custom preset after confirmation.", false),
+                    ["overrides"] = UserSettingFields(true),
+                    ["source_user"] = Str("user_setting bulk_copy, save_preset or copy/compare. Source GUID, email or domain name. Only copy/compare require top-level target."),
+                    ["groups"] = StrEnumArray("user_setting field selection. Defaults to timezone, regional, language and number if no selection.", Tools.Admin.UserSettingsSelection.GroupNames),
+                    ["setting_names"] = StrEnumArray("user_setting field selection. Individual keys, combined with any explicit groups. Send As is excluded.", Tools.Admin.UserSettingsSelection.Keys),
+                    ["value"] = TypedValue("env_var, env_setting or user_setting (with setting). Typed value."),
+                    ["settings"] = UserSettingFields(false),
+                    ["setting"] = StrEnum("user_setting set. Single key with value instead of settings.", Tools.Admin.UserSettingsInput.WritableKeys),
+                    ["sync_date_separator"] = Bool("user_setting set or bulk_set with date_format_string only. Defaults to true."),
+                    ["filter"] = Str("env_setting list_definitions by name, or user_setting preset or lookup by ID, code, name, LCID, currency GUID, city or offset."),
                     ["privileges"] = ArrayOf("role update. Security privilege changes.",
                         ObjectWith("Security privilege.", new JsonObject
                         {
@@ -740,13 +810,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             ["right"] = StrEnum("Access right.", ["Create", "Read", "Write", "Delete", "Append", "AppendTo", "Assign", "Share", "*"]),
                             ["depth"] = StrEnum("Privilege depth.", ["User", "BusinessUnit", "Parent:ChildBU", "Organization", "None"])
                         }), acceptString: true),
-                    ["user_id"] = Str("role (GUID or email), field_security, or team remove_members. User GUID."),
-                    ["team_id"] = Str("role (GUID or exact name), field_security, or team remove_members. Team GUID."),
-                    ["role_name"] = Str("role. Name for a new or renamed role, or a name filter. Use top-level target to select an existing role when supported."),
-                    ["business_unit_id"] = Str("role. Business unit GUID."),
-                    ["backup_path"] = Str("undo. Path to the Envelope v2 backup file."),
+                    ["user_id"] = Str("user_setting detail/set target alias (GUID, email or domain name), role (GUID or email), field_security or team remove_members (GUID)."),
+                    ["team_id"] = Str("role (GUID or exact name), field_security, team remove_members or user_setting. Team GUID."),
+                    ["role_name"] = Str("user_setting role selector or role. Name for a new or renamed role, or a name filter. Use top-level target to select an existing role when supported."),
+                    ["business_unit_id"] = Str("role or user_setting. Business unit GUID."),
+                    ["backup_path"] = Str("undo. Path to the Envelope v2 backup file or user_setting bulk manifest."),
                     ["compare_role"] = Str("role compare. Second role GUID or name."),
-                    ["only_differences"] = Bool("role compare. Return only differences.", true),
+                    ["only_differences"] = Bool("role compare or user_setting compare/bulk_compare. Return only differences.", true),
                     ["display_name"] = Str("Display label for the variable, publisher, or solution."),
                     ["type"] = StrEnum("env_var. Environment variable type.", ["string", "number", "boolean", "json", "datasource", "secret"]),
                     ["default_value"] = TypedValue("env_var. Default value matching the variable type."),
@@ -762,15 +832,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["unique_name"] = Str("publisher or solution. Unique name when creating. Use top-level target to select an existing publisher or solution."),
                     ["prefix"] = Str("publisher create only. Customization prefix (immutable on update)."),
                     ["option_value_prefix"] = Int("publisher create or update. Numeric choice value prefix."),
-                    ["max_records"] = Int("List result limit. Default depends on resource."),
+                    ["max_records"] = Int("List result limit. Defaults to 50 for user_setting lookups."),
                     ["include_microsoft"] = Bool("publisher list. Include Microsoft publishers.", false),
                     ["version"] = Str("solution create or update. Four-part version."),
                     ["publisher"] = Str("solution create. Publisher GUID, unique name, or prefix."),
                     ["managed"] = Bool("solution export. Export as managed.", false),
                     ["include_managed"] = Bool("solution list. Include managed solutions.", false),
-                    ["output_path"] = Str("solution export. Local output path."),
+                    ["output_path"] = Str("solution export or user_setting export, bulk_compare or validate. Use a new workspace JSON file for user settings."),
                     ["target_version"] = Str("solution clone. New four-part version."),
-                    ["file_path"] = Str("solution import. Local solution ZIP path."),
+                    ["file_path"] = Str("solution import ZIP or user_setting portable JSON path."),
                     ["overwrite_unmanaged_customizations"] = Bool("solution import. Overwrite unmanaged customizations.", true),
                     ["publish_workflows"] = Bool("solution import. Activate imported workflows where applicable.", true),
                     ["holding_solution"] = Bool("solution import. Stage a holding solution.", false),
@@ -796,7 +866,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["preview"] = Bool("audit purge_logs or diagnostics cleanup. Preview without submitting a BulkDelete job.", true),
                     ["job_name"] = Str("audit purge_logs or diagnostics cleanup. Optional asynchronous BulkDelete job name."),
                     ["target_type"] = StrEnum("diagnostics cleanup. Target log table.", ["plugin_traces", "system_jobs", "bulk_delete_jobs", "import_files"]),
-                    ["status_filter"] = StrEnum("diagnostics cleanup (system_jobs/bulk_delete_jobs). Defaults to completed_all.", ["completed_all", "succeeded", "failed", "canceled"]),
+                    ["status_filter"] = StrEnum("diagnostics cleanup or user_setting batch_detail.", ["completed_all", "succeeded", "canceled", .. Tools.Admin.UserSettingsRequest.Statuses]),
                     ["user_ids"] = StrArray("team remove_members. Array of SystemUser GUIDs to remove from the team."),
                     ["columns"] = StrArray("audit set_column or search_index set_find_columns. Column logical names."),
                     ["add_columns"] = StrArray("search_index set_find_columns. Columns to add."),
