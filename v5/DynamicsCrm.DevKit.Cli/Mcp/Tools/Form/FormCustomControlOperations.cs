@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui;
 using DynamicsCrm.DevKit.Shared.Models;
 using Microsoft.Xrm.Sdk;
 using System;
@@ -114,6 +115,144 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 target.SetAttributeValue("indicationOfSubgrid", true);
             EnsureClientControls(description, fallback, byFactor);
             return $"manage_custom_control: {verb} '{component.Name}' on '{controlId}' ({string.Join(", ", factors.Select(ClientName))})";
+        }
+
+        public string ApplySubgridGridControl(XDocument form, JsonElement operation, string verb)
+        {
+            if (verb is not ("bind_control" or "update_control" or "unbind_control"))
+                throw new InvalidOperationException($"Unknown manage_action '{verb}' for manage_subgrid grid control.");
+
+            _ = ReadString(operation, "control_id")
+                ?? throw new InvalidOperationException($"manage_subgrid {verb} requires 'control_id'.");
+
+            var target = ResolveTarget(form, operation);
+            var controlId = (string)target.Attribute("id");
+            var fieldName = (string)target.Attribute("datafieldname");
+            var instanceId = (string)target.Attribute("uniqueid");
+            var descriptions = form.Root.Element("controlDescriptions");
+            var description = FindDescription(form, descriptions, instanceId, controlId);
+            var byFactor = ReadClientControls(description, controlId);
+            var fallback = description == null ? null : ReadFallback(description, controlId);
+            var classId = (string)target.Attribute("classid");
+            if (description == null && SameGuid(classId, CustomHost))
+                throw new InvalidOperationException($"Control '{controlId}' has a custom host class ID but no controlDescription with an OOB fallback.");
+
+            var subgrid = fieldName == null && (IsSubgridClass(classId) || IsSubgridClass((string)fallback?.Attribute("id")) ||
+                (bool?)target.Attribute("indicationOfSubgrid") == true);
+            if (!subgrid)
+                throw new InvalidOperationException($"Control '{controlId}' is not a subgrid.");
+
+            var tryGet = PowerAppsGridControlBuilder.FromJsonElement(operation);
+            if (verb == "unbind_control")
+            {
+                var unbindFactors = PowerAppsGridControlBuilder.ParseFormFactors(tryGet, defaultAll: false);
+                return Unbind(target, description, fallback, byFactor, unbindFactors, subgrid: true);
+            }
+
+            var factors = PowerAppsGridControlBuilder.ParseFormFactors(tryGet, defaultAll: true)!;
+            var controlName = ReadString(operation, "custom_control_name");
+            if (verb == "update_control" && controlName == null)
+            {
+                controlName = factors
+                    .Select(f => (string)byFactor.GetValueOrDefault(f)?.Attribute("name"))
+                    .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n))
+                    ?? byFactor.Values.Select(v => (string)v.Attribute("name")).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+                if (string.IsNullOrWhiteSpace(controlName))
+                    throw new InvalidOperationException($"Subgrid '{controlId}' has no bound custom control to update. Use manage_action='bind_control' first.");
+            }
+            controlName ??= PowerAppsGridControlBuilder.PowerAppsOneGridName;
+
+            var manifest = PowerAppsGridControlBuilder.TryResolveManifest(orgService, controlName);
+            if (manifest == null && !NamesMatch(controlName, PowerAppsGridControlBuilder.PowerAppsOneGridName))
+                throw new InvalidOperationException($"PCF '{controlName}' is not registered in this environment. Use inspect_metadata(resource='custom_controls').");
+
+            var effectiveControlName = manifest?.Name ?? controlName;
+            var primaryDatasetName = manifest?.Datasets.FirstOrDefault()?.Name ?? "Items";
+            var newParams = PowerAppsGridControlBuilder.BuildParameterElements(tryGet, manifest, nestedGridAsDatasetElement: true);
+            var nativeGrid = target.Element("parameters") ?? fallback?.Element("parameters");
+
+            foreach (var factor in factors)
+            {
+                var existing = byFactor.GetValueOrDefault(factor);
+                var sameControl = existing != null && NamesMatch((string)existing.Attribute("name"), effectiveControlName);
+                if (verb == "update_control" && !sameControl)
+                    throw new InvalidOperationException($"Subgrid '{controlId}' does not use PCF '{effectiveControlName}' on {ClientName(factor)}. Use manage_action='bind_control' first.");
+
+                if (sameControl)
+                {
+                    var currentParams = existing!.Element("parameters");
+                    if (currentParams == null)
+                    {
+                        currentParams = new XElement("parameters");
+                        existing.Add(currentParams);
+                    }
+                    EnsurePrimaryGridDataset(currentParams, primaryDatasetName, nativeGrid);
+                    PowerAppsGridControlBuilder.MergeParameters(currentParams, newParams);
+                }
+                else
+                {
+                    var paramRoot = new XElement("parameters");
+                    EnsurePrimaryGridDataset(paramRoot, primaryDatasetName, nativeGrid);
+                    PowerAppsGridControlBuilder.MergeParameters(paramRoot, newParams);
+
+                    var custom = new XElement("customControl",
+                        new XAttribute("formFactor", factor),
+                        new XAttribute("name", effectiveControlName),
+                        paramRoot);
+                    if (existing != null)
+                        existing.ReplaceWith(custom);
+                    byFactor[factor] = custom;
+                }
+            }
+
+            if (description == null)
+            {
+                if (!Guid.TryParse(classId, out _))
+                    throw new InvalidOperationException($"Control '{controlId}' has no valid OOB class ID.");
+                instanceId ??= FormXmlHelpers.NewGuid();
+                target.SetAttributeValue("uniqueid", instanceId);
+                fallback = new XElement("customControl", new XAttribute("id", classId), new XElement("parameters"));
+                description = new XElement("controlDescription", new XAttribute("forControl", instanceId), fallback);
+                if (descriptions == null)
+                {
+                    descriptions = new XElement("controlDescriptions");
+                    form.Root.Add(descriptions);
+                }
+                descriptions.Add(description);
+            }
+            else
+            {
+                description.SetAttributeValue("forControl", instanceId);
+            }
+
+            target.SetAttributeValue("classid", CustomHost);
+            target.SetAttributeValue("indicationOfSubgrid", true);
+            EnsureClientControls(description, fallback, byFactor);
+            return $"manage_subgrid: {verb} '{effectiveControlName}' on '{controlId}' ({string.Join(", ", factors.Select(ClientName))})";
+        }
+
+        private static void EnsurePrimaryGridDataset(XElement paramRoot, string primaryDatasetName, XElement nativeGrid)
+        {
+            var existingDataset = paramRoot.Elements("data-set")
+                .FirstOrDefault(e => NamesMatch((string)e.Attribute("name"), primaryDatasetName) || NamesMatch((string)e.Attribute("name"), "Items"));
+            if (existingDataset != null)
+                return;
+
+            var dataset = new XElement("data-set", new XAttribute("name", primaryDatasetName));
+            string[] gridSourceParameters = ["ViewId", "columnsDefaultView", "IsUserView", "RelationshipName", "TargetEntityType", "EnableViewPicker", "FilteredViewIds"];
+            foreach (var name in gridSourceParameters)
+            {
+                var source = nativeGrid?.Element(name);
+                if (name == "FilteredViewIds" && source == null)
+                    source = nativeGrid?.Element("ViewIds");
+                if (source != null)
+                    dataset.Add(new XElement(name, source.Value));
+                else if (name == "columnsDefaultView")
+                    dataset.Add(new XElement(name));
+                else if (name is "IsUserView" or "EnableViewPicker")
+                    dataset.Add(new XElement(name, "false"));
+            }
+            paramRoot.AddFirst(dataset);
         }
 
         private static string Unbind(XElement target, XElement description, XElement fallback,

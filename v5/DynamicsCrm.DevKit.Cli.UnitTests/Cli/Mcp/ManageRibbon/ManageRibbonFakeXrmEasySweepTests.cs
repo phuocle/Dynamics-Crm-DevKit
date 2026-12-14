@@ -1522,6 +1522,7 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
     public async Task Buttons_Success_ParsesButtonsLocLabelsAndHiddenButtons()
     {
         EnsureSolution();
+        _service.RibbonTablesThrow = true;
         _service.ExportZipBytes = MakeDevKitSolutionZip();
         UseFormRibbonZip();
 
@@ -1591,6 +1592,7 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
     public async Task Detail_WithSolution_ReturnsCountsAndRibbonDiffXml()
     {
         EnsureSolution();
+        _service.RibbonTablesThrow = true;
         _service.ExportZipBytes = MakeDetailSolutionZip();
 
         var result = await CallAsync("detail", "account");
@@ -1605,7 +1607,8 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
     [TestMethod]
     public async Task Detail_DryRun_ReadsPublishedRibbonWithoutMutation()
     {
-        // Phase 1: published ribbon XML returned via RetrieveEntityRibbonRequest.
+        // Phase 1: when direct ribbon tables are unavailable, dry-run reads published ribbon XML via RetrieveEntityRibbonRequest.
+        _service.RibbonTablesThrow = true;
         UseFormRibbonZip();
         var published = await CallAsync("detail", "account", dryRun: true);
         Assert.IsFalse(published.IsError == true, Text(published));
@@ -1654,6 +1657,7 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
         public readonly Dictionary<RibbonLocationFilters, byte[]> RibbonZips = new();
         public bool RibbonZipNull;
         public bool RibbonZipEmpty;
+        public bool RibbonTablesThrow;
 
         public readonly Guid PublishJobId = Guid.NewGuid();
 
@@ -1787,6 +1791,11 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
                             rows.Entities.Add(new Entity("entity", Guid.NewGuid()) { ["logicalname"] = "account" });
                         return rows;
                     }
+                case QueryExpression qe when RibbonTablesThrow &&
+                    (string.Equals(qe.EntityName, "ribbondiffs", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(qe.EntityName, "ribboncommands", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(qe.EntityName, "ribbonrules", StringComparison.OrdinalIgnoreCase)):
+                    throw new InvalidOperationException("ribbon layer tables unavailable");
                 case QueryExpression qe when string.Equals(qe.EntityName, "asyncoperation", StringComparison.OrdinalIgnoreCase):
                     {
                         var rows = new EntityCollection();

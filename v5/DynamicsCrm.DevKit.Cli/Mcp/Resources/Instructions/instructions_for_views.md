@@ -167,7 +167,7 @@ function displayIconTooltip(rowData, userLCID) {
 - An update with new `fetchxml` keeps cell attributes on surviving columns. A `cell_updates_json` patch in the same call runs after the layout is rebuilt and can override those attributes or set attributes on new columns.
 
 ### Cell Attribute Patching (cell_updates_json)
-Use `cell_updates_json` with `action='update'` to patch cell attributes on the current layout, combine it with `fetchxml` to patch the regenerated layout, or pass `payload.layoutxml` directly for full custom LayoutXML control. For `action='undo'`, use `payload.backup_path` (and `payload.backup_path2` for `.fetchxml.xml`/`.layoutxml.xml` pairs).
+Use `cell_updates_json` with `action='create'` (to patch the auto-generated or custom layout) or `action='update'` (to patch the current layout or the regenerated layout when combined with `fetchxml`), or pass `payload.layoutxml` directly for full custom LayoutXML control. For `action='undo'`, use `payload.backup_path` (and `payload.backup_path2` for `.fetchxml.xml`/`.layoutxml.xml` pairs).
 
 To add a column and set its width in one call, pass the complete FetchXML string and the cell patch array in `payload`.
 
@@ -209,9 +209,50 @@ Source: https://learn.microsoft.com/en-us/power-apps/maker/data-platform/display
 - Verify the view loads correctly in the browser
 
 
-## `view_pcf` — View Custom Controls (`bind_control` | `update_control` | `unbind_control`)
-Bind, patch, or remove `Microsoft.PowerApps.PowerAppsOneGrid` (Editable Grid, Grouping, Aggregation, Jump Bar, Nested Child Grid) or any dataset PCF on a System View (`savedquery`) by GUID (`id`).
+## `view_pcf` — Power Apps Grid Control & View Custom Controls
+Bind, patch, or remove `Microsoft.PowerApps.PowerAppsOneGrid` (or any dataset PCF) on both **Table Homepage/Associated Grids** (`resource='table_grid'`) and **System Views** (`resource='view'`).
 
-- `action='bind_control'`: defaults `custom_control_name` to `Microsoft.PowerApps.PowerAppsOneGrid`, `form_factors` to `[0,1,2]`. Optional booleans: `enable_editing`, `enable_filtering`, `enable_grouping`, `enable_aggregation`, `enable_jump_bar`, `publish` (default `true`). Optional `nested_grid`: `{"target_entity":"contact","view_id":"<guid>","relationship_name":"contact_customer_accounts"}`. Optional `parameters`: extra string key/values.
-- `action='update_control'`: merges specified parameters into the existing bound control on the requested `form_factors`.
-- `action='unbind_control'`: removes bindings for the specified `form_factors` (or removes all bindings when `form_factors` is omitted, restoring the standard ReadOnly grid).
+### Precedence (Homepage Grid vs Associated Grid vs System View)
+- **`resource='table_grid'` (`customcontroldefaultconfig`)**: Applies to **both** the table's Homepage Grid **and** its Associated Grid (Related tab) by default unless overridden on the Associated View (`querytype=2`).
+- **`resource='view'` (`savedquery`)**: Overrides the table-level grid configuration for a specific Public View (`querytype=0`), Associated View (`querytype=2`), Quick Find View (`querytype=4`), etc.
+- Target a view by `id` (GUID), or omit `id` and pass `entity_name` with `name` or `payload.view_type` (`"public"`, `"associated"`, `"quick_find"`, `"lookup"`, `"advanced_find"`).
+
+### Table Homepage & Associated Grid (`resource='table_grid'`)
+```json
+// Inspect current table grid config
+{"resource":"table_grid","action":"detail","entity_name":"abiz_holiday"}
+
+// Bind Power Apps Grid Control with OptionSet/StatusCode colors
+{"resource":"table_grid","action":"bind_control","entity_name":"abiz_holiday",
+ "solution_name":"MySolution",
+ "payload":{"enable_dropdown_color":true,"enable_editing":true,"enable_filtering":true,"reflow_behavior":"Reflow"}}
+
+// Merge a single option without wiping existing parameters/nested_grid
+{"resource":"table_grid","action":"update_control","entity_name":"abiz_holiday",
+ "payload":{"enable_grouping":true,"form_factors":[2]}}
+
+// Unbind (omit form_factors to reset to <controlDescriptions />) and undo
+{"resource":"table_grid","action":"unbind_control","entity_name":"abiz_holiday"}
+{"resource":"table_grid","action":"undo","payload":{"backup_path":"<backupPath>"}}
+```
+
+### System & Associated View Grid (`resource='view'`)
+```json
+// Bind directly to a table's Associated View (querytype=2) in one call
+{"resource":"view","action":"bind_control","entity_name":"abiz_holiday",
+ "payload":{"view_type":"associated","enable_dropdown_color":true,"enable_editing":true}}
+
+// Bind with nested child grid by view GUID
+{"resource":"view","action":"bind_control","id":"<savedquery-guid>",
+ "payload":{"enable_editing":true,"enable_grouping":true,
+  "nested_grid":{"target_entity":"contact","view_id":"<guid>","relationship_name":"contact_customer_accounts"}}}
+```
+
+### Shared Power Apps Grid Control Options
+- `custom_control_name` (default `Microsoft.PowerApps.PowerAppsOneGrid`), `form_factors` (default `[0,1,2]` for Phone/Tablet/Web), `publish` (default `true`).
+- **Colors & Status**: `enable_dropdown_color`, `enable_status_icons`, `enable_type_icons`, `enable_status_column`.
+- **Editing**: `enable_editing`, `disable_child_items_editing`.
+- **Data Interaction**: `enable_filtering`, `enable_sorting`, `enable_grouping`, `enable_aggregation`, `enable_column_moving`, `enable_multiple_selection`, `enable_range_selection`, `enable_jump_bar` (boolean or `"yes"|"auto"|"no"`), `enable_pagination`.
+- **Navigation & Layout**: `navigation_types_allowed` (`"all"|"primaryOnly"|"none"`), `reflow_behavior` (`"Reflow"|"GridOnly"|"ListOnly"`), `show_avatar`, `show_column_names_for_list_view`, `enable_banded_rows_for_list_view`, `number_of_list_columns` (int), `show_footer`, `show_column_headers`.
+- **Formatting & Extensibility**: `date_time_format` (`"longDate"|"shortDate"|"shortDateTime"|"none"`), `date_only_format` (`"longDate"|"shortDate"|"none"`), `grid_customizer_control_full_name`.
+- **Nested Grid & Escape Hatch**: `nested_grid` (`target_entity`, `view_id`, `relationship_name`, optional `parent_entity_reference`), `parameters` (validated against the live PCF manifest when available).

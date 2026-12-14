@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Command;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -153,18 +154,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     RibbonXmlHelpers.RemoveByIdInChild(ruleDefsClean, "EnableRules", "EnableRule", itemEnRuleId);
             }
 
-            XElement[] MakeCrmParams() => surface == "form"
-                ? [
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryControl")),
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryEntityTypeName")),
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryItemIds"))
-                  ]
-                : [
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedControl")),
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedEntityTypeName")),
-                    new XElement("CrmParameter", new XAttribute("Value", "FirstSelectedItemId")),
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedControlSelectedItemIds"))
-                  ];
+            var (mainClickParams, mainEnableParams, mainParamErr, mainParamHint) = RibbonJavaScript.ReadClickAndEnableParameters(op, surface);
+            if (mainParamErr != null) return (mainParamErr, mainParamHint, null);
+
+            var itemParamsBySlug = new Dictionary<string, (List<CommandParameterSpec> click, List<CommandParameterSpec> enable)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+            {
+                var itemSlug = RibbonXmlHelpers.GenerateSlug(RibbonXmlHelpers.GetJsonString(item, "label"));
+                var (ic, ie, ipErr, ipHint) = RibbonJavaScript.ReadClickAndEnableParameters(item, surface);
+                if (ipErr != null) return (ipErr, ipHint, null);
+                itemParamsBySlug[itemSlug] = (ic, ie);
+            }
 
             var customActionsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CustomActions");
             var controlsEl = new XElement("Controls", new XAttribute("Id", controlsId));
@@ -251,7 +251,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var mainJsFuncEl = new XElement("JavaScriptFunction",
                 new XAttribute("FunctionName", function),
                 new XAttribute("Library", $"$webresource:{library}"));
-            foreach (var p in MakeCrmParams()) mainJsFuncEl.Add(p);
+            foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(mainClickParams)) mainJsFuncEl.Add(p);
 
             commandDefsEl.Add(new XElement("CommandDefinition",
                 new XAttribute("Id", mainCommandId),
@@ -271,7 +271,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var jsFuncEl = new XElement("JavaScriptFunction",
                     new XAttribute("FunctionName", itemFunc),
                     new XAttribute("Library", $"$webresource:{itemLib}"));
-                foreach (var p in MakeCrmParams()) jsFuncEl.Add(p);
+                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].click)) jsFuncEl.Add(p);
 
                 var itemEnableRulesEl = new XElement("EnableRules",
                     new XElement("EnableRule", new XAttribute("Id", itemEnRuleId)));
@@ -291,7 +291,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var mainCustomRuleEl = new XElement("CustomRule",
                 new XAttribute("FunctionName", enableFunction),
                 new XAttribute("Library", $"$webresource:{enableLibrary}"));
-            foreach (var p in MakeCrmParams()) mainCustomRuleEl.Add(new XElement(p));
+            foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(mainEnableParams)) mainCustomRuleEl.Add(p);
 
             enableRulesEl.Add(new XElement("EnableRule",
                 new XAttribute("Id", mainEnRuleId),
@@ -311,7 +311,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var customRuleEl = new XElement("CustomRule",
                     new XAttribute("FunctionName", itemEnFunc),
                     new XAttribute("Library", $"$webresource:{itemEnLib}"));
-                foreach (var p in MakeCrmParams()) customRuleEl.Add(new XElement(p));
+                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].enable)) customRuleEl.Add(p);
 
                 enableRulesEl.Add(new XElement("EnableRule",
                     new XAttribute("Id", itemEnRuleId),
@@ -628,18 +628,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     RibbonXmlHelpers.RemoveByIdInChild(ruleDefsClean, "EnableRules", "EnableRule", itemEnRuleId);
             }
 
-            XElement[] MakeCrmParams() => surface == "form"
-                ? [
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryControl")),
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryEntityTypeName")),
-                    new XElement("CrmParameter", new XAttribute("Value", "PrimaryItemIds"))
-                  ]
-                : [
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedControl")),
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedEntityTypeName")),
-                    new XElement("CrmParameter", new XAttribute("Value", "FirstSelectedItemId")),
-                    new XElement("CrmParameter", new XAttribute("Value", "SelectedControlSelectedItemIds"))
-                  ];
+            var (mainClickParams, mainEnableParams, mainParamErr, mainParamHint) = RibbonJavaScript.ReadClickAndEnableParameters(op, surface);
+            if (mainParamErr != null) return (mainParamErr, mainParamHint, null);
+
+            var itemParamsBySlug = new Dictionary<string, (List<CommandParameterSpec> click, List<CommandParameterSpec> enable)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+            {
+                var itemSlug = RibbonXmlHelpers.GenerateSlug(RibbonXmlHelpers.GetJsonString(item, "label"));
+                var (ic, ie, ipErr, ipHint) = RibbonJavaScript.ReadClickAndEnableParameters(item, surface);
+                if (ipErr != null) return (ipErr, ipHint, null);
+                itemParamsBySlug[itemSlug] = (ic, ie);
+            }
 
             var customActionsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CustomActions");
             var controlsEl = new XElement("Controls", new XAttribute("Id", controlsId));
@@ -740,7 +739,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var jsFuncEl = new XElement("JavaScriptFunction",
                     new XAttribute("FunctionName", itemFunc),
                     new XAttribute("Library", $"$webresource:{itemLib}"));
-                foreach (var p in MakeCrmParams()) jsFuncEl.Add(p);
+                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].click)) jsFuncEl.Add(p);
 
                 var itemEnableRulesEl = new XElement("EnableRules",
                     new XElement("EnableRule", new XAttribute("Id", itemEnRuleId)));
@@ -770,7 +769,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var customRuleEl = new XElement("CustomRule",
                     new XAttribute("FunctionName", itemEnFunc),
                     new XAttribute("Library", $"$webresource:{itemEnLib}"));
-                foreach (var p in MakeCrmParams()) customRuleEl.Add(new XElement(p));
+                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].enable)) customRuleEl.Add(p);
 
                 enableRulesEl.Add(new XElement("EnableRule",
                     new XAttribute("Id", itemEnRuleId),

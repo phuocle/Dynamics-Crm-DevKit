@@ -364,8 +364,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private static List<string> GetCrmParameterValues(XElement functionElement)
-            => functionElement.Elements("CrmParameter")
-                .Select(e => e.Attribute("Value")?.Value)
+            => functionElement.Elements()
+                .Select(e => e.Name.LocalName switch
+                {
+                    "CrmParameter" => e.Attribute("Value")?.Value,
+                    "StringParameter" => $"string:\"{e.Attribute("Value")?.Value ?? ""}\"",
+                    "BoolParameter" => $"bool:{e.Attribute("Value")?.Value ?? "false"}",
+                    "IntParameter" => $"int:{e.Attribute("Value")?.Value ?? "0"}",
+                    "DecimalParameter" => $"decimal:{e.Attribute("Value")?.Value ?? "0"}",
+                    _ => null
+                })
                 .Where(v => !string.IsNullOrWhiteSpace(v))
                 .ToList();
 

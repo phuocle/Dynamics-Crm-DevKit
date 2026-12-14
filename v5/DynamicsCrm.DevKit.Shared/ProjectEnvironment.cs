@@ -9,12 +9,13 @@ namespace DynamicsCrm.DevKit.Shared
     {
         public const string FileName = ".env";
         public const string ExampleFileName = ".env.example";
-        private const string AuthTypeHelpComment = "# Supported DEVKIT_AUTH_TYPE values: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD";
+        private const string AuthTypeHelpComment = "# Supported DEVKIT_AUTH_TYPE values: Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, AccessToken, FromPac, OAuth, AD";
         public const string AuthType = "DEVKIT_AUTH_TYPE";
         public const string Connection = "DEVKIT_CONNECTION";
         public const string Url = "DEVKIT_URL";
         public const string ClientId = "DEVKIT_CLIENT_ID";
         public const string ClientSecret = "DEVKIT_CLIENT_SECRET";
+        public const string AccessToken = "DEVKIT_ACCESS_TOKEN";
         public const string TenantId = "DEVKIT_TENANT_ID";
         public const string CertThumbprint = "DEVKIT_CERT_THUMBPRINT";
         public const string CertPath = "DEVKIT_CERT_PATH";
@@ -38,6 +39,7 @@ namespace DynamicsCrm.DevKit.Shared
             Url,
             ClientId,
             ClientSecret,
+            AccessToken,
             TenantId,
             CertThumbprint,
             CertPath,
@@ -247,6 +249,7 @@ namespace DynamicsCrm.DevKit.Shared
                 $"{Url}=",
                 $"{ClientId}=",
                 $"{ClientSecret}=",
+                $"{AccessToken}=",
                 $"{TenantId}=",
                 $"{CertThumbprint}=",
                 $"{CertPath}=",
@@ -270,6 +273,7 @@ namespace DynamicsCrm.DevKit.Shared
                 $"{Url}=https://org.crm.dynamics.com",
                 $"{ClientId}=00000000-0000-0000-0000-000000000000",
                 $"{ClientSecret}=replace-with-client-secret",
+                $"{AccessToken}=",
                 $"{TenantId}=",
                 $"{CertThumbprint}=",
                 $"{CertPath}=",

@@ -371,6 +371,38 @@ When you disable the view picker or change the default view while the picker is 
 }
 ```
 
+### Bind / Update / Unbind Power Apps Grid Control on Subgrid
+Use `manage_subgrid` with `manage_action="bind_control"`, `"update_control"`, or `"unbind_control"` for clean typed Power Apps Grid Control options (defaults `custom_control_name` to `Microsoft.PowerApps.PowerAppsOneGrid` and `form_factors` to `[0, 1, 2]`, while preserving native subgrid `<parameters>` and the OOB ReadOnly fallback).
+
+Supported typed options include: `enable_dropdown_color`, `enable_status_icons`, `enable_type_icons`, `enable_status_column`, `enable_editing`, `disable_child_items_editing`, `enable_filtering`, `enable_sorting`, `enable_grouping`, `enable_aggregation`, `enable_column_moving`, `enable_multiple_selection`, `enable_range_selection`, `enable_jump_bar`, `enable_pagination`, `navigation_types_allowed`, `reflow_behavior`, `show_avatar`, `show_column_names_for_list_view`, `enable_banded_rows_for_list_view`, `number_of_list_columns`, `show_footer`, `show_column_headers`, `date_time_format`, `date_only_format`, `grid_customizer_control_full_name`, `nested_grid`, `form_factors`, `custom_control_name`, and `parameters`.
+
+```json
+[
+  {
+    "action": "manage_subgrid",
+    "manage_action": "bind_control",
+    "control_id": "Contacts_Subgrid",
+    "enable_dropdown_color": true,
+    "enable_editing": true,
+    "enable_grouping": true,
+    "reflow_behavior": "Reflow",
+    "grid_customizer_control_full_name": "Contoso.ContactGridCustomizer"
+  },
+  {
+    "action": "manage_subgrid",
+    "manage_action": "update_control",
+    "control_id": "Contacts_Subgrid",
+    "enable_jump_bar": "auto",
+    "form_factors": [2]
+  },
+  {
+    "action": "manage_subgrid",
+    "manage_action": "unbind_control",
+    "control_id": "Contacts_Subgrid"
+  }
+]
+```
+
 ## `form_webresource` — manage_webresource Operation
 
 Pass these operation objects in the `payload.operations` JSON array of `manage_ui(resource='form', action='update')`. They place existing HTML or image web resources (PNG, JPG, GIF, ICO, SVG) in the body of an entity form. The operation resolves the unique name in Dataverse on add or replacement and writes `Url` and `WebResourceId`. The form is validated against `schema://formxml` before saving and publishing.
@@ -452,6 +484,8 @@ Only supplied properties are patched. With `control_id`, supply `webresource_nam
 Supply `target_tab` and `target_section` by name or label to move across tabs. Omit `target_tab` to stay in the current tab. Omit both to reorder within the current section. If only `target_tab` is supplied, the destination tab must have a section with the source section's name. The control keeps its ID and settings.
 
 ## `form_pcf` — PCF custom controls on fields and subgrids
+
+> **Tip**: For **Power Apps Grid Control (`Microsoft.PowerApps.PowerAppsOneGrid`)** on a subgrid, prefer `manage_subgrid` with `manage_action="bind_control"|"update_control"|"unbind_control"` (clean typed options like `enable_dropdown_color`, `enable_editing`, `reflow_behavior`, `grid_customizer_control_full_name`, `nested_grid`). Use `manage_custom_control` below for field PCFs or custom dataset PCFs with custom `property_sets`.
 
 1. Call `inspect_metadata(resource='custom_controls')` in the form's environment. Filter by `name` with `name_match` set to `contains`, `prefix`, or `exact`. Use `kind=field` with a compatible `data_type` such as `SingleLine.Text`, or `kind=dataset` to find subgrid controls. Read the properties, dataset name, and property sets returned from the manifest.
 2. Call `manage_ui(resource='form', action="detail")` to find the exact target `control_id` in the form. You may use `field` alone if it appears once. For a repeated field, supply the selected instance's `control_id`. A subgrid always requires `control_id`.

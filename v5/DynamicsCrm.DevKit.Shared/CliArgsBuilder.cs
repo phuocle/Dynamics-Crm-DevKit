@@ -48,6 +48,9 @@ namespace DynamicsCrm.DevKit.Shared
                 case "WORKLOADIDENTITY":
                     return BuildWorkloadIdentityArgs(connection);
 
+                case "ACCESSTOKEN":
+                    return BuildAccessTokenArgs(connection, encryptSecrets);
+
                 case "INTERACTIVE":
                     return BuildInteractiveArgs(connection);
 
@@ -64,7 +67,7 @@ namespace DynamicsCrm.DevKit.Shared
                     return BuildADArgs(connection, encryptSecrets);
 
                 default:
-                    throw new NotSupportedException($"Connection type '{connection.Type}' is not supported. Supported types: ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, OAuth, Interactive, DeviceCode, FromPac, AD.");
+                    throw new NotSupportedException($"Connection type '{connection.Type}' is not supported. Supported types: ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, AccessToken, OAuth, Interactive, DeviceCode, FromPac, AD.");
             }
         }
 
@@ -163,6 +166,19 @@ namespace DynamicsCrm.DevKit.Shared
                 sb.Append($" --tenantid \"{connection.TenantId}\"");
             if (!string.IsNullOrEmpty(connection.ClientId))
                 sb.Append($" --clientid \"{connection.ClientId}\"");
+            return sb.ToString();
+        }
+
+        private static string BuildAccessTokenArgs(CrmConnection connection, bool encryptSecrets)
+        {
+            var sb = new StringBuilder();
+            sb.Append("--auth AccessToken");
+            sb.Append($" --url \"{connection.Url}\"");
+
+            var token = Helper.DecryptString(connection.AccessToken);
+            if (encryptSecrets && !string.IsNullOrEmpty(token))
+                token = Helper.EncryptString(token);
+            sb.Append($" --accesstoken \"{token}\"");
             return sb.ToString();
         }
 

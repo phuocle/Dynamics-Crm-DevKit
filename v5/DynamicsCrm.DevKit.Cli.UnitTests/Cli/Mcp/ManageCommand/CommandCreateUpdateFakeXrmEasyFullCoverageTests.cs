@@ -295,7 +295,7 @@ public sealed class CommandCreateUpdateFakeXrmEasyFullCoverageTests
             javascript_function: "Contoso.go");
 
         Assert.IsFalse(result.IsError == true, result.GetText());
-        Assert.AreEqual("[{\"type\":5},{\"type\":2},{\"type\":3}]",
+        Assert.AreEqual("[{\"type\":5,\"value\":null}]",
             _service.LastCreatedEntity?.GetAttributeValue<string>("onclickeventjavascriptparameters"));
     }
 
@@ -311,7 +311,7 @@ public sealed class CommandCreateUpdateFakeXrmEasyFullCoverageTests
             app_id: appId.ToString(), onclick_type: "javascript");
 
         Assert.IsFalse(result.IsError == true, result.GetText());
-        Assert.AreEqual("[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",
+        Assert.AreEqual("[{\"type\":12,\"value\":null},{\"type\":23,\"value\":null}]",
             _service.LastCreatedEntity?.GetAttributeValue<string>("onclickeventjavascriptparameters"));
     }
 

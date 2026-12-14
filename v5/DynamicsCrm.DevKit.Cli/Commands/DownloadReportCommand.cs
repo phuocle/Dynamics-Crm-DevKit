@@ -29,6 +29,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 Url = settings.Url,
                 ClientId = settings.ClientId,
                 ClientSecret = settings.ClientSecret,
+                AccessToken = settings.AccessToken,
                 TenantId = settings.TenantId,
                 CertThumbprint = settings.CertThumbprint,
                 CertPath = settings.CertPath,

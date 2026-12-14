@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.App;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
@@ -273,7 +274,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var siteMapNote = siteMapId.HasValue
                 ? (siteMapShared
                     ? $"Associated SiteMap ({siteMapId.Value:D}) is shared by other apps and will NOT be deleted."
-                    : $"Associated SiteMap ({siteMapId.Value:D}) will NOT be deleted automatically (backed up in snapshot).")
+                    : $"Associated SiteMap ({siteMapId.Value:D}) will NOT be deleted automatically (backed up in snapshot). Use manage_ui(resource='sitemap', action='delete', id='{siteMapId.Value:D}') to delete it if no longer needed.")
                 : "No associated SiteMap found.";
 
             if (_options.DryRun)
@@ -391,18 +392,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private bool IsSiteMapSharedByOtherApps(Guid siteMapId, Guid currentAppModuleIdUnique)
-        {
-            var query = new QueryExpression("appmodulecomponent")
-            {
-                ColumnSet = new ColumnSet("appmoduleidunique"),
-                TopCount = 2
-            };
-            query.Criteria.AddCondition("componenttype", ConditionOperator.Equal, 62);
-            query.Criteria.AddCondition("objectid", ConditionOperator.Equal, siteMapId);
-            query.Criteria.AddCondition("appmoduleidunique", ConditionOperator.NotEqual, currentAppModuleIdUnique);
-            return _orgService.RetrieveMultiple(query).Entities.Count > 0;
-        }
+        private bool IsSiteMapSharedByOtherApps(Guid siteMapId, Guid currentAppModuleIdUnique) =>
+            SiteMapDelete.FindLiveReferencingApps(_orgService, siteMapId, currentAppModuleIdUnique).Count > 0;
 
         private CallToolResult HandleDetail(string app)
         {

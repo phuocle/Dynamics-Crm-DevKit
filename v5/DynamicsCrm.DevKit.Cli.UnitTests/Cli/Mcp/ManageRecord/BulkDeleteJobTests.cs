@@ -158,6 +158,47 @@ public sealed class BulkDeleteJobTests
         Assert.IsNull(probe.BulkRequest);
     }
 
+    [TestMethod]
+    public async Task Submit_UnfilteredStaleZeroCount_FallsBackToLiveQueryAndSubmitsJob()
+    {
+        using var probe = new Probe { TotalCount = 0, LiveCountOverride = 178, CountExceeded5000 = false };
+        var previewResult = await probe.Preview();
+        var previewData = Success(previewResult, "preview");
+        Assert.IsTrue(probe.CountRequestSeen);
+        Assert.IsTrue(probe.CountQuerySeen);
+        Assert.AreEqual(178L, previewData.GetProperty("estimatedCount").GetInt64());
+
+        string? capturedPrompt = null;
+        var submitResult = await probe.Submit(ask: (p, _) =>
+        {
+            capturedPrompt = p.Message;
+            return Respond("accept", "true", "account");
+        });
+        var submitData = Success(submitResult, "submitted");
+        StringAssert.Contains(capturedPrompt, "178");
+        Assert.AreEqual(178L, submitData.GetProperty("estimatedCount").GetInt64());
+        Assert.IsNotNull(probe.BulkRequest);
+    }
+
+    [TestMethod]
+    public async Task Submit_UnfilteredGenuineZeroRecords_StillReturnsNoMatches()
+    {
+        using var probe = new Probe { TotalCount = 0, LiveCountOverride = 0, CountExceeded5000 = false };
+        var askCalled = false;
+        var result = await probe.Submit(ask: (_, _) =>
+        {
+            askCalled = true;
+            return Respond("accept", "true", "account");
+        });
+        var data = Success(result, "no_matches");
+        Assert.IsTrue(probe.CountRequestSeen);
+        Assert.IsTrue(probe.CountQuerySeen);
+        Assert.IsFalse(askCalled);
+        Assert.AreEqual(0L, data.GetProperty("estimatedCount").GetInt64());
+        Assert.IsFalse(data.GetProperty("executed").GetBoolean());
+        Assert.IsNull(probe.BulkRequest);
+    }
+
     private static Task<ElicitResult> Respond(string action, string? value, string? confirmTableName = null)
     {
         var result = new ElicitResult { Action = action };
@@ -218,6 +259,7 @@ public sealed class BulkDeleteJobTests
         internal int FetchConversionCount { get; private set; }
         internal int StatusState { get; set; } = 2;
         internal int StatusReason { get; set; } = 20;
+        internal long? LiveCountOverride { get; set; }
         internal int SuccessCount { get; set; }
         internal int FailureCount { get; set; }
         internal BulkDeleteRequest? BulkRequest { get; private set; }
@@ -244,11 +286,13 @@ public sealed class BulkDeleteJobTests
                 if (query is QueryExpression { EntityName: "account" } countQuery && countQuery.PageInfo?.ReturnTotalRecordCount == true)
                 {
                     CountQuerySeen = true;
-                    return new EntityCollection([MakeRow(_row1), MakeRow(_row2)])
-                    {
-                        TotalRecordCount = (int)TotalCount,
-                        TotalRecordCountLimitExceeded = CountExceeded5000
-                    };
+                    var effectiveCount = LiveCountOverride ?? TotalCount;
+                    var entities = effectiveCount == 0
+                        ? new EntityCollection()
+                        : new EntityCollection([MakeRow(_row1), MakeRow(_row2)]);
+                    entities.TotalRecordCount = (int)effectiveCount;
+                    entities.TotalRecordCountLimitExceeded = CountExceeded5000;
+                    return entities;
                 }
                 if (query is QueryExpression { EntityName: "account" })
                     return new EntityCollection([MakeRow(_row1), MakeRow(_row2)]);

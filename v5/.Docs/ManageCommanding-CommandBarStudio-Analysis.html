@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phân tích Chuyên sâu Command Bar Studio (PPTB) &amp; Lộ trình Nâng cấp manage_commanding — DynamicsCrm.DevKit v5</title>
+  <style>
+    :root,
+    [data-theme="dark"] {
+      --bg: #0b0f19;
+      --bg-elevated: #111827;
+      --bg-card: #161f33;
+      --bg-card-hover: #1b2640;
+      --bg-code: #0d1322;
+      --bg-subtle: #1e293b;
+      --border: #26334d;
+      --border-strong: #37496b;
+      --text: #e2e8f0;
+      --text-strong: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --accent-strong: #0284c7;
+      --crit: #f43f5e;
+      --crit-bg: rgba(244, 63, 94, 0.14);
+      --crit-border: rgba(244, 63, 94, 0.42);
+      --high: #fb923c;
+      --high-bg: rgba(251, 146, 60, 0.14);
+      --high-border: rgba(251, 146, 60, 0.42);
+      --med: #facc15;
+      --med-bg: rgba(250, 204, 21, 0.13);
+      --med-border: rgba(250, 204, 21, 0.38);
+      --low: #38bdf8;
+      --low-bg: rgba(56, 189, 248, 0.13);
+      --low-border: rgba(56, 189, 248, 0.38);
+      --ok: #10b981;
+      --ok-bg: rgba(16, 185, 129, 0.14);
+      --ok-border: rgba(16, 185, 129, 0.4);
+      --purple: #a78bfa;
+      --purple-bg: rgba(167, 139, 250, 0.14);
+      --shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.55);
+      --tok-kw: #c084fc;
+      --tok-type: #38bdf8;
+      --tok-str: #86efac;
+      --tok-num: #fbbf24;
+      --tok-cmt: #64748b;
+      --tok-attr: #f472b6;
+    }
+
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elevated: #ffffff;
+      --bg-card: #ffffff;
+      --bg-card-hover: #f1f5f9;
+      --bg-code: #f1f5f9;
+      --bg-subtle: #e2e8f0;
+      --border: #cbd5e1;
+      --border-strong: #94a3b8;
+      --text: #1e293b;
+      --text-strong: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #64748b;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.1);
+      --accent-strong: #0369a1;
+      --crit: #e11d48;
+      --crit-bg: rgba(225, 29, 72, 0.09);
+      --crit-border: rgba(225, 29, 72, 0.35);
+      --high: #ea580c;
+      --high-bg: rgba(234, 88, 12, 0.09);
+      --high-border: rgba(234, 88, 12, 0.35);
+      --med: #ca8a04;
+      --med-bg: rgba(202, 138, 4, 0.1);
+      --med-border: rgba(202, 138, 4, 0.35);
+      --low: #0284c7;
+      --low-bg: rgba(2, 132, 199, 0.1);
+      --low-border: rgba(2, 132, 199, 0.35);
+      --ok: #059669;
+      --ok-bg: rgba(5, 150, 105, 0.1);
+      --ok-border: rgba(5, 150, 105, 0.35);
+      --purple: #7c3aed;
+      --purple-bg: rgba(124, 58, 237, 0.1);
+      --shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.12);
+      --tok-kw: #7e22ce;
+      --tok-type: #0369a1;
+      --tok-str: #15803d;
+      --tok-num: #b45309;
+      --tok-cmt: #64748b;
+      --tok-attr: #be185d;
+    }
+
+    * { box-sizing: border-box; }
+    html {
+      scroll-behavior: smooth;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    body { margin: 0; padding: 0; background-color: var(--bg); color: var(--text); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace; }
+    code {
+      background: var(--bg-subtle);
+      color: var(--text-strong);
+      padding: 0.12rem 0.38rem;
+      border-radius: 5px;
+      font-size: 0.87em;
+    }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 50;
+      display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+      padding: 0.75rem 1.5rem;
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+    .topbar-brand { display: flex; align-items: center; gap: 0.75rem; font-weight: 700; color: var(--text-strong); font-size: 0.98rem; }
+    .topbar-badge {
+      font-size: 0.72rem; font-weight: 600; padding: 0.18rem 0.55rem; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent); border: 1px solid var(--low-border);
+    }
+    .topbar-actions { display: flex; align-items: center; gap: 0.65rem; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      padding: 0.42rem 0.85rem; border-radius: 8px;
+      border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--text-strong);
+      font-size: 0.84rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease;
+    }
+    .btn:hover { background: var(--bg-card-hover); border-color: var(--accent); }
+
+    .layout {
+      display: grid; grid-template-columns: 270px minmax(0, 1fr);
+      max-width: 1460px; margin: 0 auto; gap: 1.5rem; padding: 1.5rem;
+    }
+    .sidebar {
+      position: sticky; top: 4.5rem; align-self: start;
+      max-height: calc(100vh - 5.5rem); overflow-y: auto;
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 1rem;
+    }
+    .sidebar-title {
+      font-size: 0.76rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-muted); margin: 0 0 0.75rem 0;
+    }
+    .toc { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+    .toc a {
+      display: block; padding: 0.38rem 0.6rem; border-radius: 6px;
+      font-size: 0.84rem; color: var(--text-muted); transition: all 0.12s ease;
+    }
+    .toc a:hover, .toc a.active { background: var(--accent-soft); color: var(--accent); text-decoration: none; font-weight: 600; }
+    .toc-sub { padding-left: 1.25rem !important; font-size: 0.79rem !important; }
+
+    .main { min-width: 0; display: flex; flex-direction: column; gap: 1.75rem; }
+
+    .hero {
+      background: linear-gradient(135deg, var(--bg-card) 0%, var(--bg-elevated) 100%);
+      border: 1px solid var(--border); border-radius: 14px; padding: 1.75rem 2rem; box-shadow: var(--shadow);
+    }
+    .hero h1 { margin: 0 0 0.5rem 0; font-size: 1.75rem; line-height: 1.28; color: var(--text-strong); }
+    .hero-sub { margin: 0 0 1.25rem 0; color: var(--text-muted); font-size: 0.96rem; max-width: 960px; }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1.25rem; }
+    .meta-pill {
+      font-size: 0.78rem; padding: 0.24rem 0.65rem; border-radius: 6px;
+      background: var(--bg-subtle); color: var(--text); border: 1px solid var(--border);
+    }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 0.85rem; }
+    .kpi-card { background: var(--bg-code); border: 1px solid var(--border); border-radius: 10px; padding: 0.85rem 1rem; }
+    .kpi-label { font-size: 0.74rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 1.45rem; font-weight: 800; color: var(--text-strong); margin: 0.15rem 0; }
+    .kpi-note { font-size: 0.76rem; color: var(--text-dim); }
+
+    section.card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 1.5rem 1.75rem; box-shadow: var(--shadow); scroll-margin-top: 4.5rem;
+    }
+    section.card h2 {
+      margin: 0 0 0.4rem 0; font-size: 1.32rem; color: var(--text-strong);
+      border-bottom: 1px solid var(--border); padding-bottom: 0.55rem;
+    }
+    section.card h3 { margin: 1.35rem 0 0.55rem 0; font-size: 1.05rem; color: var(--text-strong); }
+    section.card h4 { margin: 1rem 0 0.4rem 0; font-size: 0.94rem; color: var(--accent); }
+    p { margin: 0.55rem 0; }
+    ul, ol { margin: 0.45rem 0 0.8rem 0; padding-left: 1.35rem; }
+    li { margin-bottom: 0.35rem; }
+
+    .badge {
+      display: inline-flex; align-items: center; padding: 0.14rem 0.52rem; border-radius: 999px;
+      font-size: 0.73rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
+    }
+    .b-p0 { background: var(--crit-bg); color: var(--crit); border: 1px solid var(--crit-border); }
+    .b-p1 { background: var(--high-bg); color: var(--high); border: 1px solid var(--high-border); }
+    .b-p2 { background: var(--med-bg); color: var(--med); border: 1px solid var(--med-border); }
+    .b-p3 { background: var(--low-bg); color: var(--low); border: 1px solid var(--low-border); }
+    .b-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-border); }
+    .b-pur { background: var(--purple-bg); color: var(--purple); border: 1px solid rgba(167,139,250,0.4); }
+
+    .callout {
+      border-left: 4px solid var(--accent); background: var(--bg-code);
+      border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+      border-radius: 0 10px 10px 0; padding: 0.85rem 1.1rem; margin: 0.85rem 0;
+    }
+    .callout-crit { border-left-color: var(--crit); background: var(--crit-bg); }
+    .callout-warn { border-left-color: var(--high); background: var(--high-bg); }
+    .callout-ok { border-left-color: var(--ok); background: var(--ok-bg); }
+    .callout-title { font-weight: 700; color: var(--text-strong); margin-bottom: 0.25rem; font-size: 0.92rem; }
+
+    .table-wrap { overflow-x: auto; margin: 0.85rem 0; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 0.6rem 0.78rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--bg-subtle); color: var(--text-strong); font-weight: 700; font-size: 0.81rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: var(--bg-card-hover); }
+
+    pre {
+      background: var(--bg-code); border: 1px solid var(--border); border-radius: 10px;
+      padding: 0.95rem 1.1rem; overflow-x: auto; font-size: 0.82rem; line-height: 1.55; margin: 0.75rem 0;
+      color: var(--text);
+    }
+    .kw { color: var(--tok-kw); font-weight: 600; }
+    .ty { color: var(--tok-type); }
+    .st { color: var(--tok-str); }
+    .nm { color: var(--tok-num); }
+    .cm { color: var(--tok-cmt); font-style: italic; }
+    .at { color: var(--tok-attr); }
+
+    .flow {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+      margin: 0.9rem 0; padding: 0.9rem; background: var(--bg-code);
+      border: 1px solid var(--border); border-radius: 10px;
+    }
+    .flow-step {
+      background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 8px;
+      padding: 0.45rem 0.75rem; font-size: 0.82rem; font-weight: 600; color: var(--text-strong);
+    }
+    .flow-arrow { color: var(--accent); font-weight: 800; font-size: 1rem; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; margin: 0.8rem 0; }
+    .mini-card {
+      background: var(--bg-code); border: 1px solid var(--border); border-radius: 10px; padding: 0.95rem 1.1rem;
+    }
+    .mini-card h4 { margin-top: 0; }
+
+    footer {
+      text-align: center; color: var(--text-dim); font-size: 0.8rem; padding: 1.5rem 0 2.5rem 0;
+    }
+
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; max-height: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span>DynamicsCrm.DevKit v5</span>
+      <span class="topbar-badge">MCP Commanding Upgrade — Ready for Review</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn" id="themeToggle" type="button" onclick="toggleTheme()">☀️ Light Mode</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <p class="sidebar-title">Mục lục phân tích</p>
+      <ul class="toc">
+        <li><a href="#overview">1. Tổng quan &amp; Executive Summary</a></li>
+        <li><a href="#matrix">2. Ma trận So sánh CBS vs devkit_mcp</a></li>
+        <li><a href="#deep-read">3. Read-Only Ribbon Layer &amp; Provenance</a></li>
+        <li><a class="toc-sub" href="#read-tables">3.1 Query ribbondiffs / ribboncommands / ribbonrules</a></li>
+        <li><a class="toc-sub" href="#read-provenance">3.2 Managed Provenance &amp; LocLabels</a></li>
+        <li><a href="#deep-publish">4. Publish Pipeline &amp; Dataverse Quirks</a></li>
+        <li><a class="toc-sub" href="#pub-quirks">4.1 Các bẫy Dataverse đã kiểm chứng</a></li>
+        <li><a class="toc-sub" href="#pub-gaps">4.2 Merged Ribbon Gaps (20–40 phút)</a></li>
+        <li><a href="#deep-rules">5. Rules, CrmParameters &amp; Validation</a></li>
+        <li><a class="toc-sub" href="#rule-kinds">5.1 30 RuleKinds &amp; Platform Rules</a></li>
+        <li><a class="toc-sub" href="#crm-params">5.2 23 CrmParameters &amp; Url Data</a></li>
+        <li><a class="toc-sub" href="#schema-checks">5.3 Pre-Publish Semantic Checks</a></li>
+        <li><a href="#deep-modern">6. Modern Commanding (appaction)</a></li>
+        <li><a href="#deep-uci">7. UCI Ground Truth &amp; Simulation</a></li>
+        <li><a href="#implemented">8. Báo cáo Đã Triển khai (Review cho aP)</a></li>
+        <li><a class="toc-sub" href="#impl-cbs">8.1 Các hạng mục P0/P1 từ CBS</a></li>
+        <li><a class="toc-sub" href="#impl-params">8.2 Unified CommandParameterBuilder</a></li>
+        <li><a class="toc-sub" href="#impl-files">8.3 Danh sách File &amp; Kiểm thử</a></li>
+        <li><a href="#roadmap">9. Lộ trình &amp; Hạng mục Còn lại (P0 → P3)</a></li>
+      </ul>
+    </aside>
+
+    <main class="main">
+      <section class="hero" id="overview">
+        <h1>Phân tích Chuyên sâu <code>pptb-mxrm-commandbar-studio</code> &amp; Lộ trình Nâng cấp <code>manage_commanding</code></h1>
+        <p class="hero-sub">
+          Báo cáo kỹ thuật đối chiếu kiến trúc, cơ chế đọc/ghi Dataverse, kiểm tra ngữ nghĩa (validation), pipeline publish và mô hình hóa Unified Interface của
+          <a href="https://github.com/mohsinonxrm/pptb-mxrm-commandbar-studio" target="_blank" rel="noopener">mohsinonxrm/pptb-mxrm-commandbar-studio</a> (nhánh <code>dev</code>)
+          với công cụ MCP <code>manage_commanding</code> (<code>resource='ribbon'</code> &amp; <code>resource='command'</code>) trong <strong>DynamicsCrm.DevKit v5</strong>.
+          <strong>Trạng thái hiện tại:</strong> Đã triển khai xong <strong>P0 + P1 + Unified <code>CommandParameterBuilder</code></strong> (thay thế hoàn toàn 3/4 tham số cứng, không giữ code tương thích ngược).
+        </p>
+        <div class="meta-row">
+          <span class="meta-pill">Repo tham chiếu: <strong>mohsinonxrm/pptb-mxrm-commandbar-studio (dev)</strong></span>
+          <span class="meta-pill">Target: <strong>DynamicsCrm.DevKit.Cli/Mcp/Tools/Ribbon &amp; Command</strong></span>
+          <span class="meta-pill">Cập nhật: <strong>2026-12-13</strong></span>
+          <span class="meta-pill">CLI Build: <strong>4.44.44.44 (13.12.2026 14:53:59)</strong></span>
+          <span class="meta-pill">Focused Unit Tests: <strong>451/451 PASS (net10.0)</strong></span>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Read Layer Optimization</div>
+            <div class="kpi-value">3 queries ✓</div>
+            <div class="kpi-note"><strong>Đã xong:</strong> <code>RibbonLayerReader</code> đọc <code>ribbondiffs</code>, <code>ribboncommands</code>, <code>ribbonrules</code></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Semantic Validator</div>
+            <div class="kpi-value">Pre-Publish ✓</div>
+            <div class="kpi-note"><strong>Đã xong:</strong> <code>ValidateRibbonSemantics</code> chặn lỗi XSD/OrRule/JS/Url</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Unified Parameters</div>
+            <div class="kpi-value">23 + 4 ✓</div>
+            <div class="kpi-note"><strong>Đã xong:</strong> <code>CommandParameterBuilder</code> (23 CrmParameter + 4 static types)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Modern Revert &amp; Lock</div>
+            <div class="kpi-value">P1 Done ✓</div>
+            <div class="kpi-note"><strong>Đã xong:</strong> <code>action='revert'</code> + <code>expected_version</code> concurrency</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">CLI Unit Tests</div>
+            <div class="kpi-value">515 / 515</div>
+            <div class="kpi-note">100% PASS trên <code>net10.0</code> + CLI Release đã cài lại</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2 -->
+      <section class="card" id="matrix">
+        <h2>2. Ma trận So sánh: Command Bar Studio (CBS) vs <code>devkit_mcp</code> (<code>manage_commanding</code>)</h2>
+        <p>
+          Command Bar Studio (CBS) được xây dựng như một visual designer thay thế Ribbon Workbench cho Power Platform ToolBox (React 18 + TypeScript),
+          nhưng điểm giá trị nhất cho <code>devkit_mcp</code> nằm ở <strong>lớp dịch vụ Dataverse &amp; XML/UCI engine</strong> — nơi tác giả đã đo đạc và xử lý hàng loạt hành vi ngầm (quirks) của Dataverse 9.2 trên môi trường thật.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 22%;">Khả năng / Miền</th>
+                <th style="width: 34%;">Command Bar Studio (CBS)</th>
+                <th style="width: 34%;">devkit_mcp (Hiện tại)</th>
+                <th style="width: 10%;">Gap / Mức</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Đọc Unmanaged Ribbon Layer</strong></td>
+                <td>Đọc trực tiếp 3 bảng <code>ribbondiffs</code>, <code>ribboncommands</code>, <code>ribbonrules</code> với <code>ismanaged eq false</code> (read-only 100%, không tạo/xóa solution component).</td>
+                <td><strong>Đã triển khai (<code>RibbonLayerReader</code>):</strong> Đọc 3 bảng read-only với phân trang &amp; sort an toàn (tránh lỗi <code>0x80040250</code>), tự fallback sang <code>RibbonSolutionFetcher</code> khi bảng chưa có/không mock.</td>
+                <td><span class="badge b-ok">Đã xong (P0)</span></td>
+              </tr>
+              <tr>
+                <td><strong>Provenance &amp; Managed Labels</strong></td>
+                <td>1 query <code>ribbondiffs</code> (<code>ismanaged eq true and difftype le 1</code>) + 1 query <code>solutions</code> để biết chính xác managed solution/publisher sở hữu nút; đọc <code>difftype eq 3</code> để giải mã <code>$LocLabels:...</code>.</td>
+                <td><strong>Đã triển khai:</strong> <code>ReadManagedLocLabels</code> giải mã <code>$LocLabels:...</code> (kể cả token <code>{!EntityLogicalName}</code>) và <code>ReadManagedProvenance</code> gắn tên managed solution vào <code>RibbonButtonInfo</code>.</td>
+                <td><span class="badge b-ok">Đã xong (P1)</span></td>
+              </tr>
+              <tr>
+                <td><strong>Publish Pipeline &amp; Verification</strong></td>
+                <td><code>ImportSolutionAsync</code> (không truyền <code>ComponentParameters=[]</code> tránh lỗi <code>0x80040216</code>), giữ nguyên metadata solution/publisher, <code>withBusyRetry</code>, pre-import concurrency check, <code>PublishXml</code> theo entity, double-import, post-publish verification + <code>mergedRibbonGaps</code>.</td>
+                <td><strong>Một phần (P0/P1):</strong> Đã hỗ trợ <code>publish_scope="entity"</code> (<code>PublishXml</code> theo entity). Phần <code>ImportSolutionAsync</code>, double-import &amp; <code>mergedRibbonGaps</code> còn ở <strong>P2</strong>.</td>
+                <td><span class="badge b-p1">Một phần</span></td>
+              </tr>
+              <tr>
+                <td><strong>Pre-publish Semantic Validation</strong></td>
+                <td><code>ribbonSchemaChecks.ts</code> + <code>xmlValidator.ts</code>: chặn rule rỗng, <code>OrRule</code> &lt; 2 nhánh hoặc lồng nhau, <code>JS_IDENTIFIER</code>, <code>StringParameter</code> không được đặt <code>Name</code> trong JS action, số nguyên/thập phân/boolean sai định dạng, deprecated <code>CrmParameter</code>, <code>*ItemReferences</code> trong <code>&lt;Url&gt;</code>.</td>
+                <td><strong>Đã triển khai (<code>RibbonValidation.ValidateRibbonSemantics</code>):</strong> Chạy kiểm tra ngữ nghĩa trước khi backup/import cho cả raw <code>ribbonxml</code> và <code>operations</code>, chặn ngay các lỗi import Dataverse phổ biến.</td>
+                <td><span class="badge b-ok">Đã xong (P1)</span></td>
+              </tr>
+              <tr>
+                <td><strong>Rules &amp; Platform Enable Rules</strong></td>
+                <td>Đầy đủ 30 <code>RuleKind</code> (<code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>FormStateRule</code>, <code>OptionSetRule</code>, <code>OrRule</code>, v.v.) + 3 platform rules: <code>Mscrm.ShowOnGrid</code>, <code>Mscrm.ShowOnQuickAction</code>, <code>Mscrm.ShowOnGridAndQuickAction</code>.</td>
+                <td><strong>Đã xong (P2.1 — <code>RibbonRuleBuilder</code>):</strong> Hỗ trợ 7 rule cốt lõi (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + 3 platform rules <code>Mscrm.ShowOnGrid*</code> + <code>dependency_libraries</code>.</td>
+                <td><span class="badge b-ok">Đã xong (P2.1)</span></td>
+              </tr>
+              <tr>
+                <td><strong>Actions (<code>&lt;Url&gt;</code> &amp; Parameters)</strong></td>
+                <td>Hỗ trợ cả <code>JavaScriptFunction</code> và <code>Url</code> action (<code>Address</code>, <code>PassParams</code>, <code>WinMode</code>, named <code>CrmParameter</code>, auto-pack <code>data=</code> cho HTML webresource), kèm 23 <code>CrmParameter</code> values.</td>
+                <td><strong>Đã xong phần JS Parameters (<code>CommandParameterBuilder</code>):</strong> Hỗ trợ đầy đủ 23 <code>CrmParameter</code> + 4 static types (<code>string</code>, <code>bool</code>, <code>int</code>, <code>decimal</code>) cho cả Classic &amp; Modern. <code>&lt;Url&gt;</code> action còn ở <strong>P2.4</strong>.</td>
+                <td><span class="badge b-ok">JS Params ✓</span></td>
+              </tr>
+              <tr>
+                <td><strong>OOB Override &amp; Uncustomise</strong></td>
+                <td>Override OOB button/flyout/split giữ nguyên menu; hỗ trợ <strong>Remove override / Uncustomise</strong> (xóa <code>CustomAction</code>/<code>CommandDefinition</code>/<code>Rule</code> khỏi unmanaged layer để khôi phục OOB gốc).</td>
+                <td><strong>Đã xong <code>uncustomise_button</code> (P2.3):</strong> Gỡ <code>HideCustomAction</code> / <code>CustomAction</code> kèm dọn dẹp <code>CommandDefinition</code>, <code>EnableRule</code>/<code>DisplayRule</code> và <code>LocLabel</code> không còn tham chiếu (idempotent).</td>
+                <td><span class="badge b-ok">Đã xong (P2.3)</span></td>
+              </tr>
+              <tr>
+                <td><strong>Modern Commanding (<code>appaction</code>)</strong></td>
+                <td>Đọc <code>appaction</code> + expand classic rules (tự fallback khi thiếu quyền), diff-only PATCH lên managed command (tạo Active layer + <code>AddSolutionComponent</code> trước), revert qua <code>RemoveActiveCustomizations</code>, optimistic concurrency bằng <code>versionnumber</code>, công thức <code>appaction.sequence</code>.</td>
+                <td><strong>Đã xong P1:</strong> Thêm <code>action='revert'</code> (<code>RemoveSolutionComponent</code> + <code>RemoveActiveCustomizations</code>), kiểm tra <code>expected_version</code> trước <code>Update</code>, và thay thế 4 tham số cứng bằng <code>CommandParameterBuilder</code> với đúng mã <code>type</code> Dataverse.</td>
+                <td><span class="badge b-ok">Đã xong (P1)</span></td>
+              </tr>
+              <tr>
+                <td><strong>UCI Preview &amp; Simulation</strong></td>
+                <td><code>uciPreview/</code> dựng chính xác thứ tự thanh command bar trên Unified Interface (HomePageGrid, Form, SubGrid, AssociatedView), tính toán "hidden by selection", row menu ⋮, và mô phỏng rule theo ngữ cảnh.</td>
+                <td><code>buttons</code> liệt kê control thô theo location, chưa dự đoán thứ tự hiển thị thực tế trên UCI hoặc giải thích vì sao nút bị ẩn khi chọn 1/2 dòng.</td>
+                <td><span class="badge b-p3">P3</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 3 -->
+      <section class="card" id="deep-read">
+        <h2>3. Deep Dive 1: Read-Only Ribbon Layer &amp; Provenance</h2>
+        <p>
+          Một trong những phát hiện quan trọng nhất từ <code>ribbonLayerService.ts</code> và <code>ribbonProvenanceService.ts</code> là Dataverse lưu toàn bộ lớp ribbon đã publish trong 3 bảng hệ thống có thể truy vấn trực tiếp qua OData / <code>RetrieveMultiple</code> mà <strong>không cần tạo hay sửa solution</strong>.
+        </p>
+
+        <h3 id="read-tables">3.1 Query <code>ribbondiffs</code> / <code>ribboncommands</code> / <code>ribbonrules</code> thay cho <code>devkit-ribbon</code> export</h3>
+        <p>
+          Hiện tại <code>RibbonSolutionFetcher.cs</code> của <code>devkit_mcp</code> phải dùng một solution cố định <code>devkit-ribbon</code>: xóa hết component cũ, thêm entity (<code>behavior=2</code>), rồi gọi <code>ExportSolutionRequest</code> để lấy <code>customizations.xml</code>. Cách này gây 3 vấn đề:
+        </p>
+        <ul>
+          <li><strong>Gây mutation trong thao tác read-only</strong> (<code>detail</code>, <code>buttons</code>, <code>dry_run</code>): vi phạm nguyên tắc không sửa org khi đọc, và dễ đụng lock nếu hai agent/user cùng đọc một lúc.</li>
+          <li><strong>Tốc độ chậm</strong>: ExportSolution nén ZIP tốn vài giây đến chục giây.</li>
+          <li><strong>Không thấy Application Ribbon</strong> nếu không cấu hình riêng.</li>
+        </ul>
+
+        <div class="callout callout-ok">
+          <div class="callout-title">Pattern từ CBS (<code>ribbonLayerService.ts</code>) — 3 query song song, Read-Only 100%</div>
+          <p>
+            Đọc lớp unmanaged (<code>ismanaged eq false</code>) của một bảng (hoặc Application Ribbon khi <code>entity eq null</code>) qua 3 bảng:
+          </p>
+          <pre><span class="cm">// 1. CustomActions, Tabs, HideCustomActions, LocLabels</span>
+ribbondiffs?$select=diffid,difftype,rdx,sequence&amp;$filter=entity eq <span class="st">'account'</span> and ismanaged eq false&amp;$orderby=sequence asc,diffid asc
+<span class="cm">// 2. CommandDefinitions</span>
+ribboncommands?$select=command,commanddefinition&amp;$filter=entity eq <span class="st">'account'</span> and ismanaged eq false&amp;$orderby=command asc
+<span class="cm">// 3. EnableRules &amp; DisplayRules</span>
+ribbonrules?$select=ruleid,ruletype,ruledefinition&amp;$filter=entity eq <span class="st">'account'</span> and ismanaged eq false&amp;$orderby=ruleid asc</pre>
+        </div>
+
+        <div class="callout callout-crit">
+          <div class="callout-title">Dataverse Quirk cần tránh: <code>0x80040250</code> khi <code>$orderby=difftype</code></div>
+          <p>
+            Dataverse từ chối <code>$orderby</code> trên cột picklist <code>difftype</code> với mã lỗi <code>0x80040250</code>. Chỉ sort theo <code>sequence asc, diffid asc</code> và phân bucket theo <code>difftype</code> ở phía client/C#. Ngoài ra phải phân trang qua <code>@odata.nextLink</code> / <code>PagingCookie</code> vì các bảng có nhiều customization có thể vượt 1 trang.
+          </p>
+        </div>
+
+        <p><strong>Ý nghĩa giá trị <code>difftype</code> trong bảng <code>ribbondiffs</code>:</strong></p>
+        <ul>
+          <li><code>0</code> = Standard <code>CustomAction</code> / <code>HideCustomAction</code></li>
+          <li><code>1</code> = Tab <code>CustomAction</code></li>
+          <li><code>3</code> = <code>&lt;LocLabel&gt;</code> (chứa đầy đủ các thẻ <code>&lt;Title languagecode="..." description="..." /&gt;</code>)</li>
+        </ul>
+        <p>
+          Lưu ý quan trọng: 3 bảng này phản ánh trạng thái <strong>đã publish (published state)</strong>. Nếu người dùng vừa import chưa publish, cần gọi <code>PublishXml</code> cho entity trước hoặc đọc qua <code>ExportSolution</code> khi thật sự cần unpublished draft.
+        </p>
+
+        <h3 id="read-provenance">3.2 Managed Provenance &amp; Giải mã <code>$LocLabels:</code> trong 1 query</h3>
+        <p>
+          Trong <code>ribbonProvenanceService.ts</code>, CBS giải quyết bài toán "nút này thuộc managed solution nào?" và "tại sao nhãn chỉ hiện <code>$LocLabels:...</code>?" bằng 2 query cực nhẹ trên <code>ribbondiffs</code> với <code>ismanaged eq true</code>:
+        </p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>1. Managed Solution Provenance</h4>
+            <p>Query <code>ribbondiffs?$select=rdx,solutionid&amp;$filter=(entity eq '{entity}' or entity eq null) and ismanaged eq true and difftype le 1&amp;$orderby=solutionid</code>.</p>
+            <p>Parse <code>CommandUIDefinition//*[@Id]</code>, thay token <code>{!EntityLogicalName}</code> bằng tên entity thật, rồi tra bảng <code>solutions</code> (bỏ qua solution <code>System</code>). Hiệu quả hơn hẳn query <code>msdyn_componentlayers</code> vốn không trả XML ribbon.</p>
+          </div>
+          <div class="mini-card">
+            <h4>2. Giải mã Managed <code>$LocLabels:</code></h4>
+            <p><code>RetrieveEntityRibbon</code> trả về reference dạng <code>$LocLabels:Mscrm.HomepageGrid.account.NewRecord.LabelText</code> nhưng không kèm nội dung text.</p>
+            <p>Query <code>ribbondiffs?$select=rdx&amp;$filter=(entity eq '{entity}' or entity eq null) and ismanaged eq true and difftype eq 3&amp;$orderby=solutionid</code> sẽ lấy được toàn bộ <code>&lt;LocLabel Id="..."&gt;&lt;Titles&gt;...</code> của tất cả ngôn ngữ.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4 -->
+      <section class="card" id="deep-publish">
+        <h2>4. Deep Dive 2: Publish Pipeline &amp; Các bẫy Dataverse đã kiểm chứng</h2>
+        <p>
+          File <code>publishService.ts</code> (2.151 dòng) là tài liệu thực chiến quý giá nhất của repo. Tác giả đã ghi chú chi tiết các lỗi thực tế trên Dataverse 9.2 và cách xử lý triệt để:
+        </p>
+
+        <div class="flow">
+          <div class="flow-step">1. Pre-publish Validation<br/><small>Schema + JS/Url + WebResource</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">2. PublishXml (Entity)<br/><small>Đưa draft khác vào layer</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">3. Re-read Layer &amp; Diff<br/><small>Chặn ghi đè (concurrency)</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">4. Build ZIP (behavior=2)<br/><small>Giữ metadata Solution/Publisher</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">5. ImportSolutionAsync ×2<br/><small>Poll asyncoperation + retry lock</small></div>
+          <span class="flow-arrow">→</span>
+          <div class="flow-step">6. PublishXml + Verify<br/><small>Đọc lại layer kiểm tra khớp</small></div>
+        </div>
+
+        <h3 id="pub-quirks">4.1 Các bẫy Dataverse cần đưa vào <code>devkit_mcp</code></h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Bẫy Dataverse / Lỗi thực tế</th>
+                <th>Nguyên nhân</th>
+                <th>Cách CBS xử lý (Áp dụng cho C#)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>0x80040216</code>: <em>Custom state is not set for entity type crmbaseentity</em></td>
+                <td>Truyền <code>ComponentParameters = []</code> (mảng rỗng) vào <code>ImportSolutionAsync</code>.</td>
+                <td><strong>Không truyền</strong> <code>ComponentParameters</code> trong request nếu không có tham số cụ thể.</td>
+              </tr>
+              <tr>
+                <td>Import ribbon xong <strong>ghi đè mất mô tả</strong> Solution / Publisher</td>
+                <td><code>solution.xml</code> trong ZIP tạo mới để trống <code>&lt;Descriptions&gt;</code>, <code>&lt;EMailAddress&gt;</code>, <code>&lt;SupportingWebsiteUrl&gt;</code>, <code>&lt;Addresses&gt;</code>, <code>&lt;CustomizationOptionValuePrefix&gt;</code>.</td>
+                <td>Đọc đầy đủ thuộc tính hiện tại của <code>solution</code> và <code>publisher</code> trước khi build ZIP; nếu đọc lỗi thì <strong>dừng import</strong>, tuyệt đối không ghi giá trị rỗng.</td>
+              </tr>
+              <tr>
+                <td>Kéo toàn bộ subcomponent (form, view, column) vào solution tạm</td>
+                <td>Thêm Entity <code>ComponentType=1</code> vào <code>solution.xml</code> với <code>behavior="0"</code>.</td>
+                <td>Luôn dùng <code>behavior="2"</code> (Shell-only / Do not include subcomponents) cho <code>&lt;RootComponent type="1" schemaName="..." behavior="2" /&gt;</code>.</td>
+              </tr>
+              <tr>
+                <td>HTTP timeout hoặc không hủy được import</td>
+                <td>Dùng <code>ImportSolutionRequest</code> đồng bộ (chờ HTTP response suốt quá trình import).</td>
+                <td>Chuyển sang <code>ImportSolutionAsyncRequest</code>, lấy <code>AsyncOperationId</code> &amp; <code>ImportJobKey</code>, poll bảng <code>asyncoperation</code> (<code>statecode=3</code>, <code>statuscode=30/31/32</code>), khi lỗi đọc <code>importjobs</code> lấy log chi tiết.</td>
+              </tr>
+              <tr>
+                <td>Lỗi khóa metadata đồng thời (<code>0x8004f00e</code> / busy)</td>
+                <td>Một job import/publish khác đang giữ customization lock.</td>
+                <td><code>withBusyRetry</code>: tự đợi <code>asyncoperation</code> đang chạy hoặc retry có backoff trước khi báo lỗi.</td>
+              </tr>
+              <tr>
+                <td><code>PublishAllXml</code> quá nặng cho 1 entity</td>
+                <td><code>RibbonMutateActions.cs</code> hiện gọi <code>PublishAllAsync</code> sau mỗi lần sửa ribbon của 1 entity.</td>
+                <td>Dùng <code>PublishXmlRequest</code> nhắm đúng entity (<code>&lt;importexportxml&gt;&lt;entities&gt;&lt;entity&gt;...&lt;/entity&gt;&lt;/entities&gt;&lt;/importexportxml&gt;</code>) — nhanh hơn nhiều và không publish nhầm draft của người khác.</td>
+              </tr>
+              <tr>
+                <td>Unified Interface không nhận thay đổi sau lần import đầu</td>
+                <td>Hành vi cache metadata ribbon của Dataverse khi import <code>RibbonDiffXml</code> lần đầu.</td>
+                <td>Thực hiện chu trình <strong>Import → PublishXml → Re-import → PublishXml</strong> cho entity ribbon, sau đó đọc lại <code>ribbondiffs</code>/<code>ribboncommands</code>/<code>ribbonrules</code> để xác minh (post-publish verification).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="pub-gaps">4.2 <code>mergedRibbonGaps.ts</code>: Độ trễ 20–40 phút của Application Ribbon</h3>
+        <div class="callout callout-warn">
+          <div class="callout-title">Phát hiện thực nghiệm trên CRM279420 (2026-11-18)</div>
+          <p>
+            Khi publish <strong>Application Ribbon</strong> (<code>entity eq null</code>), Dataverse đưa <code>CustomAction</code> vào <code>RetrieveApplicationRibbon</code> ngay lập tức, nhưng <code>CommandDefinition</code> và <code>EnableRule</code>/<code>DisplayRule</code> được đồng bộ ngầm sau đó theo lịch riêng — đo thực tế mất <strong>20 đến 40 phút</strong> (<code>PublishXml</code> hay <code>PublishAllXml</code> đều không thúc nhanh được). Trong khoảng thời gian đó, nút không có command trong merged ribbon sẽ <strong>không hiển thị trên UI</strong>.
+          </p>
+          <p>
+            <code>devkit_mcp</code> nên tích hợp kiểm tra tương tự <code>mergedRibbonGaps()</code> để cảnh báo rõ cho người dùng MCP sau khi sửa Application Ribbon thay vì để người dùng tưởng tool lỗi.
+          </p>
+        </div>
+      </section>
+
+      <!-- SECTION 5 -->
+      <section class="card" id="deep-rules">
+        <h2>5. Deep Dive 3: Rules, <code>CrmParameter</code> &amp; Pre-Publish Semantic Validation</h2>
+
+        <h3 id="rule-kinds">5.1 Hệ thống 30 RuleKinds &amp; Platform Enable Rules</h3>
+        <p>
+          Hiện tại <code>manage_commanding(resource='ribbon')</code> chỉ cho phép <code>enable_function</code> (tức <code>CustomRule</code>) và <code>selection_min/max</code> (tức <code>SelectionCountRule</code>). Trong khi đó <code>RibbonTypes.xsd</code> và CBS hỗ trợ đầy đủ <strong>30 loại RuleStep</strong> chia theo ngữ cảnh:
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nhóm</th>
+                <th>Các RuleKinds tiêu biểu</th>
+                <th>Phạm vi đặt (Enable vs Display)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Platform Rules (OOB)</strong></td>
+                <td><code>Mscrm.ShowOnGridAndQuickAction</code>, <code>Mscrm.ShowOnGrid</code>, <code>Mscrm.ShowOnQuickAction</code></td>
+                <td><span class="badge b-ok">EnableRule Ref</span> (định nghĩa sẵn trong App Ribbon, chỉ cần tham chiếu Id trên command!)</td>
+              </tr>
+              <tr>
+                <td><strong>Selection &amp; Record</strong></td>
+                <td><code>SelectionCountRule</code>, <code>RecordPrivilegeRule</code>, <code>ValueRule</code></td>
+                <td><code>SelectionCountRule</code> &amp; <code>RecordPrivilegeRule</code> chỉ thuộc <strong>EnableRule</strong>; <code>ValueRule</code> dùng được cả hai.</td>
+              </tr>
+              <tr>
+                <td><strong>Form &amp; Entity</strong></td>
+                <td><code>FormStateRule</code> (Create/Existing/ReadOnly/Disabled), <code>FormTypeRule</code>, <code>FormEntityContextRule</code>, <code>EntityRule</code>, <code>EntityPrivilegeRule</code>, <code>EntityPropertyRule</code>, <code>OptionSetRule</code></td>
+                <td><code>FormTypeRule</code>, <code>FormEntityContextRule</code>, <code>EntityPrivilegeRule</code>, <code>EntityPropertyRule</code>, <code>OptionSetRule</code> là <strong>Display-only</strong>; <code>FormStateRule</code> &amp; <code>EntityRule</code> dùng được cả hai.</td>
+              </tr>
+              <tr>
+                <td><strong>Client, Device &amp; Org</strong></td>
+                <td><code>CommandClientTypeRule</code> (<code>Modern</code> cho UCI), <code>CrmClientTypeRule</code>, <code>DeviceTypeRule</code>, <code>MiscellaneousPrivilegeRule</code>, <code>OrganizationSettingRule</code>, <code>FeatureControlRule</code>, <code>PageRule</code>, <code>SkuRule</code></td>
+                <td><code>DeviceTypeRule</code>, <code>MiscellaneousPrivilegeRule</code>, <code>OrganizationSettingRule</code>, <code>FeatureControlRule</code> là <strong>Display-only</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>Logic &amp; Code</strong></td>
+                <td><code>CustomRule</code> (JS sync hoặc <code>Promise&lt;boolean&gt;</code> trên UCI), <code>OrRule</code> (chứa các nhánh <code>&lt;Or&gt;</code>, không lồng <code>OrRule</code> trong <code>OrRule</code>)</td>
+                <td><code>CustomRule</code> chuẩn là <strong>Enable-only</strong> (mặc dù OOB của Microsoft đôi khi đặt trong DisplayRule).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="crm-params">5.2 23 <code>CrmParameter</code> Values &amp; <code>&lt;Url&gt;</code> Action</h3>
+        <p>Từ <code>src/constants/crmParameters.ts</code>, có 3 quy tắc cực kỳ quan trọng khi sinh XML cho <code>JavaScriptFunction</code> và <code>Url</code>:</p>
+        <ul>
+          <li><strong>Deprecated values</strong>: Microsoft đánh dấu deprecated <code>PrimaryEntityTypeCode</code> (dùng <code>PrimaryEntityTypeName</code>) và <code>SelectedEntityTypeCode</code> (dùng <code>SelectedEntityTypeName</code>).</li>
+          <li><strong>Cấm trong <code>&lt;Url&gt;</code></strong>: 3 giá trị <code>SelectedControlSelectedItemReferences</code>, <code>SelectedControlAllItemReferences</code>, <code>SelectedControlUnselectedItemReferences</code> chỉ hợp lệ trong <code>JavaScriptFunction</code> / <code>CustomRule</code> — dùng trong <code>&lt;Url&gt;</code> sẽ lỗi schema <code>CrmNamedParameterValue</code>.</li>
+          <li><strong>Quy tắc thuộc tính <code>Name</code></strong>: Parameter bên trong <code>&lt;Url&gt;</code> <strong>bắt buộc</strong> có <code>Name="..."</code> (tên querystring); ngược lại, parameter bên trong <code>&lt;JavaScriptFunction&gt;</code> hoặc <code>&lt;CustomRule&gt;</code> <strong>cấm</strong> có thuộc tính <code>Name</code> (chỉ truyền theo vị trí).</li>
+          <li><strong>HTML WebResource <code>data</code> packing</strong>: HTML webresource chỉ nhận 9 querystring parameters chuẩn (<code>data</code>, <code>typename</code>, <code>type</code>, <code>id</code>, <code>orgname</code>, <code>userlcid</code>, <code>orglcid</code>, <code>formid</code>, <code>entrypoint</code>). Giá trị custom phải pack vào 1 tham số <code>data</code>.</li>
+        </ul>
+
+        <h3 id="schema-checks">5.3 Pre-Publish Semantic Checks (<code>ribbonSchemaChecks.ts</code>)</h3>
+        <p>Ngoài XSD thuần túy, CBS chạy kiểm tra ngữ nghĩa trước khi đóng gói ZIP để chặn ngay các lỗi Dataverse import sẽ reject:</p>
+        <ol>
+          <li><code>EnableRule</code> / <code>DisplayRule</code> có 0 step → chặn (<code>minOccurs="1"</code>).</li>
+          <li><code>OrRule</code> có ít hơn 2 nhánh <code>&lt;Or&gt;</code>, có nhánh <code>&lt;Or&gt;</code> rỗng, hoặc <code>OrRule</code> lồng <code>OrRule</code> → chặn.</li>
+          <li><code>JavaScriptFunction</code> / <code>CustomRule</code>: <code>FunctionName</code> phải khớp regex <code>^[a-zA-Z_$][a-zA-Z_$0-9.]*$</code>; <code>Library</code> không được chỉ là <code>"$webresource:"</code>.</li>
+          <li>Kiểm tra kiểu dữ liệu thuộc tính: <code>SelectionCountRule.Minimum/Maximum</code> &amp; <code>IntParameter.Value</code> phải là số nguyên; <code>DecimalParameter.Value</code> là số thập phân; <code>Default</code>/<code>InvertResult</code>/<code>BoolParameter.Value</code>/<code>Url.PassParams</code> phải là <code>true|false|1|0</code>.</li>
+          <li><code>Url.Address</code> không được rỗng hoặc chỉ là <code>http://</code>, <code>https://</code>, <code>$webresource:</code>.</li>
+        </ol>
+      </section>
+
+      <!-- SECTION 6 -->
+      <section class="card" id="deep-modern">
+        <h2>6. Deep Dive 4: Modern Commanding (<code>appaction</code>) Upgrades</h2>
+        <p>
+          Đối chiếu <code>modernCommandService.ts</code> &amp; <code>modernCommandWriteService.ts</code> với <code>ManageCommandTool</code> (<code>CommandCreateUpdate.cs</code>, <code>CommandDelete.cs</code>, <code>CommandHideShow.cs</code>) của <code>devkit_mcp</code>:
+        </p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>Điểm mạnh sẵn có của <code>devkit_mcp</code></h4>
+            <ul>
+              <li>Hỗ trợ đầy đủ 7 <code>location</code>, 3 <code>scope</code> (<code>app</code>, <code>table</code>, <code>global</code>), 3 <code>onclick_type</code> (<code>none</code>, <code>javascript</code>, <code>formula</code>).</li>
+              <li>Tạo/sửa/xóa nguyên cây <code>Flyout</code> &amp; <code>SplitButton</code> (container + group + child items) kèm <code>SolutionComponent</code> động từ <code>solutioncomponentdefinition</code>.</li>
+              <li><code>delete</code> kiểm tra toàn bộ child tree &amp; exclusive <code>appactionrule</code>, xóa trong 1 transaction kèm Envelope v2 backup/undo.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h4>5 nâng cấp học được từ CBS</h4>
+            <ol>
+              <li><strong>Revert / Uncustomise managed command</strong>: Gọi <code>RemoveSolutionComponent</code> trước, rồi gọi <code>RemoveActiveCustomizations(SolutionComponentName='appaction', ComponentId={id})</code> kèm busy retry để gỡ Active layer trên nút Microsoft managed.</li>
+              <li><strong>Diff-only PATCH cho managed command</strong>: Khi sửa nút managed, chỉ gửi các field thay đổi và gọi <code>AddSolutionComponent</code> <em>trước</em> <code>Update</code> để giữ sạch Active layer.</li>
+              <li><strong>Optimistic Concurrency (<code>versionnumber</code>)</strong>: Đọc lại <code>versionnumber</code> của <code>appaction</code> trước khi <code>Update</code> để tránh ghi đè thay đổi từ Command Designer.</li>
+              <li><strong>Fallback khi expand <code>appactionrule</code> lỗi</strong>: Nếu <code>$expand</code>/LinkEntity classic rules bị org từ chối (không phải lỗi 401/403), tự retry không expand thay vì fail cả <code>list</code>.</li>
+              <li><strong>Công thức <code>appaction.sequence</code> chuẩn UCI</strong>: <code>1_000_000_000 + (tabSeq - 100) * 1_000_000 + groupSeq * 10_000 + controlSeq</code> để định vị chính xác nút modern xen kẽ vào nhóm classic.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 7 -->
+      <section class="card" id="deep-uci">
+        <h2>7. Deep Dive 5: UCI Ground Truth &amp; Command Bar Simulation</h2>
+        <p>
+          Tài liệu <code>docs/uci-command-bar.md</code> và thư mục <code>src/services/uciPreview/</code> (được kiểm chứng bằng <code>&amp;ribbondebug=true</code> và Command Checker JSON trên Dataverse 9.2) cho thấy nhiều quy tắc quan trọng mà LLM/developer thường hiểu sai khi làm việc với RibbonDiffXml:
+        </p>
+        <ul>
+          <li><strong>Một thanh phẳng duy nhất</strong>: UCI gộp toàn bộ Tab và Group của location thành một thanh ngang phẳng — tiêu đề Tab và Group hoàn toàn bị bỏ qua.</li>
+          <li><strong>Thứ tự thực tế (Document Order vs Sequence)</strong>: Tab sắp xếp theo <code>Tab.Sequence</code>, Group sắp xếp theo <code>Group.Sequence</code>, nhưng <strong>các nút bên trong một Group hiển thị theo thứ tự tài liệu (document order) mà <code>RetrieveEntityRibbon</code> trả về</strong>, không phải sort thuần theo <code>Sequence</code>. Khi merge một <code>CustomAction</code> mới, Dataverse chèn nó <em>trước sibling đầu tiên có <code>Sequence</code> lớn hơn</em>.</li>
+          <li><strong>Quy tắc "Hidden by selection"</strong>: Khi người dùng chọn ≥ 1 dòng trên Grid / SubGrid / Associated View, Dataverse tự ẩn mọi command không có <code>SelectionCountRule</code> ở bất kỳ độ sâu nào (trong EnableRule hoặc các item con của menu).</li>
+          <li><strong>Quick Actions (Row menu ⋮ trên Card-list SubGrid)</strong>: Chỉ render các <strong>plain buttons</strong> (loại bỏ Flyout &amp; SplitButton) theo <strong>thứ tự đảo ngược</strong> của thanh command bar!</li>
+          <li><strong>Các control bị UCI bỏ qua ("Not rendered")</strong>: <code>Label</code>, <code>ToggleButton</code>, <code>DropDown</code>, <code>CheckBox</code>, <code>Spinner</code>, <code>ComboBox</code>, <code>TextBox</code> vẫn import thành công nhưng render ra phần tử 0px rỗng trên UCI.</li>
+        </ul>
+
+        <div class="callout">
+          <div class="callout-title">Cơ hội độc đáo cho AI Agent (<code>manage_commanding</code>)</div>
+          <p>
+            Nếu thêm <code>action='simulate'</code> (read-only) vào <code>manage_commanding(resource='ribbon')</code> dựa trên mô hình <code>uciPreview</code> của CBS, AI agent có thể trả lời ngay cho user: <em>"Nút X sẽ đứng ở vị trí thứ 4 trên HomePageGrid, bị ẩn khi chọn 2 dòng vì thiếu SelectionCountRule, và không hiện trên Row Menu vì là FlyoutAnchor"</em> — trước cả khi user mở trình duyệt!
+          </p>
+        </div>
+      </section>
+
+      <!-- SECTION 8 -->
+      <section class="card" id="implemented">
+        <h2>8. Báo cáo Đã Triển khai (Review cho aP)</h2>
+        <p>
+          Các nâng cấp cốt lõi từ Command Bar Studio và thiết kế lại hệ thống tham số đã được triển khai trực tiếp vào <code>DynamicsCrm.DevKit.Cli/Mcp/</code>,
+          loại bỏ code tương thích ngược cũ vì <code>devkit_mcp</code> chưa deploy production.
+        </p>
+
+        <h3 id="impl-cbs">8.1 Các hạng mục P0/P1 từ Command Bar Studio đã hoàn thành</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Hạng mục</th>
+                <th>Triển khai trong <code>devkit_mcp</code></th>
+                <th>Hành vi &amp; Bảo vệ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Read-Only Ribbon Layer Reader</strong></td>
+                <td><code>RibbonLayerReader.TryReadUnmanagedRibbonDiffXml</code></td>
+                <td>Query trực tiếp <code>ribbondiffs</code>, <code>ribboncommands</code>, <code>ribbonrules</code> (<code>ismanaged eq false</code>) cho <code>detail</code>, <code>buttons</code>, <code>list</code>; sort <code>sequence, diffid</code> tránh lỗi <code>0x80040250</code>; tự fallback về <code>RibbonSolutionFetcher</code> nếu cần.</td>
+              </tr>
+              <tr>
+                <td><strong>Managed Provenance &amp; LocLabels</strong></td>
+                <td><code>ReadManagedLocLabels</code> &amp; <code>ReadManagedProvenance</code></td>
+                <td>Giải mã <code>$LocLabels:...</code> (thay token <code>{!EntityLogicalName}</code>) và gắn tên managed solution sở hữu vào <code>RibbonButtonInfo</code> trong <code>buttons</code>/<code>detail</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Pre-Publish Semantic Validator</strong></td>
+                <td><code>RibbonValidation.ValidateRibbonSemantics</code></td>
+                <td>Chặn rule rỗng (trong <code>RuleDefinitions</code>), <code>OrRule</code> &lt; 2 nhánh hoặc lồng nhau, JS identifier không hợp lệ, <code>$webresource:</code> rỗng, <code>Name</code> trên param của JS/CustomRule, kiểu số/bool sai, và <code>*ItemReferences</code> trong <code>&lt;Url&gt;</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Entity-Scoped Publish</strong></td>
+                <td><code>publish_scope: "entity" | "all"</code></td>
+                <td>Hỗ trợ <code>PublishXml</code> theo đúng entity thay vì bắt buộc <code>PublishAllAsync</code> toàn org trên <code>manage_commanding(resource='ribbon', action='update')</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Modern Command <code>revert</code></strong></td>
+                <td><code>CommandRevert.cs</code> (<code>action='revert'</code>)</td>
+                <td>Kiểm tra <code>ismanaged == true</code>, gỡ solution component nếu có rồi gọi <code>RemoveActiveCustomizations(SolutionComponentName='appaction', ComponentId=...)</code> và publish entity.</td>
+              </tr>
+              <tr>
+                <td><strong>Optimistic Concurrency</strong></td>
+                <td><code>expected_version</code> trong <code>ManageCommandTool</code></td>
+                <td>So sánh <code>versionnumber</code> hiện tại của <code>appaction</code> trước khi <code>Update</code>; từ chối nếu record đã bị sửa bởi user/process khác.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="impl-params">8.2 Unified <code>CommandParameterBuilder</code> (Thay thế 3/4 tham số cứng — Breaking Change)</h3>
+        <div class="callout callout-warn">
+          <div class="callout-title">Loại bỏ hoàn toàn hardcode cũ (Không giữ code tương thích ngược)</div>
+          <p>
+            Trước đây Classic Ribbon chỉ hỗ trợ cứng 3 tham số (<code>PrimaryControl</code> / <code>SelectedControl</code> / <code>SelectedControlSelectedItemIds</code>), còn Modern <code>appaction</code> dùng 4 tham số cứng với mã <code>type</code> bị sai lệch. Toàn bộ logic cũ đã được thay bằng <code>CommandParameterBuilder.cs</code> dùng chung cho cả 2 engine.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>Smart Defaults &amp; Classic Ribbon XML</h4>
+            <ul>
+              <li><strong>Default theo ngữ cảnh:</strong> <code>form</code> / <code>location=0</code> → <code>["PrimaryControl"]</code>; <code>grid</code> / <code>sub_grid</code> / <code>location=1|2|3</code> → <code>["SelectedControl", "SelectedControlSelectedItemIds"]</code>.</li>
+              <li><strong>23 <code>CrmParameter</code> chuẩn:</strong> Đầy đủ danh sách <code>RibbonTypes.xsd</code> (<code>PrimaryControl</code>, <code>SelectedControl</code>, <code>SelectedControlSelectedItemIds</code>, <code>SelectedControlSelectedItemReferences</code>, <code>CommandProperties</code>, <code>OrgName</code>, v.v.).</li>
+              <li><strong>4 kiểu Static Parameter:</strong> <code>StringParameter</code>, <code>BoolParameter</code>, <code>IntParameter</code>, <code>DecimalParameter</code>.</li>
+              <li><strong>Tách biệt Click vs Enable:</strong> Hỗ trợ <code>parameters</code> (cho <code>JavaScriptFunction</code>) và <code>enable_parameters</code> (cho <code>CustomRule</code>) trên <code>add_button</code>, <code>update_button</code>, <code>add_flyout</code>, <code>add_flyout_item</code>, <code>add_split_button</code>.</li>
+            </ul>
+          </div>
+          <div class="mini-card">
+            <h4>Modern Commanding (<code>appaction</code>) Type Codes</h4>
+            <p>Map chính xác sang mảng JSON <code>onclickeventjavascriptparameters</code> của Dataverse:</p>
+            <ul>
+              <li><code>PrimaryEntityTypeCode=1</code>, <code>PrimaryEntityTypeName=2</code>, <code>PrimaryItemIds=3</code>, <code>FirstPrimaryItemId=4</code>, <code>PrimaryControl=5</code></li>
+              <li><code>SelectedEntityTypeCode=7</code>, <code>SelectedEntityTypeName=8</code>, <code>FirstSelectedItemId=10</code>, <code>SelectedControl=12</code></li>
+              <li><code>SelectedControlSelectedItemIds=23</code>, <code>SelectedControlSelectedItemReferences=24</code></li>
+              <li><strong>Static types:</strong> <code>Bool=18</code>, <code>Decimal=19</code>, <code>Int=20</code>, <code>String=21</code>.</li>
+              <li>Cú pháp JSON: <code>{"type":"string|bool|int|decimal","value":...}</code> hoặc shorthand <code>{"string":"approve"}</code>, <code>{"bool":true}</code>, <code>{"int":10}</code>, <code>{"decimal":1.5}</code>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>Ví dụ Classic Ribbon (<code>parameters</code> + <code>enable_parameters</code>)</h4>
+            <pre>{
+  <span class="at">"resource"</span>: <span class="st">"ribbon"</span>,
+  <span class="at">"action"</span>: <span class="st">"update"</span>,
+  <span class="at">"entity_name"</span>: <span class="st">"abiz_holiday"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"publish_scope"</span>: <span class="st">"entity"</span>,
+    <span class="at">"operations"</span>: [{
+      <span class="at">"action"</span>: <span class="st">"add_button"</span>,
+      <span class="at">"surface"</span>: <span class="st">"sub_grid"</span>,
+      <span class="at">"label"</span>: <span class="st">"Approve Holiday"</span>,
+      <span class="at">"library"</span>: <span class="st">"abiz_/js/holiday.js"</span>,
+      <span class="at">"function"</span>: <span class="st">"Abiz.Holiday.approve"</span>,
+      <span class="at">"parameters"</span>: [
+        <span class="st">"SelectedControl"</span>,
+        <span class="st">"SelectedControlSelectedItemIds"</span>,
+        { <span class="at">"string"</span>: <span class="st">"approve"</span> },
+        { <span class="at">"bool"</span>: <span class="kw">true</span> }
+      ],
+      <span class="at">"enable_function"</span>: <span class="st">"Abiz.Holiday.canApprove"</span>,
+      <span class="at">"enable_parameters"</span>: [
+        <span class="st">"SelectedControlSelectedItemCount"</span>
+      ]
+    }]
+  }
+}</pre>
+          </div>
+          <div class="mini-card">
+            <h4>Ví dụ Modern Command (<code>parameters</code> + <code>revert</code>)</h4>
+            <pre>{
+  <span class="at">"resource"</span>: <span class="st">"command"</span>,
+  <span class="at">"action"</span>: <span class="st">"create"</span>,
+  <span class="at">"app_name"</span>: <span class="st">"abiz_UnionHub"</span>,
+  <span class="at">"entity_name"</span>: <span class="st">"abiz_holiday"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"location"</span>: <span class="nm">1</span>,
+    <span class="at">"label"</span>: <span class="st">"Quick Export"</span>,
+    <span class="at">"onclick_type"</span>: <span class="st">"javascript"</span>,
+    <span class="at">"library"</span>: <span class="st">"abiz_/js/holiday.js"</span>,
+    <span class="at">"function"</span>: <span class="st">"Abiz.Holiday.exportSelected"</span>,
+    <span class="at">"parameters"</span>: [
+      <span class="st">"SelectedControl"</span>,
+      <span class="st">"SelectedControlSelectedItemReferences"</span>,
+      { <span class="at">"type"</span>: <span class="st">"int"</span>, <span class="at">"value"</span>: <span class="nm">100</span> }
+    ]
+  }
+}</pre>
+          </div>
+        </div>
+
+        <h3 id="impl-files">8.3 Danh sách File thay đổi &amp; Kết quả Kiểm thử</h3>
+        <ul>
+          <li><strong>6 file mới:</strong> <code>CommandParameterBuilder.cs</code>, <code>CommandRevert.cs</code>, <code>RibbonLayerReader.cs</code>, cùng 3 bộ unit test (<code>CommandParameterBuilderTests.cs</code>, <code>CommandRevertAndConcurrencyTests.cs</code>, <code>RibbonLayerReaderAndSemanticsTests.cs</code>).</li>
+          <li><strong>19 file cập nhật:</strong> <code>RibbonButtonOperations.cs</code>, <code>RibbonFlyoutOperations.cs</code>, <code>RibbonJavaScript.cs</code>, <code>RibbonMutateActions.cs</code>, <code>RibbonReadActions.cs</code>, <code>RibbonValidation.cs</code>, <code>RibbonCore.cs</code>, <code>RibbonButtonInfo.cs</code>, <code>CommandCreateUpdate.cs</code>, <code>CommandFlyout.cs</code>, <code>CommandHelpers.cs</code>, <code>CommandListDetail.cs</code>, <code>CommandEntry.cs</code>, <code>ManageCommandTool.cs</code>, <code>ManageRibbonTool.cs</code>, <code>ManageCommandingTool.cs</code>, <code>McpInputSchemaEnricher.cs</code>, <code>instructions_for_manage_command.md</code>, <code>instructions_for_manage_ribbon.md</code>, kèm test.</li>
+          <li><strong>Kiểm thử Unit &amp; Build (P2.1 + P2.3):</strong> Nhóm test <code>ManageRibbon|ManageCommand</code> (<code>DynamicsCrm.DevKit.Cli.UnitTests</code>, <code>net10.0</code>) đạt <strong>451 / 451 PASS</strong> (bao gồm <code>RibbonP2RulesTranslationsUncustomiseTests.cs</code>); CLI Release đã build &amp; cài đặt lại ở bản <code>4.44.44.44 Build: 13.12.2026 14:53:59</code> (0 warnings, 0 errors).</li>
+          <li><strong>Kết quả Live Verification trên <code>UNION-MCP</code> (<code>abiz_bank</code> / <code>Union Hub</code>) &amp; 2 bản vá sau test:</strong>
+            <ul>
+              <li><strong>TC2–TC6 PASS:</strong> Semantic validator, <code>CommandParameterBuilder</code> (<code>[12, 23, 21, 18, 20]</code>), <code>expected_version</code> concurrency conflict, <code>publish_scope="entity"</code> (27s) + <code>enable_parameters</code>, và cleanup đều đạt 100%.</li>
+              <li><strong>Vá 1 (TC1 — loại bỏ fallback 43s khi unmanaged layer rỗng):</strong> <code>RibbonLayerReader.TryReadUnmanagedRibbonLayer</code> phân biệt rõ "query thành công nhưng 0 dòng" với "query lỗi", không còn kích hoạt fallback <code>ExportSolution</code> trên bảng chưa có custom ribbon. (<code>managedSolutionName</code> chỉ xuất hiện với nút <code>origin="managed"</code> ngoài <code>System</code>, không áp dụng cho nút OOB <code>System</code>.)</li>
+              <li><strong>Vá 2 (TC3/TC4 — expose <code>versionNumber</code> &amp; <code>javaScriptParameters</code>):</strong> <code>CommandEntry</code>, <code>CommandHelpers.MapCommandEntry</code> và <code>CommandListDetail.GetList</code> trả về đầy đủ <code>versionNumber</code> và <code>javaScriptParameters</code> trong <code>action='detail'</code> và <code>action='list'</code>.</li>
+            </ul>
+          </li>
+          <li><strong>Kết quả Live Verification P2.1 + P2.3 trên <code>UNION-MCP</code> (<code>abiz_bank</code>, Build <code>13.12.2026 14:53:59</code>): 5 / 5 PASS</strong>
+            <ul>
+              <li><strong>TC1 (Tốc độ <code>buttons</code>):</strong> <code>10s</code> (không còn fallback <code>ExportSolution</code> 43s).</li>
+              <li><strong>TC2 (Negative validation):</strong> Chặn đúng <code>Display-only</code>, <code>Enable-only</code> và <code>Unknown platform_enable_rules</code> trước khi import.</li>
+              <li><strong>TC3 (Declarative <code>add_button</code> + multi-LCID + <code>publish_scope="entity"</code>):</strong> <code>36s</code>, XML publish đủ <code>Mscrm.ShowOnGridAndQuickAction</code>, <code>StructuredEnableRule</code>, <code>StructuredDisplayRule</code> và <code>LocLabel</code> <code>1033</code>/<code>1066</code>.</li>
+              <li><strong>TC4 (<code>update_button</code> merge LCID + replace/clear rules):</strong> <code>28s</code>, giữ <code>1033</code>/<code>1066</code> + thêm <code>1036</code>, đổi sang <code>Mscrm.ShowOnQuickAction</code>, xóa sạch <code>StructuredEnableRule</code>.</li>
+              <li><strong>TC5 (<code>uncustomise_button</code>):</strong> Gỡ sạch <code>HideCustomAction</code> (OOB <code>Delete</code>) và toàn bộ artifact của nút custom (<code>0 CustomAction, 0 CommandDefinition, 0 EnableRule, 0 LocLabel</code>); gọi lại lần 2 xác nhận idempotent (<code>already clean</code>).</li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+
+      <!-- SECTION 9 -->
+      <section class="card" id="roadmap">
+        <h2>9. Lộ trình Nâng cấp &amp; Hạng mục Còn lại (P0 → P3)</h2>
+        <p>
+          Bảng tổng hợp trạng thái triển khai gắn với các file C# trong <code>DynamicsCrm.DevKit.Cli/Mcp/</code>:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ưu tiên / Trạng thái</th>
+                <th>Hạng mục nâng cấp</th>
+                <th>File C# tác động</th>
+                <th>Lợi ích &amp; Ghi chú</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge b-ok">Đã xong (P0)</span></td>
+                <td><strong>Read-Only Layer Reader</strong>: Đọc <code>ribbondiffs</code> + <code>ribboncommands</code> + <code>ribbonrules</code> (<code>ismanaged eq false</code>) cho <code>list</code>, <code>buttons</code>, <code>detail</code> thay cho reset/export <code>devkit-ribbon</code>.</td>
+                <td><code>RibbonLayerReader.cs</code>, <code>RibbonReadActions.cs</code></td>
+                <td>Loại bỏ mutation khi đọc; tự fallback an toàn nếu bảng không khả dụng.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-p1">Một phần (P0→P2)</span></td>
+                <td><strong>Publish Pipeline &amp; Verification</strong>: Đã có <code>publish_scope='entity'</code> (<code>PublishXml</code>). Còn lại: <code>ImportSolutionAsyncRequest</code> + poll <code>asyncoperation</code>, giữ metadata Solution/Publisher, double-import, post-publish verification + <code>mergedRibbonGaps</code>.</td>
+                <td><code>RibbonMutateActions.cs</code>, <code>SolutionImportHelper.cs</code>, <code>PublishHelper.cs</code></td>
+                <td>Giảm phạm vi publish về đúng entity; phần async double-import làm ở đợt P2.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">Đã xong (P1)</span></td>
+                <td><strong>Pre-Publish Semantic Validator</strong>: Kiểm tra empty rule, <code>OrRule</code> &lt; 2 nhánh/lồng nhau, <code>JS_IDENTIFIER</code>, <code>Name</code> trên param JS/CustomRule, số/bool sai định dạng, deprecated <code>CrmParameter</code>, <code>*ItemReferences</code> trong <code>Url</code>.</td>
+                <td><code>RibbonValidation.cs</code></td>
+                <td>Chặn lỗi ngay trước khi gọi Dataverse Import (tiết kiệm 15–30s mỗi lần lỗi).</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">Đã xong (Breaking)</span></td>
+                <td><strong>Unified <code>CommandParameterBuilder</code></strong>: Thay thế hoàn toàn 3/4 tham số cứng bằng 23 <code>CrmParameter</code> + 4 static types (<code>string</code>, <code>bool</code>, <code>int</code>, <code>decimal</code>) cho cả Classic Ribbon (<code>parameters</code> &amp; <code>enable_parameters</code>) và Modern <code>appaction</code>.</td>
+                <td><code>CommandParameterBuilder.cs</code>, <code>RibbonJavaScript.cs</code>, <code>CommandCreateUpdate.cs</code>, <code>CommandFlyout.cs</code></td>
+                <td>Sửa triệt để mã <code>type</code> của <code>appaction</code>; mở khóa truyền tham số tĩnh &amp; <code>*ItemReferences</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">Đã xong (P1)</span></td>
+                <td><strong>Managed Provenance &amp; <code>$LocLabels:</code> Resolution</strong>: Query <code>ribbondiffs</code> (<code>ismanaged eq true</code>) trong <code>buttons</code>/<code>detail</code> để giải mã nhãn thật của nút OOB và managed solution sở hữu nút.</td>
+                <td><code>RibbonLayerReader.cs</code>, <code>RibbonReadActions.cs</code>, <code>RibbonButtonInfo.cs</code></td>
+                <td>AI agent đọc được nhãn tiếng Anh/Việt thật thay vì chuỗi <code>$LocLabels:...</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">Đã xong (P1)</span></td>
+                <td><strong>Modern Command <code>revert</code> &amp; Concurrency</strong>: Thêm <code>action='revert'</code> (<code>RemoveActiveCustomizations</code>) và kiểm tra <code>expected_version</code> (<code>versionnumber</code>) trước <code>Update</code>. (Safe fallback khi expand <code>appactionrule</code> &amp; công thức <code>sequence</code> làm ở P2.)</td>
+                <td><code>CommandRevert.cs</code>, <code>CommandCreateUpdate.cs</code>, <code>ManageCommandTool.cs</code></td>
+                <td>Quản lý trọn vòng đời nút modern kể cả nút Microsoft managed mà không để lại Active layer rác.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">Đã xong (P2.1)</span></td>
+                <td><strong>Structured 7 Rules &amp; Platform Rules</strong>: <code>RibbonRuleBuilder.cs</code> hỗ trợ <code>enable_rules</code>/<code>display_rules</code> (<code>FormStateRule</code>, <code>ValueRule</code>, <code>EntityPrivilegeRule</code>, <code>RecordPrivilegeRule</code>, <code>SelectionCountRule</code>, <code>CustomRule</code>, <code>OrRule</code>) + <code>platform_enable_rules</code> (<code>Mscrm.ShowOnGrid*</code>).</td>
+                <td><code>RibbonRuleBuilder.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>instructions_for_manage_ribbon.md</code></td>
+                <td>Không cần viết JS <code>CustomRule</code> hay raw XML khi ẩn/hiện nút theo trạng thái form, field value, quyền user hoặc quick action subgrid.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">Đã xong (P2.3)</span></td>
+                <td><strong>Multi-LCID <code>translations</code> &amp; <code>uncustomise_button</code></strong>: Hỗ trợ <code>translations</code> / <code>tooltip_title_translations</code> / <code>tooltip_description_translations</code> (merge LCID khi update) và <code>action='uncustomise_button'</code> dọn sạch OOB/custom button + orphan commands/rules/labels.</td>
+                <td><code>RibbonXmlHelpers.cs</code>, <code>RibbonButtonOperations.cs</code>, <code>RibbonMutateActions.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
+                <td>Hỗ trợ dự án đa ngôn ngữ (Anh/Việt...) trong 1 lần gọi và gỡ override nút OOB sạch sẽ.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-p2">Còn lại (P2.4)</span></td>
+                <td><strong><code>&lt;Url&gt;</code> Action &amp; OOB <code>override_button</code></strong>: Hỗ trợ action mở URL / HTML webresource (auto-pack <code>data=</code>), và <code>override_button</code> có cấu trúc cho nút OOB.</td>
+                <td><code>RibbonButtonOperations.cs</code>, <code>RibbonMutateActions.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
+                <td>Có thể để sau vì app hiện đại ưu tiên <code>JavaScriptFunction</code> + <code>Xrm.Navigation.navigateTo</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-p3">Còn lại (P3)</span></td>
+                <td><strong>UCI Command Bar Simulator (<code>action='simulate'</code>)</strong>: Mô phỏng thứ tự thanh command bar trên UCI theo <code>surface</code> + <code>selection_count</code> + <code>form_state</code>, báo cáo nút nào hiện/ẩn và vì sao.</td>
+                <td><code>RibbonReadActions.cs</code>, <code>ManageCommandingTool.cs</code></td>
+                <td>Giúp AI tự verify logic hiển thị command bar trước và sau khi sửa mà không cần mở browser.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Ví dụ Contract MCP hiện tại (đã hỗ trợ đầy đủ sau P2.1 + P2.3)</h3>
+        <pre>{
+  <span class="at">"resource"</span>: <span class="st">"ribbon"</span>,
+  <span class="at">"action"</span>: <span class="st">"update"</span>,
+  <span class="at">"entity_name"</span>: <span class="st">"abiz_holiday"</span>,
+  <span class="at">"payload"</span>: {
+    <span class="at">"publish_scope"</span>: <span class="st">"entity"</span>,
+    <span class="at">"operations"</span>: [
+      {
+        <span class="at">"action"</span>: <span class="st">"add_button"</span>,
+        <span class="at">"surface"</span>: <span class="st">"sub_grid"</span>,
+        <span class="at">"label"</span>: <span class="st">"Approve Holiday"</span>,
+        <span class="at">"library"</span>: <span class="st">"abiz_/js/holiday.js"</span>,
+        <span class="at">"function"</span>: <span class="st">"Abiz.Holiday.approve"</span>,
+        <span class="at">"parameters"</span>: [<span class="st">"SelectedControl"</span>, <span class="st">"SelectedControlSelectedItemIds"</span>],
+        <span class="at">"translations"</span>: { <span class="st">"1033"</span>: <span class="st">"Approve Holiday"</span>, <span class="st">"1066"</span>: <span class="st">"Duyệt ngày nghỉ"</span> },
+        <span class="at">"platform_enable_rules"</span>: [<span class="st">"Mscrm.ShowOnGridAndQuickAction"</span>],
+        <span class="at">"enable_rules"</span>: [
+          { <span class="at">"kind"</span>: <span class="st">"SelectionCountRule"</span>, <span class="at">"minimum"</span>: <span class="nm">1</span> },
+          { <span class="at">"kind"</span>: <span class="st">"ValueRule"</span>, <span class="at">"field"</span>: <span class="st">"statecode"</span>, <span class="at">"value"</span>: <span class="st">"0"</span> }
+        ]
+      }
+    ]
+  }
+}</pre>
+      </section>
+
+      <footer>
+        DynamicsCrm.DevKit v5 — Tài liệu phân tích tham chiếu nội bộ tại <code>.Docs/ManageCommanding-CommandBarStudio-Analysis.html</code> • Nguồn tham chiếu: <code>mohsinonxrm/pptb-mxrm-commandbar-studio</code> (nhánh <code>dev</code>).
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const root = document.documentElement;
+      const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      document.getElementById("themeToggle").textContent = next === "dark" ? "☀️ Light Mode" : "🌙 Dark Mode";
+    }
+    const links = Array.from(document.querySelectorAll(".toc a"));
+    const sections = links.map(a => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+    window.addEventListener("scroll", () => {
+      let current = sections[0];
+      for (const s of sections) {
+        if (s.getBoundingClientRect().top <= 120) current = s;
+      }
+      links.forEach(a => a.classList.toggle("active", current && a.getAttribute("href") === "#" + current.id));
+    }, { passive: true });
+  </script>
+</body>
+</html>

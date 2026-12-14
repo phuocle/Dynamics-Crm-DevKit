@@ -19,7 +19,8 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
         {
             "Password",
             "ClientSecret",
-            "CertificatePassword"
+            "CertificatePassword",
+            "AccessToken"
         };
 
         /// <summary>
@@ -51,7 +52,8 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
 
             return authType.Equals("Interactive", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("DeviceCode", StringComparison.OrdinalIgnoreCase) ||
-                   authType.Equals("FromPac", StringComparison.OrdinalIgnoreCase);
+                   authType.Equals("FromPac", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("AccessToken", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -148,6 +150,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             string certPath = null;
             string certPassword = null;
             string pacProfile = null;
+            string accessToken = null;
 
             var parts = connectionString.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
             foreach (var part in parts)
@@ -169,6 +172,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
                 else if (key.Equals("CertificatePath", StringComparison.OrdinalIgnoreCase)) certPath = value;
                 else if (key.Equals("CertificatePassword", StringComparison.OrdinalIgnoreCase)) certPassword = value;
                 else if (key.Equals("Profile", StringComparison.OrdinalIgnoreCase) || key.Equals("PacProfile", StringComparison.OrdinalIgnoreCase)) pacProfile = value;
+                else if (key.Equals("AccessToken", StringComparison.OrdinalIgnoreCase)) accessToken = value;
             }
             if (string.IsNullOrWhiteSpace(authType)) authType = "OAuth";
             if (!string.IsNullOrEmpty(domain) && !string.IsNullOrEmpty(username) && authType.Equals("AD", StringComparison.OrdinalIgnoreCase))
@@ -187,6 +191,13 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             {
                 var decryptedCertAttempt = Helper.DecryptString(certPassword);
                 storedCertPassword = decryptedCertAttempt != certPassword ? certPassword : Helper.EncryptString(certPassword);
+            }
+
+            string storedAccessToken = null;
+            if (!string.IsNullOrEmpty(accessToken))
+            {
+                var decryptedTokenAttempt = Helper.DecryptString(accessToken);
+                storedAccessToken = decryptedTokenAttempt != accessToken ? accessToken : Helper.EncryptString(accessToken);
             }
 
             // Handle ClientId/ClientSecret specific mapping if AuthType is ClientSecret or Certificate
@@ -224,7 +235,8 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
                 CertificateStoreName = storeName,
                 CertificatePath = certPath,
                 CertificatePassword = storedCertPassword,
-                PacProfile = pacProfile
+                PacProfile = pacProfile,
+                AccessToken = storedAccessToken
             };
         }
     }

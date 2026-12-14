@@ -92,7 +92,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Entity Display Name or logical name. Required: detail/update/undo/buttons.")] string entity_name = "",
             [Description(OperationsDescription)] string operations = "",
             [Description("update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
-            [Description("undo only: .ribbon.json backup file path returned by a previous update.")] string backup_path = "")
+            [Description("undo only: .ribbon.json backup file path returned by a previous update.")] string backup_path = "",
+            [Description("update only: 'all' (default, async PublishAll) or 'entity' (targeted PublishXml for the updated table).")] string publish_scope = "all")
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
 
@@ -149,13 +150,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 return DryRun($"Would UPDATE ribbon for entity '{updateEntityName}'.",
                                     new ManageRibbonResult { Action = "update", EntityName = updateEntityName, Status = "not_executed", Published = false });
 
+                            var normalizedPublishScope = string.IsNullOrWhiteSpace(publish_scope) ? "all" : publish_scope.Trim().ToLowerInvariant();
+                            if (normalizedPublishScope is not ("all" or "entity"))
+                                return Error($"Invalid payload.publish_scope '{publish_scope}'.", "Valid values: 'all' (default) or 'entity'.");
+
                             if (!string.IsNullOrWhiteSpace(operations))
-                                return UpdateRibbonFromOperations(
+                                return UpdateRibbonFromOperationsCore(
                                     updateEntityName,
-                                    operations.Trim());
+                                    operations.Trim(), normalizedPublishScope);
 
                             if (!string.IsNullOrWhiteSpace(ribbonxml))
-                                return UpdateRibbon(updateEntityName, ribbonxml.Trim());
+                                return UpdateRibbonCore(updateEntityName, ribbonxml.Trim(), normalizedPublishScope);
 
                             return Error(
                                 "'operations' is required for action='update'.",

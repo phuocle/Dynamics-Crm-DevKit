@@ -4,6 +4,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
@@ -252,6 +253,8 @@ public sealed class McpDeleteStage2ATests
         using var fake = new FakeSdkClient();
         var appId = Guid.NewGuid();
         var appUniqueId = Guid.NewGuid();
+        var otherAppId = Guid.NewGuid();
+        var otherAppUniqueId = Guid.NewGuid();
         var siteMapId = Guid.NewGuid();
         var deletes = new List<(string Entity, Guid Id)>();
 
@@ -271,12 +274,26 @@ public sealed class McpDeleteStage2ATests
             if (query is QueryExpression qe)
             {
                 if (qe.EntityName == "appmodule")
+                {
+                    if (qe.Criteria.Conditions.Any(c => c.AttributeName == "appmoduleidunique" && c.Operator == ConditionOperator.In))
+                    {
+                        return new EntityCollection([
+                            new Entity("appmodule", otherAppId)
+                            {
+                                ["appmoduleid"] = otherAppId,
+                                ["appmoduleidunique"] = otherAppUniqueId,
+                                ["name"] = "Other Live App",
+                                ["uniquename"] = "dev_otherapp"
+                            }
+                        ]);
+                    }
                     return new EntityCollection([currentApp]);
+                }
                 if (qe.EntityName == "appmodulecomponent")
                 {
                     var isOtherAppCheck = qe.Criteria.Conditions.Any(c => c.Operator == ConditionOperator.NotEqual);
                     if (isOtherAppCheck)
-                        return new EntityCollection([new Entity("appmodulecomponent", Guid.NewGuid()) { ["appmoduleidunique"] = Guid.NewGuid() }]);
+                        return new EntityCollection([new Entity("appmodulecomponent", Guid.NewGuid()) { ["appmoduleidunique"] = otherAppUniqueId }]);
                     return new EntityCollection([
                         new Entity("appmodulecomponent", Guid.NewGuid())
                         {
@@ -809,5 +826,280 @@ public sealed class McpDeleteStage2ATests
         var backups = Directory.GetFiles(Path.Combine(_tempWorkspace, ".devkit", "dev", "offline_profile"), "*delete.offline-profile.json");
         Assert.AreEqual(1, backups.Length);
         StringAssert.Contains(File.ReadAllText(backups[0]), "Field Sales Offline");
+    }
+
+    // =========================================================================
+    // 9. Orphan SiteMap Reference Check & SiteMap Delete (manage_ui resource='sitemap')
+    // =========================================================================
+
+    [TestMethod]
+    public async Task AppDelete_StaleAppModuleComponentRows_DoesNotMarkSiteMapAsShared()
+    {
+        using var fake = new FakeSdkClient();
+        var appId = Guid.NewGuid();
+        var appUniqueId = Guid.NewGuid();
+        var siteMapId = Guid.NewGuid();
+        var deletes = new List<(string Entity, Guid Id)>();
+
+        var staleAppUniqueIds = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToArray();
+        var currentApp = new Entity("appmodule", appId)
+        {
+            ["appmoduleid"] = appId,
+            ["appmoduleidunique"] = appUniqueId,
+            ["name"] = "MCP Delete Fixture App",
+            ["uniquename"] = "abizt_mcp_delete_app",
+            ["ismanaged"] = false
+        };
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            if (query is QueryExpression qe)
+            {
+                if (qe.EntityName == "appmodule")
+                {
+                    if (qe.Criteria.Conditions.Any(c => c.AttributeName == "appmoduleidunique" && c.Operator == ConditionOperator.In))
+                        return new EntityCollection(); // All 5 referencing apps were already deleted
+                    return new EntityCollection([currentApp]);
+                }
+                if (qe.EntityName == "appmodulecomponent")
+                {
+                    var isOtherAppCheck = qe.Criteria.Conditions.Any(c => c.Operator == ConditionOperator.NotEqual);
+                    if (isOtherAppCheck)
+                    {
+                        return new EntityCollection(staleAppUniqueIds.Select(id =>
+                            new Entity("appmodulecomponent", Guid.NewGuid())
+                            {
+                                ["appmoduleidunique"] = new EntityReference("appmodule", id)
+                            }).ToList());
+                    }
+                    return new EntityCollection([
+                        new Entity("appmodulecomponent", Guid.NewGuid())
+                        {
+                            ["componenttype"] = new OptionSetValue(62),
+                            ["objectid"] = siteMapId
+                        }
+                    ]);
+                }
+                if (qe.EntityName == "sitemap")
+                    return new EntityCollection([new Entity("sitemap", siteMapId) { ["sitemapxml"] = "<SiteMap><Area Id='Area1' /></SiteMap>" }]);
+            }
+            return new EntityCollection();
+        };
+        fake.OnExecute = req => req switch
+        {
+            RetrieveUnpublishedMultipleRequest => new RetrieveUnpublishedMultipleResponse
+            {
+                Results = new ParameterCollection { ["EntityCollection"] = new EntityCollection() }
+            },
+            RetrieveDependenciesForDeleteRequest => new RetrieveDependenciesForDeleteResponse
+            {
+                Results = new ParameterCollection { ["EntityCollection"] = new EntityCollection() }
+            },
+            _ => throw new NotSupportedException(req.GetType().Name)
+        };
+        fake.OnDelete = (entity, id) => deletes.Add((entity, id));
+
+        var liveBundle = MakeBundle(fake, dryRun: false);
+        var tool = new ManageAppTool(fake.Client, liveBundle.Options, liveBundle.Context)
+        {
+            _envFolder = "dev",
+            _workspaceFolder = _tempWorkspace,
+            AskUser = Accept2Fa("confirmDeleteApp", "confirmAppName", "abizt_mcp_delete_app")
+        };
+
+        var deleted = await tool.manage_app(null, "delete", appId.ToString("D"));
+        Assert.IsTrue(deleted.IsError != true, Text(deleted));
+        var msg = Text(deleted);
+        Assert.IsFalse(msg.Contains("shared by other apps", StringComparison.OrdinalIgnoreCase), $"Unexpected shared message: {msg}");
+        StringAssert.Contains(msg, "will NOT be deleted automatically");
+        StringAssert.Contains(msg, "manage_ui(resource='sitemap', action='delete'");
+        Assert.AreEqual(1, deletes.Count(d => d.Entity == "appmodule" && d.Id == appId));
+        Assert.AreEqual(0, deletes.Count(d => d.Entity == "sitemap"));
+
+        var backups = Directory.GetFiles(Path.Combine(_tempWorkspace, ".devkit", "dev", "app"), "*delete.app.json");
+        Assert.AreEqual(1, backups.Length);
+        using var appBackupDoc = JsonDocument.Parse(File.ReadAllText(backups[0]));
+        Assert.IsFalse(appBackupDoc.RootElement.GetProperty("data").GetProperty("siteMapShared").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task SiteMapDelete_Guards_DryRun_2FaMismatch_And_HappyPathWithBackupAndPublish()
+    {
+        using var fake = new FakeSdkClient();
+        var siteMapId = Guid.NewGuid();
+        var liveAppId = Guid.NewGuid();
+        var liveAppUniqueId = Guid.NewGuid();
+        var staleAppUniqueId = Guid.NewGuid();
+        var deletes = new List<(string Entity, Guid Id)>();
+        var publishes = new List<string>();
+
+        bool siteMapExists = true;
+        bool isManaged = true;
+        string? uniqueName = "abizt_mcp_delete_appSiteMap";
+        bool hasStaleRow = false;
+        bool hasLiveApp = false;
+        bool hasDeps = false;
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            if (query is QueryExpression qe)
+            {
+                if (qe.EntityName == "sitemap")
+                {
+                    if (!siteMapExists)
+                        return new EntityCollection();
+                    return new EntityCollection([
+                        new Entity("sitemap", siteMapId)
+                        {
+                            ["sitemapid"] = siteMapId,
+                            ["sitemapname"] = "MCP Delete Fixture App SiteMap",
+                            ["sitemapnameunique"] = uniqueName,
+                            ["ismanaged"] = isManaged,
+                            ["isappaware"] = false,
+                            ["sitemapxml"] = "<SiteMap><Area Id='Area1' /></SiteMap>"
+                        }
+                    ]);
+                }
+                if (qe.EntityName == "appmodulecomponent")
+                {
+                    var rows = new List<Entity>();
+                    if (hasStaleRow)
+                        rows.Add(new Entity("appmodulecomponent", Guid.NewGuid()) { ["appmoduleidunique"] = new EntityReference("appmodule", staleAppUniqueId) });
+                    if (hasLiveApp)
+                        rows.Add(new Entity("appmodulecomponent", Guid.NewGuid()) { ["appmoduleidunique"] = liveAppUniqueId });
+                    return new EntityCollection(rows);
+                }
+                if (qe.EntityName == "appmodule")
+                {
+                    if (!hasLiveApp)
+                        return new EntityCollection();
+                    return new EntityCollection([
+                        new Entity("appmodule", liveAppId)
+                        {
+                            ["appmoduleid"] = liveAppId,
+                            ["appmoduleidunique"] = liveAppUniqueId,
+                            ["name"] = "Live App",
+                            ["uniquename"] = "abizt_live_app"
+                        }
+                    ]);
+                }
+            }
+            return new EntityCollection();
+        };
+        fake.OnExecute = req => req switch
+        {
+            RetrieveUnpublishedMultipleRequest => new RetrieveUnpublishedMultipleResponse
+            {
+                Results = new ParameterCollection { ["EntityCollection"] = new EntityCollection() }
+            },
+            RetrieveDependenciesForDeleteRequest => new RetrieveDependenciesForDeleteResponse
+            {
+                Results = new ParameterCollection
+                {
+                    ["EntityCollection"] = hasDeps
+                        ? new EntityCollection([DependencyRow(80, "AppModule")])
+                        : new EntityCollection()
+                }
+            },
+            PublishXmlRequest pub => HandlePublish(pub),
+            _ => throw new NotSupportedException(req.GetType().Name)
+        };
+        OrganizationResponse HandlePublish(PublishXmlRequest pub)
+        {
+            publishes.Add(pub.ParameterXml);
+            return new PublishXmlResponse();
+        }
+        fake.OnDelete = (entity, id) => deletes.Add((entity, id));
+
+        // ManageUiTool routing & parameter validation
+        var resolver = A.Fake<IMcpConnectionResolver>();
+        var dryBundle = MakeBundle(fake, dryRun: true);
+        A.CallTo(() => resolver.StartupEnvId).Returns("dev");
+        A.CallTo(() => resolver.ResolveAsync(A<string?>._, A<CancellationToken>._))
+            .Returns(Task.FromResult(dryBundle));
+        var uiTool = new ManageUiTool(resolver);
+
+        var invalidAction = await uiTool.InvokeAsync(resource: "sitemap", action: "list", id: siteMapId.ToString("D"));
+        Assert.IsTrue(invalidAction.IsError == true);
+        StringAssert.Contains(Text(invalidAction), "Invalid action");
+
+        var missingId = await uiTool.InvokeAsync(resource: "sitemap", action: "delete");
+        Assert.IsTrue(missingId.IsError == true);
+        StringAssert.Contains(Text(missingId), "non-empty SiteMap GUID");
+
+        var extraParam = await uiTool.InvokeAsync(resource: "sitemap", action: "delete", id: siteMapId.ToString("D"), name: "extra");
+        Assert.IsTrue(extraParam.IsError == true);
+        StringAssert.Contains(Text(extraParam), "Omit entity_name, name, and solution_name");
+
+        var liveConn = MakeBundle(fake, dryRun: false);
+
+        // Not found
+        siteMapExists = false;
+        var notFound = await SiteMapDelete.RunAsync(liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None, null);
+        Assert.IsTrue(notFound.IsError == true);
+        StringAssert.Contains(Text(notFound), "not found");
+        siteMapExists = true;
+
+        // Managed fast-fail
+        var managedErr = await SiteMapDelete.RunAsync(liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None, null);
+        Assert.IsTrue(managedErr.IsError == true);
+        StringAssert.Contains(Text(managedErr), "managed");
+        isManaged = false;
+
+        // Default / unnamed SiteMap fast-fail
+        foreach (var blockedUniqueName in new string?[] { null, "SiteMap", "Default" })
+        {
+            uniqueName = blockedUniqueName;
+            var defaultErr = await SiteMapDelete.RunAsync(liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None, null);
+            Assert.IsTrue(defaultErr.IsError == true);
+            StringAssert.Contains(Text(defaultErr), "default or unnamed");
+        }
+        uniqueName = "abizt_mcp_delete_appSiteMap";
+
+        // Live app reference fast-fail
+        hasLiveApp = true;
+        var liveAppErr = await SiteMapDelete.RunAsync(liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None, null);
+        Assert.IsTrue(liveAppErr.IsError == true);
+        StringAssert.Contains(Text(liveAppErr), "still referenced by 1 live model-driven app");
+        hasLiveApp = false;
+
+        // SDK dependency fast-fail
+        hasDeps = true;
+        var depErr = await SiteMapDelete.RunAsync(liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None, null);
+        Assert.IsTrue(depErr.IsError == true);
+        StringAssert.Contains(Text(depErr), "deletion dependencies exist");
+        hasDeps = false;
+
+        // Stale appmodulecomponent rows do NOT block; dry-run via ManageUiTool succeeds with 0 deletes
+        hasStaleRow = true;
+        var dryResult = await uiTool.InvokeAsync(resource: "sitemap", action: "delete", id: siteMapId.ToString("D"));
+        Assert.IsTrue(dryResult.IsError != true, Text(dryResult));
+        StringAssert.Contains(Text(dryResult), "Would DELETE unmanaged, unreferenced SiteMap");
+        Assert.AreEqual(0, deletes.Count);
+        Assert.AreEqual(0, publishes.Count);
+
+        // 2FA mismatch
+        var mismatch = await SiteMapDelete.RunAsync(
+            liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None,
+            Accept2Fa("confirmDeleteSiteMap", "confirmSiteMapName", "wrong_sitemap"));
+        Assert.IsTrue(mismatch.IsError != true);
+        StringAssert.Contains(Text(mismatch), "[Blocked]");
+        Assert.AreEqual(0, deletes.Count);
+
+        // Happy path: backup + delete + publish
+        var deleted = await SiteMapDelete.RunAsync(
+            liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None,
+            Accept2Fa("confirmDeleteSiteMap", "confirmSiteMapName", "abizt_mcp_delete_appSiteMap"));
+        Assert.IsTrue(deleted.IsError != true, Text(deleted));
+        StringAssert.Contains(Text(deleted), "Deleted SiteMap");
+        StringAssert.Contains(Text(deleted), "and published");
+        Assert.AreEqual(1, deletes.Count(d => d.Entity == "sitemap" && d.Id == siteMapId));
+        Assert.AreEqual(1, publishes.Count);
+        StringAssert.Contains(publishes[0], "<sitemaps>");
+
+        var backups = Directory.GetFiles(Path.Combine(_tempWorkspace, ".devkit", "dev", "sitemap"), "*delete.sitemap.json");
+        Assert.AreEqual(1, backups.Length);
+        using var backupDoc = JsonDocument.Parse(File.ReadAllText(backups[0]));
+        StringAssert.Contains(backupDoc.RootElement.GetProperty("data").GetProperty("siteMapXml").GetString(), "<SiteMap>");
     }
 }

@@ -46,6 +46,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string JavaScriptWebResource { get; set; }
 
+        [JsonPropertyName("javaScriptParameters")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string JavaScriptParameters { get; set; }
+
+        [JsonPropertyName("versionNumber")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string VersionNumber { get; set; }
+
         [JsonPropertyName("visibilityType")]
         public string VisibilityType { get; set; }
 

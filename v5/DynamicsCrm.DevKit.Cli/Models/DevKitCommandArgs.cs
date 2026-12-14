@@ -31,7 +31,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string Url { get; set; } = string.Empty;
 
         [CommandOption("--auth")]
-        [Description("Authentication type (Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, FromPac, OAuth, AD)")]
+        [Description("Authentication type (Interactive, DeviceCode, ClientSecret, Certificate, DefaultAzure, ManagedIdentity, WorkloadIdentity, AccessToken, FromPac, OAuth, AD)")]
         public string AuthType { get; set; } = string.Empty;
 
         [CommandOption("--clientid")]
@@ -41,6 +41,10 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [CommandOption("--clientsecret")]
         [Description("Azure AD Client Secret (for ClientSecret auth type)")]
         public string ClientSecret { get; set; } = string.Empty;
+
+        [CommandOption("--accesstoken")]
+        [Description("Pre-acquired Dataverse OAuth2 bearer access token (for AccessToken auth type)")]
+        public string AccessToken { get; set; } = string.Empty;
 
         [CommandOption("--tenantid")]
         [Description("Microsoft Entra Tenant ID (optional; recommended for Single-Tenant apps and B2B Guest users)")]
@@ -188,6 +192,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
                    !string.IsNullOrEmpty(Url) ||
                    !string.IsNullOrEmpty(ClientId) ||
                    !string.IsNullOrEmpty(ClientSecret) ||
+                   !string.IsNullOrEmpty(AccessToken) ||
                    !string.IsNullOrEmpty(TenantId) ||
                    !string.IsNullOrEmpty(CertThumbprint) ||
                    !string.IsNullOrEmpty(CertPath) ||
@@ -216,6 +221,8 @@ namespace DynamicsCrm.DevKit.Shared.Models
                 "CLIENTSECRET" => !string.IsNullOrWhiteSpace(Url)
                     && (!string.IsNullOrWhiteSpace(ClientId) || !string.IsNullOrWhiteSpace(Username))
                     && (!string.IsNullOrWhiteSpace(ClientSecret) || !string.IsNullOrWhiteSpace(Password)),
+                "ACCESSTOKEN" => !string.IsNullOrWhiteSpace(Url)
+                    && !string.IsNullOrWhiteSpace(AccessToken),
                 "CERTIFICATE" or "CLIENTCERTIFICATE" => !string.IsNullOrWhiteSpace(Url)
                     && !string.IsNullOrWhiteSpace(ClientId)
                     && (!string.IsNullOrWhiteSpace(CertThumbprint) || !string.IsNullOrWhiteSpace(CertPath)),
@@ -274,6 +281,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
                 string.IsNullOrEmpty(Url) &&
                 string.IsNullOrEmpty(ClientId) &&
                 string.IsNullOrEmpty(ClientSecret) &&
+                string.IsNullOrEmpty(AccessToken) &&
                 string.IsNullOrEmpty(TenantId) &&
                 string.IsNullOrEmpty(CertThumbprint) &&
                 string.IsNullOrEmpty(CertPath) &&
@@ -311,6 +319,9 @@ namespace DynamicsCrm.DevKit.Shared.Models
 
             if (string.IsNullOrEmpty(ClientSecret))
                 ClientSecret = getValue(ProjectEnvironment.ClientSecret) ?? string.Empty;
+
+            if (string.IsNullOrEmpty(AccessToken))
+                AccessToken = getValue(ProjectEnvironment.AccessToken) ?? string.Empty;
 
             if (string.IsNullOrEmpty(TenantId))
                 TenantId = getValue(ProjectEnvironment.TenantId) ?? string.Empty;

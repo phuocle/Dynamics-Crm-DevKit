@@ -237,7 +237,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete
             resourceFolder?.Trim().ToLowerInvariant() switch
             {
                 "table" or "column" or "relationship" or "key" or "choice" => "manage_schema",
-                "form" or "dashboard" or "view" or "chart" or "app" or "theme" or "offline_profile" => "manage_ui",
+                "form" or "dashboard" or "view" or "chart" or "app" or "theme" or "sitemap" or "offline_profile" => "manage_ui",
                 "role" or "field_security" or "env_var" or "solution" or "active_layer" or "connection_ref" or "publisher" => "manage_admin",
                 "webresource" or "report" => "manage_assets",
                 "ribbon" or "command" => "manage_commanding",

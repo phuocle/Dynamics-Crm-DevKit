@@ -170,10 +170,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var itemJsWebResource = GetJsonString(item, "javascript_webresource");
                 var itemJsFunction = GetJsonString(item, "javascript_function");
                 var itemSeq = GetJsonInt(item, "sequence", (i + 1) * 10000);
+                var itemJsParams = item.TryGetProperty("javascript_parameters", out var jp)
+                    ? (jp.ValueKind == JsonValueKind.String ? jp.GetString() : jp.GetRawText())
+                    : "";
 
-                var createResult = CreateFlyoutItem(entityLogical, locationValue, resolvedAppId.Value, appUniqueName,
+                var createResult = CreateFlyoutItemWithParameters(entityLogical, locationValue, resolvedAppId.Value, appUniqueName,
                     publisherPrefix, entityId, groupId, safeLabel, locPrefix,
-                    itemLabel, itemOnclickType, itemJsWebResource, itemJsFunction, itemSeq);
+                    itemLabel, itemOnclickType, itemJsWebResource, itemJsFunction, itemSeq, itemJsParams);
 
                 if (createResult.error != null)
                 {
@@ -348,7 +351,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleAddSplitButton(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string itemsJson, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden) =>
             HandleAddSplitButton(entityName, location, appId, appName, label, onclickType, jsWebResource, jsFunction, itemsJson, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, hidden, "");
 
-        private CallToolResult HandleAddSplitButton(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string itemsJson, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string solutionName)
+        private CallToolResult HandleAddSplitButton(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string itemsJson, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string solutionName, string jsParametersJson = "")
         {
             var (resolvedSolutionUniqueName, solErr) = ResolveSolutionUniqueName(solutionName);
             if (solErr != null)
@@ -457,16 +460,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!string.IsNullOrWhiteSpace(jsFunction))
                     split["onclickeventjavascriptfunctionname"] = jsFunction.Trim();
 
-                var defaultParams = locationValue switch
-                {
-                    0 => "[{\"type\":5},{\"type\":2},{\"type\":3}]",
-                    1 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",
-                    2 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",
-                    3 => "[{\"type\":12},{\"type\":24},{\"type\":7},{\"type\":8}]",
-                    _ => null
-                };
-                if (defaultParams != null)
-                    split["onclickeventjavascriptparameters"] = defaultParams;
+                var (resolvedParams, paramErr) = ResolveModernJavaScriptParametersJson(jsParametersJson, locationValue);
+                if (paramErr != null)
+                    return Error(paramErr, "Pass javascript_parameters as a JSON array of CrmParameter strings or typed static objects.");
+                if (resolvedParams != null)
+                    split["onclickeventjavascriptparameters"] = resolvedParams;
             }
 
             if (!string.IsNullOrWhiteSpace(fontIcon))
@@ -526,10 +524,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var itemJsWebResource = GetJsonString(item, "javascript_webresource");
                 var itemJsFunction = GetJsonString(item, "javascript_function");
                 var itemSeq = GetJsonInt(item, "sequence", (i + 1) * 10000);
+                var itemJsParams = item.TryGetProperty("javascript_parameters", out var jp)
+                    ? (jp.ValueKind == JsonValueKind.String ? jp.GetString() : jp.GetRawText())
+                    : "";
 
-                var createResult = CreateFlyoutItem(entityLogical, locationValue, resolvedAppId.Value, appUniqueName,
+                var createResult = CreateFlyoutItemWithParameters(entityLogical, locationValue, resolvedAppId.Value, appUniqueName,
                     publisherPrefix, entityId, groupId, safeLabel, locPrefix,
-                    itemLabel, itemOnclickType, itemJsWebResource, itemJsFunction, itemSeq);
+                    itemLabel, itemOnclickType, itemJsWebResource, itemJsFunction, itemSeq, itemJsParams);
 
                 if (createResult.error != null)
                     return Error($"Error creating item '{itemLabel}': {createResult.error}.",
@@ -569,10 +570,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Update Split Button ─────────────────────────────────
 
-        private CallToolResult HandleUpdateSplitButton(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence) =>
-            HandleUpdateSplitButtonWithSolution(commandId, label, onclickType, jsWebResource, jsFunction, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, "");
+        private CallToolResult HandleUpdateSplitButton(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string jsParametersJson = "") =>
+            HandleUpdateSplitButtonWithSolution(commandId, label, onclickType, jsWebResource, jsFunction, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, "", jsParametersJson);
 
-        private CallToolResult HandleUpdateSplitButtonWithSolution(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string solutionName)
+        private CallToolResult HandleUpdateSplitButtonWithSolution(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string solutionName, string jsParametersJson = "")
         {
             var (resolvedSolutionUniqueName, solErr) = ResolveSolutionUniqueName(solutionName);
             if (solErr != null)
@@ -652,6 +653,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 changes.Add($"jsFunction='{jsFunction.Trim()}'");
             }
 
+            if (!string.IsNullOrWhiteSpace(jsParametersJson))
+            {
+                var (resolvedParams, paramErr) = ResolveModernJavaScriptParametersJson(jsParametersJson, defaultLocationValue: null);
+                if (paramErr != null)
+                    return Error(paramErr, "Pass javascript_parameters as a JSON array of CrmParameter strings or typed static objects.");
+                entity["onclickeventjavascriptparameters"] = resolvedParams;
+                changes.Add("jsParameters");
+            }
+
             if (!string.IsNullOrWhiteSpace(fontIcon))
             {
                 if (fontIcon.Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
@@ -727,7 +737,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleAddFlyoutItem(string flyoutCommandId, string label, string onclickType, string jsWebResource, string jsFunction, int sequence, bool hidden) =>
             HandleAddFlyoutItem(flyoutCommandId, label, onclickType, jsWebResource, jsFunction, sequence, hidden, "");
 
-        private CallToolResult HandleAddFlyoutItem(string flyoutCommandId, string label, string onclickType, string jsWebResource, string jsFunction, int sequence, bool hidden, string solutionName)
+        private CallToolResult HandleAddFlyoutItem(string flyoutCommandId, string label, string onclickType, string jsWebResource, string jsFunction, int sequence, bool hidden, string solutionName, string jsParametersJson = "")
         {
             var (resolvedSolutionUniqueName, solErr) = ResolveSolutionUniqueName(solutionName);
             if (solErr != null)
@@ -839,9 +849,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Name pattern: {prefix}.{entity}.{safeLabel}.{locPrefix}.Dropdown
             var flyoutSafeLabel = DeriveFlyoutSafeLabel(flyoutNameStr, publisherPrefix, entityLogical, locPrefix);
 
-            var result = CreateFlyoutItem(entityLogical, locationValue, appModuleRef.Id, appUniqueName,
+            var result = CreateFlyoutItemWithParameters(entityLogical, locationValue, appModuleRef.Id, appUniqueName,
                 publisherPrefix, entityId, groupId.Value, flyoutSafeLabel, locPrefix,
-                label, onclickType, jsWebResource, jsFunction, itemSeq);
+                label, onclickType, jsWebResource, jsFunction, itemSeq, jsParametersJson);
 
             if (result.error != null)
                 return Error(result.error,

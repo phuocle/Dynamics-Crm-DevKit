@@ -99,8 +99,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var totalSteps = SurfaceRibbonMap.Count + 1;
             reporter.Report(1, totalSteps, $"Loading DevKit ribbon metadata for '{entityName}'...", force: true);
 
-            // Load hidden buttons and LocLabels from devkit solution RibbonDiffXml (single export)
+            // Load hidden buttons and LocLabels from read-only ribbon layer (falling back to solution export if needed)
             LoadDevKitRibbonData(entityName, out var hiddenBySurface, out var locLabels);
+            var managedLabels = RibbonLayerReader.ReadManagedLocLabels(_orgService, entityName);
+            foreach (var (k, v) in managedLabels)
+                locLabels.TryAdd(k, v);
+            var provenance = RibbonLayerReader.ReadManagedProvenance(_orgService, entityName);
 
             var surfaceIndex = 0;
             foreach (var (surface, (filter, groupSuffix)) in SurfaceRibbonMap)
@@ -124,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     surfaceResult.Items = xml == null
                         ? []
-                        : ParseButtonsFromRibbon(xml, entityName, groupSuffix, locLabels);
+                        : ParseButtonsFromRibbonWithProvenance(xml, entityName, groupSuffix, locLabels, provenance);
 
                     // Append hidden buttons that no longer appear in the merged ribbon XML
                     foreach (var hiddenBtn in hiddenForSurface)
@@ -164,13 +168,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             hiddenBySurface = new Dictionary<string, List<RibbonButtonInfo>>(StringComparer.OrdinalIgnoreCase);
             locLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-            if (_options.DryRun)
-                return;
+            var (layerReadOk, ribbonDiffXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
+            if (!layerReadOk)
+            {
+                if (_options.DryRun)
+                    return;
 
-            // FetchExistingRibbonDiffXml returns an empty RibbonDiffXml when the devkit_ribbon
-            // solution does not exist yet, so no swallow-catch is needed here.
-            var fetcher = new RibbonSolutionFetcher(_orgService, _context);
-            var ribbonDiffXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+                // Fall back to solution export only when direct ribbon tables are unavailable/unmocked.
+                var fetcher = new RibbonSolutionFetcher(_orgService, _context);
+                ribbonDiffXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+            }
             if (string.IsNullOrWhiteSpace(ribbonDiffXml)) return;
 
             var doc = XDocument.Parse(ribbonDiffXml);
@@ -224,7 +231,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return null;
         }
 
-        private static List<RibbonButtonInfo> ParseButtonsFromRibbon(string ribbonXml, string entityName, string groupSuffix, Dictionary<string, string> locLabels = null)
+        private static List<RibbonButtonInfo> ParseButtonsFromRibbon(string ribbonXml, string entityName, string groupSuffix, Dictionary<string, string> locLabels = null) =>
+            ParseButtonsFromRibbonWithProvenance(ribbonXml, entityName, groupSuffix, locLabels, provenance: null);
+
+        private static List<RibbonButtonInfo> ParseButtonsFromRibbonWithProvenance(
+            string ribbonXml,
+            string entityName,
+            string groupSuffix,
+            Dictionary<string, string> locLabels,
+            Dictionary<string, string> provenance)
         {
             var doc = XDocument.Parse(ribbonXml);
 
@@ -263,6 +278,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var solutionName = (string)el.Attribute("SolutionUniqueName") ?? "";
                 var isOob = solutionName.Equals("System", StringComparison.OrdinalIgnoreCase);
                 var isCustom = !isOob;
+                string managedSolution = null;
+                if (provenance != null && provenance.TryGetValue(id, out var provSol))
+                    managedSolution = provSol;
+                var origin = managedSolution != null ? "managed" : (isOob ? "oob" : "custom");
 
                 result.Add(new RibbonButtonInfo
                 {
@@ -271,7 +290,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Label = label,
                     IsOob = isOob,
                     IsCustom = isCustom,
-                    IsHide = false
+                    IsHide = false,
+                    ManagedSolutionName = managedSolution,
+                    Origin = origin
                 });
             }
 
@@ -282,10 +303,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult DetailRibbon(string entityName)
         {
-            var fetcher = new RibbonSolutionFetcher(_orgService, _context);
-            var ribbonXml = _options.DryRun
-                ? fetcher.ReadRibbonWithoutMutation(entityName)
-                : fetcher.FetchExistingRibbonDiffXml(entityName);
+            var (layerReadOk, ribbonXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
+            if (!layerReadOk)
+            {
+                var fetcher = new RibbonSolutionFetcher(_orgService, _context);
+                ribbonXml = _options.DryRun
+                    ? fetcher.ReadRibbonWithoutMutation(entityName)
+                    : fetcher.FetchExistingRibbonDiffXml(entityName);
+            }
 
             if (ribbonXml == null)
             {

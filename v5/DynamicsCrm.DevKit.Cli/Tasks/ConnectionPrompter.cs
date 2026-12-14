@@ -105,6 +105,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     return HasValue(environment, ProjectEnvironment.Url)
                         && HasValue(environment, ProjectEnvironment.ClientId)
                         && HasValue(environment, ProjectEnvironment.ClientSecret);
+                case "AccessToken":
+                    return HasValue(environment, ProjectEnvironment.Url)
+                        && HasValue(environment, ProjectEnvironment.AccessToken);
                 case "Certificate":
                 case "ClientCertificate":
                     return HasValue(environment, ProjectEnvironment.Url)
@@ -150,6 +153,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     case "Url": connection.Url = value; break;
                     case "ClientId": connection.ClientId = value; break;
                     case "ClientSecret": connection.ClientSecret = value; break;
+                    case "AccessToken": connection.AccessToken = value; break;
                     case "TenantId": connection.TenantId = value; break;
                     case "CertificateThumbprint": connection.CertificateThumbprint = value; break;
                     case "CertificatePath": connection.CertificatePath = value; break;
@@ -198,6 +202,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 case "Url": return ProjectEnvironment.Url;
                 case "ClientId": return ProjectEnvironment.ClientId;
                 case "TenantId": return ProjectEnvironment.TenantId;
+                case "AccessToken": return ProjectEnvironment.AccessToken;
                 case "CertificateThumbprint": return ProjectEnvironment.CertThumbprint;
                 case "CertificatePath": return ProjectEnvironment.CertPath;
                 case "UserName": return ProjectEnvironment.Username;

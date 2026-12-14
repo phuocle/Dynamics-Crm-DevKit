@@ -388,8 +388,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 return $"move_fields: section \"{sectionName}\" has no rows -- nothing to move";
 
             var toMove = new HashSet<string>(fieldNames, StringComparer.OrdinalIgnoreCase);
-            var movedCells = new List<XElement>();
-            var movedFields = new List<string>();
+            var cellsByField = new Dictionary<string, List<XElement>>(StringComparer.OrdinalIgnoreCase);
             var rowsToDelete = new List<XElement>();
 
             foreach (var row in sourceRows.Elements("row").ToList())
@@ -404,9 +403,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     if (dataFieldName != null && toMove.Contains(dataFieldName))
                     {
                         cellsToMove.Add(cell);
-                        movedCells.Add(cell);
-                        if (!movedFields.Any(f => string.Equals(f, dataFieldName, StringComparison.OrdinalIgnoreCase)))
-                            movedFields.Add(dataFieldName);
+                        if (!cellsByField.TryGetValue(dataFieldName, out var list))
+                        {
+                            list = [];
+                            cellsByField[dataFieldName] = list;
+                        }
+                        list.Add(cell);
+
                         if (classIdMap != null)
                         {
                             var classId = control.Attribute("classid")?.Value;
@@ -438,6 +441,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             foreach (var row in rowsToDelete)
                 row.Remove();
+
+            var movedCells = new List<XElement>();
+            var movedFields = new List<string>();
+            var seenRequested = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var requestedName in fieldNames)
+            {
+                if (!seenRequested.Add(requestedName))
+                    continue;
+                if (cellsByField.TryGetValue(requestedName, out var matchedCells))
+                {
+                    movedCells.AddRange(matchedCells);
+                    var canonicalName = matchedCells[0].Element("control")?.Attribute("datafieldname")?.Value ?? requestedName;
+                    movedFields.Add(canonicalName);
+                }
+            }
 
             if (movedCells.Count == 0)
                 return $"move_fields: 0 field(s) moved from \"{sectionName}\" in \"{tabName}\" | not found: [{string.Join(", ", fieldNames)}]";

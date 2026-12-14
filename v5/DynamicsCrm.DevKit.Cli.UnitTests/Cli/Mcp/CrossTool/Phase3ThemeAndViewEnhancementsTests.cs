@@ -129,7 +129,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 return new OrganizationResponse();
             };
 
-            var bundle = CreateBundle(fake);
+            var bundle = new ConnectionBundle("default", fake.Client, false, null, fake.Client, fake.Client, new FakeConnInfo(), new OkWebApiExecutor(), null);
             var tool = new ManageUiTool(new SingleResolver(bundle));
 
             // Clone default theme
@@ -238,7 +238,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 _ => new OrganizationResponse()
             };
 
-            var bundle = CreateBundle(fake);
+            var bundle = new ConnectionBundle("default", fake.Client, false, null, fake.Client, fake.Client, new FakeConnInfo(), new OkWebApiExecutor(), null);
             var tool = new ManageUiTool(new SingleResolver(bundle));
 
             // 1. Create Personal View
@@ -295,6 +295,105 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             {
                 if (System.IO.Directory.Exists(viewBackupDir)) System.IO.Directory.Delete(viewBackupDir, true);
             }
+        }
+
+        [TestMethod]
+        public async Task ManageUi_ViewCreate_WithCellUpdatesJson_AppliesWidthsToSystemAndPersonalViews()
+        {
+            using var fake = new FakeSdkClient();
+            var created = new List<Entity>();
+
+            var idAttr = new AttributeMetadata { LogicalName = "accountid", SchemaName = "AccountId" };
+            typeof(AttributeMetadata).GetProperty("AttributeType")!.SetValue(idAttr, AttributeTypeCode.Uniqueidentifier);
+            var nameAttr = new StringAttributeMetadata { LogicalName = "name", SchemaName = "Name" };
+            typeof(AttributeMetadata).GetProperty("AttributeType")!.SetValue(nameAttr, AttributeTypeCode.String);
+            var phoneAttr = new StringAttributeMetadata { LogicalName = "telephone1", SchemaName = "Telephone1" };
+            typeof(AttributeMetadata).GetProperty("AttributeType")!.SetValue(phoneAttr, AttributeTypeCode.String);
+
+            var accountMeta = new EntityMetadata { LogicalName = "account" };
+            typeof(EntityMetadata).GetProperty("PrimaryIdAttribute")!.SetValue(accountMeta, "accountid");
+            typeof(EntityMetadata).GetProperty("PrimaryNameAttribute")!.SetValue(accountMeta, "name");
+            typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(accountMeta, 1);
+            typeof(EntityMetadata).GetProperty("Attributes")!.SetValue(accountMeta, new[] { idAttr, nameAttr, phoneAttr });
+
+            fake.OnCreate = e =>
+            {
+                created.Add(e);
+                return Guid.NewGuid();
+            };
+            fake.OnExecute = req => req switch
+            {
+                RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = new ParameterCollection { ["EntityMetadata"] = new[] { accountMeta } } },
+                RetrieveEntityRequest => new RetrieveEntityResponse { Results = new ParameterCollection { ["EntityMetadata"] = accountMeta } },
+                PublishXmlRequest => new PublishXmlResponse(),
+                _ => new OrganizationResponse()
+            };
+
+            var bundle = new ConnectionBundle("default", fake.Client, false, null, fake.Client, fake.Client, new FakeConnInfo(), new OkWebApiExecutor(), null);
+            var tool = new ManageUiTool(new SingleResolver(bundle));
+
+            const string fetchXml = "<fetch><entity name='account'><attribute name='accountid'/><attribute name='name'/><attribute name='telephone1'/></entity></fetch>";
+            JsonArray BuildUpdates() => new(
+                new JsonObject { ["cell_name"] = "name", ["set_attributes"] = new JsonObject { ["width"] = "184" } },
+                new JsonObject { ["cell_name"] = "telephone1", ["set_attributes"] = new JsonObject { ["width"] = "117" } });
+
+            var sysResult = await tool.InvokeAsync(
+                resource: "view",
+                action: "create",
+                entity_name: "account",
+                name: "System View With Widths",
+                payload: new JsonObject
+                {
+                    ["fetchxml"] = fetchXml,
+                    ["cell_updates_json"] = BuildUpdates()
+                });
+            Assert.IsFalse(sysResult.IsError == true, sysResult.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+            Assert.AreEqual("savedquery", created[0].LogicalName);
+            var sysLayout = created[0].GetAttributeValue<string>("layoutxml") ?? "";
+            StringAssert.Contains(sysLayout, "width=\"184\"");
+            StringAssert.Contains(sysLayout, "width=\"117\"");
+
+            var personalResult = await tool.InvokeAsync(
+                resource: "view",
+                action: "create",
+                entity_name: "account",
+                name: "Personal View With Widths",
+                payload: new JsonObject
+                {
+                    ["is_personal_view"] = true,
+                    ["fetchxml"] = fetchXml,
+                    ["cell_updates_json"] = BuildUpdates()
+                });
+            Assert.IsFalse(personalResult.IsError == true, personalResult.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+            Assert.AreEqual("userquery", created[1].LogicalName);
+            var personalLayout = created[1].GetAttributeValue<string>("layoutxml") ?? "";
+            StringAssert.Contains(personalLayout, "width=\"184\"");
+            StringAssert.Contains(personalLayout, "width=\"117\"");
+        }
+
+        private sealed class OkWebApiExecutor : DynamicsCrm.DevKit.Shared.Services.IWebApiExecutor
+        {
+            public string CurrentAccessToken => "";
+            public System.Net.Http.HttpResponseMessage ExecuteWebRequest(
+                System.Net.Http.HttpMethod method,
+                string queryString,
+                string? body,
+                Dictionary<string, List<string>> customHeaders,
+                string? callerId = null,
+                CancellationToken cancellationToken = default) =>
+                new(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new System.Net.Http.StringContent("""{"ValidationResults":{"Messages":[]}}""", System.Text.Encoding.UTF8, "application/json")
+                };
+
+            public Task<System.Net.Http.HttpResponseMessage> ExecuteWebRequestAsync(
+                System.Net.Http.HttpMethod method,
+                string queryString,
+                string? body,
+                Dictionary<string, List<string>> customHeaders,
+                string? callerId = null,
+                CancellationToken cancellationToken = default) =>
+                Task.FromResult(ExecuteWebRequest(method, queryString, body, customHeaders, callerId, cancellationToken));
         }
 
         private static ConnectionBundle CreateBundle(FakeSdkClient fake, bool dryRun = false) =>

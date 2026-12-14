@@ -23,7 +23,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         // ── Action: update (from raw ribbonxml patch) ────────────────────
 
-        private CallToolResult UpdateRibbon(string entityName, string ribbonxml)
+        private CallToolResult UpdateRibbon(string entityName, string ribbonxml) =>
+            UpdateRibbonCore(entityName, ribbonxml, "all");
+
+        private CallToolResult UpdateRibbonCore(string entityName, string ribbonxml, string publishScope)
         {
             // Step 1: Resolve ribbonxml input (file path or inline)
             var resolvedXml = ResolveRibbonXmlInput(ribbonxml);
@@ -49,6 +52,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             RibbonXmlHelpers.PreserveMissingRibbonDiffElements(targetDoc, existingDoc);
             resolvedXml = targetDoc.ToString(SaveOptions.None);
 
+            var (semanticErrors, _) = RibbonValidation.ValidateRibbonSemantics(resolvedXml);
+            if (semanticErrors.Count > 0)
+                return Error($"RibbonDiffXml failed pre-publish semantic validation:\n{string.Join("\n", semanticErrors)}",
+                    "Fix the invalid rule, action, or parameter reported above and retry.");
+
             // Step 3: Build solution ZIP from template
             if (_options.DryRun)
                 return DryRun($"Would UPDATE ribbon for entity '{entityName}'.", new ManageRibbonResult
@@ -71,10 +79,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 SolutionImportHelper.Import(_context, _orgService, solutionZip);
             }
 
-            // Step 6: Publish immediately after import completes (PublishAll async).
+            // Step 6: Publish immediately after import completes.
+            var functionSignatures = BuildFunctionSignatures(resolvedXml);
+            if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
+            {
+                reporter.Report(5, 5, $"Publishing entity '{entityName}' ribbon...", force: true);
+                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: null, summaries: null);
+            }
+
             reporter.Report(5, 5, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
-            var functionSignatures = BuildFunctionSignatures(resolvedXml);
 
             // Step 7: Return result
             return BuildUpdateResult(entityName, backupPath, asyncJobId, functionSignatures,
@@ -83,7 +97,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Action: update (from operations) ────────────────────────────
 
-        private CallToolResult UpdateRibbonFromOperations(string entityName, string operationsJson)
+        private CallToolResult UpdateRibbonFromOperations(string entityName, string operationsJson) =>
+            UpdateRibbonFromOperationsCore(entityName, operationsJson, "all");
+
+        private CallToolResult UpdateRibbonFromOperationsCore(string entityName, string operationsJson, string publishScope)
         {
             // Step 1: Validate entity
             var validation = new RibbonValidation(_orgService);
@@ -143,7 +160,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 if (!op.TryGetProperty("action", out var actionProp))
                     return Error("Each operation must have an 'action' field.",
-                        "Add \"action\":\"<operation>\". Valid: add_button, update_button, hide_button, show_button, " +
+                        "Add \"action\":\"<operation>\". Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
                         "add_split_button, update_split_button, add_flyout_static, update_flyout_static, hide_flyout_item, show_flyout_item.");
 
                 var opAction = actionProp.GetString()?.Trim().ToLowerInvariant();
@@ -153,6 +170,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "update_button"        => btnOps.ExecuteUpdateButton(ribbonDoc, entityName, op),
                     "hide_button"          => btnOps.ExecuteHideButton(ribbonDoc, entityName, op),
                     "show_button"          => btnOps.ExecuteShowButton(ribbonDoc, entityName, op),
+                    "uncustomise_button"   => btnOps.ExecuteUncustomiseButton(ribbonDoc, entityName, op),
                     "add_split_button"     => flyoutOps.ExecuteAddSplitButton(ribbonDoc, entityName, op),
                     "update_split_button"  => flyoutOps.ExecuteUpdateSplitButton(ribbonDoc, entityName, op),
                     "add_flyout_static"    => flyoutOps.ExecuteAddFlyoutStatic(ribbonDoc, entityName, op),
@@ -160,7 +178,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "hide_flyout_item"     => flyoutOps.ExecuteHideFlyoutItem(ribbonDoc, entityName, op),
                     "show_flyout_item"     => flyoutOps.ExecuteShowFlyoutItem(ribbonDoc, entityName, op),
                     _ => ($"Unknown action '{opAction}'.",
-                          "Valid: add_button, update_button, hide_button, show_button, " +
+                          "Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
                           "add_split_button, update_split_button, add_flyout_static, " +
                           "update_flyout_static, hide_flyout_item, show_flyout_item", null)
                 };
@@ -175,12 +193,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             RibbonXmlHelpers.SortChildrenById(ruleDefsSortEl?.Element("DisplayRules"), "DisplayRule");
             RibbonXmlHelpers.SortChildrenById(ruleDefsSortEl?.Element("EnableRules"), "EnableRule");
 
-            // Step 7: Validate output XML against Ribbon XSD
+            // Step 7: Validate output XML against Ribbon XSD and semantic rules
             var xmlString = ribbonDoc.ToString(SaveOptions.None);
             var (xsdErrors, xsdWarnings) = RibbonValidation.ValidateRibbonXml(xmlString);
             if (xsdErrors.Count > 0)
                 return Error($"Generated XML failed Ribbon XSD validation:\n{string.Join("\n", xsdErrors)}",
                     "Fix the operation fields reported above and retry; if a message does not map to an input field, report it to the tool maintainer.");
+            var (semanticErrors, semanticWarnings) = RibbonValidation.ValidateRibbonSemantics(xmlString);
+            if (semanticErrors.Count > 0)
+                return Error($"Generated XML failed pre-publish semantic validation:\n{string.Join("\n", semanticErrors)}",
+                    "Fix the operation fields reported above and retry.");
+            if (semanticWarnings.Count > 0)
+                xsdWarnings.AddRange(semanticWarnings);
             var functionSignatures = BuildFunctionSignatures(ribbonDoc);
 
             if (_options.DryRun)
@@ -204,13 +228,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 SolutionImportHelper.Import(_context, _orgService, solutionZip);
             }
 
-            // Step 10: Publish immediately after import completes (PublishAll async).
+            // Step 10: Publish immediately after import completes.
+            if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
+            {
+                reporter.Report(6, 6, $"Publishing entity '{entityName}' ribbon...", force: true);
+                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: ops.Count, summaries: summaries);
+            }
+
             reporter.Report(6, 6, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
 
             // Step 11: Build result
             return BuildUpdateResult(entityName, backupPath, asyncJobId, functionSignatures,
                 opsCount: ops.Count, summaries: summaries, xsdWarnings: xsdWarnings);
+        }
+
+        private CallToolResult BuildEntityPublishUpdateResult(string entityName, string backupPath,
+            List<RibbonFunctionSignature> functionSignatures, int? opsCount, List<string> summaries)
+        {
+            var opsText = opsCount.HasValue
+                ? $"{opsCount.Value} operation{(opsCount.Value == 1 ? "" : "s")} ({string.Join("; ", summaries)})"
+                : "ribbonxml patch applied";
+            var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            var result = new ManageRibbonResult
+            {
+                Action = "update",
+                EntityName = entityName,
+                Status = published ? "updated" : "updated_publish_failed",
+                BackupPath = backupPath,
+                Published = published,
+                NeedsWait = false,
+                FunctionSignatures = functionSignatures.Count > 0 ? functionSignatures : null
+            };
+            if (!published)
+                return Partial($"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, but publishing entity '{entityName}' failed.", result);
+            return Success($"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, entity published.", result);
         }
 
         private CallToolResult BuildUpdateResult(string entityName, string backupPath, Guid asyncJobId,
