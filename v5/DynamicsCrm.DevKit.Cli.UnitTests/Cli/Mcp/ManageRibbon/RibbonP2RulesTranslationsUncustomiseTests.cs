@@ -283,5 +283,187 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
             Assert.IsNull(errIdem);
             StringAssert.Contains(sumIdem, "already clean");
         }
+
+        [TestMethod]
+        public void AddAndUpdateSplitButton_SupportsStructuredRulesPlatformRulesAndMultiLcidTranslations()
+        {
+            var flyoutOps = new RibbonFlyoutOperations(new FakeValidation(), 1033);
+            var doc = EmptyDoc();
+
+            var (addErr, _, _) = flyoutOps.ExecuteAddSplitButton(doc, "abiz_holiday", ParseOp("""
+            {
+              "action": "add_split_button",
+              "surface": "sub_grid",
+              "label": "Actions",
+              "library": "abiz_/js/holiday.js",
+              "function": "Abiz.Holiday.main",
+              "translations": { "1033": "Actions", "1066": "Thao tác" },
+              "tooltip_title_translations": { "1033": "Main Actions", "1066": "Thao tác chính" },
+              "platform_enable_rules": ["Mscrm.ShowOnGridAndQuickAction"],
+              "enable_rules": [{ "kind": "SelectionCountRule", "minimum": 1 }],
+              "display_rules": [{ "kind": "EntityPrivilegeRule", "privilege_type": "Write", "privilege_depth": "Basic" }],
+              "items": [
+                {
+                  "label": "Approve",
+                  "library": "abiz_/js/holiday.js",
+                  "function": "Abiz.Holiday.approve",
+                  "translations": { "1033": "Approve", "1066": "Duyệt" },
+                  "enable_rules": [{ "kind": "ValueRule", "field": "statecode", "value": "0" }]
+                }
+              ]
+            }
+            """));
+            Assert.IsNull(addErr, addErr);
+
+            var xml = doc.ToString(SaveOptions.None);
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(xml);
+            var (semErrors, _) = RibbonValidation.ValidateRibbonSemantics(xml);
+            Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+            Assert.AreEqual(0, semErrors.Count, string.Join("\n", semErrors));
+
+            var mainLbl = doc.Descendants("LocLabel").Single(l => (string?)l.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.SplitButton.LabelText");
+            Assert.AreEqual("Thao tác", mainLbl.Descendants("Title").Single(t => (string?)t.Attribute("languagecode") == "1066").Attribute("description")?.Value);
+            var itemLbl = doc.Descendants("LocLabel").Single(l => (string?)l.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.Approve.Button.LabelText");
+            Assert.AreEqual("Duyệt", itemLbl.Descendants("Title").Single(t => (string?)t.Attribute("languagecode") == "1066").Attribute("description")?.Value);
+
+            var mainCmd = doc.Descendants("CommandDefinition").Single(c => (string?)c.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.Command");
+            Assert.IsTrue(mainCmd.Element("EnableRules")!.Elements("EnableRule").Any(e => (string?)e.Attribute("Id") == "Mscrm.ShowOnGridAndQuickAction"));
+            Assert.IsTrue(mainCmd.Element("EnableRules")!.Elements("EnableRule").Any(e => (string?)e.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.StructuredEnableRule"));
+            Assert.IsTrue(mainCmd.Element("DisplayRules")!.Elements("DisplayRule").Any(e => (string?)e.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.StructuredDisplayRule"));
+
+            // Update split button: merge LCID 1036, clear main enable_rules, swap platform rule, and update item rules + translations
+            var (updErr, _, _) = flyoutOps.ExecuteUpdateSplitButton(doc, "abiz_holiday", ParseOp("""
+            {
+              "action": "update_split_button",
+              "split_button_id": "devkit.abiz_holiday.Actions.SubGrid.SplitButton",
+              "translations": { "1036": "Actions FR" },
+              "platform_enable_rules": ["Mscrm.ShowOnQuickAction"],
+              "enable_rules": [],
+              "items": [
+                {
+                  "item_label": "Approve",
+                  "translations": { "1036": "Approuver" },
+                  "enable_rules": []
+                }
+              ]
+            }
+            """));
+            Assert.IsNull(updErr, updErr);
+
+            mainLbl = doc.Descendants("LocLabel").Single(l => (string?)l.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.SplitButton.LabelText");
+            itemLbl = doc.Descendants("LocLabel").Single(l => (string?)l.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.Approve.Button.LabelText");
+            Assert.AreEqual(3, mainLbl.Descendants("Title").Count(), "Expected 1033, 1066, and merged 1036.");
+            Assert.AreEqual(3, itemLbl.Descendants("Title").Count(), "Expected 1033, 1066, and merged 1036 on item.");
+            Assert.IsFalse(mainCmd.Element("EnableRules")!.Elements("EnableRule").Any(e => (string?)e.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.StructuredEnableRule"));
+            Assert.IsTrue(mainCmd.Element("EnableRules")!.Elements("EnableRule").Any(e => (string?)e.Attribute("Id") == "Mscrm.ShowOnQuickAction"));
+            Assert.IsFalse(doc.Root!.Element("RuleDefinitions")!.Element("EnableRules")!.Elements("EnableRule")
+                .Any(e => (string?)e.Attribute("Id") == "devkit.abiz_holiday.Actions.SubGrid.Approve.StructuredEnableRule"));
+        }
+
+        [TestMethod]
+        public void AddAndUpdateFlyoutStatic_SupportsStructuredRulesPlatformRulesAndMultiLcidTranslations()
+        {
+            var flyoutOps = new RibbonFlyoutOperations(new FakeValidation(), 1033);
+            var doc = EmptyDoc();
+
+            var (addErr, _, _) = flyoutOps.ExecuteAddFlyoutStatic(doc, "account", ParseOp("""
+            {
+              "action": "add_flyout_static",
+              "surface": "form",
+              "label": "More",
+              "translations": { "1033": "More", "1066": "Thêm" },
+              "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }],
+              "items": [
+                {
+                  "label": "Sync",
+                  "library": "abiz_/js/holiday.js",
+                  "function": "Abiz.sync",
+                  "translations": { "1033": "Sync", "1066": "Đồng bộ" },
+                  "enable_rules": [{ "kind": "RecordPrivilegeRule", "privilege_type": "Write" }]
+                }
+              ]
+            }
+            """));
+            Assert.IsNull(addErr, addErr);
+
+            var xml = doc.ToString(SaveOptions.None);
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(xml);
+            var (semErrors, _) = RibbonValidation.ValidateRibbonSemantics(xml);
+            Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+            Assert.AreEqual(0, semErrors.Count, string.Join("\n", semErrors));
+
+            var flyoutCmd = doc.Descendants("CommandDefinition").Single(c => (string?)c.Attribute("Id") == "devkit.account.More.Form.Command");
+            Assert.IsTrue(flyoutCmd.Element("DisplayRules")!.Elements("DisplayRule").Any(e => (string?)e.Attribute("Id") == "devkit.account.More.Form.StructuredDisplayRule"));
+
+            var (updErr, _, _) = flyoutOps.ExecuteUpdateFlyoutStatic(doc, "account", ParseOp("""
+            {
+              "action": "update_flyout_static",
+              "flyout_id": "devkit.account.More.Form.FlyoutAnchor",
+              "translations": { "1036": "Plus" },
+              "display_rules": [],
+              "items": [
+                {
+                  "item_label": "Sync",
+                  "translations": { "1036": "Synchroniser" },
+                  "enable_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+                }
+              ]
+            }
+            """));
+            Assert.IsNull(updErr, updErr);
+
+            var flyoutLbl = doc.Descendants("LocLabel").Single(l => (string?)l.Attribute("Id") == "devkit.account.More.Form.FlyoutAnchor.LabelText");
+            Assert.AreEqual(3, flyoutLbl.Descendants("Title").Count());
+            Assert.IsFalse(flyoutCmd.Element("DisplayRules")!.Elements("DisplayRule").Any());
+        }
+
+        [TestMethod]
+        public void FlyoutAndSplitButton_RejectsInvalidRuleContextAndUnknownPlatformRule()
+        {
+            var flyoutOps = new RibbonFlyoutOperations(new FakeValidation(), 1033);
+            var doc = EmptyDoc();
+
+            var (err1, _, _) = flyoutOps.ExecuteAddSplitButton(doc, "account", ParseOp("""
+            {
+              "action": "add_split_button",
+              "surface": "form",
+              "label": "Bad",
+              "library": "abiz_/js/holiday.js",
+              "function": "Abiz.run",
+              "enable_library": "abiz_/js/holiday.js",
+              "enable_function": "Abiz.canRun",
+              "items": [
+                {
+                  "label": "Item1",
+                  "library": "abiz_/js/holiday.js",
+                  "function": "Abiz.i1",
+                  "enable_rules": [{ "kind": "EntityPrivilegeRule", "privilege_type": "Read", "privilege_depth": "Basic" }]
+                }
+              ]
+            }
+            """));
+            Assert.IsNotNull(err1);
+            StringAssert.Contains(err1, "Display-only");
+
+            var (err2, _, _) = flyoutOps.ExecuteAddFlyoutStatic(doc, "account", ParseOp("""
+            {
+              "action": "add_flyout_static",
+              "surface": "sub_grid",
+              "label": "BadFlyout",
+              "platform_enable_rules": ["Mscrm.UnknownRule"],
+              "items": [
+                {
+                  "label": "Item1",
+                  "library": "abiz_/js/holiday.js",
+                  "function": "Abiz.i1",
+                  "enable_library": "abiz_/js/holiday.js",
+                  "enable_function": "Abiz.canI1"
+                }
+              ]
+            }
+            """));
+            Assert.IsNotNull(err2);
+            StringAssert.Contains(err2, "Unknown platform_enable_rules");
+        }
     }
 }
