@@ -22,6 +22,8 @@ devkit new-item --type CustomAction --entity none --message v4_CustomAction --st
 devkit new-item --type CustomApi --entity none --message v4_CustomApi --name v4_CustomApiRequest --project Dev.AllInOne.Server
 devkit new-item --type Workflow --name SendEmailToTeam --project Dev.AllInOne.Server
 devkit new-item --type DataProvider --datasource all_serversql --project Dev.AllInOne.Server
+# Tùy chọn tạo đủ 10 event trong cùng thư mục, giữ các file đã có
+# devkit new-item --type DataProvider --datasource all_serversql --project Dev.AllInOne.Server --all-events
 dotnet add Dev.AllInOne.Test\Dev.AllInOne.Test.csproj reference Dev.AllInOne.Server\Dev.AllInOne.Server.csproj
 devkit new-item --type Test --name PostAccountCreateAsynchronousTest --test-target Dev.AllInOne.Server.PostAccountCreateAsynchronous --project Dev.AllInOne.Test
 devkit new-item --type DataverseTest --project Dev.AllInOne.DataverseTests --test-target Dev.AllInOne.Server.PostAccountCreateAsynchronous

@@ -1117,7 +1117,8 @@
       </p>
       <div class="astra-note astra-summary"><span class="astra-badge">Astra6.3</span> <strong>Phạm vi kiểm tra ban đầu.</strong> 95/95 test <code>TaskServer</code> trên .NET 10 đã qua. Kiểm tra bổ sung trực tiếp trên DLL vừa build với SDK giả tái hiện ít nhất một tình huống ở 7 mục. Chưa chạy triển khai trên Dataverse thật. Các mức Critical, High, Medium và Low là phân loại của bản gốc. Đoạn C# đề xuất chỉ mang tính minh họa.
         <div class="astra-jumps"><span class="astra-badge">Astra6.3</span> <strong>12/12/2026 · P0.1 đã hoàn thành trong mã nguồn.</strong> <a href="#BUG-15">BUG-15</a> đã được sửa. CLI đăng ký được 10 sự kiện DataProvider. Sau thay đổi, cả 144 test liên quan đều qua.</div>
-        <div class="astra-jumps"><span class="astra-badge">Astra6.3</span> Đã tái hiện <a href="#BUG-02">BUG-02</a> <a href="#BUG-03">BUG-03</a> <a href="#BUG-04">BUG-04</a> <a href="#BUG-05">BUG-05</a> <a href="#BUG-06">BUG-06</a> <a href="#BUG-11">BUG-11</a> <a href="#BUG-26">BUG-26</a></div>
+        <div class="astra-jumps"><span class="astra-badge">Astra6.3</span> <strong>P0.2 đã hoàn thành.</strong> CLI và VSIX tạo 5 hoặc 10 file DataProvider. <a href="#BUG-11">BUG-11</a> đã sửa phần ghi log.</div>
+        <div class="astra-jumps"><span class="astra-badge">Astra6.3</span> Đã tái hiện khi rà soát <a href="#BUG-02">BUG-02</a> <a href="#BUG-03">BUG-03</a> <a href="#BUG-04">BUG-04</a> <a href="#BUG-05">BUG-05</a> <a href="#BUG-06">BUG-06</a> <a href="#BUG-11">BUG-11</a> <a href="#BUG-26">BUG-26</a></div>
         <div class="astra-jumps"><span class="astra-badge">Astra6.3</span> <strong>Ưu tiên.</strong> Che bí mật trong log, xác minh đúng đối tượng trước khi sửa hoặc gỡ, rồi kiểm tra mã thoát CI. Xem thêm <a href="#BUG-10">BUG-10</a>, <a href="#BUG-21">BUG-21</a> và <a href="#BUG-22">BUG-22</a>.</div>
         <label class="astra-switch"><span class="astra-badge">Astra6.3</span> <input type="checkbox" id="hideRemoved" /> Ẩn nội dung đã gạch ngang</label>
       </div>
@@ -1149,7 +1150,7 @@
         <div class="metric-card m-high" data-jump-sev="high" title="Bấm để lọc 14 High Bugs">
           <div class="m-count">14</div>
           <div class="m-label">High (Rủi ro cao)</div>
-          <div class="m-desc">Nuốt lỗi, lộ secret log, sai cache/state</div>
+          <div class="m-desc">Nuốt lỗi, <del>lộ secret log,</del> sai cache/state</div>
         </div>
         <div class="metric-card m-med" data-jump-sev="medium" title="Bấm để lọc 4 Medium Bugs">
           <div class="m-count">4</div>
@@ -1264,7 +1265,7 @@
             <text x="560" y="550" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="bold">4. Vòng lặp Types &amp; Steps chung [L968–L1044]: Unregister → DeployPluginType → Step → Image / CustomApi / DataProvider</text>
             <text class="astra-old" text-decoration="line-through" x="560" y="573" text-anchor="middle" fill="#fda4af" font-size="12">✖ BUG-04: FilteringAttributes="*" gán = null ở L1369 rồi gọi .Split() ở L1614 → 100% NRE · ✖ BUG-06: Image đổi alias gọi UpdateAsync(Guid.Empty) &amp; kẹt xoá ảnh "*"</text>
             <text class="astra-old" text-decoration="line-through" x="560" y="593" text-anchor="middle" fill="#fb923c" font-size="12">⚠ BUG-07: 3-arg CustomAction / khác hoa-thường / Associate trả về null sdkmessagefilterid · ⚠ BUG-09: In xanh UPDATED rồi catch nuốt sạch lỗi</text>
-            <text x="560" y="613" text-anchor="middle" fill="#facc15" font-size="12">⚠ BUG-11: In lộ plaintext SecureConfiguration ra log · ⚠ Kiến trúc: Không gọi AddSolutionComponent khi DO_NOTHING &amp; không có Transaction Rollback</text>
+            <text x="560" y="613" text-anchor="middle" fill="#facc15" font-size="12"><tspan class="astra-old" text-decoration="line-through">⚠ BUG-11: In lộ plaintext SecureConfiguration ra log · </tspan> ⚠ Kiến trúc: Không gọi AddSolutionComponent khi DO_NOTHING &amp; không có Transaction Rollback</text>
           </svg>
         </div>
         <div class="astra-note"><span class="astra-badge">Astra6.3</span> <strong>Đọc sơ đồ sau khi đối chiếu.</strong> L98 chỉ cần gọi mạng nếu cache metadata trống. Ở nhánh NuGet, đường dẫn rỗng làm <code>GetTypes</code> lỗi. Server quản lý assembly thuộc package nhưng L940 vẫn tra theo tên và có thể gửi thêm yêu cầu ghi. Nếu nội dung không đổi mà phải bind lại, khóa gói bị rỗng. Ở nhánh step, wildcard lỗi khi đi đến log, đổi alias có thể thiếu ID và message có thể tra không ra. Khi SDK báo lỗi, một số nhánh dừng file mà không in nguyên nhân.</div>
@@ -1292,7 +1293,8 @@
           <h2 class="section-title"><del>Phân tích chi tiết 26 Bug ẩn trong <code>TaskServer.cs</code></del> <ins><span class="astra-badge">Astra6.3</span> Đánh giá 26 nhận định về <code>TaskServer.cs</code></ins></h2>
         </div>
       </div>
-      <div class="astra-note astra-done astra-jumps"><span class="astra-badge">Astra6.3</span> <strong><a href="#BUG-15">BUG-15 · Đã sửa trong P0.1</a></strong> · CLI và Shared hỗ trợ đăng ký 10 sự kiện DataProvider. Đã kiểm tra bằng DLL biên dịch trong test và SDK giả. Chưa thử thực thi trên Dataverse thật.</div>
+      <div class="astra-note astra-done astra-jumps"><span class="astra-badge">Astra6.3</span> <strong><a href="#BUG-15">BUG-15 · Đã sửa trong P0.1</a></strong> · CLI và Shared hỗ trợ đăng ký 10 sự kiện DataProvider. Đã kiểm tra bằng DLL biên dịch trong test và SDK giả. Chưa thử gọi handler trên Dataverse.</div>
+      <div class="astra-note astra-jumps"><span class="astra-badge">Astra6.3</span> <strong>P0.2 · Tạo DataProvider</strong> · Mặc định 5 sự kiện. Chọn <code>--all-events</code> trên CLI hoặc bật ô chọn trong VSIX để tạo đủ 10. <a href="#BUG-11">BUG-11 · Đã bỏ giá trị bảo mật khỏi log</a></div>
 
       <!-- Interactive Search & Filter Toolbar -->
       <div class="toolbar">
@@ -2036,7 +2038,7 @@ foreach (var row in rows.Entities)
           <summary>
             <span class="bug-id">BUG-11</span>
             <span class="sev-badge sev-high">High</span>
-            <span class="bug-title"><del>Gán <code>SecureConfiguration = null</code> không xóa được secret cũ (bẫy <code>(int?)null == 0</code>), in lộ plaintext <code>SecureConfiguration</code> ra màn hình/CI log &amp; bắn thừa <code>UpdateRequest</code> lên Step</del> <ins><span class="astra-badge">Astra6.3</span> Log hiển thị <code>SecureConfiguration</code> và thao tác xóa phụ thuộc giá trị rỗng</ins></span>
+            <span class="bug-title"><del>Gán <code>SecureConfiguration = null</code> không xóa được secret cũ (bẫy <code>(int?)null == 0</code>), in lộ plaintext <code>SecureConfiguration</code> ra màn hình/CI log &amp; bắn thừa <code>UpdateRequest</code> lên Step</del> <del>Log hiển thị <code>SecureConfiguration</code> và thao tác xóa phụ thuộc giá trị rỗng</del> <ins><span class="astra-badge">Astra6.3</span> Đã ngừng ghi giá trị <code>SecureConfiguration</code> vào log. Quy tắc xóa chưa thay đổi.</ins></span>
             <div class="bug-meta">
               <span class="bug-cat">Image &amp; SecureConfig</span>
               <span class="bug-lines">TaskServer.cs:L1465, L1478, L1494, L1654, L1664, L1694</span>
@@ -2044,6 +2046,10 @@ foreach (var row in rows.Entities)
             </div>
           </summary>
           <div class="bug-body">
+            <div class="astra-note astra-done"><span class="astra-badge">Astra6.3</span> <strong>Đã sửa phần log.</strong> <code>CliLogSecureUnsecure()</code> chỉ truyền trạng thái và nhãn “Secure Configuration” cho logger. Cách gửi giá trị tới SDK và cách xử lý <code>null</code> vẫn như cũ. Thay đổi này không xóa log cũ hoặc bí mật đã nhúng trong DLL.</div>
+            <p><span class="astra-badge">Astra6.3</span> <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerHelperCoverageTests.cs">Test LogsActionsWithoutSecureValues</a> phát hiện chuỗi thử ở cả console thường và <code>--plain</code> trước bản sửa. Sau bản sửa cả hai test đều qua, kể cả kiểm tra giá trị gửi khi tạo và cập nhật cấu hình qua SDK giả.</p>
+            <details class="astra-history">
+              <summary><span class="astra-badge">Astra6.3</span> Xem mã nguồn, kết quả tái hiện và đề xuất trước khi sửa log</summary>
             <div class="astra-note"><span class="astra-badge">Astra6.3</span> <strong>Tái hiện cục bộ.</strong> Đã thấy chuỗi thử trong console khi tạo step. <code>SpectreLog.ActionWithLevel4</code> chuyển nguyên giá trị sang cả hai chế độ log. Ưu tiên bỏ giá trị khỏi log và kiểm tra đầu ra bằng chuỗi giả. Nếu log cũ chứa thông tin xác thực thật, giới hạn quyền đọc và thay thông tin đã lộ.</div>
             <div class="bug-section-label">📌 Đoạn code thực tế trong TaskServer.cs</div>
             <div class="code-wrap">
@@ -2087,6 +2093,7 @@ SpectreLog.ActionWithLevel4(CliAction.DO_NOTHING, "Secure", "Configuration", Mas
 SpectreLog.ActionWithLevel4(SecureConfigurationAction.Trim(), "Secure", "Configuration", MaskedSecret);</code></pre>
               <div class="astra-note"><span class="astra-badge">Astra6.3</span> Giữ quy ước xóa hiện tại cho đến khi xác định rõ ý nghĩa của <code>null</code>. Phần che giá trị bên dưới áp dụng riêng cho từng nhánh log.</div>
             </div>
+            </details>
           </div>
         </details>
 
@@ -2267,7 +2274,12 @@ if (!await IsValidTypesWithCDSAsync(types, Path.GetFileNameWithoutExtension(file
             <p><span class="astra-badge">Astra6.3</span> <strong>Khi tạo provider</strong>, CLI gán GUID của từng handler vào đúng cột. Các cột sự kiện có thể tạo nhưng chưa khai báo nhận GUID của <code>ThrowSdkMessageNotImplementedPlugin</code>. <strong>Khi cập nhật</strong>, CLI chỉ ghi cột đã khai báo có GUID thay đổi. Handler khác được giữ nguyên. Nếu không có thay đổi, CLI bỏ qua lệnh ghi.</p>
             <p><span class="astra-badge">Astra6.3</span> <strong>Mã nguồn sau P0.1.</strong> <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs">TaskServer.cs</a> L162, L644 và L1031–1147 xử lý kiểm tra và đăng ký. <a href="../DynamicsCrm.DevKit.Shared/Services/DeploymentService.cs">DeploymentService.cs</a> L633–684 đọc metadata một lần cho mỗi instance và truy vấn các cột GUID được hỗ trợ.</p>
             <div class="astra-note"><span class="astra-badge">Astra6.3</span> <strong>144/144 test liên quan đã qua trên .NET 10.</strong> Nhóm test gồm TaskServer, DeploymentService và DataProvider. <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerManagedIdentityAndGetTypesTests.cs">Test RunAsync_TenHandlersWithDataSourceAliases_BindsEachTypeToItsOwnColumn</a> biên dịch một DLL có 10 handler, chạy <code>RunAsync</code> và đối chiếu từng GUID trong yêu cầu tạo provider với ID type mà SDK giả trả về. <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerDataProviderCoverageTests.cs">Các test tương thích</a> kiểm tra tổ chức chỉ có 5 cột, dự án cũ trên tổ chức mới và lần triển khai thứ hai không phát sinh cập nhật thừa.</div>
-            <p><span class="astra-badge">Astra6.3</span> <strong>Phạm vi còn lại.</strong> P0.2 bổ sung template T4 cho CLI và VSIX. P0.3 kiểm tra việc gọi từng sự kiện trên Virtual Table thật, đặc biệt là <code>DeleteMultiple</code>.</p>
+            <p><del><strong>Phạm vi còn lại.</strong> P0.2 bổ sung template T4 cho CLI và VSIX.</del></p>
+            <div class="astra-note astra-done"><span class="astra-badge">Astra6.3</span> <strong>P0.2 · Đã bổ sung 5 mẫu T4.</strong> CLI và VSIX mặc định tạo 5 file. Thêm <code>--all-events</code> hoặc bật <strong>Include Upsert and bulk operations (10 events)</strong> để tạo thêm <code>Upsert</code>, <code>CreateMultiple</code>, <code>UpdateMultiple</code>, <code>DeleteMultiple</code> và <code>UpsertMultiple</code>. Chạy lại CLI trong cùng thư mục sẽ giữ các file đã có.</div>
+            <p><span class="astra-badge">Astra6.3</span> <code>devkit new-item --type DataProvider --datasource all_serversql --project Dev.AllInOne.Server --all-events</code></p>
+            <p><span class="astra-badge">Astra6.3</span> <strong>248/248 test CLI liên quan và 680/680 test VSIX đã qua.</strong> <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Templates/DataProviderItemTemplateHandlerTests.cs">Test CLI</a> biên dịch cả 10 file với SDK và kiểm tra nâng cấp từ 5 lên 10. <a href="../DynamicsCrm.DevKit.Vsix.UnitTests/T4/T4TemplateTests.cs">Test T4 VSIX</a> kiểm tra tên, đầu vào và lỗi khi handler chưa được triển khai. Đã kiểm tra đủ 10 file và token trong gói VSIX Debug.</p>
+            <p><span class="astra-badge">Astra6.3</span> <strong>Kiểm tra CLI với nguồn dữ liệu thật.</strong> CLI đọc metadata của <code>all_serversql</code> rồi tạo 5 file trong project tạm. Thêm <code>--all-events</code> tạo thêm đúng 5 file, giữ nguyên nội dung 5 file cũ. Chạy lần ba giữ nguyên cả 10 file. Project mẫu dùng mã Shared và SDK 9.0.2.60 đã build thành công trên .NET Framework 4.6.2.</p>
+            <p><span class="astra-badge">Astra6.3</span> <strong>P0.3 · Chưa triển khai và gọi handler trên Dataverse.</strong> Cần triển khai logic trước khi sử dụng 5 handler mới vì chúng chủ động báo lỗi khi chưa có mã xử lý. Microsoft chỉ mô tả <code>DeleteMultiple</code> cho elastic table trong <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/bulk-operations">tài liệu bulk operations</a>. Xem <a href="../DynamicsCrm.DevKit.Docs/Vsix2CliAndMcp/I.8.DataProvider.md">hướng dẫn và kịch bản sandbox</a>.</p>
             <details class="astra-history">
               <summary><span class="astra-badge">Astra6.3</span> Xem phân tích, mã nguồn và đề xuất trước P0.1</summary>
             <div class="astra-note"><span class="astra-badge">Astra6.3</span> <strong>Đúng có điều kiện.</strong> Hai tên thô phải cùng qua kiểm tra L1049 và trỏ cùng provider thì nhóm sau mới có thể ghi đè. <code>DeploymentService.IsExistSolutionAsync</code> L89–93 tạo prefix có dấu gạch dưới khi tìm thấy solution. Chưa có ca <code>SolutionPrefix = null</code> trên luồng bình thường. <del>Test cần bao gồm hai biến thể tên và hai sự kiện khác nhau.</del></div>
@@ -3086,8 +3098,8 @@ private string CurrentFolder =&gt; Path.GetFullPath(Path.Combine(CurrentDirector
                 <td><strong>7. Virtual Table Data Provider</strong></td>
                 <td><del><span class="st-part">5 sự kiện cũ</span> — Chỉ hỗ trợ <code>Retrieve</code>, <code>RetrieveMultiple</code>, <code>Create</code>, <code>Update</code>, <code>Delete</code>; thiếu <code>SolutionUniqueName</code> khi update.</del> <ins><span class="astra-badge">Astra6.3</span> <strong>Đã triển khai P0.1.</strong> CLI hỗ trợ 10 sự kiện và giữ nguyên handler không khai báo khi cập nhật.</ins></td>
                 <td><del><code>entitydataprovider</code> hỗ trợ <strong>10 sự kiện</strong> (thêm <code>Upsert</code> &amp; 4 sự kiện <code>*Multiple</code>).</del> <del>Có năm cột bổ sung được đề xuất ở 4.6. Kiểm tra metadata của tổ chức đích.</del> <ins><span class="astra-badge">Astra6.3</span> Đã xác nhận 10 cột GUID trên DEVKITV4. Cần kiểm tra việc thực thi từng sự kiện trên Virtual Table.</ins></td>
-                <td><del>Mở rộng đủ 10 plugin lookups cho <code>entitydataprovider</code> + khai báo cột cấu hình declarative cho bảng DataSource.</del> <del>Mở rộng có chọn lọc các cột GUID và cấu hình DataSource.</del> <ins><span class="astra-badge">Astra6.3</span> P0.2 mở rộng template cho CLI và VSIX. P0.3 kiểm thử trên Dataverse.</ins></td>
-                <td><del><span class="sev-badge sev-low">P2</span></del> <ins><span class="astra-badge">Astra6.3</span> <strong>P0.1 đã xong</strong></ins></td>
+                <td><del>Mở rộng đủ 10 plugin lookups cho <code>entitydataprovider</code> + khai báo cột cấu hình declarative cho bảng DataSource.</del> <del>Mở rộng có chọn lọc các cột GUID và cấu hình DataSource.</del> <del>P0.2 mở rộng template cho CLI và VSIX.</del> <ins><span class="astra-badge">Astra6.3</span> Đã có tùy chọn tạo 10 file. P0.3 kiểm thử trên Dataverse.</ins></td>
+                <td><del><span class="sev-badge sev-low">P2</span></del> <ins><span class="astra-badge">Astra6.3</span> <strong>P0.1 và P0.2 đã xong</strong></ins></td>
               </tr>
               <tr>
                 <td><strong>8. Ecosystem mới (2024–2026)</strong></td>
@@ -3284,7 +3296,7 @@ private string CurrentFolder =&gt; Path.GetFullPath(Path.Combine(CurrentDirector
           <span class="sev-badge sev-critical" style="margin-bottom: 0.65rem;">Giai đoạn P0 · Bắt buộc &amp; Cốt lõi</span>
           <h3 style="margin: 0.3rem 0 0.7rem; color: var(--text-strong);">Sửa Bug Nghiêm trọng, Chuẩn hóa <code>.nupkg</code> &amp; Khóa Lỗ hổng Bảo mật</h3>
           <ol style="padding-left: 1.2rem; font-size: 0.9rem; margin: 0;">
-            <li style="margin-bottom: 0.45rem;"><span class="astra-badge">Astra6.3</span> <strong>P0.1 đã hoàn thành.</strong> Đăng ký 10 sự kiện DataProvider và xử lý BUG-15. Tiếp theo là template T4 và kiểm thử trên tổ chức thật.</li>
+            <li style="margin-bottom: 0.45rem;"><span class="astra-badge">Astra6.3</span> <strong>P0.1 đã hoàn thành.</strong> Đăng ký 10 sự kiện DataProvider và xử lý BUG-15. <del>Tiếp theo là template T4 và kiểm thử trên tổ chức thật.</del> <ins><span class="astra-badge">Astra6.3</span> P0.2 đã có đủ 10 template. P0.3 cần kiểm tra thực thi trên sandbox.</ins></li>
             <li style="margin-bottom: 0.45rem;"><del><strong>Dứt điểm 7 Critical Bugs &amp; các lỗi Null/Swallow-Catch</strong>: Đặc biệt là <code>BUG-01</code> (ngừng gọi <code>DeployAssemblyAsync</code> cho <code>.nupkg</code>, truy vấn theo <code>packageid</code>), <code>BUG-02</code> (<code>PluginPackageId</code> khi <code>DO_NOTHING</code>), <code>BUG-03</code> (khớp DLL theo <code>Nuspec.GetId()</code> + giải nén TFM ra <code>Path.GetTempPath()</code>), <code>BUG-04/05</code> (<code>FilteringAttributes = "*"</code>/<code>null</code>), <code>BUG-06</code> (Update/Delete Image), <code>BUG-07</code> (3-arg CustomAction &amp; case-insensitive message cache) và trả Non-Zero Exit Code khi lỗi (<code>BUG-22</code>).</del> <ins><span class="astra-badge">Astra6.3</span> Ưu tiên ngăn lộ bí mật (11), tránh gỡ hoặc gắn nhầm (10, 21), xử lý GUID và null (02–06), rồi kiểm tra mã thoát (09, 22). Thử nghiệm luồng package (01) và tra cứu filter (07) trên tổ chức thử nghiệm trước khi thay đổi diện rộng.</ins></li>
             <li style="margin-bottom: 0.45rem;"><strong>Tách Secret thật sự khỏi IL Metadata</strong>: Giữ nguyên thiết kế công khai <code>TenantId</code> &amp; <code>ApplicationIds</code> trong C# Attribute của aP; chỉ tách mật khẩu bí mật <code>CertificatePassword</code> của <code>.pfx</code> (đọc từ <code>.env</code> / Cert Store / Key Vault / hỗ trợ Pre-signed CI) và biến <code>${ENV:...}</code> cho <code>SecureConfiguration</code>; che <code>******</code> khi in log console.</li>
             <li><del><strong>Bảo đảm đủ Thành viên Solution</strong>: Nạp <code>solutioncomponent</code> 1 lần theo <code>SolutionId</code> và tự động gọi <code>AddSolutionComponentRequest</code> cho mọi component đi qua nhánh <code>DO_NOTHING</code> hoặc <code>UpdateAsync</code>.</del> <ins><span class="astra-badge">Astra6.3</span> Đối chiếu thành viên solution sau triển khai và kiểm tra gói export. Chỉ thêm thành phần thực sự thiếu và đúng phạm vi.</ins></li>
@@ -3314,7 +3326,7 @@ private string CurrentFolder =&gt; Path.GetFullPath(Path.Combine(CurrentDirector
     </section>
 
     <footer class="footer">
-      <del>Báo cáo phân tích độc lập &amp; kiểm chứng mã nguồn 100% cho <strong>DynamicsCrm.DevKit v5</strong> (<code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code> · L1–L2113) · Thiết kế riêng cho aP (anh Phước).</del> <del>Rà soát <code>DynamicsCrm.DevKit v5</code> tại commit <code>830367de6</code> ngày 12/12/2026. Các nhận xét chỉ cập nhật báo cáo HTML.</del> <ins><span class="astra-badge">Astra6.3</span> Bản phân tích ban đầu và số dòng trích dẫn dựa trên commit <code>830367de6</code> (2.113 dòng). Bản cập nhật P0.1 ngày 12/12/2026 dùng mã nguồn trong workspace (2.077 dòng) cho phần DataProvider và BUG-15.</ins>
+      <del>Báo cáo phân tích độc lập &amp; kiểm chứng mã nguồn 100% cho <strong>DynamicsCrm.DevKit v5</strong> (<code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code> · L1–L2113) · Thiết kế riêng cho aP (anh Phước).</del> <del>Rà soát <code>DynamicsCrm.DevKit v5</code> tại commit <code>830367de6</code> ngày 12/12/2026. Các nhận xét chỉ cập nhật báo cáo HTML.</del> <ins><span class="astra-badge">Astra6.3</span> Bản phân tích ban đầu và số dòng trích dẫn dựa trên commit <code>830367de6</code> (2.113 dòng). Bản cập nhật P0.1 ngày 12/12/2026 dùng mã nguồn trong workspace (2.077 dòng) cho phần DataProvider và BUG-15.</ins> <ins><span class="astra-badge">Astra6.3</span> Bản P0.2 bổ sung template, kết quả kiểm thử và cập nhật phần log của BUG-11.</ins>
     </footer>
 
   </main>

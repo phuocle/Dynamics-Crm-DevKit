@@ -1,11 +1,47 @@
-# I.8 — DataProvider Item Template (virtual entity data provider — 5 file)
+# I.8 — Tạo DataProvider cho virtual table
 
-> **Vị trí:** `DynamicsCrm.DevKit.Docs/Vsix2CliAndMcp/I.8.DataProvider.md`
-> **Điều kiện tiên quyết:** `0.md`, `I.4.Plugin.md` (pipeline T4).
-> **Trạng thái:** ✅ ĐÓNG 2026-10-30 — aP duyệt sau COMPARE **5/5 BYTE-IDENTICAL** (sạch nhất track)
-> **Khối lượng lớn nhất nhóm T4:** sinh **5 file** từ 5 template `.tt`.
+## Chọn 5 hoặc 10 sự kiện
 
-## 1. Nguồn sự thật hiện tại (bắt buộc đọc trước khi làm)
+Chạy trong thư mục đích của project Server đã có kết nối Dataverse. Thay tên project và tên logic của nguồn dữ liệu cho phù hợp. Dùng một thư mục riêng cho mỗi provider vì tên file cố định theo sự kiện.
+
+```powershell
+# Mặc định tạo Retrieve, RetrieveMultiple, Create, Update và Delete
+devkit new-item --type DataProvider --datasource all_serversql --project Dev.AllInOne.Server
+
+# Tạo đủ 10 file hoặc bổ sung các file còn thiếu vào thư mục trên
+devkit new-item --type DataProvider --datasource all_serversql --project Dev.AllInOne.Server --all-events
+```
+
+CLI giữ nguyên các file đã có. Nếu chọn nguồn dữ liệu trong phiên tương tác, nhấn Enter để giữ 5 sự kiện hoặc chọn Y để tạo 10. Trong Visual Studio, chọn **08. C# Data Provider Class**, chọn **Data Source** rồi bật **Include Upsert and bulk operations (10 events)** nếu cần. Ô này mặc định tắt.
+
+| Handler bổ sung | Đầu vào SDK | Đầu ra SDK cần cung cấp khi triển khai |
+|---|---|---|
+| `Upsert` | `Target` kiểu `Entity` | `Target` kiểu `EntityReference` và `RecordCreated` kiểu `bool` |
+| `CreateMultiple` | `Targets` kiểu `EntityCollection` | `Ids` kiểu `Guid[]` theo thứ tự đầu vào |
+| `UpdateMultiple` | `Targets` kiểu `EntityCollection` | Không có kết quả theo dòng |
+| `DeleteMultiple` | `Targets` kiểu `EntityReferenceCollection` | Cần xác minh khả năng gọi trên virtual table |
+| `UpsertMultiple` | `Targets` kiểu `EntityCollection` | `Results` kiểu `UpsertResponse[]` theo thứ tự đầu vào |
+
+**Trước khi deploy**, thay `InvalidPluginExecutionException` trong từng handler mới bằng logic thực thi và trả kết quả của nguồn dữ liệu. Đăng ký handler chưa triển khai có thể thay thế handler đang hoạt động. Chỉ triển khai những handler đã sẵn sàng.
+
+Đối chiếu [Upsert](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/use-upsert-insert-update-record) và [bulk operations](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/bulk-operations). Microsoft chỉ tài liệu hóa `DeleteMultiple` cho elastic table. Cột GUID trong metadata cho phép đăng ký nhưng chưa chứng minh Dataverse gọi handler trên virtual table.
+
+## Kiểm tra trên sandbox
+
+1. Dùng một provider, bảng và nguồn dữ liệu thử riêng. Ghi lại GUID đã đăng ký và bật trace cho các handler thử.
+2. Triển khai 10 handler đã có logic thử. Kiểm tra từng cột plugin khớp GUID của class tương ứng. Triển khai lại cùng bản build để kiểm tra không ghi thừa.
+3. Gửi từng yêu cầu với dữ liệu thử có thể bỏ đi. Đối chiếu trace, kiểu input/output và kết quả từ nguồn ngoài. Phân biệt lỗi nền tảng từ chối message với lỗi do handler trả về.
+4. Triển khai lại với 5 handler mặc định và xác minh 5 liên kết đã bổ sung còn nguyên. Chỉ dọn các tài nguyên đã tạo riêng cho lần thử.
+
+## Kiến trúc hiện tại
+
+CLI, VSIX và luồng deploy dùng chung `DataProviderMessages`. Wizard chọn các mục trong manifest bằng `ShouldAddProjectItem`. CLI và VSIX đều dùng `T4TemplateResolver` để tải các mẫu đã chọn. CLI render toàn bộ trước khi ghi file. Các test trong `DataProviderItemTemplateHandlerTests` kiểm tra biên dịch 10 file với SDK và nâng cấp từ 5 lên 10.
+
+## Ghi chép triển khai ban đầu ngày 30/10/2026
+
+Các mục dưới đây mô tả phiên bản 5 sự kiện tại thời điểm nghiệm thu.
+
+## 1. Nguồn sự thật ban đầu
 
 | Vai trò | File |
 |---|---|
