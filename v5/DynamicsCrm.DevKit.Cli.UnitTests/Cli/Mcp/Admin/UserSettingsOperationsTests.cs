@@ -70,6 +70,18 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("set", "{\"settings\":{\"workday_stop_time\":\"24:00\"}}")]
     [DataRow("set", "{\"settings\":{\"show_week_number\":1}}")]
     [DataRow("set", "{\"settings\":{\"number_separator\":\"\"}}")]
+    [DataRow("set", "{\"settings\":{\"number_group_format\":\"\"}}")]
+    [DataRow("set", "{\"settings\":{\"number_group_format\":\"0,3\"}}")]
+    [DataRow("set", "{\"settings\":{\"number_group_format\":\"10\"}}")]
+    [DataRow("set", "{\"settings\":{\"negative_format_code\":5}}")]
+    [DataRow("set", "{\"settings\":{\"negative_format_code\":-1}}")]
+    [DataRow("set", "{\"settings\":{\"negative_currency_format_code\":16}}")]
+    [DataRow("set", "{\"settings\":{\"long_date_format_code\":-1}}")]
+    [DataRow("set", "{\"settings\":{\"am_symbol\":\"A\\nM\"}}")]
+    [DataRow("set", "{\"settings\":{\"pm_symbol\":123}}")]
+    [DataRow("reset_regional", "{\"locale_id\":-1}")]
+    [DataRow("reset_regional", "{\"locale_id\":\"1066\"}")]
+    [DataRow("reset_regional", "{\"groups\":[\"display\"]}")]
     [DataRow("set", "{\"settings\":{\"is_send_as_allowed\":\"true\"}}")]
     [DataRow("set", "{\"settings\":{\"locale_id\":-1}}")]
     [DataRow("set", "{\"settings\":{\"locale_id\":1066,\"unknown\":1}}")]
@@ -328,7 +340,7 @@ public sealed partial class UserSettingsOperationsTests
         using var p = new Probe();
         var original = Ok(await p.Call()).GetProperty("settings");
         Assert.AreEqual(p.Usd, original.GetProperty("transaction_currency_id").GetGuid());
-        Assert.AreEqual(19, original.EnumerateObject().Count());
+        Assert.AreEqual(25, original.EnumerateObject().Count());
         const string request = """
             {"settings":{"paging_limit":250,"currency_format_code":3,"currency_decimal_precision":0,
              "number_separator":".","decimal_symbol":",","transaction_currency_id":"vnd",
@@ -445,7 +457,7 @@ public sealed partial class UserSettingsOperationsTests
         p.Values.Remove("currencydecimalprecision");
         var detail = Ok(await p.Call());
         var values = detail.GetProperty("effectiveValues").EnumerateArray().ToDictionary(v => v.GetProperty("setting").GetString()!);
-        Assert.AreEqual(19, values.Count);
+        Assert.AreEqual(25, values.Count);
         Assert.AreEqual("unknown", values["currency_decimal_precision"].GetProperty("source").GetString());
         Assert.AreEqual(JsonValueKind.Null, values["currency_decimal_precision"].GetProperty("effectiveValue").ValueKind);
         Assert.AreEqual("user", values["currency_format_code"].GetProperty("source").GetString());
@@ -453,6 +465,114 @@ public sealed partial class UserSettingsOperationsTests
         Assert.IsFalse(values["is_send_as_allowed"].GetProperty("userValue").GetBoolean());
         Assert.AreEqual(p.Usd, values["transaction_currency_id"].GetProperty("effectiveValue").GetGuid());
         p.AssertUntouched();
+    }
+
+    [TestMethod]
+    public async Task NewRegionalOptionsRoundTripAndUndo()
+    {
+        using var p = new Probe();
+        var original = Ok(await p.Call()).GetProperty("settings");
+        const string request = """
+            {"settings":{"number_group_format":"3,2","negative_format_code":0,
+             "negative_currency_format_code":8,"am_symbol":"","pm_symbol":"CH","long_date_format_code":2}}
+            """;
+        var changed = Ok(await p.Call("set", request));
+        Assert.AreEqual("updated", Status(changed));
+        var write = p.Writes.Single();
+        Assert.AreEqual(6, write.Attributes.Count);
+        Assert.AreEqual("3,2", write["numbergroupformat"]);
+        Assert.AreEqual(0, write["negativeformatcode"]);
+        Assert.AreEqual(8, write["negativecurrencyformatcode"]);
+        Assert.AreEqual("", write["amdesignator"]);
+        Assert.AreEqual("CH", write["pmdesignator"]);
+        Assert.AreEqual(2, write["longdateformatcode"]);
+
+        var after = Ok(await p.Call()).GetProperty("settings");
+        Assert.AreEqual("3,2", after.GetProperty("number_group_format").GetString());
+        Assert.AreEqual(0, after.GetProperty("negative_format_code").GetInt32());
+        Assert.AreEqual(8, after.GetProperty("negative_currency_format_code").GetInt32());
+        Assert.AreEqual("", after.GetProperty("am_symbol").GetString());
+        Assert.AreEqual("CH", after.GetProperty("pm_symbol").GetString());
+        Assert.AreEqual(2, after.GetProperty("long_date_format_code").GetInt32());
+
+        var path = changed.GetProperty("backupPath").GetString()!;
+        Assert.AreEqual("restored", Status(Ok(await p.Undo(path))));
+        Assert.IsTrue(JsonElement.DeepEquals(original, Ok(await p.Call()).GetProperty("settings")));
+    }
+
+    [TestMethod]
+    public async Task ResetRegionalResetsToCurrentOrExplicitLocaleWithUndo()
+    {
+        using var p = new Probe();
+        // Customize self (locale_id = 1033 en-US) away from en-US defaults.
+        p.Values["dateseparator"] = "-";
+        p.Values["numbergroupformat"] = "3,2";
+        p.Values["negativeformatcode"] = 4;
+        p.Values["negativecurrencyformatcode"] = 12;
+        p.Values["amdesignator"] = "SA";
+        p.Values["pmdesignator"] = "CH";
+        p.Values["longdateformatcode"] = 3;
+        p.Values["showweeknumber"] = true;
+
+        var preview = Ok(await p.Call("preview", """{"operation":"reset_regional"}"""));
+        Assert.AreEqual("preview", Status(preview));
+        Assert.IsTrue(preview.GetProperty("counts").GetProperty("totalChanges").GetInt32() > 0);
+        p.AssertUntouched();
+
+        var reset = Ok(await p.Call("reset_regional"));
+        Assert.AreEqual("updated", Status(reset));
+        Assert.AreEqual("/", p.Values["dateseparator"]);
+        Assert.AreEqual("3", p.Values["numbergroupformat"]);
+        Assert.AreEqual(1, p.Values["negativeformatcode"]);
+        Assert.AreEqual(System.Globalization.CultureInfo.GetCultureInfo(1033).NumberFormat.CurrencyNegativePattern,
+            p.Values["negativecurrencyformatcode"]);
+        Assert.AreEqual("AM", p.Values["amdesignator"]);
+        Assert.AreEqual("PM", p.Values["pmdesignator"]);
+        Assert.AreEqual(0, p.Values["longdateformatcode"]);
+        Assert.AreEqual(false, p.Values["showweeknumber"]);
+
+        // Switch locale and reset to vi-VN (1066)
+        var resetVi = Ok(await p.Call("reset_regional", """{"locale_id":1066}"""));
+        Assert.AreEqual("updated", Status(resetVi));
+        Assert.AreEqual(1066, p.Values["localeid"]);
+        Assert.AreEqual(",", p.Values["decimalsymbol"]);
+        Assert.AreEqual(".", p.Values["numberseparator"]);
+        Assert.AreEqual("SA", p.Values["amdesignator"]);
+        Assert.AreEqual("CH", p.Values["pmdesignator"]);
+
+        // Narrow reset to number group only for en-US (1033)
+        var numberOnly = Ok(await p.Call("reset_regional", """{"locale_id":1033,"groups":["number"]}"""));
+        Assert.AreEqual("updated", Status(numberOnly));
+        Assert.AreEqual(".", p.Values["decimalsymbol"]);
+        Assert.AreEqual(",", p.Values["numberseparator"]);
+        Assert.AreEqual(1066, p.Values["localeid"]);
+
+        var path = resetVi.GetProperty("backupPath").GetString()!;
+        Assert.AreEqual("restored", Status(Ok(await p.Undo(numberOnly.GetProperty("backupPath").GetString()!))));
+        Assert.AreEqual(",", p.Values["decimalsymbol"]);
+        Assert.AreEqual("restored", Status(Ok(await p.Undo(path))));
+        Assert.AreEqual(1033, p.Values["localeid"]);
+    }
+
+    [TestMethod]
+    public async Task ResetRegionalBulkUsesEachUsersOwnLocale()
+    {
+        using var p = new Probe(interactive: true) { Admin = true };
+        var usUser = Guid.NewGuid();
+        var vnUser = Guid.NewGuid();
+        p.Rows[usUser] = new(p.Values) { ["localeid"] = 1033, ["numbergroupformat"] = "3,2", ["amdesignator"] = "X" };
+        p.Rows[vnUser] = new(p.Values) { ["localeid"] = 1066, ["decimalsymbol"] = ".", ["numberseparator"] = ",", ["amdesignator"] = "AM" };
+
+        var bulk = Ok(await p.Call("reset_regional", JsonSerializer.Serialize(new
+        {
+            targets = new[] { usUser.ToString(), vnUser.ToString() }
+        })));
+        Assert.AreEqual("completed", Status(bulk));
+        Assert.AreEqual("3", p.Rows[usUser]["numbergroupformat"]);
+        Assert.AreEqual("AM", p.Rows[usUser]["amdesignator"]);
+        Assert.AreEqual(",", p.Rows[vnUser]["decimalsymbol"]);
+        Assert.AreEqual(".", p.Rows[vnUser]["numberseparator"]);
+        Assert.AreEqual("SA", p.Rows[vnUser]["amdesignator"]);
     }
 
     [TestMethod]
@@ -520,12 +640,12 @@ public sealed partial class UserSettingsOperationsTests
         p.Source = new()
         {
             ["transactioncurrencyid"] = new EntityReference("transactioncurrency", p.Vnd),
-            ["currencyformatcode"] = 0, ["paginglimit"] = 100, ["showweeknumber"] = true
+            ["currencyformatcode"] = 0, ["negativecurrencyformatcode"] = 0, ["paginglimit"] = 100, ["showweeknumber"] = true
         };
         const string json = """{"source_user":"abc@gmail.com","groups":["currency","display"],"setting_names":["paging_limit","show_week_number"]}""";
         var self = p.Caller.ToString();
         var diff = Ok(await p.Call("compare", json, self));
-        Assert.AreEqual(5, diff.GetProperty("total").GetInt32());
+        Assert.AreEqual(6, diff.GetProperty("total").GetInt32());
         Assert.AreEqual(4, diff.GetProperty("differences").GetInt32());
         var rows = diff.GetProperty("settings").EnumerateArray().ToArray();
         Assert.AreEqual(4, rows.Length);
@@ -534,7 +654,7 @@ public sealed partial class UserSettingsOperationsTests
         Assert.AreEqual(p.Vnd, currency.GetProperty("sourceValue").GetGuid());
         Assert.AreEqual(p.Usd, currency.GetProperty("targetValue").GetGuid());
         var all = Ok(await p.Call("compare", """{"source_user":"abc@gmail.com","only_differences":false}""", self));
-        Assert.AreEqual(10, all.GetProperty("settings").GetArrayLength());
+        Assert.AreEqual(15, all.GetProperty("settings").GetArrayLength());
         p.AssertUntouched();
         var copied = Ok(await p.Call("copy", json, self));
         Assert.AreEqual("currency_decimal_precision", copied.GetProperty("skipped")[0].GetString());
@@ -698,10 +818,12 @@ public sealed partial class UserSettingsOperationsTests
         public Dictionary<string, object> Values { get; } = new()
         {
             ["dateformatstring"] = "M/d/yyyy", ["dateseparator"] = "-", ["dateformatcode"] = 1,
-            ["timeformatstring"] = "h:mm tt", ["timeseparator"] = ":", ["localeid"] = 1033,
+            ["longdateformatcode"] = 0, ["timeformatstring"] = "h:mm tt", ["timeseparator"] = ":",
+            ["amdesignator"] = "AM", ["pmdesignator"] = "PM", ["localeid"] = 1033,
             ["timezonecode"] = 85, ["timezonebias"] = 0, ["uilanguageid"] = 1033, ["helplanguageid"] = 1066,
-            ["currencyformatcode"] = 0, ["currencydecimalprecision"] = 2, ["paginglimit"] = 25,
-            ["numberseparator"] = ",", ["decimalsymbol"] = ".", ["workdaystarttime"] = "08:00",
+            ["currencyformatcode"] = 0, ["currencydecimalprecision"] = 2, ["negativecurrencyformatcode"] = 0,
+            ["paginglimit"] = 25, ["numberseparator"] = ",", ["decimalsymbol"] = ".",
+            ["numbergroupformat"] = "3", ["negativeformatcode"] = 1, ["workdaystarttime"] = "08:00",
             ["workdaystoptime"] = "17:00", ["showweeknumber"] = false, ["issendasallowed"] = false
         };
 
