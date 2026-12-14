@@ -18,6 +18,59 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
         private const string SystemSolution = "System";
         internal const string EmptyRibbonDiffXml = "<RibbonDiffXml><CustomActions /><Templates><RibbonTemplates Id=\"Mscrm.Templates\" /></Templates><CommandDefinitions /><RuleDefinitions><TabDisplayRules /><DisplayRules /><EnableRules /></RuleDefinitions><LocLabels /></RibbonDiffXml>";
 
+        internal static (bool Succeeded, List<(string Name, int ButtonCount)> Entities) TryListEntitiesWithUnmanagedRibbon(IOrganizationService? orgService)
+        {
+            if (orgService == null)
+                return (false, []);
+
+            try
+            {
+                var query = new QueryExpression("ribbondiffs")
+                {
+                    NoLock = true,
+                    ColumnSet = new ColumnSet("entity", "difftype", "rdx"),
+                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                };
+                query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+                query.Criteria.AddCondition("entity", ConditionOperator.NotNull);
+                // Avoid sorting by picklist 'difftype' (0x80040250).
+                query.AddOrder("entity", OrderType.Ascending);
+                query.AddOrder("diffid", OrderType.Ascending);
+
+                var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var row in RetrieveAll(orgService, query))
+                {
+                    var entity = row.GetAttributeValue<string>("entity")?.Trim();
+                    if (string.IsNullOrWhiteSpace(entity)) continue;
+
+                    counts.TryAdd(entity, 0);
+
+                    var diffType = row.GetAttributeValue<OptionSetValue>("difftype")?.Value ?? row.GetAttributeValue<int?>("difftype") ?? -1;
+                    var rdx = row.GetAttributeValue<string>("rdx");
+                    if (string.IsNullOrWhiteSpace(rdx))
+                    {
+                        if (diffType is 0 or 1)
+                            counts[entity]++;
+                        continue;
+                    }
+
+                    var el = TryParseElement(rdx);
+                    if (el != null && string.Equals(el.Name.LocalName, "CustomAction", StringComparison.OrdinalIgnoreCase))
+                        counts[entity]++;
+                }
+
+                var entities = counts
+                    .OrderBy(kvp => kvp.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(kvp => (kvp.Key, kvp.Value))
+                    .ToList();
+                return (true, entities);
+            }
+            catch
+            {
+                return (false, []);
+            }
+        }
+
         internal static string? TryReadUnmanagedRibbonDiffXml(IOrganizationService? orgService, string entityName)
         {
             var (succeeded, xml) = TryReadUnmanagedRibbonLayer(orgService, entityName);

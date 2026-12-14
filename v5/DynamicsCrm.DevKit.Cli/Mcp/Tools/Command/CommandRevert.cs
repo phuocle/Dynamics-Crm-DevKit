@@ -86,7 +86,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ["SolutionComponentName"] = "appaction",
                 ["ComponentId"] = cmdGuid
             };
-            DataverseMutationExecutor.Execute(_context, _orgService, revertReq);
+            MetadataRetryHelper.RetryOnLockContention<object>(() =>
+            {
+                DataverseMutationExecutor.Execute(_context, _orgService, revertReq);
+                return null!;
+            }, "RemoveActiveCustomizations");
 
             var published = string.IsNullOrWhiteSpace(contextEntity) ||
                 PublishHelper.PublishEntity(_context, _orgService, contextEntity);

@@ -244,7 +244,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"'{commandId.Trim()}' is not a valid GUID.",
                     "Pass an appaction GUID. Use manage_commanding(resource='command', action='list') to find command IDs.");
 
-            var existing = RetrieveAppActionOrNull(cmdGuid, "name", "buttonlabeltext", "contextvalue", "appmoduleid", "versionnumber");
+            var existing = RetrieveAppActionOrNull(cmdGuid, "name", "buttonlabeltext", "contextvalue", "appmoduleid", "versionnumber", "ismanaged");
             if (existing == null)
                 return Error($"Command '{commandId.Trim()}' not found.",
                     "Use manage_commanding(resource='command', action='list') to find valid command IDs.");
@@ -358,8 +358,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error("No fields to update.",
                     "Provide at least one field to change (label, sequence, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description). Use action='hide'/'show' to change visibility.");
 
-            DataverseMutationExecutor.Update(_context, _orgService, entity);
-            var addResult = AddCommandToSolution(cmdGuid, resolvedSolutionUniqueName);
+            var isManaged = existing.GetAttributeValue<bool?>("ismanaged") == true;
+            SolutionComponentCreateResult addResult;
+            if (isManaged)
+            {
+                // For managed commands, register in the target unmanaged solution BEFORE updating
+                // so Dataverse attaches the Active layer cleanly to the solution.
+                addResult = AddCommandToSolution(cmdGuid, resolvedSolutionUniqueName);
+                DataverseMutationExecutor.Update(_context, _orgService, entity);
+            }
+            else
+            {
+                DataverseMutationExecutor.Update(_context, _orgService, entity);
+                addResult = AddCommandToSolution(cmdGuid, resolvedSolutionUniqueName);
+            }
             var updateEntityLogical = existing.GetAttributeValue<string>("contextvalue");
             var updateAppId = existing.GetAttributeValue<EntityReference>("appmoduleid")?.Id;
             var publishSuffix = PublishCommandTarget(updateEntityLogical, updateAppId);

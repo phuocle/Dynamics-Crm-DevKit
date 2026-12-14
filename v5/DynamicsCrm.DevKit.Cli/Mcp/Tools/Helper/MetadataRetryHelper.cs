@@ -125,7 +125,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         private static bool IsLockContentionError(Exception ex)
         {
-            var message = ex.Message.ToLowerInvariant();
+            if (ex is System.ServiceModel.FaultException<Microsoft.Xrm.Sdk.OrganizationServiceFault> fault)
+            {
+                var code = fault.Detail?.ErrorCode ?? 0;
+                // 0x8004f00e = Solution/customization lock; 0x80040216 = Transient metadata cache error; 0x80060891 = Cache not ready
+                if (code is unchecked((int)0x8004f00e) or unchecked((int)0x80040216) or unchecked((int)0x80060891))
+                    return true;
+            }
+
+            var message = (ex.Message ?? string.Empty).ToLowerInvariant();
 
             // Check for common lock contention phrases
             if (message.Contains("another") && message.Contains("running"))
@@ -134,7 +142,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (message.Contains("lock"))
                 return true;
 
+            if (message.Contains("solution") && message.Contains("busy"))
+                return true;
+
             // Check for specific Dataverse error codes
+            // 0x8004f00e = Concurrent solution / customization lock
+            if (message.Contains("0x8004f00e"))
+                return true;
+
             // 0x80040216 = Transient metadata cache error
             if (message.Contains("0x80040216"))
                 return true;

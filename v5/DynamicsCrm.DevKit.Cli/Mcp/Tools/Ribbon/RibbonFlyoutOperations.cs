@@ -27,6 +27,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var enableLibrary = RibbonXmlHelpers.GetJsonString(op, "enable_library");
             var enableFunction = RibbonXmlHelpers.GetJsonString(op, "enable_function");
 
+            var (mainMeta, mainMetaErr, mainMetaHint) = ReadRulesAndTranslations(op, entityName, scopePrefix: null);
+            if (mainMetaErr != null) return (mainMetaErr, mainMetaHint, null);
+
             if (string.IsNullOrWhiteSpace(surface))
                 return ("add_split_button requires 'surface' (form, main_grid, or sub_grid).",
                         "Add \"surface\":\"form\" (valid: form, main_grid, sub_grid).", null);
@@ -39,10 +42,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             if (string.IsNullOrWhiteSpace(function))
                 return ("add_split_button requires 'function' (main button JS function name).",
                         "Add \"function\":\"<JavaScript function name>\" defined in the library.", null);
-            if (string.IsNullOrWhiteSpace(enableLibrary))
+
+            var hasMainEnableLib = !string.IsNullOrWhiteSpace(enableLibrary);
+            var hasMainEnableFn = !string.IsNullOrWhiteSpace(enableFunction);
+            if (!hasMainEnableLib && (!mainMeta.HasStructuredOrPlatformRules || hasMainEnableFn))
                 return ("add_split_button requires 'enable_library' (main button enable JS web resource).",
                         "Add \"enable_library\":\"<web resource JS file>\" for the enable rule. Use manage_assets(resource='webresource', action='list') to find valid names.", null);
-            if (string.IsNullOrWhiteSpace(enableFunction))
+            if (!hasMainEnableFn && (!mainMeta.HasStructuredOrPlatformRules || hasMainEnableLib))
                 return ("add_split_button requires 'enable_function' (main button enable JS function name).",
                         "Add \"enable_function\":\"<JavaScript function name>\" for the enable rule.", null);
 
@@ -61,12 +67,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             var libErr = _validation.ValidateWebResourceExists(library);
             if (libErr != null) return (libErr, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
-            var enLibErr = _validation.ValidateWebResourceExists(enableLibrary);
-            if (enLibErr != null) return (enLibErr, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+            if (hasMainEnableLib)
+            {
+                var enLibErr = _validation.ValidateWebResourceExists(enableLibrary);
+                if (enLibErr != null) return (enLibErr, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+            }
             var (dependencies, dependencyError, dependencyHint) = RibbonJavaScript.ReadDependencies(op, _validation);
             if (dependencyError != null) return (dependencyError, dependencyHint, null);
 
             var dependenciesByItemSlug = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+            var itemMetaBySlug = new Dictionary<string, ParsedRulesAndTranslations>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in items)
             {
                 var itemLabel = RibbonXmlHelpers.GetJsonString(item, "label");
@@ -78,23 +88,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 if (string.IsNullOrWhiteSpace(itemLabel))
                     return ("Each item requires 'label'.",
                             "Add \"label\":\"<item display text>\" to every item.", null);
+
+                var (itemMeta, itemMetaErr, itemMetaHint) = ReadRulesAndTranslations(item, entityName, $"Item '{itemLabel}'");
+                if (itemMetaErr != null) return (itemMetaErr, itemMetaHint, null);
+
                 if (string.IsNullOrWhiteSpace(itemLib))
                     return ($"Item '{itemLabel}' requires 'library'.",
                             "Add \"library\":\"<web resource JS file>\" to the item. Use manage_assets(resource='webresource', action='list') to find valid names.", null);
                 if (string.IsNullOrWhiteSpace(itemFunc))
                     return ($"Item '{itemLabel}' requires 'function'.",
                             "Add \"function\":\"<JavaScript function name>\" to the item.", null);
-                if (string.IsNullOrWhiteSpace(itemEnLib))
+
+                var hasItemEnLib = !string.IsNullOrWhiteSpace(itemEnLib);
+                var hasItemEnFn = !string.IsNullOrWhiteSpace(itemEnFunc);
+                if (!hasItemEnLib && (!itemMeta.HasStructuredOrPlatformRules || hasItemEnFn))
                     return ($"Item '{itemLabel}' requires 'enable_library'.",
                             "Add \"enable_library\":\"<web resource JS file>\" to the item. Use manage_assets(resource='webresource', action='list') to find valid names.", null);
-                if (string.IsNullOrWhiteSpace(itemEnFunc))
+                if (!hasItemEnFn && (!itemMeta.HasStructuredOrPlatformRules || hasItemEnLib))
                     return ($"Item '{itemLabel}' requires 'enable_function'.",
                             "Add \"enable_function\":\"<JavaScript function name>\" to the item.", null);
 
                 var itemLibErr2 = _validation.ValidateWebResourceExists(itemLib);
                 if (itemLibErr2 != null) return (itemLibErr2, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
-                var itemEnLibErr2 = _validation.ValidateWebResourceExists(itemEnLib);
-                if (itemEnLibErr2 != null) return (itemEnLibErr2, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+                if (hasItemEnLib)
+                {
+                    var itemEnLibErr2 = _validation.ValidateWebResourceExists(itemEnLib);
+                    if (itemEnLibErr2 != null) return (itemEnLibErr2, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+                }
 
                 var itemImage = RibbonXmlHelpers.GetJsonString(item, "modern_image");
                 if (!string.IsNullOrWhiteSpace(itemImage))
@@ -108,6 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var itemSlug = RibbonXmlHelpers.GenerateSlug(itemLabel);
                 if (!dependenciesByItemSlug.TryAdd(itemSlug, itemDependencies))
                     return ($"Duplicate item slug '{itemSlug}' — two items resolve to the same ID.", "Use different labels.", null);
+                itemMetaBySlug[itemSlug] = itemMeta;
             }
 
             var modernImage = RibbonXmlHelpers.GetJsonString(op, "modern_image");
@@ -187,8 +208,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     new XAttribute("Sequence", itemSeq));
 
                 var itemTooltipTitle = RibbonXmlHelpers.GetJsonString(item, "tooltip_title");
-                if (!string.IsNullOrWhiteSpace(itemTooltipTitle))
+                var itemTooltipDesc = RibbonXmlHelpers.GetJsonString(item, "tooltip_description");
+                var itemMeta = itemMetaBySlug[itemSlug];
+                if (!string.IsNullOrWhiteSpace(itemTooltipTitle) || (itemMeta.TooltipTitleTranslations?.Count > 0))
                     btnEl.Add(new XAttribute("ToolTipTitle", $"$LocLabels:{itemBtnId}.ToolTipTitle"));
+                if (!string.IsNullOrWhiteSpace(itemTooltipDesc) || (itemMeta.TooltipDescriptionTranslations?.Count > 0))
+                    btnEl.Add(new XAttribute("ToolTipDescription", $"$LocLabels:{itemBtnId}.ToolTipDescription"));
 
                 if (!string.IsNullOrWhiteSpace(itemImage))
                 {
@@ -220,10 +245,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 new XAttribute("Sequence", sequence),
                 new XAttribute("TemplateAlias", "isv"));
 
-            if (!string.IsNullOrWhiteSpace(tooltipTitle))
+            if (!string.IsNullOrWhiteSpace(tooltipTitle) || (mainMeta.TooltipTitleTranslations?.Count > 0))
                 splitButtonEl.Add(new XAttribute("ToolTipTitle", $"$LocLabels:{splitButtonId}.ToolTipTitle"));
 
-            if (!string.IsNullOrWhiteSpace(tooltipDesc))
+            if (!string.IsNullOrWhiteSpace(tooltipDesc) || (mainMeta.TooltipDescriptionTranslations?.Count > 0))
                 splitButtonEl.Add(new XAttribute("ToolTipDescription", $"$LocLabels:{splitButtonId}.ToolTipDescription"));
 
             if (!string.IsNullOrWhiteSpace(modernImage))
@@ -242,11 +267,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 new XElement("CommandUIDefinition", splitButtonEl)));
 
             var commandDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CommandDefinitions");
+            var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "RuleDefinitions");
+            var enableRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
 
-            var mainEnableRulesEl = new XElement("EnableRules",
-                new XElement("EnableRule", new XAttribute("Id", mainEnRuleId)));
+            var mainEnableRulesEl = new XElement("EnableRules");
+            var mainDisplayRulesEl = new XElement("DisplayRules");
+            var mainNeedsJsRule = (hasMainEnableLib && hasMainEnableFn) || dependencies?.Count > 0;
+            if (mainNeedsJsRule)
+                mainEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", mainEnRuleId)));
             if (selectionEnableRuleId != null)
                 mainEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", selectionEnableRuleId)));
+            ApplyAddRulesToCommand(ruleDefsEl, mainEnableRulesEl, mainDisplayRulesEl, $"devkit.{entityName}.{slug}.{surfaceSuffix}", mainMeta);
 
             var mainJsFuncEl = new XElement("JavaScriptFunction",
                 new XAttribute("FunctionName", function),
@@ -256,47 +287,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             commandDefsEl.Add(new XElement("CommandDefinition",
                 new XAttribute("Id", mainCommandId),
                 mainEnableRulesEl,
-                new XElement("DisplayRules"),
+                mainDisplayRulesEl,
                 new XElement("Actions", RibbonJavaScript.DependencyActions(dependencies), mainJsFuncEl)));
 
             foreach (var item in items)
             {
                 var itemLabel = RibbonXmlHelpers.GetJsonString(item, "label");
                 var itemSlug = RibbonXmlHelpers.GenerateSlug(itemLabel);
-                var itemCmdId = $"devkit.{entityName}.{slug}.{surfaceSuffix}.{itemSlug}.Command";
-                var itemEnRuleId = $"devkit.{entityName}.{slug}.{surfaceSuffix}.{itemSlug}.EnableRule";
+                var itemRulePrefix = $"devkit.{entityName}.{slug}.{surfaceSuffix}.{itemSlug}";
+                var itemCmdId = $"{itemRulePrefix}.Command";
+                var itemEnRuleId = $"{itemRulePrefix}.EnableRule";
                 var itemLib = RibbonXmlHelpers.GetJsonString(item, "library");
                 var itemFunc = RibbonXmlHelpers.GetJsonString(item, "function");
+                var itemEnLib = RibbonXmlHelpers.GetJsonString(item, "enable_library");
+                var itemEnFunc = RibbonXmlHelpers.GetJsonString(item, "enable_function");
+                var hasItemJsEnable = !string.IsNullOrWhiteSpace(itemEnLib) && !string.IsNullOrWhiteSpace(itemEnFunc);
 
                 var jsFuncEl = new XElement("JavaScriptFunction",
                     new XAttribute("FunctionName", itemFunc),
                     new XAttribute("Library", $"$webresource:{itemLib}"));
                 foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].click)) jsFuncEl.Add(p);
 
-                var itemEnableRulesEl = new XElement("EnableRules",
-                    new XElement("EnableRule", new XAttribute("Id", itemEnRuleId)));
+                var itemEnableRulesEl = new XElement("EnableRules");
+                var itemDisplayRulesEl = new XElement("DisplayRules");
+                if (hasItemJsEnable || dependenciesByItemSlug[itemSlug]?.Count > 0)
+                    itemEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", itemEnRuleId)));
                 if (selectionEnableRuleId != null)
                     itemEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", selectionEnableRuleId)));
+                ApplyAddRulesToCommand(ruleDefsEl, itemEnableRulesEl, itemDisplayRulesEl, itemRulePrefix, itemMetaBySlug[itemSlug]);
 
                 commandDefsEl.Add(new XElement("CommandDefinition",
                     new XAttribute("Id", itemCmdId),
                     itemEnableRulesEl,
-                    new XElement("DisplayRules"),
+                    itemDisplayRulesEl,
                     new XElement("Actions", RibbonJavaScript.DependencyActions(dependenciesByItemSlug[itemSlug]), jsFuncEl)));
             }
 
-            var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "RuleDefinitions");
-            var enableRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
+            if (hasMainEnableLib && hasMainEnableFn)
+            {
+                var mainCustomRuleEl = new XElement("CustomRule",
+                    new XAttribute("FunctionName", enableFunction),
+                    new XAttribute("Library", $"$webresource:{enableLibrary}"));
+                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(mainEnableParams)) mainCustomRuleEl.Add(p);
 
-            var mainCustomRuleEl = new XElement("CustomRule",
-                new XAttribute("FunctionName", enableFunction),
-                new XAttribute("Library", $"$webresource:{enableLibrary}"));
-            foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(mainEnableParams)) mainCustomRuleEl.Add(p);
-
-            enableRulesEl.Add(new XElement("EnableRule",
-                new XAttribute("Id", mainEnRuleId),
-                RibbonJavaScript.DependencyRules(dependencies),
-                mainCustomRuleEl));
+                enableRulesEl.Add(new XElement("EnableRule",
+                    new XAttribute("Id", mainEnRuleId),
+                    RibbonJavaScript.DependencyRules(dependencies),
+                    mainCustomRuleEl));
+            }
+            else if (dependencies?.Count > 0)
+            {
+                enableRulesEl.Add(new XElement("EnableRule",
+                    new XAttribute("Id", mainEnRuleId),
+                    RibbonJavaScript.DependencyRules(dependencies)));
+            }
 
             foreach (var item in items)
             {
@@ -308,15 +352,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
                 RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "EnableRules", "EnableRule", itemEnRuleId);
 
-                var customRuleEl = new XElement("CustomRule",
-                    new XAttribute("FunctionName", itemEnFunc),
-                    new XAttribute("Library", $"$webresource:{itemEnLib}"));
-                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].enable)) customRuleEl.Add(p);
+                if (!string.IsNullOrWhiteSpace(itemEnLib) && !string.IsNullOrWhiteSpace(itemEnFunc))
+                {
+                    var customRuleEl = new XElement("CustomRule",
+                        new XAttribute("FunctionName", itemEnFunc),
+                        new XAttribute("Library", $"$webresource:{itemEnLib}"));
+                    foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].enable)) customRuleEl.Add(p);
 
-                enableRulesEl.Add(new XElement("EnableRule",
-                    new XAttribute("Id", itemEnRuleId),
-                    RibbonJavaScript.DependencyRules(dependenciesByItemSlug[itemSlug]),
-                    customRuleEl));
+                    enableRulesEl.Add(new XElement("EnableRule",
+                        new XAttribute("Id", itemEnRuleId),
+                        RibbonJavaScript.DependencyRules(dependenciesByItemSlug[itemSlug]),
+                        customRuleEl));
+                }
+                else if (dependenciesByItemSlug[itemSlug]?.Count > 0)
+                {
+                    enableRulesEl.Add(new XElement("EnableRule",
+                        new XAttribute("Id", itemEnRuleId),
+                        RibbonJavaScript.DependencyRules(dependenciesByItemSlug[itemSlug])));
+                }
             }
 
             if (selectionEnableRuleId != null)
@@ -326,12 +379,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     new XElement("SelectionCountRule", new XAttribute("Minimum", "1"))));
             }
 
-            RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.LabelText", label);
-            RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.Alt", label);
-            if (!string.IsNullOrWhiteSpace(tooltipTitle))
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.ToolTipTitle", tooltipTitle);
-            if (!string.IsNullOrWhiteSpace(tooltipDesc))
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.ToolTipDescription", tooltipDesc);
+            UpsertControlLocLabels(ribbonDoc.Root, splitButtonId, label, tooltipTitle, tooltipDesc, mainMeta, mergeExisting: false);
 
             foreach (var item in items)
             {
@@ -339,11 +387,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var itemSlug = RibbonXmlHelpers.GenerateSlug(itemLabel);
                 var itemBtnId = $"devkit.{entityName}.{slug}.{surfaceSuffix}.{itemSlug}.Button";
                 var itemTT = RibbonXmlHelpers.GetJsonString(item, "tooltip_title");
+                var itemTD = RibbonXmlHelpers.GetJsonString(item, "tooltip_description");
 
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.LabelText", itemLabel);
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.Alt", itemLabel);
-                if (!string.IsNullOrWhiteSpace(itemTT))
-                    RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.ToolTipTitle", itemTT);
+                UpsertControlLocLabels(ribbonDoc.Root, itemBtnId, itemLabel, itemTT, itemTD, itemMetaBySlug[itemSlug], mergeExisting: false);
             }
 
             var itemLabels = string.Join(", ", items.Select(i => RibbonXmlHelpers.GetJsonString(i, "label")));
@@ -397,34 +443,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             var updatedFields = new List<string>();
 
-            var newLabel = RibbonXmlHelpers.GetJsonString(op, "label");
-            if (!string.IsNullOrWhiteSpace(newLabel) && !string.IsNullOrWhiteSpace(RibbonXmlHelpers.GetJsonString(op, "split_button_id")))
-            {
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.LabelText", newLabel);
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.Alt", newLabel);
-                updatedFields.Add("label");
-            }
-            else if (!string.IsNullOrWhiteSpace(RibbonXmlHelpers.GetJsonString(op, "new_label")))
-            {
-                var newLbl = RibbonXmlHelpers.GetJsonString(op, "new_label");
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.LabelText", newLbl);
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.Alt", newLbl);
-                updatedFields.Add("label");
-            }
+            var (mainMeta, mainMetaErr, mainMetaHint) = ReadRulesAndTranslations(op, entityName, scopePrefix: null);
+            if (mainMetaErr != null) return (mainMetaErr, mainMetaHint, null);
 
+            var newLabel = !string.IsNullOrWhiteSpace(RibbonXmlHelpers.GetJsonString(op, "split_button_id"))
+                ? RibbonXmlHelpers.GetJsonString(op, "label")
+                : RibbonXmlHelpers.GetJsonString(op, "new_label");
             var newTT = RibbonXmlHelpers.GetJsonString(op, "tooltip_title");
-            if (!string.IsNullOrWhiteSpace(newTT))
-            {
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.ToolTipTitle", newTT);
-                updatedFields.Add("tooltip_title");
-            }
-
             var newTD = RibbonXmlHelpers.GetJsonString(op, "tooltip_description");
-            if (!string.IsNullOrWhiteSpace(newTD))
-            {
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{splitButtonId}.ToolTipDescription", newTD);
-                updatedFields.Add("tooltip_description");
-            }
+            UpsertControlLocLabels(ribbonDoc.Root, splitButtonId, newLabel, newTT, newTD, mainMeta, mergeExisting: true, splitButtonEl, updatedFields);
 
             var newImage = RibbonXmlHelpers.GetJsonString(op, "modern_image");
             if (!string.IsNullOrWhiteSpace(newImage))
@@ -447,6 +474,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             var (handlerError, handlerHint) = RibbonJavaScript.UpdateHandlers(ribbonDoc.Root, mainCommandId, mainEnRuleId, op, _validation, updatedFields);
             if (handlerError != null) return (handlerError, handlerHint, null);
+
+            var (mainRuleErr, mainRuleHint) = UpdateStructuredAndPlatformRules(ribbonDoc.Root, $"devkit.{entityName}.{splitPrefix}", mainCommandId, mainMeta, updatedFields);
+            if (mainRuleErr != null) return (mainRuleErr, mainRuleHint, null);
 
             if (op.TryGetProperty("items", out var itemsProp) && itemsProp.ValueKind == JsonValueKind.Array)
             {
@@ -472,21 +502,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     }
 
                     var itemUpdated = new List<string>();
+                    var (itemMeta, itemMetaErr, itemMetaHint) = ReadRulesAndTranslations(item, entityName, $"Item '{itemLabel}'");
+                    if (itemMetaErr != null) return (itemMetaErr, itemMetaHint, null);
 
                     var newItemLabel = RibbonXmlHelpers.GetJsonString(item, "label");
-                    if (!string.IsNullOrWhiteSpace(newItemLabel))
-                    {
-                        RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.LabelText", newItemLabel);
-                        RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.Alt", newItemLabel);
-                        itemUpdated.Add("label");
-                    }
-
                     var newItemTT = RibbonXmlHelpers.GetJsonString(item, "tooltip_title");
-                    if (!string.IsNullOrWhiteSpace(newItemTT))
-                    {
-                        RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.ToolTipTitle", newItemTT);
-                        itemUpdated.Add("tooltip_title");
-                    }
+                    var newItemTD = RibbonXmlHelpers.GetJsonString(item, "tooltip_description");
+                    UpsertControlLocLabels(ribbonDoc.Root, itemBtnId, newItemLabel, newItemTT, newItemTD, itemMeta, mergeExisting: true, btnEl, itemUpdated);
 
                     var newItemImage = RibbonXmlHelpers.GetJsonString(item, "modern_image");
                     if (!string.IsNullOrWhiteSpace(newItemImage))
@@ -508,6 +530,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     var (itemHandlerError, itemHandlerHint) = RibbonJavaScript.UpdateHandlers(ribbonDoc.Root, itemCmdId, itemEnRuleId, item, _validation, itemUpdated);
                     if (itemHandlerError != null) return (itemHandlerError, itemHandlerHint, null);
 
+                    var (itemRuleErr, itemRuleHint) = UpdateStructuredAndPlatformRules(ribbonDoc.Root, $"devkit.{entityName}.{splitPrefix}.{itemSlug}", itemCmdId, itemMeta, itemUpdated);
+                    if (itemRuleErr != null) return (itemRuleErr, itemRuleHint, null);
+
                     if (itemUpdated.Count > 0)
                         updatedFields.Add($"item[{itemLabel}]: {string.Join(", ", itemUpdated)}");
                 }
@@ -523,6 +548,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
         {
             var surface = RibbonXmlHelpers.GetJsonString(op, "surface");
             var label = RibbonXmlHelpers.GetJsonString(op, "label");
+
+            var (flyoutMeta, flyoutMetaErr, flyoutMetaHint) = ReadRulesAndTranslations(op, entityName, scopePrefix: null);
+            if (flyoutMetaErr != null) return (flyoutMetaErr, flyoutMetaHint, null);
 
             if (string.IsNullOrWhiteSpace(surface))
                 return ("add_flyout_static requires 'surface' (form, main_grid, or sub_grid).",
@@ -545,6 +573,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                         "Add \"items\":[{\"label\":...,\"library\":...,\"function\":...,\"enable_library\":...,\"enable_function\":...}] with at least 1 item.", null);
 
             var dependenciesByItemSlug = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+            var itemMetaBySlug = new Dictionary<string, ParsedRulesAndTranslations>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in items)
             {
                 var itemLabel = RibbonXmlHelpers.GetJsonString(item, "label");
@@ -556,23 +585,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 if (string.IsNullOrWhiteSpace(itemLabel))
                     return ("Each item requires 'label'.",
                             "Add \"label\":\"<item display text>\" to every item.", null);
+
+                var (itemMeta, itemMetaErr, itemMetaHint) = ReadRulesAndTranslations(item, entityName, $"Item '{itemLabel}'");
+                if (itemMetaErr != null) return (itemMetaErr, itemMetaHint, null);
+
                 if (string.IsNullOrWhiteSpace(itemLib))
                     return ($"Item '{itemLabel}' requires 'library'.",
                             "Add \"library\":\"<web resource JS file>\" to the item. Use manage_assets(resource='webresource', action='list') to find valid names.", null);
                 if (string.IsNullOrWhiteSpace(itemFunc))
                     return ($"Item '{itemLabel}' requires 'function'.",
                             "Add \"function\":\"<JavaScript function name>\" to the item.", null);
-                if (string.IsNullOrWhiteSpace(itemEnLib))
+
+                var hasItemEnLib = !string.IsNullOrWhiteSpace(itemEnLib);
+                var hasItemEnFn = !string.IsNullOrWhiteSpace(itemEnFunc);
+                if (!hasItemEnLib && (!itemMeta.HasStructuredOrPlatformRules || hasItemEnFn))
                     return ($"Item '{itemLabel}' requires 'enable_library'.",
                             "Add \"enable_library\":\"<web resource JS file>\" to the item. Use manage_assets(resource='webresource', action='list') to find valid names.", null);
-                if (string.IsNullOrWhiteSpace(itemEnFunc))
+                if (!hasItemEnFn && (!itemMeta.HasStructuredOrPlatformRules || hasItemEnLib))
                     return ($"Item '{itemLabel}' requires 'enable_function'.",
                             "Add \"enable_function\":\"<JavaScript function name>\" to the item.", null);
 
                 var libErr = _validation.ValidateWebResourceExists(itemLib);
                 if (libErr != null) return (libErr, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
-                var enLibErr = _validation.ValidateWebResourceExists(itemEnLib);
-                if (enLibErr != null) return (enLibErr, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+                if (hasItemEnLib)
+                {
+                    var enLibErr = _validation.ValidateWebResourceExists(itemEnLib);
+                    if (enLibErr != null) return (enLibErr, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+                }
 
                 var itemImage = RibbonXmlHelpers.GetJsonString(item, "modern_image");
                 if (!string.IsNullOrWhiteSpace(itemImage))
@@ -586,6 +625,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var itemSlug = RibbonXmlHelpers.GenerateSlug(itemLabel);
                 if (!dependenciesByItemSlug.TryAdd(itemSlug, itemDependencies))
                     return ($"Duplicate item slug '{itemSlug}' — two items resolve to the same ID.", "Use different labels.", null);
+                itemMetaBySlug[itemSlug] = itemMeta;
             }
 
             var modernImage = RibbonXmlHelpers.GetJsonString(op, "modern_image");
@@ -653,6 +693,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var itemSeq = RibbonXmlHelpers.GetJsonInt(item, "sequence", autoSeq);
                 var itemImage = RibbonXmlHelpers.GetJsonString(item, "modern_image");
                 var itemTT = RibbonXmlHelpers.GetJsonString(item, "tooltip_title");
+                var itemTD = RibbonXmlHelpers.GetJsonString(item, "tooltip_description");
+                var itemMeta = itemMetaBySlug[itemSlug];
 
                 var btnEl = new XElement("Button",
                     new XAttribute("Alt", $"$LocLabels:{itemBtnId}.Alt"),
@@ -661,8 +703,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     new XAttribute("LabelText", $"$LocLabels:{itemBtnId}.LabelText"),
                     new XAttribute("Sequence", itemSeq));
 
-                if (!string.IsNullOrWhiteSpace(itemTT))
+                if (!string.IsNullOrWhiteSpace(itemTT) || (itemMeta.TooltipTitleTranslations?.Count > 0))
                     btnEl.Add(new XAttribute("ToolTipTitle", $"$LocLabels:{itemBtnId}.ToolTipTitle"));
+                if (!string.IsNullOrWhiteSpace(itemTD) || (itemMeta.TooltipDescriptionTranslations?.Count > 0))
+                    btnEl.Add(new XAttribute("ToolTipDescription", $"$LocLabels:{itemBtnId}.ToolTipDescription"));
 
                 if (!string.IsNullOrWhiteSpace(itemImage))
                 {
@@ -694,10 +738,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 new XAttribute("Sequence", sequence),
                 new XAttribute("TemplateAlias", "isv"));
 
-            if (!string.IsNullOrWhiteSpace(tooltipTitle))
+            if (!string.IsNullOrWhiteSpace(tooltipTitle) || (flyoutMeta.TooltipTitleTranslations?.Count > 0))
                 flyoutEl.Add(new XAttribute("ToolTipTitle", $"$LocLabels:{flyoutAnchorId}.ToolTipTitle"));
 
-            if (!string.IsNullOrWhiteSpace(tooltipDesc))
+            if (!string.IsNullOrWhiteSpace(tooltipDesc) || (flyoutMeta.TooltipDescriptionTranslations?.Count > 0))
                 flyoutEl.Add(new XAttribute("ToolTipDescription", $"$LocLabels:{flyoutAnchorId}.ToolTipDescription"));
 
             if (!string.IsNullOrWhiteSpace(modernImage))
@@ -716,45 +760,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 new XElement("CommandUIDefinition", flyoutEl)));
 
             var commandDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CommandDefinitions");
+            var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "RuleDefinitions");
+            var enableRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
 
             var flyoutEnableRulesEl = new XElement("EnableRules");
+            var flyoutDisplayRulesEl = new XElement("DisplayRules");
             if (selectionEnableRuleId != null)
                 flyoutEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", selectionEnableRuleId)));
+            ApplyAddRulesToCommand(ruleDefsEl, flyoutEnableRulesEl, flyoutDisplayRulesEl, $"devkit.{entityName}.{flyoutSlug}.{surfaceSuffix}", flyoutMeta);
 
             commandDefsEl.Add(new XElement("CommandDefinition",
                 new XAttribute("Id", flyoutCommandId),
                 flyoutEnableRulesEl,
-                new XElement("DisplayRules"),
+                flyoutDisplayRulesEl,
                 new XElement("Actions")));
 
             foreach (var item in items)
             {
                 var itemLabel = RibbonXmlHelpers.GetJsonString(item, "label");
                 var itemSlug = RibbonXmlHelpers.GenerateSlug(itemLabel);
-                var itemCmdId = $"devkit.{entityName}.{flyoutSlug}.{surfaceSuffix}.{itemSlug}.Command";
-                var itemEnRuleId = $"devkit.{entityName}.{flyoutSlug}.{surfaceSuffix}.{itemSlug}.EnableRule";
+                var itemRulePrefix = $"devkit.{entityName}.{flyoutSlug}.{surfaceSuffix}.{itemSlug}";
+                var itemCmdId = $"{itemRulePrefix}.Command";
+                var itemEnRuleId = $"{itemRulePrefix}.EnableRule";
                 var itemLib = RibbonXmlHelpers.GetJsonString(item, "library");
                 var itemFunc = RibbonXmlHelpers.GetJsonString(item, "function");
+                var itemEnLib = RibbonXmlHelpers.GetJsonString(item, "enable_library");
+                var itemEnFunc = RibbonXmlHelpers.GetJsonString(item, "enable_function");
+                var hasItemJsEnable = !string.IsNullOrWhiteSpace(itemEnLib) && !string.IsNullOrWhiteSpace(itemEnFunc);
 
                 var jsFuncEl = new XElement("JavaScriptFunction",
                     new XAttribute("FunctionName", itemFunc),
                     new XAttribute("Library", $"$webresource:{itemLib}"));
                 foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].click)) jsFuncEl.Add(p);
 
-                var itemEnableRulesEl = new XElement("EnableRules",
-                    new XElement("EnableRule", new XAttribute("Id", itemEnRuleId)));
+                var itemEnableRulesEl = new XElement("EnableRules");
+                var itemDisplayRulesEl = new XElement("DisplayRules");
+                if (hasItemJsEnable || dependenciesByItemSlug[itemSlug]?.Count > 0)
+                    itemEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", itemEnRuleId)));
                 if (selectionEnableRuleId != null)
                     itemEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", selectionEnableRuleId)));
+                ApplyAddRulesToCommand(ruleDefsEl, itemEnableRulesEl, itemDisplayRulesEl, itemRulePrefix, itemMetaBySlug[itemSlug]);
 
                 commandDefsEl.Add(new XElement("CommandDefinition",
                     new XAttribute("Id", itemCmdId),
                     itemEnableRulesEl,
-                    new XElement("DisplayRules"),
+                    itemDisplayRulesEl,
                     new XElement("Actions", RibbonJavaScript.DependencyActions(dependenciesByItemSlug[itemSlug]), jsFuncEl)));
             }
-
-            var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "RuleDefinitions");
-            var enableRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
 
             foreach (var item in items)
             {
@@ -766,15 +818,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
                 RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "EnableRules", "EnableRule", itemEnRuleId);
 
-                var customRuleEl = new XElement("CustomRule",
-                    new XAttribute("FunctionName", itemEnFunc),
-                    new XAttribute("Library", $"$webresource:{itemEnLib}"));
-                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].enable)) customRuleEl.Add(p);
+                if (!string.IsNullOrWhiteSpace(itemEnLib) && !string.IsNullOrWhiteSpace(itemEnFunc))
+                {
+                    var customRuleEl = new XElement("CustomRule",
+                        new XAttribute("FunctionName", itemEnFunc),
+                        new XAttribute("Library", $"$webresource:{itemEnLib}"));
+                    foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(itemParamsBySlug[itemSlug].enable)) customRuleEl.Add(p);
 
-                enableRulesEl.Add(new XElement("EnableRule",
-                    new XAttribute("Id", itemEnRuleId),
-                    RibbonJavaScript.DependencyRules(dependenciesByItemSlug[itemSlug]),
-                    customRuleEl));
+                    enableRulesEl.Add(new XElement("EnableRule",
+                        new XAttribute("Id", itemEnRuleId),
+                        RibbonJavaScript.DependencyRules(dependenciesByItemSlug[itemSlug]),
+                        customRuleEl));
+                }
+                else if (dependenciesByItemSlug[itemSlug]?.Count > 0)
+                {
+                    enableRulesEl.Add(new XElement("EnableRule",
+                        new XAttribute("Id", itemEnRuleId),
+                        RibbonJavaScript.DependencyRules(dependenciesByItemSlug[itemSlug])));
+                }
             }
 
             if (selectionEnableRuleId != null)
@@ -784,12 +845,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     new XElement("SelectionCountRule", new XAttribute("Minimum", "1"))));
             }
 
-            RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutAnchorId}.LabelText", label);
-            RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutAnchorId}.Alt", label);
-            if (!string.IsNullOrWhiteSpace(tooltipTitle))
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutAnchorId}.ToolTipTitle", tooltipTitle);
-            if (!string.IsNullOrWhiteSpace(tooltipDesc))
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutAnchorId}.ToolTipDescription", tooltipDesc);
+            UpsertControlLocLabels(ribbonDoc.Root, flyoutAnchorId, label, tooltipTitle, tooltipDesc, flyoutMeta, mergeExisting: false);
 
             foreach (var item in items)
             {
@@ -797,11 +853,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var itemSlug = RibbonXmlHelpers.GenerateSlug(itemLabel);
                 var itemBtnId = $"devkit.{entityName}.{flyoutSlug}.{surfaceSuffix}.{itemSlug}.Button";
                 var itemTT = RibbonXmlHelpers.GetJsonString(item, "tooltip_title");
+                var itemTD = RibbonXmlHelpers.GetJsonString(item, "tooltip_description");
 
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.LabelText", itemLabel);
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.Alt", itemLabel);
-                if (!string.IsNullOrWhiteSpace(itemTT))
-                    RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.ToolTipTitle", itemTT);
+                UpsertControlLocLabels(ribbonDoc.Root, itemBtnId, itemLabel, itemTT, itemTD, itemMetaBySlug[itemSlug], mergeExisting: false);
             }
 
             var itemLabels = string.Join(", ", items.Select(i => RibbonXmlHelpers.GetJsonString(i, "label")));
@@ -852,34 +906,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var flyoutSlug = flyoutPrefix;
 
             var updatedFields = new List<string>();
+            var (flyoutMeta, flyoutMetaErr, flyoutMetaHint) = ReadRulesAndTranslations(op, entityName, scopePrefix: null);
+            if (flyoutMetaErr != null) return (flyoutMetaErr, flyoutMetaHint, null);
 
-            if (!string.IsNullOrWhiteSpace(labelHint) && !string.IsNullOrWhiteSpace(RibbonXmlHelpers.GetJsonString(op, "flyout_id")))
-            {
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutId}.LabelText", labelHint);
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutId}.Alt", labelHint);
-                updatedFields.Add("label");
-            }
-            else if (!string.IsNullOrWhiteSpace(RibbonXmlHelpers.GetJsonString(op, "new_label")))
-            {
-                var newLabel = RibbonXmlHelpers.GetJsonString(op, "new_label");
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutId}.LabelText", newLabel);
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutId}.Alt", newLabel);
-                updatedFields.Add("label");
-            }
-
+            var newLabel = !string.IsNullOrWhiteSpace(RibbonXmlHelpers.GetJsonString(op, "flyout_id"))
+                ? labelHint
+                : RibbonXmlHelpers.GetJsonString(op, "new_label");
             var newTT = RibbonXmlHelpers.GetJsonString(op, "tooltip_title");
-            if (!string.IsNullOrWhiteSpace(newTT))
-            {
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutId}.ToolTipTitle", newTT);
-                updatedFields.Add("tooltip_title");
-            }
-
             var newTD = RibbonXmlHelpers.GetJsonString(op, "tooltip_description");
-            if (!string.IsNullOrWhiteSpace(newTD))
-            {
-                RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{flyoutId}.ToolTipDescription", newTD);
-                updatedFields.Add("tooltip_description");
-            }
+            UpsertControlLocLabels(ribbonDoc.Root, flyoutId, newLabel, newTT, newTD, flyoutMeta, mergeExisting: true, flyoutEl, updatedFields);
 
             var newImage = RibbonXmlHelpers.GetJsonString(op, "modern_image");
             if (!string.IsNullOrWhiteSpace(newImage))
@@ -899,6 +934,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 flyoutEl.Parent?.Parent?.SetAttributeValue("Sequence", newSeq);
                 updatedFields.Add($"sequence={newSeq}");
             }
+
+            var flyoutCommandId = $"devkit.{entityName}.{flyoutSlug}.Command";
+            var (flyoutRuleErr, flyoutRuleHint) = UpdateStructuredAndPlatformRules(ribbonDoc.Root, $"devkit.{entityName}.{flyoutSlug}", flyoutCommandId, flyoutMeta, updatedFields);
+            if (flyoutRuleErr != null) return (flyoutRuleErr, flyoutRuleHint, null);
 
             if (op.TryGetProperty("items", out var itemsProp) && itemsProp.ValueKind == JsonValueKind.Array)
             {
@@ -924,21 +963,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                                 null);
 
                     var itemUpdated = new List<string>();
+                    var (itemMeta, itemMetaErr, itemMetaHint) = ReadRulesAndTranslations(item, entityName, $"Item '{itemLabel}'");
+                    if (itemMetaErr != null) return (itemMetaErr, itemMetaHint, null);
 
                     var newItemLabel = RibbonXmlHelpers.GetJsonString(item, "label");
-                    if (!string.IsNullOrWhiteSpace(newItemLabel))
-                    {
-                        RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.LabelText", newItemLabel);
-                        RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.Alt", newItemLabel);
-                        itemUpdated.Add("label");
-                    }
-
                     var newItemTT = RibbonXmlHelpers.GetJsonString(item, "tooltip_title");
-                    if (!string.IsNullOrWhiteSpace(newItemTT))
-                    {
-                        RibbonXmlHelpers.UpsertLocLabel(ribbonDoc.Root, _lcid, $"{itemBtnId}.ToolTipTitle", newItemTT);
-                        itemUpdated.Add("tooltip_title");
-                    }
+                    var newItemTD = RibbonXmlHelpers.GetJsonString(item, "tooltip_description");
+                    UpsertControlLocLabels(ribbonDoc.Root, itemBtnId, newItemLabel, newItemTT, newItemTD, itemMeta, mergeExisting: true, btnEl, itemUpdated);
 
                     var newItemImage = RibbonXmlHelpers.GetJsonString(item, "modern_image");
                     if (!string.IsNullOrWhiteSpace(newItemImage))
@@ -960,6 +991,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
                     var (itemHandlerError, itemHandlerHint) = RibbonJavaScript.UpdateHandlers(ribbonDoc.Root, itemCmdId, itemEnRuleId, item, _validation, itemUpdated);
                     if (itemHandlerError != null) return (itemHandlerError, itemHandlerHint, null);
+
+                    var (itemRuleErr, itemRuleHint) = UpdateStructuredAndPlatformRules(ribbonDoc.Root, $"devkit.{entityName}.{flyoutSlug}.{itemSlug}", itemCmdId, itemMeta, itemUpdated);
+                    if (itemRuleErr != null) return (itemRuleErr, itemRuleHint, null);
 
                     if (itemUpdated.Count > 0)
                         updatedFields.Add($"item[{itemLabel}]: {string.Join(", ", itemUpdated)}");
@@ -1106,6 +1140,231 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             }
 
             return (flyoutId, itemBtnId, itemCmdId, null, null);
+        }
+
+        private sealed class ParsedRulesAndTranslations
+        {
+            public bool HasEnableRules { get; init; }
+            public List<XElement> EnableRules { get; init; }
+            public bool HasDisplayRules { get; init; }
+            public List<XElement> DisplayRules { get; init; }
+            public bool HasPlatformRules { get; init; }
+            public List<string> PlatformRuleIds { get; init; }
+            public Dictionary<int, string> LabelTranslations { get; init; }
+            public Dictionary<int, string> TooltipTitleTranslations { get; init; }
+            public Dictionary<int, string> TooltipDescriptionTranslations { get; init; }
+
+            public bool HasStructuredOrPlatformRules =>
+                (HasEnableRules && EnableRules?.Count > 0) ||
+                (HasDisplayRules && DisplayRules?.Count > 0) ||
+                (HasPlatformRules && PlatformRuleIds?.Count > 0);
+        }
+
+        private (ParsedRulesAndTranslations Parsed, string Error, string Hint) ReadRulesAndTranslations(
+            JsonElement element, string entityName, string scopePrefix)
+        {
+            string Prefix(string msg) => string.IsNullOrWhiteSpace(scopePrefix) ? msg : $"{scopePrefix}: {msg}";
+
+            var (hasEnableRules, enableRules, enableErr, enableHint) = RibbonRuleBuilder.ReadEnableRules(element, entityName, _validation);
+            if (enableErr != null) return (null, Prefix(enableErr), enableHint);
+
+            var (hasDisplayRules, displayRules, displayErr, displayHint) = RibbonRuleBuilder.ReadDisplayRules(element, entityName, _validation);
+            if (displayErr != null) return (null, Prefix(displayErr), displayHint);
+
+            var (hasPlatformRules, platformRuleIds, platformErr, platformHint) = RibbonRuleBuilder.ReadPlatformEnableRules(element);
+            if (platformErr != null) return (null, Prefix(platformErr), platformHint);
+
+            var (labelTranslations, lblTransErr, lblTransHint) = RibbonXmlHelpers.ReadTranslations(element, "translations");
+            if (lblTransErr != null) return (null, Prefix(lblTransErr), lblTransHint);
+
+            var (ttTitleTranslations, ttTitleTransErr, ttTitleTransHint) = RibbonXmlHelpers.ReadTranslations(element, "tooltip_title_translations");
+            if (ttTitleTransErr != null) return (null, Prefix(ttTitleTransErr), ttTitleTransHint);
+
+            var (ttDescTranslations, ttDescTransErr, ttDescTransHint) = RibbonXmlHelpers.ReadTranslations(element, "tooltip_description_translations");
+            if (ttDescTransErr != null) return (null, Prefix(ttDescTransErr), ttDescTransHint);
+
+            return (new ParsedRulesAndTranslations
+            {
+                HasEnableRules = hasEnableRules,
+                EnableRules = enableRules,
+                HasDisplayRules = hasDisplayRules,
+                DisplayRules = displayRules,
+                HasPlatformRules = hasPlatformRules,
+                PlatformRuleIds = platformRuleIds,
+                LabelTranslations = labelTranslations,
+                TooltipTitleTranslations = ttTitleTranslations,
+                TooltipDescriptionTranslations = ttDescTranslations
+            }, null, null);
+        }
+
+        private static void ApplyAddRulesToCommand(
+            XElement ruleDefsEl,
+            XElement commandEnableRulesEl,
+            XElement commandDisplayRulesEl,
+            string ruleIdPrefix,
+            ParsedRulesAndTranslations parsed)
+        {
+            var structuredEnableRuleId = $"{ruleIdPrefix}.StructuredEnableRule";
+            var structuredDisplayRuleId = $"{ruleIdPrefix}.StructuredDisplayRule";
+
+            RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "EnableRules", "EnableRule", structuredEnableRuleId);
+            RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "DisplayRules", "DisplayRule", structuredDisplayRuleId);
+
+            if (parsed.HasEnableRules && parsed.EnableRules.Count > 0)
+            {
+                var enableRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
+                enableRulesEl.Add(new XElement("EnableRule",
+                    new XAttribute("Id", structuredEnableRuleId),
+                    parsed.EnableRules));
+                commandEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", structuredEnableRuleId)));
+            }
+
+            if (parsed.HasPlatformRules)
+            {
+                foreach (var pid in parsed.PlatformRuleIds)
+                    commandEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", pid)));
+            }
+
+            NormalizeEnableRuleOrders(commandEnableRulesEl);
+
+            if (parsed.HasDisplayRules && parsed.DisplayRules.Count > 0)
+            {
+                var displayRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "DisplayRules");
+                displayRulesEl.Add(new XElement("DisplayRule",
+                    new XAttribute("Id", structuredDisplayRuleId),
+                    parsed.DisplayRules));
+                commandDisplayRulesEl.Add(new XElement("DisplayRule", new XAttribute("Id", structuredDisplayRuleId)));
+            }
+        }
+
+        private static (string error, string hint) UpdateStructuredAndPlatformRules(
+            XElement root,
+            string ruleIdPrefix,
+            string commandId,
+            ParsedRulesAndTranslations parsed,
+            List<string> updatedFields)
+        {
+            if (!parsed.HasEnableRules && !parsed.HasDisplayRules && !parsed.HasPlatformRules)
+                return (null, null);
+
+            var commandDefEl = root?.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                .FirstOrDefault(e => string.Equals((string)e.Attribute("Id"), commandId, StringComparison.OrdinalIgnoreCase));
+            if (commandDefEl == null)
+                return ($"CommandDefinition '{commandId}' not found.",
+                        "Use manage_commanding(resource='ribbon', action='detail') to inspect the existing RibbonDiffXml.");
+
+            var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(root, "RuleDefinitions");
+
+            if (parsed.HasEnableRules)
+            {
+                var structuredEnableRuleId = $"{ruleIdPrefix}.StructuredEnableRule";
+                RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "EnableRules", "EnableRule", structuredEnableRuleId);
+                var enableRulesInCmd = RibbonXmlHelpers.GetOrCreateElement(commandDefEl, "EnableRules");
+                enableRulesInCmd.Elements("EnableRule")
+                    .Where(e => string.Equals((string)e.Attribute("Id"), structuredEnableRuleId, StringComparison.OrdinalIgnoreCase))
+                    .Remove();
+
+                if (parsed.EnableRules.Count > 0)
+                {
+                    var enableRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
+                    enableRulesEl.Add(new XElement("EnableRule",
+                        new XAttribute("Id", structuredEnableRuleId),
+                        parsed.EnableRules));
+                    enableRulesInCmd.Add(new XElement("EnableRule", new XAttribute("Id", structuredEnableRuleId)));
+                }
+                updatedFields.Add("enable_rules");
+            }
+
+            if (parsed.HasPlatformRules)
+            {
+                var enableRulesInCmd = RibbonXmlHelpers.GetOrCreateElement(commandDefEl, "EnableRules");
+                enableRulesInCmd.Elements("EnableRule")
+                    .Where(e => RibbonRuleBuilder.IsPlatformRuleId((string)e.Attribute("Id")))
+                    .Remove();
+                foreach (var pid in parsed.PlatformRuleIds)
+                    enableRulesInCmd.Add(new XElement("EnableRule", new XAttribute("Id", pid)));
+                updatedFields.Add("platform_enable_rules");
+            }
+
+            if (parsed.HasEnableRules || parsed.HasPlatformRules)
+            {
+                var enableRulesInCmd = commandDefEl.Element("EnableRules");
+                if (enableRulesInCmd != null)
+                    NormalizeEnableRuleOrders(enableRulesInCmd);
+            }
+
+            if (parsed.HasDisplayRules)
+            {
+                var structuredDisplayRuleId = $"{ruleIdPrefix}.StructuredDisplayRule";
+                RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "DisplayRules", "DisplayRule", structuredDisplayRuleId);
+                var displayRulesInCmd = RibbonXmlHelpers.GetOrCreateElement(commandDefEl, "DisplayRules");
+                displayRulesInCmd.Elements("DisplayRule")
+                    .Where(e => string.Equals((string)e.Attribute("Id"), structuredDisplayRuleId, StringComparison.OrdinalIgnoreCase))
+                    .Remove();
+
+                if (parsed.DisplayRules.Count > 0)
+                {
+                    var displayRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "DisplayRules");
+                    displayRulesEl.Add(new XElement("DisplayRule",
+                        new XAttribute("Id", structuredDisplayRuleId),
+                        parsed.DisplayRules));
+                    displayRulesInCmd.Add(new XElement("DisplayRule", new XAttribute("Id", structuredDisplayRuleId)));
+                }
+                updatedFields.Add("display_rules");
+            }
+
+            return (null, null);
+        }
+
+        private void UpsertControlLocLabels(
+            XElement root,
+            string controlId,
+            string label,
+            string tooltipTitle,
+            string tooltipDesc,
+            ParsedRulesAndTranslations parsed,
+            bool mergeExisting,
+            XElement controlEl = null,
+            List<string> updatedFields = null)
+        {
+            if (!string.IsNullOrWhiteSpace(label) || (parsed.LabelTranslations?.Count > 0))
+            {
+                RibbonXmlHelpers.UpsertLocLabelTranslations(root, _lcid, $"{controlId}.LabelText", label, parsed.LabelTranslations, mergeExisting);
+                RibbonXmlHelpers.UpsertLocLabelTranslations(root, _lcid, $"{controlId}.Alt", label, parsed.LabelTranslations, mergeExisting);
+                if (updatedFields != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(label)) updatedFields.Add("label");
+                    if (parsed.LabelTranslations?.Count > 0) updatedFields.Add("translations");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(tooltipTitle) || (parsed.TooltipTitleTranslations?.Count > 0))
+            {
+                RibbonXmlHelpers.UpsertLocLabelTranslations(root, _lcid, $"{controlId}.ToolTipTitle", tooltipTitle, parsed.TooltipTitleTranslations, mergeExisting);
+                if (controlEl != null && controlEl.Attribute("ToolTipTitle") == null)
+                    controlEl.Add(new XAttribute("ToolTipTitle", $"$LocLabels:{controlId}.ToolTipTitle"));
+                updatedFields?.Add("tooltip_title");
+            }
+
+            if (!string.IsNullOrWhiteSpace(tooltipDesc) || (parsed.TooltipDescriptionTranslations?.Count > 0))
+            {
+                RibbonXmlHelpers.UpsertLocLabelTranslations(root, _lcid, $"{controlId}.ToolTipDescription", tooltipDesc, parsed.TooltipDescriptionTranslations, mergeExisting);
+                if (controlEl != null && controlEl.Attribute("ToolTipDescription") == null)
+                    controlEl.Add(new XAttribute("ToolTipDescription", $"$LocLabels:{controlId}.ToolTipDescription"));
+                updatedFields?.Add("tooltip_description");
+            }
+        }
+
+        private static void NormalizeEnableRuleOrders(XElement enableRulesInCommand)
+        {
+            var refs = enableRulesInCommand.Elements("EnableRule").ToList();
+            if (refs.Count <= 1)
+            {
+                foreach (var r in refs) r.Attribute("Order")?.Remove();
+                return;
+            }
+            for (var i = 0; i < refs.Count; i++)
+                refs[i].SetAttributeValue("Order", (i + 1).ToString());
         }
     }
 }

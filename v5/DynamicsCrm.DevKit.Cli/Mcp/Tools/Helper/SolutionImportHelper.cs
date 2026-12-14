@@ -21,12 +21,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 throw new ArgumentException("Solution zip is required.", nameof(solutionZip));
             context.AssertMutationAllowed("ImportSolutionRequest");
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
-            orgService.Execute(new ImportSolutionRequest
+            MetadataRetryHelper.RetryOnLockContention<object>(() =>
             {
-                CustomizationFile = solutionZip,
-                OverwriteUnmanagedCustomizations = overwriteUnmanagedCustomizations,
-                PublishWorkflows = publishWorkflows
-            });
+                orgService.Execute(new ImportSolutionRequest
+                {
+                    CustomizationFile = solutionZip,
+                    OverwriteUnmanagedCustomizations = overwriteUnmanagedCustomizations,
+                    PublishWorkflows = publishWorkflows
+                });
+                return null!;
+            }, "ImportSolutionRequest");
         }
     }
 }

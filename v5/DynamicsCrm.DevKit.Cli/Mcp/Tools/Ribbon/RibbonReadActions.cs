@@ -22,6 +22,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult ListEntitiesWithRibbon()
         {
+            // Prefer read-only unmanaged ribbon layer query to avoid ExportSolution overhead.
+            var (layerReadOk, layerEntities) = RibbonLayerReader.TryListEntitiesWithUnmanagedRibbon(_orgService);
+            if (layerReadOk && layerEntities.Count > 0)
+            {
+                var layerSummary = string.Join(", ", layerEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));
+                return Success(
+                    $"manage_commanding(resource='ribbon') list — {layerEntities.Count} {(layerEntities.Count == 1 ? "entity" : "entities")} with ribbon customizations: {layerSummary}.",
+                    new ManageRibbonResult
+                    {
+                        Action = "list",
+                        Status = "ok",
+                        Entities = layerEntities.Select(e => e.Name).ToList()
+                    });
+            }
+
             // The devkit_ribbon solution is created on the first ribbon update; if it does not
             // exist yet there is nothing to list. Probe explicitly instead of catching the export.
             if (GetSolutionId() == null)

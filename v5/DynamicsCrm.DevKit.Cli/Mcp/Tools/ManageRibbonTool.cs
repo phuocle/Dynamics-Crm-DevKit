@@ -186,7 +186,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             if (RoleGateHelper.EnsureSystemAdministrator(_orgService) is { } undoGate)
                                 return undoGate;
 
-                            return undoBusy ?? UndoRibbon(entityName, backup_path.Trim());
+                            var normalizedUndoPublishScope = string.IsNullOrWhiteSpace(publish_scope) ? "all" : publish_scope.Trim().ToLowerInvariant();
+                            if (normalizedUndoPublishScope is not ("all" or "entity"))
+                                return Error($"Invalid payload.publish_scope '{publish_scope}'.", "Valid values: 'all' (default) or 'entity'.");
+
+                            return undoBusy ?? UndoRibbonCore(entityName, backup_path.Trim(), normalizedUndoPublishScope);
                         }
 
                     default:

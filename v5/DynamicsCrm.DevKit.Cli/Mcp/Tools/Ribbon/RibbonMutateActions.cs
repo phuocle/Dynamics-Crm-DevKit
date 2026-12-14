@@ -40,12 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Raw ribbonxml updates are treated as patches so adding one button cannot delete siblings.
             var reporter = _options.DryRun ? McpProgressReporter.None : McpProgressContext.Current;
             reporter.Report(1, 5, $"Exporting existing ribbon for '{entityName}'...", force: true);
-            var fetcher = new RibbonSolutionFetcher(_orgService, _context);
-            string existingXml;
-            using (reporter.StartHeartbeat($"Exporting existing ribbon for '{entityName}'", 1, 5))
-            {
-                existingXml = fetcher.FetchExistingRibbonDiffXml(entityName);
-            }
+            var existingXml = ReadExistingRibbonDiffXml(entityName, reporter, step: 1, totalSteps: 5);
             var existingDoc = XDocument.Parse(existingXml);
 
             reporter.Report(2, 5, $"Merging ribbon XML patch for '{entityName}'...", force: true);
@@ -84,7 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
             {
                 reporter.Report(5, 5, $"Publishing entity '{entityName}' ribbon...", force: true);
-                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: null, summaries: null);
+                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: null, summaries: null, solutionZip, targetDoc.Root);
             }
 
             reporter.Report(5, 5, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
@@ -136,13 +131,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var reporter = _options.DryRun ? McpProgressReporter.None : McpProgressContext.Current;
             reporter.Report(1, 6, $"Validated {ops.Count} ribbon operation(s) for '{entityName}'. Exporting existing ribbon...", force: true);
 
-            // Step 3: Fetch existing RibbonDiffXml from devkit-ribbon solution
-            var fetcher = new RibbonSolutionFetcher(_orgService, _context);
-            string existingXml;
-            using (reporter.StartHeartbeat($"Exporting existing ribbon for '{entityName}'", 2, 6))
-            {
-                existingXml = fetcher.FetchExistingRibbonDiffXml(entityName);
-            }
+            // Step 3: Fetch existing RibbonDiffXml (read-only layer in dry-run, solution export when mutating)
+            var existingXml = ReadExistingRibbonDiffXml(entityName, reporter, step: 2, totalSteps: 6);
 
             // Step 4: Parse existing XML
             reporter.Report(3, 6, $"Applying {ops.Count} ribbon operation(s) and validating XSD for '{entityName}'...", force: true);
@@ -232,7 +222,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
             {
                 reporter.Report(6, 6, $"Publishing entity '{entityName}' ribbon...", force: true);
-                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: ops.Count, summaries: summaries);
+                return BuildEntityPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: ops.Count, summaries: summaries, solutionZip, ribbonDoc.Root);
             }
 
             reporter.Report(6, 6, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
@@ -244,12 +234,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult BuildEntityPublishUpdateResult(string entityName, string backupPath,
-            List<RibbonFunctionSignature> functionSignatures, int? opsCount, List<string> summaries)
+            List<RibbonFunctionSignature> functionSignatures, int? opsCount, List<string> summaries,
+            byte[] solutionZip, XElement expectedRibbonDiffXml)
         {
             var opsText = opsCount.HasValue
                 ? $"{opsCount.Value} operation{(opsCount.Value == 1 ? "" : "s")} ({string.Join("; ", summaries)})"
                 : "ribbonxml patch applied";
-            var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            var (published, verifyNote) = PublishAndVerifyEntityRibbon(entityName, solutionZip, expectedRibbonDiffXml);
             var result = new ManageRibbonResult
             {
                 Action = "update",
@@ -262,7 +253,118 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             if (!published)
                 return Partial($"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, but publishing entity '{entityName}' failed.", result);
-            return Success($"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, entity published.", result);
+            var suffix = string.IsNullOrEmpty(verifyNote) ? "" : $" {verifyNote}";
+            return Success($"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, entity published.{suffix}", result);
+        }
+
+        /// <summary>
+        /// Publishes the target entity + ribbon node and verifies the published unmanaged ribbon layer by ID sets.
+        /// If Dataverse's first import/publish pass did not sync all nodes (a known Dataverse 9.2 cache quirk),
+        /// performs one conditional re-import + publish pass and re-verifies.
+        /// </summary>
+        private (bool Published, string VerifyNote) PublishAndVerifyEntityRibbon(string entityName, byte[] solutionZip, XElement expectedRibbonDiffXml)
+        {
+            var published = PublishHelper.PublishEntityRibbon(_context, _orgService, entityName);
+            if (!published)
+                return (false, null);
+
+            var (verified, matches, diffSummary) = VerifyPublishedRibbonLayer(entityName, expectedRibbonDiffXml);
+            if (!verified || matches)
+                return (true, null);
+
+            // Conditional double-import (Option B): Dataverse layer did not match after first publish; re-import once.
+            SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            published = PublishHelper.PublishEntityRibbon(_context, _orgService, entityName);
+            if (!published)
+                return (false, null);
+
+            var (reVerified, reMatches, reDiffSummary) = VerifyPublishedRibbonLayer(entityName, expectedRibbonDiffXml);
+            if (!reVerified || reMatches)
+                return (true, "(Re-imported once to sync Dataverse ribbon layer.)");
+
+            return (true, $"(Warning: published ribbon layer still differs after re-import: {reDiffSummary ?? diffSummary})");
+        }
+
+        private (bool Verified, bool Matches, string DiffSummary) VerifyPublishedRibbonLayer(string entityName, XElement expectedRibbonDiffXml)
+        {
+            if (expectedRibbonDiffXml == null)
+                return (false, true, null);
+
+            var (layerReadOk, publishedXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
+            if (!layerReadOk || string.IsNullOrWhiteSpace(publishedXml))
+                return (false, true, null);
+
+            XElement publishedRoot;
+            try
+            {
+                publishedRoot = XDocument.Parse(publishedXml).Root;
+            }
+            catch
+            {
+                return (false, true, null);
+            }
+            if (publishedRoot == null)
+                return (false, true, null);
+
+            var expected = ExtractRibbonLayerIdSets(expectedRibbonDiffXml);
+            var actual = ExtractRibbonLayerIdSets(publishedRoot);
+
+            var diffs = new List<string>();
+            CompareIdSet("CustomAction", expected.CustomActions, actual.CustomActions, diffs);
+            CompareIdSet("HideCustomAction", expected.HideCustomActions, actual.HideCustomActions, diffs);
+            CompareIdSet("CommandDefinition", expected.CommandDefinitions, actual.CommandDefinitions, diffs);
+            CompareIdSet("EnableRule", expected.EnableRules, actual.EnableRules, diffs);
+            CompareIdSet("DisplayRule", expected.DisplayRules, actual.DisplayRules, diffs);
+
+            return diffs.Count == 0
+                ? (true, true, null)
+                : (true, false, string.Join("; ", diffs));
+        }
+
+        private static (HashSet<string> CustomActions, HashSet<string> HideCustomActions, HashSet<string> CommandDefinitions, HashSet<string> EnableRules, HashSet<string> DisplayRules) ExtractRibbonLayerIdSets(XElement root)
+        {
+            var customActions = new HashSet<string>(
+                root.Element("CustomActions")?.Elements("CustomAction")
+                    .Select(e => (string)e.Attribute("Id"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            var hideCustomActions = new HashSet<string>(
+                root.Element("CustomActions")?.Elements("HideCustomAction")
+                    .Select(e => (string)e.Attribute("Location"))
+                    .Where(loc => !string.IsNullOrWhiteSpace(loc)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            var commandDefs = new HashSet<string>(
+                root.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                    .Select(e => (string)e.Attribute("Id"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            var ruleDefs = root.Element("RuleDefinitions");
+            var enableRules = new HashSet<string>(
+                ruleDefs?.Element("EnableRules")?.Elements("EnableRule")
+                    .Select(e => (string)e.Attribute("Id"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            var displayRules = new HashSet<string>(
+                ruleDefs?.Element("DisplayRules")?.Elements("DisplayRule")
+                    .Select(e => (string)e.Attribute("Id"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            return (customActions, hideCustomActions, commandDefs, enableRules, displayRules);
+        }
+
+        private static void CompareIdSet(string label, HashSet<string> expected, HashSet<string> actual, List<string> diffs)
+        {
+            var missing = expected.Except(actual, StringComparer.OrdinalIgnoreCase).ToList();
+            var extra = actual.Except(expected, StringComparer.OrdinalIgnoreCase).ToList();
+            if (missing.Count > 0)
+                diffs.Add($"missing {label}: {string.Join(", ", missing.Take(5))}");
+            if (extra.Count > 0)
+                diffs.Add($"extra {label}: {string.Join(", ", extra.Take(5))}");
         }
 
         private CallToolResult BuildUpdateResult(string entityName, string backupPath, Guid asyncJobId,
@@ -298,7 +400,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Action: undo ─────────────────────────────────────────────────
 
-        private CallToolResult UndoRibbon(string entityName, string backupFilePath)
+        private CallToolResult UndoRibbon(string entityName, string backupFilePath) =>
+            UndoRibbonCore(entityName, backupFilePath, "all");
+
+        private CallToolResult UndoRibbonCore(string entityName, string backupFilePath, string publishScope)
         {
             var currentHost = McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
             var (loaded, loadError) = McpUndoPipeline.LoadEnvelope(
@@ -345,6 +450,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 SolutionImportHelper.Import(_context, _orgService, solutionZip);
             }
 
+            if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
+            {
+                reporter.Report(3, 3, $"Publishing restored entity '{entityName}' ribbon...", force: true);
+                var (published, verifyNote) = PublishAndVerifyEntityRibbon(entityName, solutionZip, restoredXml.Root);
+                var undoResult = new ManageRibbonResult
+                {
+                    Action = "undo",
+                    EntityName = entityName,
+                    Status = published ? "restored" : "restored_publish_failed",
+                    BackupPath = preUndoBackupPath,
+                    RestoredFromBackup = resolvedBackupPath,
+                    Published = published,
+                    NeedsWait = false
+                };
+                if (!published)
+                    return Partial($"manage_commanding(resource='ribbon') undo — {entityName}: restored from {resolvedBackupPath}, but publishing entity '{entityName}' failed.", undoResult);
+                var suffix = string.IsNullOrEmpty(verifyNote) ? "" : $" {verifyNote}";
+                return Success($"manage_commanding(resource='ribbon') undo — {entityName}: restored from {resolvedBackupPath}, entity published.{suffix}", undoResult);
+            }
+
             // Publish immediately after import completes (PublishAll async).
             reporter.Report(3, 3, $"Starting asynchronous PublishAll for '{entityName}' ribbon...", force: true);
             var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
@@ -375,6 +500,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         // ── Solution ZIP builder (from template) ─────────────────────────
+
+        private string ReadExistingRibbonDiffXml(string entityName, McpProgressReporter reporter, int step, int totalSteps)
+        {
+            if (_options.DryRun || _context.MutationsBlocked)
+            {
+                var (layerReadOk, layerXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
+                return layerReadOk && !string.IsNullOrWhiteSpace(layerXml)
+                    ? layerXml
+                    : RibbonXmlHelpers.GetEmptyRibbonDiffXml();
+            }
+
+            var fetcher = new RibbonSolutionFetcher(_orgService, _context);
+            using (reporter.StartHeartbeat($"Exporting existing ribbon for '{entityName}'", step, totalSteps))
+            {
+                return fetcher.FetchExistingRibbonDiffXml(entityName);
+            }
+        }
 
         private static XDocument ParseRibbonDiffXml(string ribbonDiffXml)
         {

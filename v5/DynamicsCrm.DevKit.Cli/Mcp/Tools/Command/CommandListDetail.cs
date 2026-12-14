@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -290,20 +291,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private Dictionary<string, string> LoadLocLabels(string entityName)
         {
             var locLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var solutionZip = TryExportDevKitRibbonSolution();
-            if (solutionZip == null || solutionZip.Length == 0) return locLabels;
 
-            var ribbonXml = ExtractRibbonDiffXmlForEntity(solutionZip, entityName);
-            if (string.IsNullOrWhiteSpace(ribbonXml)) return locLabels;
-
-            var doc = XDocument.Parse(ribbonXml);
-            foreach (var locLabel in doc.Descendants("LocLabel"))
+            var (layerReadOk, ribbonXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
+            if (!layerReadOk)
             {
-                var id = (string)locLabel.Attribute("Id") ?? "";
-                var desc = (string)locLabel.Descendants("Title").FirstOrDefault()?.Attribute("description") ?? "";
-                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(desc))
-                    locLabels[id] = desc;
+                var solutionZip = TryExportDevKitRibbonSolution();
+                if (solutionZip != null && solutionZip.Length > 0)
+                    ribbonXml = ExtractRibbonDiffXmlForEntity(solutionZip, entityName);
             }
+
+            if (!string.IsNullOrWhiteSpace(ribbonXml))
+            {
+                var doc = XDocument.Parse(ribbonXml);
+                foreach (var locLabel in doc.Descendants("LocLabel"))
+                {
+                    var id = (string)locLabel.Attribute("Id") ?? "";
+                    var desc = (string)locLabel.Descendants("Title").FirstOrDefault()?.Attribute("description") ?? "";
+                    if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(desc))
+                        locLabels[id] = desc;
+                }
+            }
+
+            var managedLabels = RibbonLayerReader.ReadManagedLocLabels(_orgService, entityName);
+            foreach (var (k, v) in managedLabels)
+                locLabels.TryAdd(k, v);
+
             return locLabels;
         }
 

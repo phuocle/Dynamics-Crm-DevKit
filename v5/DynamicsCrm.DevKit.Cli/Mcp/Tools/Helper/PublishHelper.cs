@@ -50,6 +50,33 @@ public static class PublishHelper
             return PublishEntities(context, orgService, new[] { entityName }, waitSeconds);
         }
 
+        public static bool PublishEntityRibbon(McpExecutionContext context, IOrganizationService orgService, string entityName, int waitSeconds = 5)
+        {
+            if (context == null) throw new ArgumentNullException(nameof(context));
+            if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (string.IsNullOrWhiteSpace(entityName))
+                throw new ArgumentException("Entity name is required.", nameof(entityName));
+
+            var parameterXml =
+                $"<importexportxml><entities><entity>{SecurityElement.Escape(entityName)}</entity></entities><ribbons><ribbon></ribbon></ribbons></importexportxml>";
+
+            try
+            {
+                ExecutePublishAndWait(
+                    context,
+                    orgService,
+                    new PublishXmlRequest { ParameterXml = parameterXml },
+                    $"PublishXmlRequest entity+ribbon={entityName}",
+                    $"table '{entityName}' ribbon",
+                    waitSeconds);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static bool PublishOptionSets(McpExecutionContext context, IOrganizationService orgService, IEnumerable<string> optionSetNames, int waitSeconds = 3)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));

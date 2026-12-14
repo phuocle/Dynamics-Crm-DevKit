@@ -253,6 +253,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
   </entity>
 </fetch>";
 
+            try
+            {
                 var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
                 return result.Entities.Select(e =>
                 {
@@ -266,6 +268,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         ContextValue = NullIfEmpty(e.GetAttributeValue<string>("contextvalue"))
                     };
                 }).ToList();
+            }
+            catch (Exception ex) when (!IsAuthOrPermissionError(ex))
+            {
+                // Some orgs reject appactionrule intersect queries; degrade gracefully instead of failing list/detail.
+                return [];
+            }
+        }
+
+        private static bool IsAuthOrPermissionError(Exception ex)
+        {
+            if (ex is UnauthorizedAccessException || ex is System.ServiceModel.Security.SecurityAccessDeniedException)
+                return true;
+
+            if (ex is System.ServiceModel.FaultException<OrganizationServiceFault> fault)
+            {
+                var code = fault.Detail?.ErrorCode ?? 0;
+                // 0x80040220 (PrivilegeDenied), 0x80040222 (AccessDenied), 0x80040256 (InsufficientPermissions)
+                if (code is unchecked((int)0x80040220) or unchecked((int)0x80040222) or unchecked((int)0x80040256))
+                    return true;
+            }
+
+            var msg = ex.Message ?? string.Empty;
+            return msg.Contains("401", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("403", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("Forbidden", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("prvRead", StringComparison.OrdinalIgnoreCase);
         }
 
         private List<CommandChildEntry> GetChildCommands(string parentCommandId)
