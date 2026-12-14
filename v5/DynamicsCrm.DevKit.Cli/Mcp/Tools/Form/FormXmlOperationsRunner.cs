@@ -180,39 +180,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         opSummaries.Add(customControls.Apply(formDoc, op, manageAction));
                         break;
                     case "manage_quick_view":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyQuickView(formDoc, op, manageAction));
                         break;
                     case "manage_form_component":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyFormComponent(formDoc, op, manageAction));
                         break;
                     case "manage_timeline":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyTimeline(formDoc, op, manageAction));
                         break;
                     case "manage_iframe":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyIFrame(formDoc, op, manageAction));
                         break;
                     case "manage_lookup":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyLookup(formDoc, op, manageAction));
                         break;
                     case "manage_form_properties":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyFormProperties(formDoc, op, manageAction));
                         break;
                     case "manage_spacer":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplySpacer(formDoc, op, manageAction));
                         break;
                     case "manage_timer":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyTimer(formDoc, op, manageAction));
                         break;
                     case "manage_kb_search":
-                        specialized ??= new FormSpecializedControlOperations(_orgService);
+                        specialized ??= new FormSpecializedControlOperations(_orgService, entityName);
                         opSummaries.Add(specialized.ApplyKbSearch(formDoc, op, manageAction));
                         break;
                     default:

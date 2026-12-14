@@ -1,5 +1,7 @@
 #nullable enable
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -9,13 +11,13 @@ using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 {
-    internal sealed class FormSpecializedControlOperations(IOrganizationService orgService)
+    internal sealed class FormSpecializedControlOperations(IOrganizationService orgService, string? entityName = null)
     {
         private const string QuickViewClassId = "{5C5600E0-1D6E-4205-A272-BE80DA87FD42}";
         private const string TimelineClassId = "{06375649-C143-495E-A496-C962E5B4488E}";
         private const string IFrameClassId = "{FD2A7985-3187-444e-908D-6624B21F69C0}";
         private const string CustomControlHostClassId = "{F9A8A302-114E-466A-B582-6771B2AE0D92}";
-        private const string FormComponentControlName = "MscrmControls.Form.FormControl";
+        private const string FormComponentControlName = "MscrmControls.ModelForm.ModelFormControl";
         private const string StandardLookupClassId = "{270BD3DB-D9AF-4782-9025-509E298DEC0A}";
         private const string TimerClassId = "{9C5CA0A1-AB4D-4781-BE7E-89DF86AF5F51}";
         private const string KbSearchClassId = "{F093D5E1-76C1-43D9-82A1-493860514454}";
@@ -89,17 +91,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         public string ApplyFormComponent(XDocument formDoc, JsonElement op, string verb)
         {
             ValidateVerbAndKeys(verb, op, "manage_form_component",
-                addKeys: ["tab", "section", "control_id", "lookup_field", "related_entity", "related_form_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "form_factors", "position"],
-                updateKeys: ["control_id", "related_entity", "related_form_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "form_factors"],
+                addKeys: ["tab", "section", "control_id", "lookup_field", "related_entity", "related_form_id", "related_forms", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "form_factors", "position"],
+                updateKeys: ["control_id", "related_entity", "related_form_id", "related_forms", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "form_factors"],
                 removeKeys: ["control_id"],
-                moveKeys: null);
+                moveKeys: ["control_id", "target_tab", "target_section", "position"]);
 
             if (verb == "add")
             {
                 var section = FindSection(FindTab(formDoc, RequireString(op, "tab")), RequireString(op, "section"));
                 var lookupField = RequireString(op, "lookup_field").ToLowerInvariant();
-                var relatedEntity = RequireString(op, "related_entity").ToLowerInvariant();
-                var relatedFormId = ResolveFormId(relatedEntity, RequireString(op, "related_form_id"), formType: 2, "Main");
+                var targetForms = ResolveFormComponentTargets(op, existingForms: null);
 
                 var existingIds = FormXmlHelpers.CollectExistingControlIds(formDoc);
                 var controlId = GetOptionalString(op, "control_id") ?? MakeUniqueId($"fc_{lookupField}", existingIds);
@@ -120,12 +121,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var cell = BuildCell(control, label, op, defaultShowLabel: false, defaultRowSpan: 10);
                 PlaceCell(section, cell, GetOptionalString(op, "position") ?? "last");
 
-                UpsertFormComponentDescription(formDoc, uniqueId, lookupField, relatedEntity, relatedFormId, formFactors);
-                return $"manage_form_component: add '{controlId}' ({relatedEntity} {relatedFormId:D})";
+                var lookupControlType = ResolveLookupControlType(lookupField, targetForms, existingType: null);
+                UpsertFormComponentDescription(formDoc, uniqueId, lookupField, lookupControlType, targetForms, formFactors);
+                var summaryTargets = string.Join(", ", targetForms.Select(t => $"{t.Entity} {t.FormId:D}"));
+                return $"manage_form_component: add '{controlId}' ({summaryTargets})";
             }
 
             var controlIdTarget = RequireString(op, "control_id");
             var existingControl = FindControlById(formDoc, controlIdTarget, CustomControlHostClassId, "Form Component");
+            var existingUniqueId = (string?)existingControl.Attribute("uniqueid");
+            if (string.IsNullOrWhiteSpace(existingUniqueId) || !IsFormComponentDescription(formDoc, existingUniqueId))
+                throw new InvalidOperationException($"Control '{controlIdTarget}' is not a Form Component control.");
             var existingCell = existingControl.Parent!;
 
             if (verb == "remove")
@@ -134,21 +140,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 return $"manage_form_component: remove '{controlIdTarget}'";
             }
 
-            PatchCellAttributes(existingCell, op);
-            var existingUniqueId = (string?)existingControl.Attribute("uniqueid")
-                ?? throw new InvalidOperationException($"Form Component '{controlIdTarget}' is missing uniqueid.");
-            var existingLookup = (string?)existingControl.Attribute("datafieldname") ?? "";
-            if (op.TryGetProperty("related_form_id", out _) || op.TryGetProperty("form_factors", out _))
+            if (verb == "move")
             {
-                var relatedEntity = GetOptionalString(op, "related_entity")?.ToLowerInvariant()
-                    ?? ExtractFormComponentEntity(formDoc, existingUniqueId)
-                    ?? throw new InvalidOperationException("Provide 'related_entity' when updating 'related_form_id'.");
-                var relatedFormId = op.TryGetProperty("related_form_id", out _)
-                    ? ResolveFormId(relatedEntity, RequireString(op, "related_form_id"), formType: 2, "Main")
-                    : ExtractFormComponentFormId(formDoc, existingUniqueId)
-                      ?? throw new InvalidOperationException("Provide 'related_form_id' to update the Form Component binding.");
-                var formFactors = ReadFormFactors(op);
-                UpsertFormComponentDescription(formDoc, existingUniqueId, existingLookup, relatedEntity, relatedFormId, formFactors);
+                MoveCell(formDoc, existingCell, op);
+                return $"manage_form_component: move '{controlIdTarget}'";
+            }
+
+            PatchCellAttributes(existingCell, op);
+            var existingLookup = (string?)existingControl.Attribute("datafieldname") ?? "";
+            if (op.TryGetProperty("related_forms", out _) ||
+                op.TryGetProperty("related_form_id", out _) ||
+                op.TryGetProperty("related_entity", out _) ||
+                op.TryGetProperty("form_factors", out _))
+            {
+                var currentForms = ExtractFormComponentForms(formDoc, existingUniqueId);
+                var targetForms = ResolveFormComponentTargets(op, currentForms);
+                var formFactors = op.TryGetProperty("form_factors", out _)
+                    ? ReadFormFactors(op)
+                    : ExtractFormComponentFactors(formDoc, existingUniqueId);
+                var existingValueType = ExtractFormComponentValueType(formDoc, existingUniqueId);
+                var lookupControlType = ResolveLookupControlType(existingLookup, targetForms, existingValueType);
+                UpsertFormComponentDescription(formDoc, existingUniqueId, existingLookup, lookupControlType, targetForms, formFactors);
             }
             return $"manage_form_component: update '{controlIdTarget}'";
         }
@@ -712,8 +724,104 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             throw new InvalidOperationException($"{formKind} form '{input.Trim()}' was not found on '{relatedEntity}'.");
         }
 
+        private IReadOnlyList<(string Entity, Guid FormId)> ResolveFormComponentTargets(
+            JsonElement op, List<(string Entity, Guid FormId)>? existingForms)
+        {
+            var hasRelatedForms = op.TryGetProperty("related_forms", out var relatedFormsProp) && relatedFormsProp.ValueKind != JsonValueKind.Null;
+            var hasSingleEntity = op.TryGetProperty("related_entity", out var entityProp) && entityProp.ValueKind != JsonValueKind.Null;
+            var hasSingleFormId = op.TryGetProperty("related_form_id", out var formIdProp) && formIdProp.ValueKind != JsonValueKind.Null;
+
+            if (hasRelatedForms && (hasSingleEntity || hasSingleFormId))
+                throw new InvalidOperationException("Specify either 'related_forms' or 'related_entity'/'related_form_id', not both.");
+
+            if (hasRelatedForms)
+            {
+                if (relatedFormsProp.ValueKind != JsonValueKind.Array || relatedFormsProp.GetArrayLength() == 0)
+                    throw new InvalidOperationException("'related_forms' must be a non-empty array of { \"entity\", \"form_id\" } objects.");
+
+                var resolved = new List<(string Entity, Guid FormId)>();
+                foreach (var item in relatedFormsProp.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                        throw new InvalidOperationException("Each entry in 'related_forms' must be an object with 'entity' and 'form_id'.");
+                    var entity = RequireString(item, "entity").ToLowerInvariant();
+                    var formInput = RequireString(item, "form_id");
+                    var formId = ResolveFormId(entity, formInput, formType: 2, "Main");
+                    resolved.Add((entity, formId));
+                }
+                return resolved;
+            }
+
+            if (existingForms == null)
+            {
+                var relatedEntity = RequireString(op, "related_entity").ToLowerInvariant();
+                var relatedFormId = ResolveFormId(relatedEntity, RequireString(op, "related_form_id"), formType: 2, "Main");
+                return [(relatedEntity, relatedFormId)];
+            }
+
+            if (hasSingleFormId)
+            {
+                var relatedEntity = GetOptionalString(op, "related_entity")?.ToLowerInvariant()
+                    ?? (existingForms.Count == 1 ? existingForms[0].Entity : null)
+                    ?? throw new InvalidOperationException("Provide 'related_entity' when updating 'related_form_id'.");
+                var relatedFormId = ResolveFormId(relatedEntity, RequireString(op, "related_form_id"), formType: 2, "Main");
+                return [(relatedEntity, relatedFormId)];
+            }
+
+            if (hasSingleEntity)
+                throw new InvalidOperationException("Provide 'related_form_id' when changing 'related_entity'.");
+
+            if (existingForms.Count == 0)
+                throw new InvalidOperationException("Provide 'related_form_id' or 'related_forms' to update the Form Component binding.");
+
+            return existingForms;
+        }
+
+        private string ResolveLookupControlType(string lookupField, IReadOnlyList<(string Entity, Guid FormId)> relatedForms, string? existingType)
+        {
+            if (!string.IsNullOrWhiteSpace(entityName) && !string.IsNullOrWhiteSpace(lookupField))
+            {
+                try
+                {
+                    var response = (RetrieveAttributeResponse)orgService.Execute(new RetrieveAttributeRequest
+                    {
+                        EntityLogicalName = entityName,
+                        LogicalName = lookupField,
+                        RetrieveAsIfPublished = true
+                    });
+                    switch (response.AttributeMetadata?.AttributeType)
+                    {
+                        case AttributeTypeCode.Customer:
+                            return "Lookup.Customer";
+                        case AttributeTypeCode.Owner:
+                            return "Lookup.Owner";
+                        case AttributeTypeCode.PartyList:
+                            return "Lookup.PartyList";
+                        case AttributeTypeCode.Lookup:
+                            return string.Equals(lookupField, "regardingobjectid", StringComparison.OrdinalIgnoreCase)
+                                ? "Lookup.Regarding"
+                                : "Lookup.Simple";
+                    }
+                }
+                catch
+                {
+                    // Fall back when running against minimal unit-test fakes or without attribute metadata access.
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(existingType))
+                return existingType;
+            if (string.Equals(lookupField, "ownerid", StringComparison.OrdinalIgnoreCase))
+                return "Lookup.Owner";
+            if (string.Equals(lookupField, "regardingobjectid", StringComparison.OrdinalIgnoreCase))
+                return "Lookup.Regarding";
+            if (relatedForms.Count > 1 || string.Equals(lookupField, "customerid", StringComparison.OrdinalIgnoreCase))
+                return "Lookup.Customer";
+            return "Lookup.Simple";
+        }
+
         private static void UpsertFormComponentDescription(XDocument formDoc, string uniqueId, string lookupField,
-            string relatedEntity, Guid relatedFormId, int[] formFactors)
+            string lookupControlType, IReadOnlyList<(string Entity, Guid FormId)> relatedForms, int[] formFactors)
         {
             var root = formDoc.Root!;
             var descriptions = root.Element("controlDescriptions");
@@ -727,25 +835,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 .Where(e => string.Equals((string?)e.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase))
                 .Remove();
 
-            var quickFormsXml = $"<QuickFormIds><QuickFormId entityname=\"{relatedEntity}\">{relatedFormId:B}</QuickFormId></QuickFormIds>";
-            var desc = new XElement("controlDescription", new XAttribute("forControl", uniqueId));
-            var allFactors = new[] { 0, 1, 2 };
-            var unselected = allFactors.Where(f => !formFactors.Contains(f)).ToArray();
-            if (unselected.Length > 0)
-            {
-                var defaultCtrl = new XElement("customControl", new XAttribute("id", StandardLookupClassId));
-                defaultCtrl.Add(new XElement("parameters", new XElement("datafieldname", lookupField)));
-                desc.Add(defaultCtrl);
-            }
+            var quickFormsXml = new XElement("QuickForms",
+                new XElement("QuickFormIds",
+                    relatedForms.Select(f => new XElement("QuickFormId",
+                        new XAttribute("entityname", f.Entity),
+                        f.FormId.ToString("D"))))).ToString(SaveOptions.DisableFormatting);
 
-            foreach (var factor in formFactors)
+            var desc = new XElement("controlDescription", new XAttribute("forControl", uniqueId));
+            desc.Add(new XElement("customControl",
+                new XAttribute("id", StandardLookupClassId),
+                new XElement("parameters", new XElement("datafieldname", lookupField))));
+
+            foreach (var factor in new[] { 0, 1, 2 })
             {
-                var cc = new XElement("customControl",
-                    new XAttribute("formFactor", factor),
-                    new XAttribute("name", FormComponentControlName),
-                    new XElement("parameters",
-                        new XElement("QuickForms", new XAttribute("type", "SingleLine.Text"), new XAttribute("static", "true"), quickFormsXml)));
-                desc.Add(cc);
+                if (formFactors.Contains(factor))
+                {
+                    desc.Add(new XElement("customControl",
+                        new XAttribute("formFactor", factor),
+                        new XAttribute("name", FormComponentControlName),
+                        new XElement("parameters",
+                            new XElement("value",
+                                new XAttribute("type", lookupControlType),
+                                lookupField),
+                            new XElement("QuickForms",
+                                new XAttribute("type", "SingleLine.Text"),
+                                new XAttribute("static", "true"),
+                                quickFormsXml))));
+                }
+                else
+                {
+                    desc.Add(new XElement("customControl",
+                        new XAttribute("formFactor", factor),
+                        new XAttribute("id", StandardLookupClassId),
+                        new XElement("parameters", new XElement("datafieldname", lookupField))));
+                }
             }
             descriptions.Add(desc);
         }
@@ -947,28 +1070,63 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             catch { return null; }
         }
 
-        private static string? ExtractFormComponentEntity(XDocument formDoc, string uniqueId)
+        private static bool IsFormComponentDescription(XDocument formDoc, string uniqueId)
         {
-            var xml = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
-                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase))
-                ?.Descendants("QuickForms").FirstOrDefault()?.Value;
-            if (string.IsNullOrWhiteSpace(xml)) return null;
-            try { return (string?)XDocument.Parse(xml).Descendants("QuickFormId").FirstOrDefault()?.Attribute("entityname"); }
-            catch { return null; }
+            var desc = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
+                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase));
+            return desc?.Elements("customControl").Any(cc =>
+                string.Equals((string?)cc.Attribute("name"), FormComponentControlName, StringComparison.OrdinalIgnoreCase)) == true;
         }
 
-        private static Guid? ExtractFormComponentFormId(XDocument formDoc, string uniqueId)
+        private static List<(string Entity, Guid FormId)> ExtractFormComponentForms(XDocument formDoc, string uniqueId)
         {
-            var xml = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
-                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase))
-                ?.Descendants("QuickForms").FirstOrDefault()?.Value;
-            if (string.IsNullOrWhiteSpace(xml)) return null;
+            var result = new List<(string Entity, Guid FormId)>();
+            var desc = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
+                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase));
+            var xml = desc?.Elements("customControl")
+                .Where(cc => string.Equals((string?)cc.Attribute("name"), FormComponentControlName, StringComparison.OrdinalIgnoreCase))
+                .Select(cc => cc.Element("parameters")?.Element("QuickForms")?.Value)
+                .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
+                ?? desc?.Descendants("QuickForms").FirstOrDefault()?.Value;
+            if (string.IsNullOrWhiteSpace(xml)) return result;
             try
             {
-                var raw = XDocument.Parse(xml).Descendants("QuickFormId").FirstOrDefault()?.Value?.Trim().Trim('{', '}');
-                return Guid.TryParse(raw, out var g) ? g : null;
+                foreach (var el in XDocument.Parse(xml).Descendants("QuickFormId"))
+                {
+                    var entity = ((string?)el.Attribute("entityname"))?.Trim().ToLowerInvariant();
+                    var raw = el.Value.Trim().Trim('{', '}');
+                    if (!string.IsNullOrWhiteSpace(entity) && Guid.TryParse(raw, out var g) && g != Guid.Empty)
+                        result.Add((entity, g));
+                }
             }
-            catch { return null; }
+            catch { /* ignore malformed XML */ }
+            return result;
+        }
+
+        private static int[] ExtractFormComponentFactors(XDocument formDoc, string uniqueId)
+        {
+            var desc = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
+                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase));
+            if (desc == null) return [0, 1, 2];
+
+            var factors = desc.Elements("customControl")
+                .Where(cc => string.Equals((string?)cc.Attribute("name"), FormComponentControlName, StringComparison.OrdinalIgnoreCase))
+                .Select(cc => int.TryParse((string?)cc.Attribute("formFactor"), out var f) && f is >= 0 and <= 2 ? f : -1)
+                .Where(f => f >= 0)
+                .Distinct()
+                .ToArray();
+            return factors.Length > 0 ? factors : [0, 1, 2];
+        }
+
+        private static string? ExtractFormComponentValueType(XDocument formDoc, string uniqueId)
+        {
+            var desc = formDoc.Root?.Element("controlDescriptions")?.Elements("controlDescription")
+                .FirstOrDefault(d => string.Equals((string?)d.Attribute("forControl"), uniqueId, StringComparison.OrdinalIgnoreCase));
+            var type = desc?.Elements("customControl")
+                .Where(cc => string.Equals((string?)cc.Attribute("name"), FormComponentControlName, StringComparison.OrdinalIgnoreCase))
+                .Select(cc => (string?)cc.Element("parameters")?.Element("value")?.Attribute("type"))
+                .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+            return string.IsNullOrWhiteSpace(type) ? null : type.Trim();
         }
 
         private static void ValidateVerbAndKeys(string verb, JsonElement op, string family,

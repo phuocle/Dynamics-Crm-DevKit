@@ -76,7 +76,7 @@ public sealed class FormSpecializedControlOperationsBoostTests
         var (s, o) = Make();
         using var _ = s;
         var d = Doc();
-        Throws(() => o.ApplyFormComponent(d, J("{}"), "move"), "Unknown manage_action");
+        Throws(() => o.ApplyFormComponent(d, J("{}"), "bogus"), "Unknown manage_action");
         Throws(() => o.ApplyFormComponent(d, J("{\"tab\":\"t1\",\"section\":\"s1\",\"lookup_field\":\"a\",\"related_entity\":\"contact\",\"related_form_id\":\"Dup\"}"), "add"), "Multiple");
         Throws(() => o.ApplyFormComponent(d, J($"{{\"tab\":\"t1\",\"section\":\"s1\",\"lookup_field\":\"a\",\"related_entity\":\"contact\",\"related_form_id\":\"{FcId}\",\"form_factors\":[]}}"), "add"), "form_factors");
         Throws(() => o.ApplyFormComponent(d, J($"{{\"tab\":\"t1\",\"section\":\"s1\",\"lookup_field\":\"a\",\"related_entity\":\"contact\",\"related_form_id\":\"{FcId}\",\"form_factors\":[9]}}"), "add"), "form_factors");
@@ -89,6 +89,9 @@ public sealed class FormSpecializedControlOperationsBoostTests
         o.ApplyFormComponent(d, J("{\"control_id\":\"fc1\",\"label\":\"L\"}"), "update");
         o.ApplyFormComponent(d, J($"{{\"control_id\":\"fc1\",\"related_form_id\":\"{FcId}\"}}"), "update");
         o.ApplyFormComponent(d, J("{\"control_id\":\"fc1\",\"form_factors\":[2]}"), "update");
+        StringAssert.Contains(o.ApplyFormComponent(d, J("{\"control_id\":\"fc1\",\"target_tab\":\"t2\",\"target_section\":\"s3\"}"), "move"), "move");
+        Assert.IsNotNull(d.Descendants("tab").First(t => (string?)t.Attribute("name") == "t2").Descendants("control").FirstOrDefault(c => (string?)c.Attribute("id") == "fc1"));
+        Assert.AreEqual(2, d.Root!.Element("controlDescriptions")!.Elements().Count());
         Throws(() => o.ApplyFormComponent(d, J("{\"control_id\":\"firstname\"}"), "update"), "not a Form Component");
         StringAssert.Contains(o.ApplyFormComponent(d, J("{\"control_id\":\"fc1\"}"), "remove"), "remove");
     }
