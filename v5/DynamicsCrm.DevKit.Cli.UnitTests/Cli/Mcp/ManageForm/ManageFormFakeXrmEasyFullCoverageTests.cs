@@ -696,6 +696,54 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
+    public async Task Create_SolutionFailure_ReportsPartialResultAndRetryFindsCreatedForm()
+    {
+        SeedDashboardSolution();
+        _service.FailSolution = true;
+        var tool = NewUiTool();
+        var payload = new JsonObject { ["form_type"] = 6, ["formxml"] = ValidFormXml };
+        Task<CallToolResult> CreateAsync() => tool.InvokeAsync(resource: "form", action: "create",
+            entity_name: "account", name: "Solution Test Form", solution_name: "Dashboard Solution", payload: payload);
+
+        var result = await CreateAsync();
+
+        Assert.IsTrue(result.IsError == true, Text(result));
+        var data = Structured(result);
+        Assert.AreEqual("created_solution_failed", data.GetProperty("status").GetString());
+        Assert.IsTrue(data.GetProperty("published").GetBoolean());
+        Assert.IsFalse(data.GetProperty("isAddToSolution").GetBoolean());
+        Assert.AreEqual("Simulated solution failure.", data.GetProperty("solutionWarning").GetString());
+        var id = data.GetProperty("formId").GetGuid();
+        Assert.AreEqual(id, _service.SolutionRequests.Single().ComponentId);
+
+        var retry = await CreateAsync();
+        Assert.IsTrue(retry.IsError == true, Text(retry));
+        var duplicate = Structured(retry).GetProperty("details");
+        Assert.AreEqual("already_exists", duplicate.GetProperty("status").GetString());
+        Assert.AreEqual(id, duplicate.GetProperty("formId").GetGuid());
+        Assert.AreEqual(1, _service.Creates);
+        Assert.HasCount(1, _service.PublishRequests);
+    }
+
+    [TestMethod]
+    public async Task CreateDashboard_SolutionFailure_PreservesDashboardIdAndWarning()
+    {
+        _service.FailSolution = true;
+        var result = await NewUiTool().InvokeAsync(resource: "dashboard", action: "create",
+            name: "Solution Test Dashboard", solution_name: "dashboards_solution",
+            payload: new JsonObject { ["layout"] = "2_column_regular" });
+
+        var data = Structured(result);
+        Assert.IsTrue(data.GetProperty("published").GetBoolean(), Text(result));
+        Assert.IsFalse(data.GetProperty("isAddToSolution").GetBoolean());
+        Assert.AreEqual("Simulated solution failure.", data.GetProperty("solutionWarning").GetString());
+        var request = _service.SolutionRequests.Single();
+        Assert.AreEqual(data.GetProperty("dashboardId").GetGuid(), request.ComponentId);
+        Assert.AreEqual("dashboards_solution", request.SolutionUniqueName);
+        Assert.AreEqual(1, _service.Creates);
+    }
+
+    [TestMethod]
     [DataRow(true, "created_publish_failed")]
     [DataRow(false, "created_readback_mismatch")]
     public async Task Create_PartialResultsReturnIdAndRetryDetectsUnpublishedDuplicate(bool failPublish, string status)

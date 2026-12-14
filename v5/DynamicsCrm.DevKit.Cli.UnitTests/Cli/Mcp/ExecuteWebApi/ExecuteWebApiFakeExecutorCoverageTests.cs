@@ -30,6 +30,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ExecuteWebApi;
 /// outcome or exception is acceptable).
 /// </summary>
 [TestClass]
+[DoNotParallelize] // Tests temporarily change the process-wide McpToolResults.ClientName.
 public sealed class ExecuteWebApiFakeExecutorCoverageTests
 {
     private IWebApiExecutor _webApi = null!;

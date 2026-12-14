@@ -53,6 +53,7 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         [TestCleanup]
         public void TearDown()
         {
+            FakeServiceClientCtor.Reset();
             pacPathPatch?.UnpatchAll("devkit.test.pacpath");
             if (Directory.Exists(PacDirectory)) Directory.Delete(PacDirectory, true);
             FakeMsalToken.ThrowOnSilent = false;
@@ -440,14 +441,9 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
             File.Delete(Path.Combine(PacDirectory, "tokencache_msalv3.dat"));
             FakeMsalToken.Accounts = new List<IAccount> { new FakeMsalToken.FakeAccount() };
             FakeMsalToken.ThrowOnSilent = true;
-            FakeServiceClientCtor.EnqueueNext(() => true);
 
-            var builder = new FromPacConnectionBuilder();
-            await builder.CreateServiceClientAsync(new CrmConnection { PacProfile = "prod" });
-            var entry = FakeServiceClientCtor.LastEntry;
-            Assert.IsNotNull(entry?.TokenProvider);
-            var thrown = await CatchAsync<FileNotFoundException>(() => entry.TokenProvider(EnvironmentUrl));
-            Assert.IsNotNull(thrown);
+            var thrown = await Assert.ThrowsExactlyAsync<FileNotFoundException>(() =>
+                new FromPacConnectionBuilder().CreateServiceClientAsync(new CrmConnection { PacProfile = "prod" }));
             StringAssert.Contains(thrown.Message, "token cache not found");
         }
 
@@ -458,13 +454,9 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
             WritePacCache("tokencache_msalv3.dat", "{}");
             FakeMsalToken.Accounts = new List<IAccount> { new FakeMsalToken.FakeAccount() };
             FakeMsalToken.ThrowOnSilent = true;
-            FakeServiceClientCtor.EnqueueNext(() => true);
 
-            var builder = new FromPacConnectionBuilder();
-            await builder.CreateServiceClientAsync(new CrmConnection { PacProfile = "prod" });
-            var entry = FakeServiceClientCtor.LastEntry;
-            var thrown = await CatchAsync<InvalidOperationException>(() => entry.TokenProvider(EnvironmentUrl));
-            Assert.IsNotNull(thrown);
+            var thrown = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                new FromPacConnectionBuilder().CreateServiceClientAsync(new CrmConnection { PacProfile = "prod" }));
             StringAssert.Contains(thrown.Message, "does not contain access tokens");
         }
 
@@ -475,13 +467,9 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
             WritePacCache("tokencache_msalv3.dat", "{\"AccessToken\":{\"k\":{\"client_id\":\"x\",\"realm\":\"y\",\"target\":\"z\",\"home_account_id\":\"h\",\"expires_on\":\"1\",\"secret\":\"s\"}}}");
             FakeMsalToken.Accounts = new List<IAccount> { new FakeMsalToken.FakeAccount() };
             FakeMsalToken.ThrowOnSilent = true;
-            FakeServiceClientCtor.EnqueueNext(() => true);
 
-            var builder = new FromPacConnectionBuilder();
-            await builder.CreateServiceClientAsync(new CrmConnection { PacProfile = "prod" });
-            var entry = FakeServiceClientCtor.LastEntry;
-            var thrown = await CatchAsync<InvalidOperationException>(() => entry.TokenProvider(EnvironmentUrl));
-            Assert.IsNotNull(thrown);
+            var thrown = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                new FromPacConnectionBuilder().CreateServiceClientAsync(new CrmConnection { PacProfile = "prod" }));
             StringAssert.Contains(thrown.Message, "No valid PAC CLI access token");
         }
 
@@ -490,14 +478,11 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         {
             WritePacProfiles(SpnProfilesJson);
             File.Delete(Path.Combine(PacDirectory, "pac.spn.cache.dat"));
-            FakeServiceClientCtor.EnqueueNext(() => true);
 
-            var builder = new FromPacConnectionBuilder();
-            await builder.CreateServiceClientAsync(new CrmConnection { PacProfile = "spn" });
-            var entry = FakeServiceClientCtor.LastEntry;
-            var thrown = await CatchAsync<FileNotFoundException>(() => entry.TokenProvider(EnvironmentUrl));
-            Assert.IsNotNull(thrown);
-            StringAssert.Contains(thrown.Message, "token cache not found");
+            var thrown = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                new FromPacConnectionBuilder().CreateServiceClientAsync(new CrmConnection { PacProfile = "spn" }));
+            StringAssert.Contains(thrown.Message, "pac.spn.cache.dat) was not found for application profile 'spn'");
+            Assert.IsInstanceOfType<FileNotFoundException>(thrown.InnerException);
         }
 
         [TestMethod]
@@ -505,14 +490,10 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         {
             WritePacProfiles(SpnProfilesJson);
             WritePacCache("pac.spn.cache.dat", "{}");
-            FakeServiceClientCtor.EnqueueNext(() => true);
 
-            var builder = new FromPacConnectionBuilder();
-            await builder.CreateServiceClientAsync(new CrmConnection { PacProfile = "spn" });
-            var entry = FakeServiceClientCtor.LastEntry;
-            var thrown = await CatchAsync<InvalidOperationException>(() => entry.TokenProvider(EnvironmentUrl));
-            Assert.IsNotNull(thrown);
-            StringAssert.Contains(thrown.Message, "application secret cache does not contain this profile");
+            var thrown = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                new FromPacConnectionBuilder().CreateServiceClientAsync(new CrmConnection { PacProfile = "spn" }));
+            StringAssert.Contains(thrown.Message, "does not contain a client secret for application profile 'spn'");
         }
 
         [TestMethod]
@@ -1011,6 +992,7 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         public async Task FromPac_CreateServiceClientAsync_NotReady_Throws()
         {
             WritePacProfiles(ProfilesJson);
+            FakeMsalToken.Accounts = new List<IAccount> { new FakeMsalToken.FakeAccount() };
             FakeServiceClientCtor.EnqueueNext(() => false, () => "pac-down");
             var thrown = await CatchAsync<InvalidOperationException>(() =>
                 new FromPacConnectionBuilder().CreateServiceClientAsync(new CrmConnection { PacProfile = "prod" }));
@@ -1089,17 +1071,15 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         {
             WritePacProfiles(SpnProfilesJson);
             WritePacCache("pac.spn.cache.dat", "{\"app-id\": 123}");
-            FakeServiceClientCtor.EnqueueNext(() => true);
 
             var builder = new FromPacConnectionBuilder();
-            await builder.CreateServiceClientAsync(new CrmConnection { PacProfile = "spn" });
-            var entry = FakeServiceClientCtor.LastEntry;
-            var notString = await CatchAsync<InvalidOperationException>(() => entry.TokenProvider(EnvironmentUrl));
-            Assert.IsNotNull(notString, "non-string secret must be rejected.");
+            var connection = new CrmConnection { PacProfile = "spn" };
+            var notString = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => builder.CreateServiceClientAsync(connection));
+            StringAssert.Contains(notString.Message, "does not contain a client secret");
 
             WritePacCache("pac.spn.cache.dat", "{\"app-id\": \"   \"}");
-            var blank = await CatchAsync<InvalidOperationException>(() => entry.TokenProvider(EnvironmentUrl));
-            Assert.IsNotNull(blank, "blank secret must be rejected.");
+            var blank = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => builder.CreateServiceClientAsync(connection));
+            StringAssert.Contains(blank.Message, "does not contain a client secret");
         }
 
 

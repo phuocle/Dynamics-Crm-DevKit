@@ -18,6 +18,7 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ReadInstruction;
 
 [TestClass]
+[DoNotParallelize] // Tests temporarily change the process-wide McpToolResults.ClientName.
 public sealed class ReadInstructionToolTests
 {
     private static Task<CallToolResult> CallAsync(string name = null, string section = null) =>

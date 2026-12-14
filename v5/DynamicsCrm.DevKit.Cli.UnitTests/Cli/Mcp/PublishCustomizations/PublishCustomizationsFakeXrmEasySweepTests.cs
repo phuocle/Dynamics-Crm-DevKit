@@ -32,6 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.PublishCustomizations;
 /// All Dataverse answers are hand-built in a decorator org service.
 /// </summary>
 [TestClass]
+[DoNotParallelize] // Tests temporarily change the process-wide McpToolResults.ClientName.
 public sealed class PublishCustomizationsFakeXrmEasySweepTests
 {
     private IDisposable _cwdScope = null!;

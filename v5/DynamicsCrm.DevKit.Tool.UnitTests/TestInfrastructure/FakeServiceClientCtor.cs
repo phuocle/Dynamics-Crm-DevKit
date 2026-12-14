@@ -45,6 +45,14 @@ public static class FakeServiceClientCtor
         return entry;
     }
 
+    // Token validation can fail before the constructor consumes its queued entry.
+    internal static void Reset()
+    {
+        Pending.Clear();
+        Registry.Clear();
+        LastEntry = null;
+    }
+
     public static void EnsurePatched()
     {
         lock (Gate)

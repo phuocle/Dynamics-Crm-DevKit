@@ -534,7 +534,8 @@ public sealed class McpInputSchemaEnricherTests
 
         var cmdPayload = ParseSchema(tools["manage_commanding"])["properties"]!["payload"]!["properties"]!.AsObject();
         var ribbonOpActions = GetStringArray(cmdPayload["operations"]!["items"]!["properties"]!["action"]!.AsObject(), "enum");
-        Assert.AreEqual(10, ribbonOpActions.Length);
+        Assert.AreEqual(11, ribbonOpActions.Length);
+        CollectionAssert.Contains(ribbonOpActions, "uncustomise_button");
         CollectionAssert.Contains(ribbonOpActions, "add_button");
         CollectionAssert.Contains(ribbonOpActions, "show_flyout_item");
         var flyoutItemProps = cmdPayload["items"]!["items"]!["properties"]!.AsObject();

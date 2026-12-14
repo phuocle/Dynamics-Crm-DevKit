@@ -1759,7 +1759,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     }
 
     // ──────────────────────────────────────────────
-    // UPDATE — alternate key create/delete
+    // Alternate key changes must go through manage_schema(resource="key").
     // ──────────────────────────────────────────────
 
     [TestMethod]
@@ -2082,9 +2082,6 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
 
         public int DeleteAttributeAttempts;
 
-        /// <summary>When set, CreateEntityKeyRequest throws with this message.</summary>
-        public string? KeyCreateExceptionMessage;
-
         public ColumnOrgService(IOrganizationService inner) => _inner = inner;
 
         public Guid Create(Entity entity) => _inner.Create(entity);
@@ -2105,10 +2102,6 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
             CreateAttributeRequest r => CreateAttribute(r),
             UpdateAttributeRequest r => UpdateAttribute(r),
             AddSolutionComponentRequest r => AddToSolution(r),
-            CreateEntityKeyRequest when KeyCreateExceptionMessage != null
-                => throw new InvalidOperationException(KeyCreateExceptionMessage),
-            CreateEntityKeyRequest => new OrganizationResponse(),
-            DeleteEntityKeyRequest => new OrganizationResponse(),
             DeleteAttributeRequest => DeleteAttribute(),
             CreateOneToManyRequest r => CreateOneToMany(r),
             CreateCustomerRelationshipsRequest r => CreateLookup(r.Lookup,

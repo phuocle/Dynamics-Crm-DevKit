@@ -87,6 +87,24 @@ public sealed class ManageEntityKeyToolBoostTests
     };
 
     [TestMethod]
+    public async Task Create_DataverseRejectsKey_ReturnsFailureWithReason()
+    {
+        using var store = Store(noKey: true);
+        var execute = store.ExecuteOverride;
+        store.ExecuteOverride = request => request is CreateEntityKeyRequest
+            ? throw new InvalidOperationException("Key creation blocked.")
+            : execute!(request);
+
+        var result = await Run(store, "create", payload: Create("code"));
+
+        Assert.IsTrue(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "Key creation blocked.");
+        var request = store.Executed.OfType<CreateEntityKeyRequest>().Single();
+        Assert.AreEqual("account", request.EntityName);
+        CollectionAssert.AreEqual(new[] { "code" }, request.EntityKey.KeyAttributes);
+    }
+
+    [TestMethod]
     public async Task Validation_And_ReadPaths()
     {
         using var s = Store();

@@ -34,8 +34,8 @@ public sealed class DeepMcpCoverageTests
 
         Call(tool, "HandleDetail", "account", "", "", false, false);
         Call(tool, "HandleDetail", "account", "bad", "", false, false);
-        Call(tool, "HandleCreate", "account", "", "", null, null, null);
-        Call(tool, "HandleCreate", "account", "New view", "<fetch />", null, null, null);
+        Assert.Contains("view_name is required", Text(Call(tool, "HandleCreate", "account", "", "", null, null, null, null)));
+        Call(tool, "HandleCreate", "account", "New view", "<fetch />", null, null, null, null);
         Call(tool, "HandleUpdate", "account", "", "", false, "", "", null, null, null);
         Call(tool, "HandleUpdate", "account", "bad", "", false, "", "", null, null, null);
         Call(tool, "HandleUpdate", "account", Guid.NewGuid().ToString(), "", false, "", "", null, null, null);
@@ -341,7 +341,7 @@ public sealed class DeepMcpCoverageTests
         Invoke(typeof(ManageCommandTool), tool, "HandleList", "account", "invalid", "", "", "", "", false, false, 0);
         Invoke(typeof(ManageCommandTool), tool, "HandleHideShow", "bad", "", "", "", "", "", true);
         Invoke(typeof(ManageCommandTool), tool, "HandleHideShow", "", "account", "invalid", "", "", "", false);
-        Invoke(typeof(ManageCommandTool), tool, "HandleUpdate", "bad", "", "", "", "", "", "", "", "", 0);
+        Invoke(typeof(ManageCommandTool), tool, "HandleUpdate", "bad", "", "", "", "", "", "", "", "", 0, "", "");
         Invoke(typeof(ManageCommandTool), tool, "HandleAddFlyoutItem", "bad", "", "", "", "", 0, false);
         Invoke(typeof(ManageCommandTool), tool, "HandleRemoveFlyoutItem", "bad");
     }

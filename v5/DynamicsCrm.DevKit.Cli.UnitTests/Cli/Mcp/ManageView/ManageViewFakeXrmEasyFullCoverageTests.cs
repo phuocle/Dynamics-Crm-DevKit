@@ -35,6 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView;
 /// IWebApiExecutor; mutations hit FakeXrmEasy CRUD.
 /// </summary>
 [TestClass]
+[DoNotParallelize] // Tests temporarily change the process-wide McpToolResults.ClientName.
 public sealed class ManageViewFakeXrmEasyFullCoverageTests
 {
     private IDisposable _cwdScope = null!;
