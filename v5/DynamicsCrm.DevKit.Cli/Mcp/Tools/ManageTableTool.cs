@@ -545,7 +545,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Status = "created"
             };
 
-            return Success($"Created table '{display_name}' ({entityName}), metadata id {entityId}, published.", structured);
+            return Success($"Created table '{display_name}' ({entityName}), metadata id {entityId}, {(published ? "published." : "publish skipped (publish=false).")}", structured);
         }
 
         private CallToolResult UpdateExistingEntity(

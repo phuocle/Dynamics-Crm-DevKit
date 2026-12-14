@@ -455,14 +455,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? null
                 : $"Failed to add to solution '{solResult.UniqueName}': {addResult.AddToSolutionWarning}";
 
-            PublishHelper.PublishWebResource(_context, _orgService, webResourceId);
+            var published = PublishHelper.PublishWebResource(_context, _orgService, webResourceId);
 
             var typeLabel = TypeCodeMap.TryGetValue(typeCode, out var t) ? t : typeCode.ToString();
 
             var summary = $"Created web resource '{name}' ({webResourceId}): type={typeLabel}" +
                 (solWarning == null
-                    ? $", added to solution '{solResult.UniqueName}', published."
-                    : $". Not added to solution '{solResult.UniqueName}' (see addToSolutionWarning). Published.");
+                    ? $", added to solution '{solResult.UniqueName}', {(published ? "published." : "publish skipped (publish=false).")}"
+                    : $". Not added to solution '{solResult.UniqueName}' (see addToSolutionWarning). {(published ? "Published." : "Publish skipped (publish=false).")}");
 
             return Success(summary, new ManageWebResourceResult
             {
@@ -486,7 +486,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsAddToSolution = addResult.IsAddToSolution,
                 AddToSolutionMethod = addResult.AddToSolutionMethod,
                 AddToSolutionWarning = addResult.AddToSolutionWarning,
-                Published = true
+                Published = published
             });
         }
 
@@ -564,10 +564,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             DataverseMutationExecutor.Update(_context, _orgService, update);
 
-            PublishHelper.PublishWebResource(_context, _orgService, id);
+            var published = PublishHelper.PublishWebResource(_context, _orgService, id);
             var existingName = existing.GetAttributeValue<string>("name") ?? "";
 
-            return Success($"Updated web resource '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}, published.", new ManageWebResourceResult
+            return Success($"Updated web resource '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}, {(published ? "published." : "publish skipped (publish=false).")}", new ManageWebResourceResult
             {
                 Action = "updated",
                 TotalCount = 1,
@@ -583,7 +583,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         IsManaged = isManaged ?? false
                     }
                 ],
-                Published = true
+                Published = published
             });
         }
 

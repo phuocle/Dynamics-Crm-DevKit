@@ -372,6 +372,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_sending_email_enabled"] = Bool("table enable_capabilities. Enable email."),
                     ["key_attributes"] = StrArray("key. Column logical names in the alternate key."),
                     ["backup_path"] = Str("key, choice, or column undo. Path to the Envelope v2 backup file."),
+                    ["publish"] = Bool("Publish affected customization after mutation (default: true). Set false when batching multiple schema changes and call manage_admin(resource='publish') once at the end.", true),
                 }),
 
             ["manage_ui"] = new(
@@ -410,7 +411,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_layoutjson"] = Bool("view. Include the layout as JSON.", false),
                     ["user_id"] = Str("view share or unshare. User GUID. Provide one principal."),
                     ["team_id"] = Str("view share or unshare. Team GUID. Provide one principal."),
-                    ["publish"] = Bool("view, table_grid, or chart. Publish the customization when the action supports it.", true),
+                    ["publish"] = Bool("form, view, table_grid, chart, dashboard, app, or sitemap. Publish the customization after mutation (default: true). Set false when batching multiple UI changes and call manage_admin(resource='publish') once at the end.", true),
                     ["view_type"] = StrEnum("view grid binding. Resolve a system view by type when id is omitted.", ["public", "associated", "quick_find", "lookup", "advanced_find"]),
                     ["custom_control_name"] = Str("table_grid or view grid binding. PCF control name (defaults to Microsoft.PowerApps.PowerAppsOneGrid)."),
                     ["form_factors"] = ArrayOf("table_grid or view grid binding. Device codes: 0 Phone, 1 Tablet, 2 Web.", new JsonObject { ["type"] = "integer", ["enum"] = new JsonArray(0, 1, 2) }),
@@ -538,6 +539,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         acceptString: true),
                     ["ribbonxml"] = Str("ribbon update. Inline RibbonDiffXml or file path."),
                     ["publish_scope"] = StrEnum("ribbon update. 'all' (default, async PublishAll) or 'entity' (targeted PublishXml for the updated table).", ["all", "entity"], "all"),
+                    ["publish"] = Bool("Publish affected entity/ribbon/app after mutation (default: true). Set false when batching multiple ribbon or command changes across tables, then call manage_admin(resource='publish') once at the end.", true),
                     ["backup_path"] = Str("ribbon or command undo. Path to the Envelope v2 backup file."),
                     ["expected_version"] = Str("command update. Optional appaction versionnumber for optimistic concurrency check."),
                     ["location"] = StrEnum("command. Command bar location.", ["form", "main_grid", "sub_grid", "associated_grid", "quick_form", "global_header", "dashboard"]),
@@ -641,6 +643,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["output_folder"] = Str("report. Local output folder."),
                     ["prefilter"] = Bool("report. Enable Dataverse prefiltering for the dataset.", true),
                     ["backup_path"] = Str("webresource or report undo. Path to the Envelope v2 .meta.json (or companion content) backup file."),
+                    ["publish"] = Bool("webresource. Publish the web resource after create/update/delete/undo (default: true). Set false when batching multiple web resource changes and call manage_admin(resource='publish') once at the end.", true),
                 }),
 
             ["manage_data"] = new(

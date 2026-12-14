@@ -74,8 +74,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 SolutionImportHelper.Import(_context, _orgService, solutionZip);
             }
 
-            // Step 6: Publish immediately after import completes.
+            // Step 6: Publish immediately after import completes (unless publish=false).
             var functionSignatures = BuildFunctionSignatures(resolvedXml);
+            if (PublishHelper.IsPublishSuppressed)
+                return BuildSkippedPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: null, summaries: null, xsdWarnings: null);
+
             if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
             {
                 reporter.Report(5, 5, $"Publishing entity '{entityName}' ribbon...", force: true);
@@ -218,7 +221,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 SolutionImportHelper.Import(_context, _orgService, solutionZip);
             }
 
-            // Step 10: Publish immediately after import completes.
+            // Step 10: Publish immediately after import completes (unless publish=false).
+            if (PublishHelper.IsPublishSuppressed)
+                return BuildSkippedPublishUpdateResult(entityName, backupPath, functionSignatures, opsCount: ops.Count, summaries: summaries, xsdWarnings: xsdWarnings);
+
             if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))
             {
                 reporter.Report(6, 6, $"Publishing entity '{entityName}' ribbon...", force: true);
@@ -231,6 +237,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Step 11: Build result
             return BuildUpdateResult(entityName, backupPath, asyncJobId, functionSignatures,
                 opsCount: ops.Count, summaries: summaries, xsdWarnings: xsdWarnings);
+        }
+
+        private CallToolResult BuildSkippedPublishUpdateResult(string entityName, string backupPath,
+            List<RibbonFunctionSignature> functionSignatures, int? opsCount, List<string> summaries, List<string> xsdWarnings)
+        {
+            var opsText = opsCount.HasValue
+                ? $"{opsCount.Value} operation{(opsCount.Value == 1 ? "" : "s")} ({string.Join("; ", summaries)})"
+                : "ribbonxml patch applied";
+            return Success(
+                $"manage_commanding(resource='ribbon') update — {entityName}: {opsText}, publish skipped (publish=false).",
+                new ManageRibbonResult
+                {
+                    Action = "update",
+                    EntityName = entityName,
+                    Status = "updated",
+                    BackupPath = backupPath,
+                    Published = false,
+                    NeedsWait = false,
+                    FunctionSignatures = functionSignatures.Count > 0 ? functionSignatures : null
+                });
         }
 
         private CallToolResult BuildEntityPublishUpdateResult(string entityName, string backupPath,
@@ -448,6 +474,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             using (reporter.StartHeartbeat($"Importing restored ribbon solution for '{entityName}'", 2, 3))
             {
                 SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            }
+
+            if (PublishHelper.IsPublishSuppressed)
+            {
+                return Success(
+                    $"manage_commanding(resource='ribbon') undo — {entityName}: restored from {resolvedBackupPath}, publish skipped (publish=false).",
+                    new ManageRibbonResult
+                    {
+                        Action = "undo",
+                        EntityName = entityName,
+                        Status = "restored",
+                        BackupPath = preUndoBackupPath,
+                        RestoredFromBackup = resolvedBackupPath,
+                        Published = false,
+                        NeedsWait = false
+                    });
             }
 
             if (string.Equals(publishScope, "entity", StringComparison.OrdinalIgnoreCase))

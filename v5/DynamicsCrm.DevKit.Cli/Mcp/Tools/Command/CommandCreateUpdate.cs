@@ -181,13 +181,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var addResult = AddCommandToSolution(newId, resolvedSolutionUniqueName);
 
-            PublishCommandTarget(createEntityLogical, resolvedAppId);
+            var createPublishNote = PublishCommandTarget(createEntityLogical, resolvedAppId);
 
             var successMsg = normalizedScope switch
             {
-                "global" => $"Global command '{label.Trim()}' created successfully ({LocationMap[locationValue]}) and global command bar published.",
-                "table" => $"Table-scoped command '{label.Trim()}' created successfully on {entityName.Trim()} ({LocationMap[locationValue]}) across all apps and entity published.",
-                _ => $"Command '{label.Trim()}' created successfully on {entityName.Trim()} ({LocationMap[locationValue]}) and entity published."
+                "global" => PublishHelper.IsPublishSuppressed
+                    ? $"Global command '{label.Trim()}' created successfully ({LocationMap[locationValue]}). {createPublishNote}"
+                    : $"Global command '{label.Trim()}' created successfully ({LocationMap[locationValue]}) and global command bar published.",
+                "table" => PublishHelper.IsPublishSuppressed
+                    ? $"Table-scoped command '{label.Trim()}' created successfully on {entityName.Trim()} ({LocationMap[locationValue]}) across all apps. {createPublishNote}"
+                    : $"Table-scoped command '{label.Trim()}' created successfully on {entityName.Trim()} ({LocationMap[locationValue]}) across all apps and entity published.",
+                _ => PublishHelper.IsPublishSuppressed
+                    ? $"Command '{label.Trim()}' created successfully on {entityName.Trim()} ({LocationMap[locationValue]}). {createPublishNote}"
+                    : $"Command '{label.Trim()}' created successfully on {entityName.Trim()} ({LocationMap[locationValue]}) and entity published."
             };
 
             successMsg += FormatSolutionSuffix(resolvedSolutionUniqueName, addResult);

@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -15,7 +16,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] RibbonKeys =
         [
-            "operations", "ribbonxml", "backup_path", "publish_scope"
+            "operations", "ribbonxml", "backup_path", "publish_scope", "publish"
         ];
 
         private static readonly string[] CommandKeys =
@@ -24,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "javascript_function", "javascript_parameters", "font_icon", "icon_webresource", "tooltip_title",
             "tooltip_description", "sequence", "hidden", "app_name", "origin",
             "action_type", "name_filter", "include_rules", "include_children",
-            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path", "expected_version"
+            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path", "expected_version", "publish"
         ];
 
         [McpServerTool(
@@ -77,6 +78,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 try
                 {
+                    var publish = p.GetBool("publish", true);
+                    using var publishScope = publish ? null : PublishHelper.SuppressPublish();
+
                     if (normalizedResource == "ribbon")
                     {
                         return await new ManageRibbonTool(conn.OrgService, conn.Options, conn.Context)

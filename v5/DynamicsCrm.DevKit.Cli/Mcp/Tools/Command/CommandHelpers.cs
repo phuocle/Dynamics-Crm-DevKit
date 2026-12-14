@@ -519,6 +519,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private string PublishCommandTarget(string entityLogicalName, Guid? appModuleId = null)
         {
+            if (PublishHelper.IsPublishSuppressed)
+                return "Publish skipped (publish=false).";
+
             if (!string.IsNullOrWhiteSpace(entityLogicalName))
             {
                 PublishHelper.PublishEntity(_context, _orgService, entityLogicalName.Trim().ToLowerInvariant());

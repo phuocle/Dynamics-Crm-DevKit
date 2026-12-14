@@ -16,7 +16,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] WebResourceKeys =
         [
-            "display_name", "description", "file_path", "type", "type_filter", "max_records", "include_content", "backup_path"
+            "display_name", "description", "file_path", "type", "type_filter", "max_records", "include_content", "backup_path", "publish"
         ];
 
         private static readonly string[] ReportKeys =
@@ -73,6 +73,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 try
                 {
+                    var publish = p.GetBool("publish", true);
+                    using var publishScope = publish ? null : PublishHelper.SuppressPublish();
+
                     var effectiveId = !string.IsNullOrWhiteSpace(id)
                         ? id.Trim()
                         : (Guid.TryParse(name?.Trim(), out _) ? name!.Trim() : "");

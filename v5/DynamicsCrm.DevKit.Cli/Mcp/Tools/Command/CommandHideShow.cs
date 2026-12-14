@@ -346,9 +346,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var rawContext = found.GetAttributeValue<string>("contextvalue");
                     var contextValue = !string.IsNullOrWhiteSpace(rawContext) ? rawContext : entityLogical;
                     DataverseMutationExecutor.Delete(_context, _orgService, "appaction", found.Id);
-                    PublishHelper.PublishEntity(_context, _orgService, contextValue.Trim().ToLowerInvariant());
+                    var deletedPubNote = PublishCommandTarget(contextValue.Trim().ToLowerInvariant());
 
-                    var deletedMsg2 = $"OOB command override '{commandName}' deleted. Entity published.";
+                    var deletedMsg2 = $"OOB command override '{commandName}' deleted. {deletedPubNote}";
                     var deletedResult2 = new ManageCommandResult { Action = verb, Status = "success", CommandId = found.Id.ToString(), Message = deletedMsg2 };
                     return Success(deletedMsg2, deletedResult2);
                 }
@@ -380,9 +380,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var existingSol = wantHidden ? AddCommandToSolution(found.Id, resolvedSolutionUniqueName) : null;
                 var rawPublish = found.GetAttributeValue<string>("contextvalue");
                 var publishEntity = !string.IsNullOrWhiteSpace(rawPublish) ? rawPublish : entityLogical;
-                PublishHelper.PublishEntity(_context, _orgService, publishEntity.Trim().ToLowerInvariant());
+                var updatedPubNote = PublishCommandTarget(publishEntity.Trim().ToLowerInvariant());
 
-                var doneMsg2 = $"Command '{trimmedLabel}' is now {(wantHidden ? "hidden" : "visible")}. Entity published." +
+                var doneMsg2 = $"Command '{trimmedLabel}' is now {(wantHidden ? "hidden" : "visible")}. {updatedPubNote}" +
                     (wantHidden ? FormatSolutionSuffix(resolvedSolutionUniqueName, existingSol) : "");
                 var doneResult2 = new ManageCommandResult
                 {
@@ -490,9 +490,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var addResult = AddCommandToSolution(newId, resolvedSolutionUniqueName);
 
-            PublishHelper.PublishEntity(_context, _orgService, entityLogical.Trim().ToLowerInvariant());
+            var createdPubNote = PublishCommandTarget(entityLogical.Trim().ToLowerInvariant());
 
-            var createdMsg = $"Created appaction override: command '{trimmedLabel}' on {entityLogical} ({LocationMap[locationValue]}) is now hidden. Entity published.";
+            var createdMsg = $"Created appaction override: command '{trimmedLabel}' on {entityLogical} ({LocationMap[locationValue]}) is now hidden. {createdPubNote}";
             if (!string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
             {
                 createdMsg += (addResult?.IsAddToSolution == true)

@@ -552,6 +552,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
         private static bool PublishDashboard(ConnectionBundle connection, Guid dashboardId, string? entity)
         {
+            if (PublishHelper.IsPublishSuppressed)
+                return false;
+
             try
             {
                 if (!string.IsNullOrWhiteSpace(entity) && !string.Equals(entity, "none", StringComparison.OrdinalIgnoreCase))

@@ -24,16 +24,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] FormKeys =
         [
-            "form_type", "include_formxml", "formxml", "operations", "backup_path"
+            "form_type", "include_formxml", "formxml", "operations", "backup_path", "publish"
         ];
-        private static readonly string[] FormUndoKeys = ["backup_path"];
+        private static readonly string[] FormUndoKeys = ["backup_path", "publish"];
 
         private static readonly string[] FormCreateKeys = [.. FormKeys];
-        private static readonly string[] FormSetRoleKeys = ["role_ids", "is_fallback"];
-        private static readonly string[] FormSetOrderKeys = ["form_ids", "form_type"];
-        private static readonly string[] FormSetStateKeys = ["state"];
-        private static readonly string[] FormDeleteKeys = [];
-        private static readonly string[] FormCopyKeys = ["new_name", "description"];
+        private static readonly string[] FormSetRoleKeys = ["role_ids", "is_fallback", "publish"];
+        private static readonly string[] FormSetOrderKeys = ["form_ids", "form_type", "publish"];
+        private static readonly string[] FormSetStateKeys = ["state", "publish"];
+        private static readonly string[] FormDeleteKeys = ["publish"];
+        private static readonly string[] FormCopyKeys = ["new_name", "description", "publish"];
 
         private static readonly string[] ViewKeys =
         [
@@ -45,7 +45,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ViewDeleteKeys = ["is_personal_view", "publish"];
 
-        private static readonly string[] ViewCopyKeys = ["new_name", "description", "is_personal_view"];
+        private static readonly string[] ViewCopyKeys = ["new_name", "description", "is_personal_view", "publish"];
 
         private static readonly string[] ViewSharingKeys = ["user_id", "team_id"];
 
@@ -70,13 +70,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "app", "display_name", "unique_name", "description", "icon_webresource",
             "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids",
-            "page_ids", "bpf_ids", "backup_path"
+            "page_ids", "bpf_ids", "backup_path", "publish"
         ];
 
         private static readonly string[] DashboardKeys =
         [
             "kind", "layout", "tiles", "formxml", "include_formxml",
-            "filter_by_column", "timeframe", "backup_path"
+            "filter_by_column", "timeframe", "backup_path", "publish"
         ];
 
         private static readonly string[] ThemeKeys =
@@ -85,11 +85,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "new_name", "logo_webresource", "logo_tooltip", "backup_path"
         ];
 
-        private static readonly string[] AppRoleKeys = ["role_ids"];
+        private static readonly string[] AppRoleKeys = ["role_ids", "publish"];
         private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
-        private static readonly string[] AppSetSettingKeys = ["setting_name", "value"];
-        private static readonly string[] AppDeleteKeys = ["app"];
-        private static readonly string[] SiteMapDeleteKeys = [];
+        private static readonly string[] AppSetSettingKeys = ["setting_name", "value", "publish"];
+        private static readonly string[] AppDeleteKeys = ["app", "publish"];
+        private static readonly string[] SiteMapDeleteKeys = ["publish"];
         private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records", "backup_path"];
 
         [McpServerTool(
@@ -177,6 +177,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (keyError != null)
                 return Task.FromResult(keyError);
 
+            bool publish;
+            try
+            {
+                publish = p.GetBool("publish", true);
+            }
+            catch (ArgumentException ex)
+            {
+                return Task.FromResult(Error(ex.Message, "payload.publish must be a boolean (true or false)."));
+            }
+
+            return InvokeWithPublishScopeAsync(publish, () =>
+                InvokeCoreAsync(server, normalizedResource, action, normalizedAction, entity_name, id, name, solution_name, p, env, cancellationToken));
+        }
+
+        private static async Task<CallToolResult> InvokeWithPublishScopeAsync(bool publish, Func<Task<CallToolResult>> execute)
+        {
+            using var publishScope = publish ? null : PublishHelper.SuppressPublish();
+            return await execute().ConfigureAwait(false);
+        }
+
+        private Task<CallToolResult> InvokeCoreAsync(
+            McpServer? server,
+            string normalizedResource,
+            string? action,
+            string? normalizedAction,
+            string? entity_name,
+            string? id,
+            string? name,
+            string? solution_name,
+            McpPayload p,
+            string? env,
+            CancellationToken cancellationToken)
+        {
             if (normalizedResource == "sitemap")
             {
                 if (normalizedAction != "delete")

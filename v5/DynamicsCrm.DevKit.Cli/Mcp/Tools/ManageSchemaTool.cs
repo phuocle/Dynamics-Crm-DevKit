@@ -25,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_onenote_integration_enabled", "is_mail_merge_enabled", "is_custom_help_enabled",
             "custom_help_url", "is_mobile_offline_enabled", "is_available_offline",
             "is_visible_in_mobile", "is_visible_in_mobile_client", "is_read_only_in_mobile_client",
-            "is_retention_enabled", "enforce_state_transitions"
+            "is_retention_enabled", "enforce_state_transitions", "publish"
         ];
 
         private static readonly string[] ColumnKeys =
@@ -38,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_secured", "is_sortable", "default_value", "schema_name", "formula_definition",
             "formula_source_type", "can_store_full_image", "is_primary_image", "auto_number_format",
             "clear_auto_number", "auto_number_seed", "formula_expression",
-            "raw_formula_definition"
+            "raw_formula_definition", "publish"
         ];
 
         private static readonly string[] RelationshipKeys =
@@ -47,29 +47,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "intersect_entity_name", "attribute_name", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent", "cascade_share",
             "cascade_unshare", "menu_behavior", "menu_group", "menu_order",
-            "lookup_display_name", "is_hierarchical"
+            "lookup_display_name", "is_hierarchical", "publish"
         ];
 
         private static readonly string[] ChoiceKeys =
         [
             "display_name", "filter", "description", "options",
-            "add_options", "update_options", "remove_options", "option_colors", "backup_path"
+            "add_options", "update_options", "remove_options", "option_colors", "backup_path", "publish"
         ];
 
-        private static readonly string[] ChoiceDeleteKeys = [];
+        private static readonly string[] ChoiceDeleteKeys = ["publish"];
 
-        private static readonly string[] ChoiceUndoKeys = ["backup_path"];
-        private static readonly string[] ColumnUndoKeys = ["backup_path"];
+        private static readonly string[] ChoiceUndoKeys = ["backup_path", "publish"];
+        private static readonly string[] ColumnUndoKeys = ["backup_path", "publish"];
 
         private static readonly string[] TableCapabilityKeys =
         [
             "has_notes", "has_activities", "has_feedback", "change_tracking",
-            "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled"
+            "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled", "publish"
         ];
 
         private static readonly string[] TableDeleteKeys = [];
 
-        private static readonly string[] ColumnDeleteKeys = [];
+        private static readonly string[] ColumnDeleteKeys = ["publish"];
 
         private static readonly string[] KeyPayloadKeys =
         [
@@ -95,7 +95,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: table, column; autonumber=column_autonumber; relationship, key, choice\n" +
             "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
-        public Task<CallToolResult> InvokeAsync(
+        public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
@@ -107,11 +107,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'."));
+                return Error("resource is required.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'.");
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
             if (normalizedResource is not ("table" or "column" or "relationship" or "key" or "choice"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'."));
+                return Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'.");
 
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
             var p = McpPayload.From(payload);
@@ -131,32 +131,44 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide");
             if (keyError != null)
-                return Task.FromResult(keyError);
+                return keyError;
+
+            bool publish;
+            try
+            {
+                publish = p.GetBool("publish", true);
+            }
+            catch (ArgumentException ex)
+            {
+                return Error(ex.Message, "payload.publish must be a boolean (true or false).");
+            }
+
+            using var publishScope = publish ? null : PublishHelper.SuppressPublish();
 
             if (normalizedResource == "table" && normalizedAction == "enable_capabilities")
             {
                 var tableName = !string.IsNullOrWhiteSpace(entity_name) ? entity_name : name;
-                return McpToolInvocation.InvokeAsync(connections, env, conn => TableCapabilitiesOperation.RunAsync(
-                    conn, tableName, solution_name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => TableCapabilitiesOperation.RunAsync(
+                    conn, tableName, solution_name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken).ConfigureAwait(false);
             }
 
             if (normalizedResource == "table" && normalizedAction == "delete")
             {
-                return McpToolInvocation.InvokeAsync(connections, env, conn => TableDeleteOperation.RunAsync(
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => TableDeleteOperation.RunAsync(
                     conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken,
-                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
+                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken).ConfigureAwait(false);
             }
 
             if (normalizedResource == "column" && normalizedAction == "delete")
             {
-                return McpToolInvocation.InvokeAsync(connections, env, conn => ColumnDeleteOperation.RunAsync(
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => ColumnDeleteOperation.RunAsync(
                     conn, entity_name, name, p, InteractiveConfirmation.FormHandler(server), cancellationToken,
-                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
+                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken).ConfigureAwait(false);
             }
 
             if (normalizedResource == "column" && normalizedAction == "undo")
             {
-                return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                return await McpToolInvocation.InvokeAsync(connections, env, async conn =>
                 {
                     var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections)
                     {
@@ -166,29 +178,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         AskUser = InteractiveConfirmation.FormHandler(server)
                     };
                     return worker.HandleUndoOptions(p.GetString("backup_path"), solution_name ?? "");
-                }, cancellationToken);
+                }, cancellationToken).ConfigureAwait(false);
             }
 
             if (normalizedResource == "key")
             {
-                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                return await McpToolInvocation.InvokeAsync(connections, env, conn =>
                     ManageEntityKeyTool.RunAsync(conn, normalizedAction, entity_name, name, solution_name, p, cancellationToken,
                         InteractiveConfirmation.FormHandler(server),
-                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken).ConfigureAwait(false);
             }
 
             if (normalizedResource is "table" or "column" &&
                 !string.IsNullOrEmpty(normalizedAction) &&
                 normalizedAction is not ("upsert" or "create" or "update"))
             {
-                return Task.FromResult(Error(
+                return Error(
                     $"Invalid action '{action?.Trim()}' for resource '{normalizedResource}'.",
                     normalizedResource == "table"
                         ? "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'enable_capabilities'."
-                        : "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'undo'."));
+                        : "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'undo'.");
             }
 
-            return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+            return await McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {
                 try
                 {
@@ -352,7 +364,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     return Error(ex.Message, "Check payload types and retry. See the tool description for optional docs://schema_tools_guide sections.");
                 }
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
         }
     }
 }

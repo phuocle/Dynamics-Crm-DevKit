@@ -6,16 +6,35 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security;
 using System.Text;
+using System.Threading;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
 public static class PublishHelper
     {
+        private static readonly AsyncLocal<bool> SuppressPublishFlag = new();
+
+        public static bool IsPublishSuppressed => SuppressPublishFlag.Value;
+
+        public static IDisposable SuppressPublish()
+        {
+            var previous = SuppressPublishFlag.Value;
+            SuppressPublishFlag.Value = true;
+            return new PublishSuppressionScope(previous);
+        }
+
+        private sealed class PublishSuppressionScope(bool previous) : IDisposable
+        {
+            public void Dispose() => SuppressPublishFlag.Value = previous;
+        }
+
         public static bool PublishEntities(McpExecutionContext context, IOrganizationService orgService, IEnumerable<string> entityNames, int waitSeconds = 5)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null)
                 throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             var entities = entityNames?.Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
             if (entities == null || entities.Count == 0)
@@ -56,6 +75,8 @@ public static class PublishHelper
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
             if (string.IsNullOrWhiteSpace(entityName))
                 throw new ArgumentException("Entity name is required.", nameof(entityName));
+            if (IsPublishSuppressed)
+                return false;
 
             var parameterXml =
                 $"<importexportxml><entities><entity>{SecurityElement.Escape(entityName)}</entity></entities><ribbons><ribbon></ribbon></ribbons></importexportxml>";
@@ -82,6 +103,8 @@ public static class PublishHelper
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null)
                 throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             var optionSets = optionSetNames?.Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
             if (optionSets == null || optionSets.Count == 0)
@@ -120,6 +143,8 @@ public static class PublishHelper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             var ids = webResourceIds?.Where(id => id != Guid.Empty).Distinct().ToList();
             if (ids == null || ids.Count == 0)
@@ -160,6 +185,8 @@ public static class PublishHelper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             var ids = appModuleIds?.Where(id => id != Guid.Empty).Distinct().ToList();
             if (ids == null || ids.Count == 0)
@@ -200,6 +227,8 @@ public static class PublishHelper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             try
             {
@@ -225,6 +254,8 @@ public static class PublishHelper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             var ids = dashboardIds?.Where(id => id != Guid.Empty).Distinct().ToList();
             if (ids == null || ids.Count == 0)
@@ -263,6 +294,8 @@ public static class PublishHelper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             try
             {
@@ -289,6 +322,8 @@ public static class PublishHelper
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
             if (payload == null) throw new ArgumentNullException(nameof(payload));
+            if (IsPublishSuppressed)
+                return false;
 
             var parameterXml = BuildTargetedXml(payload);
             if (parameterXml == null)
@@ -386,6 +421,8 @@ public static class PublishHelper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return Guid.Empty;
 
             context.AssertMutationAllowed("PublishAllXmlAsyncRequest");
             var response = (PublishAllXmlAsyncResponse)orgService.Execute(new PublishAllXmlAsyncRequest());
@@ -396,6 +433,8 @@ public static class PublishHelper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
+            if (IsPublishSuppressed)
+                return false;
 
             try
             {
