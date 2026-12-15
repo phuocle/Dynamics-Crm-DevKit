@@ -349,6 +349,67 @@ public sealed class AppSettingsTests
         Assert.AreEqual("Comfortable", density.GetProperty("allowedValues")[1].GetProperty("label").GetString());
     }
 
+    [TestMethod]
+    public async Task SetSettingsBatch_ValidatesAllBeforeWritingPublishesOnceAndSupportsUndo()
+    {
+        var tempWorkspace = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "devkit-appsettings-batch-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(tempWorkspace);
+        try
+        {
+            using var probe = new Probe { WorkspaceFolder = tempWorkspace };
+            var appChannelDef = new Entity("settingdefinition", Guid.NewGuid())
+            {
+                ["uniquename"] = "AppChannel", ["displayname"] = "App release channel",
+                ["datatype"] = new OptionSetValue(0), ["defaultvalue"] = "0",
+                ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(0)
+            };
+            probe.Definitions.Add(appChannelDef);
+            // Pre-existing override for TestSetting = false (will be updated to true); AppChannel has no override yet
+            probe.AddOverride("appsetting", probe.Definition.Id, "false");
+
+            // Validation fail-fast: one bad type blocks ALL writes
+            Error(await probe.InvokeBatch("""{"TestSetting":true,"AppChannel":"not_a_number"}"""), "validation failed");
+            Assert.HasCount(0, probe.Saves);
+            Assert.AreEqual(0, probe.Publishes);
+
+            // Dry-run previews changes without saving
+            var dry = Success(await probe.InvokeBatch("""{"TestSetting":true,"AppChannel":1}""", dryRun: true), "not_executed");
+            Assert.AreEqual(2, dry.GetProperty("updatedCount").GetInt32());
+            Assert.HasCount(0, probe.Saves);
+
+            // Real batch write: 2 SaveSettingValue calls, 1 PublishXml call, 1 backup
+            var batch = Success(await probe.InvokeBatch("""{"TestSetting":true,"AppChannel":1}"""), "updated");
+            Assert.AreEqual(2, batch.GetProperty("updatedCount").GetInt32());
+            Assert.AreEqual(0, batch.GetProperty("unchangedCount").GetInt32());
+            Assert.IsTrue(batch.GetProperty("published").GetBoolean());
+            Assert.HasCount(2, probe.Saves);
+            Assert.AreEqual(1, probe.Publishes);
+            var backupPath = batch.GetProperty("backupPath").GetString();
+            Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
+            Assert.IsTrue(System.IO.File.Exists(backupPath));
+
+            // Repeating identical batch -> no_changes, 0 extra saves/publishes
+            var noOp = Success(await probe.InvokeBatch("""{"TestSetting":true,"AppChannel":1}"""), "no_changes");
+            Assert.AreEqual(0, noOp.GetProperty("updatedCount").GetInt32());
+            Assert.AreEqual(2, noOp.GetProperty("unchangedCount").GetInt32());
+            Assert.HasCount(2, probe.Saves);
+            Assert.AreEqual(1, probe.Publishes);
+
+            // Undo restores TestSetting -> "false" via SaveSettingValue AND deletes new AppChannel override in 1 publish
+            var undone = Success(await probe.Invoke("undo", backupPath: backupPath!), "undone");
+            Assert.AreEqual(2, undone.GetProperty("restoredCount").GetInt32());
+            Assert.IsTrue(undone.GetProperty("published").GetBoolean());
+            Assert.HasCount(3, probe.Saves); // +1 restore for TestSetting
+            Assert.HasCount(1, probe.Deletes); // +1 delete for AppChannel
+            Assert.AreEqual(2, probe.Publishes);
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(tempWorkspace))
+                System.IO.Directory.Delete(tempWorkspace, true);
+        }
+    }
+
     private static JsonElement Success(CallToolResult result, string status)
     {
         Assert.IsFalse(result.IsError == true, Text(result));
@@ -451,8 +512,10 @@ public sealed class AppSettingsTests
                 Assert.AreEqual("SaveSettingValue", request.RequestName);
                 Saves.Add(request);
                 if (FailSave) throw new InvalidOperationException("save rejected");
-                var existing = AppValues.SingleOrDefault();
-                if (existing == null) AddOverride("appsetting", Definition.Id, (string)request["Value"]);
+                var targetName = (string)request["SettingName"];
+                var targetDef = Definitions.Single(d => string.Equals(d.GetAttributeValue<string>("uniquename"), targetName, StringComparison.OrdinalIgnoreCase));
+                var existing = AppValues.SingleOrDefault(a => a.GetAttributeValue<EntityReference>("settingdefinitionid").Id == targetDef.Id);
+                if (existing == null) AddOverride("appsetting", targetDef.Id, (string)request["Value"]);
                 else existing["value"] = (string)request["Value"];
                 return new OrganizationResponse();
             };
@@ -488,6 +551,18 @@ public sealed class AppSettingsTests
                 value: json == null ? null : JsonSerializer.Deserialize<JsonElement>(json), max_records: maxRecords,
                 solution_name: solutionName, backup_path: backupPath,
                 setting_filter: filter, overridable_only: overridableOnly, overridden_only: overriddenOnly, include_hidden: includeHidden);
+        }
+
+        internal Task<CallToolResult> InvokeBatch(string settingsJson, bool dryRun = false, bool blockWrites = false, string solutionName = "")
+        {
+            var tool = new ManageAppTool(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(dryRun || blockWrites));
+            if (!string.IsNullOrWhiteSpace(WorkspaceFolder))
+            {
+                typeof(ManageAppTool).GetField("_workspaceFolder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .SetValue(tool, WorkspaceFolder);
+            }
+            return tool.manage_app(null!, action: "set_settings", app: App.Id.ToString(), solution_name: solutionName,
+                settings: JsonSerializer.Deserialize<JsonElement>(settingsJson));
         }
 
         public void Dispose() => _fake.Dispose();
