@@ -11,7 +11,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
     /// </summary>
     internal static class ProtectedSystemTables
     {
-        internal sealed record Rule(string LogicalName, string? RedirectTool, string Reason);
+        internal sealed record Rule(string LogicalName, string? RedirectTool, string Reason, string? CustomHint = null);
+
+        private const string PluginRegistrationHint =
+            "To unregister or rename a plugin type/step via DevKit CLI, set Unregister = true in [CrmPluginRegistration(...)] and run 'devkit server', or manage it via Plugin Registration Tool / Power Apps UI.";
 
         private static readonly Dictionary<string, Rule> ByLogicalName = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -100,9 +103,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             ["pluginassembly"] = new("pluginassembly", null,
                 "Plugin assemblies contain server-side business logic. Manage via the DevKit server command or Plugin Registration Tool."),
             ["plugintype"] = new("plugintype", null,
-                "Plugin type registrations link assemblies to message processing. Manage via the DevKit server command or Plugin Registration Tool."),
+                "Plugin type registrations link assemblies to message processing. Manage via the DevKit server command or Plugin Registration Tool.",
+                PluginRegistrationHint),
             ["sdkmessageprocessingstep"] = new("sdkmessageprocessingstep", null,
-                "SDK message processing steps control the plugin execution pipeline. Manage via the DevKit server command."),
+                "SDK message processing steps control the plugin execution pipeline. Manage via the DevKit server command.",
+                PluginRegistrationHint),
             ["sdkmessageprocessingstepimage"] = new("sdkmessageprocessingstepimage", null,
                 "SDK message processing step images belong to plugin step registrations. Manage via the DevKit server command or Plugin Registration Tool."),
             ["serviceendpoint"] = new("serviceendpoint", null,
@@ -151,9 +156,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             {
                 return null;
             }
-            var hint = rule.RedirectTool != null
-                ? $"Use {rule.RedirectTool} instead."
-                : "Manage this via Power Apps UI, PAC CLI, or the DevKit CLI.";
+            var hint = rule.CustomHint
+                ?? (rule.RedirectTool != null
+                    ? $"Use {rule.RedirectTool} instead."
+                    : "Manage this via Power Apps UI, PAC CLI, or the DevKit CLI.");
             return ($"Direct '{action}' on system table '{rule.LogicalName}' is not allowed via generic record CRUD. {rule.Reason}", hint);
         }
     }

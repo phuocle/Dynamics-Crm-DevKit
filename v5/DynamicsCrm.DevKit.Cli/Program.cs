@@ -113,7 +113,7 @@ namespace DynamicsCrm.DevKit.Cli
 
                     // Server commands (plugin/workflow deployment)
                     config.AddCommand<ServerCommand>("server")
-                          .WithDescription("Deploy plugins, workflows, dataproviders; Create datasource")
+                          .WithDescription("Deploy plugins, workflows, dataproviders; Create datasource (set Unregister = true in [[CrmPluginRegistration(...)]] to unregister/rename an existing plugin type/step on deploy without PRT)")
                           .WithExample(new[] { "server", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "DEBUG" })
                           .WithExample(new[] { "server", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "DEBUG", "-t", "plugins", "-o" });
 

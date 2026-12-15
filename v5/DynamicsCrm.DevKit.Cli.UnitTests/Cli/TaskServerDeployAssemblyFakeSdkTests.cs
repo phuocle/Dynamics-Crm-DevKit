@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli;
 using DynamicsCrm.DevKit.Cli.Tasks;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Shared;
@@ -174,5 +175,44 @@ public sealed class TaskServerDeployAssemblyFakeSdkTests
 
         Assert.IsNull(id, "more than one plugin assembly row stops the deployment.");
         Assert.IsEmpty(_executes, "no create or update ran.");
+    }
+
+    [TestMethod]
+    public async Task IsValidPluginTypes_MissingType_LogsAssemblySpellingAndUnregisterGuidance()
+    {
+        var task = NewTask();
+        const string missingType = "Abiz.UnionHub.Server.OldRenamedPlugin";
+        var stepRow = new Entity("sdkmessageprocessingstep", Guid.NewGuid());
+        stepRow["plugintype.typename"] = new AliasedValue("plugintype", "typename", missingType);
+        _fake.OnRetrieveMultiple = query =>
+        {
+            if (query is FetchExpression fetch && fetch.Query.Contains("sdkmessageprocessingstep"))
+                return new EntityCollection([stepRow]);
+            return new EntityCollection();
+        };
+
+        var method = typeof(TaskServer).GetMethod("IsValidTypesWithCDSAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var prevPlain = SpectreLog.IsPlain;
+        var prevOut = Console.Out;
+        using var writer = new StringWriter();
+        try
+        {
+            SpectreLog.IsPlain = true;
+            Console.SetOut(writer);
+            var valid = await (Task<bool>)method.Invoke(task, [new List<TypeInfo>(), "TestAssembly"])!;
+            Assert.IsFalse(valid);
+        }
+        finally
+        {
+            Console.SetOut(prevOut);
+            SpectreLog.IsPlain = prevPlain;
+        }
+
+        var output = writer.ToString();
+        StringAssert.Contains(output, "Assembly deployed, but the deployment of this assembly stopped.");
+        Assert.IsFalse(output.Contains("Assemply"), "Typo 'Assemply' should not appear in output.");
+        StringAssert.Contains(output, "Unregister = true");
+        StringAssert.Contains(output, "[CrmPluginRegistration(..., Unregister = true)]");
+        StringAssert.Contains(output, "devkit server");
     }
 }

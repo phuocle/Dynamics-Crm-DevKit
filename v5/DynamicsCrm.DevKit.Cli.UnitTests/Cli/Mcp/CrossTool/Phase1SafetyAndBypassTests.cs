@@ -168,6 +168,18 @@ public sealed class Phase1SafetyAndBypassTests
     }
 
     [TestMethod]
+    [DataRow("sdkmessageprocessingstep", "delete")]
+    [DataRow("plugintype", "delete")]
+    public void ProtectedSystemTables_PluginTypeAndStep_HintMentionsUnregisterTrue(string table, string action)
+    {
+        var block = ProtectedSystemTables.CheckRecordMutation(table, action);
+        Assert.IsNotNull(block);
+        Assert.AreEqual(
+            "To unregister or rename a plugin type/step via DevKit CLI, set Unregister = true in [CrmPluginRegistration(...)] and run 'devkit server', or manage it via Plugin Registration Tool / Power Apps UI.",
+            block.Value.Hint);
+    }
+
+    [TestMethod]
     [DataRow("connectionreference")]
     [DataRow("workflow")]
     public void ProtectedSystemTables_AllowsCreateForSupportedSolutionComponentRecords(string table)

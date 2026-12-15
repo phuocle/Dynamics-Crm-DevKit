@@ -360,7 +360,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 if (rows.Entities.Count > 0 && rows.Entities.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 plugin assembly name {assemblyName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 plugin assembly name {assemblyName}. Assembly deployed, but the deployment of this assembly stopped.");
                     return null;
                 }
             }
@@ -414,7 +414,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     }
                     catch (Exception fe)
                     {
-                        SpectreLog.ActionError($"{fe.Message} Assemply deployed, but the deployment of this assembly stopped.");
+                        SpectreLog.ActionError($"{fe.Message} Assembly deployed, but the deployment of this assembly stopped.");
                         return null;
                     }
                 }
@@ -1008,7 +1008,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                                 }
                                 else
                                 {
-                                    SpectreLog.ActionError($"The message {attribute.Message} of {attribute.Name} not support Image. Assemply deployed, but the deployment of this assembly stopped.");
+                                    SpectreLog.ActionError($"The message {attribute.Message} of {attribute.Name} not support Image. Assembly deployed, but the deployment of this assembly stopped.");
                                     return;
                                 }
                             }
@@ -1150,7 +1150,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             var rows = _CustomApisCache.Where(x => x.Key == attribute.Message).Select(x => x.Value).ToList();
             if (rows.Count != 1)
             {
-                SpectreLog.ActionError($"Custom Api with message {attribute.Message} not found. Assemply deployed, but the deployment of this assembly stopped.");
+                SpectreLog.ActionError($"Custom Api with message {attribute.Message} not found. Assembly deployed, but the deployment of this assembly stopped.");
                 return;
             }
             if (rows[0].GetAttributeValue<EntityReference>("plugintypeid")?.Id.ToString("D") == pluginTypeId.ToString("D"))
@@ -1207,7 +1207,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 if (rows.Count > 0 && rows.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 plugin image name {imageName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 plugin image name {imageName}. Assembly deployed, but the deployment of this assembly stopped.");
                     return Guid.Empty;
                 }
             }
@@ -1244,15 +1244,15 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         if (fe.Message.Contains("entity doesn't contain attribute with"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         else if (fe.Message.Contains("does not support this image type") || fe.Message.Contains("does not support Post Image"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         else
                         {
-                            SpectreLog.ActionError($"{fe.Message} Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{fe.Message} Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         return Guid.Empty;
                     }
@@ -1295,11 +1295,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         if (fe.Message.Contains("entity doesn't contain attribute with"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         if (fe.Message.Contains("does not support this image type") || fe.Message.Contains("does not support Post Image"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         return Guid.Empty;
                     }
@@ -1325,7 +1325,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 if (attribute?.FilteringAttributes?.Trim().Length == 0)
                 {
-                    SpectreLog.ActionError($"{type.FullName} The {attribute?.Message} message need provide FilteringAttributes value. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"{type.FullName} The {attribute?.Message} message need provide FilteringAttributes value. Assembly deployed, but the deployment of this assembly stopped.");
                     return null;
                 }
                 if (attribute?.FilteringAttributes.Trim() == "*")
@@ -1350,7 +1350,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 if (rows.Count > 0 && rows.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 step name {type.FullName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 step name {type.FullName}. Assembly deployed, but the deployment of this assembly stopped.");
                     return null;
                 }
             }
@@ -1412,10 +1412,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 {
                     if (fe.Message.Contains("The dependent component Attribute "))
                     {
-                        SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                        SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         return null;
                     }
-                    SpectreLog.ActionError($"{attribute.Name} register failed: {fe.Message.TrimEnd(".".ToCharArray())}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"{attribute.Name} register failed: {fe.Message.TrimEnd(".".ToCharArray())}. Assembly deployed, but the deployment of this assembly stopped.");
                     return null;
                 }
             }
@@ -1531,7 +1531,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         if (fe.Message.Contains("The dependent component Attribute "))
                         {
-                            SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         return null;
                     }
@@ -1709,7 +1709,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             catch (Exception fe)
             {
-                SpectreLog.ActionError($"Unregister {type.FullName} failed: {fe.Message} Assemply deployed, but the deployment of this assembly stopped.");
+                SpectreLog.ActionError($"Unregister {type.FullName} failed: {fe.Message} Assembly deployed, but the deployment of this assembly stopped.");
                 return false;
             }
             async Task DeletePluginStepsAsync()
@@ -1740,7 +1740,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 if (rows.Count > 0 && rows.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 type name {type.FullName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 type name {type.FullName}. Assembly deployed, but the deployment of this assembly stopped.");
                     return null;
                 }
                 if (deployFileType == DeployFileType.Nuget)
@@ -1845,8 +1845,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 var typeName = entity.GetAttributeValue<AliasedValue>("plugintype.typename")?.Value.ToString();
                 if (types.Count(x => x.FullName == typeName) == 0)
                 {
-                    SpectreLog.ActionError($"Type: '{typeName}' not found in the assembly file. This type: '{typeName}' already registered to CRM/CDS. Assemply deployed, but the deployment of this assembly stopped.");
-                    SpectreLog.ActionError($"If you need to deploy this assembly. Please manually remove this type from Plugin Registration Tool and try it again.");
+                    SpectreLog.ActionError($"Type: '{typeName}' not found in the assembly file. This type: '{typeName}' already registered to CRM/CDS. Assembly deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"To unregister '{typeName}' via DevKit CLI: temporarily keep '{typeName}' with [CrmPluginRegistration(..., Unregister = true)] (alongside the new class if renaming), run 'devkit server' to unregister it automatically, then delete the old class and redeploy — or remove it manually in Plugin Registration Tool.");
                     return false;
                 }
             }
