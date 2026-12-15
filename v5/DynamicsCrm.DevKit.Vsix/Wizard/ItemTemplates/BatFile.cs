@@ -75,7 +75,9 @@ namespace DynamicsCrm.DevKit.Wizard.ItemTemplates
                                 break;
                             case "Plugin-Managed-Identity.ps1":
                                 IsPluginManagedIdentity = true;
+                                var sharedNameSpace = await VsixHelper.GetSharedProjectAsync();
                                 var content4 = await VsixHelper.ReadEmbeddedResourceAsync("ManagedIdentity.Plugin-Managed-Identity.ps1");
+                                content4 = content4.Replace("$SharedNameSpace$", Helper.SafeNamespace(sharedNameSpace));
                                 content4 = content4.Replace("$batfile.bat$", content4);
                                 replacementsDictionary.Add("$batfile.bat$", content4);
                                 var content5 = await VsixHelper.ReadEmbeddedResourceAsync("ManagedIdentity.Plugin-Managed-Identity-Config.json");

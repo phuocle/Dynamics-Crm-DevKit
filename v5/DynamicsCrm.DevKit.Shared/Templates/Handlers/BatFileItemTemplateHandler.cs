@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
 {
@@ -164,6 +165,14 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
                 {
                     content = TokenEngine.ApplyCliConnectionArgs(content, input.CrmConnection);
                 }
+                else if (file.ReplaceSharedNamespace)
+                {
+                    var sharedNamespace = ResolveSharedNamespace(request);
+                    if (!string.IsNullOrEmpty(sharedNamespace))
+                    {
+                        content = content.Replace("$SharedNameSpace$", sharedNamespace);
+                    }
+                }
                 request.Tokens[file.Token] = content;
 
                 var targetFileName = TokenEngine.ApplyReplacements(file.TargetFileName, request.Tokens);
@@ -213,7 +222,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
                     yield return new UtilityFile { ResourceName = prefix + "devkit.d.ts", TargetFileName = "devkit.d.ts", Token = "$devkit.d.ts$", SharedResource = "js.devkit.d.ts" };
                     break;
                 case "Plugin-Managed-Identity.ps1":
-                    yield return new UtilityFile { ResourceName = prefix + "batfile.bat", TargetFileName = "$batfilename$", Token = "$batfile.bat$", SharedResource = "ManagedIdentity.Plugin-Managed-Identity.ps1" };
+                    yield return new UtilityFile { ResourceName = prefix + "batfile.bat", TargetFileName = "$batfilename$", Token = "$batfile.bat$", SharedResource = "ManagedIdentity.Plugin-Managed-Identity.ps1", ReplaceSharedNamespace = true };
                     yield return new UtilityFile { ResourceName = prefix + "Plugin-Managed-Identity-Config.json", TargetFileName = "Plugin-Managed-Identity-Config.json", Token = "$config.json$", SharedResource = "ManagedIdentity.Plugin-Managed-Identity-Config.json" };
                     yield return new UtilityFile { ResourceName = prefix + "Plugin-Managed-Identity.md", TargetFileName = "Plugin-Managed-Identity.md", Token = "$mdfile$", SharedResource = "ManagedIdentity.Plugin-Managed-Identity.md", WriteWithBom = true };
                     break;
@@ -258,6 +267,13 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
             public bool IsScript { get; set; }
 
             /// <summary>
+            /// Substitutes the $SharedNameSpace$ placeholder with the
+            /// solution's Shared project namespace (used by
+            /// Plugin-Managed-Identity.ps1 when generating AssemblyInfo2.cs).
+            /// </summary>
+            public bool ReplaceSharedNamespace { get; set; }
+
+            /// <summary>
             /// Wizard-output ground truth (2026-10-31, fresh VSIX):
             /// Visual Studio saves the .md item output with a UTF-8
             /// signature — the only one of the five payload targets that
@@ -265,6 +281,55 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
             /// none; .json/.js/.d.ts/.ps1/.bat stay signature-free).
             /// </summary>
             public bool WriteWithBom { get; set; }
+        }
+
+        private static string ResolveSharedNamespace(ScaffoldRequest request)
+        {
+            var fromWorkspace = request?.Workspace?.SharedProjectNameSpace;
+            if (!string.IsNullOrWhiteSpace(fromWorkspace))
+            {
+                return Helper.SafeNamespace(fromWorkspace);
+            }
+
+            var fromProjectImport = ReadSharedNamespaceFromProjectFile(request?.ProjectFile);
+            if (!string.IsNullOrWhiteSpace(fromProjectImport))
+            {
+                return Helper.SafeNamespace(fromProjectImport);
+            }
+
+            if (request?.Tokens != null)
+            {
+                if (request.Tokens.TryGetValue("$SharedProject$", out var sharedProject) && !string.IsNullOrWhiteSpace(sharedProject))
+                {
+                    return Helper.SafeNamespace(sharedProject);
+                }
+                if (request.Tokens.TryGetValue("$SharedNameSpace$", out var sharedNamespace) && !string.IsNullOrWhiteSpace(sharedNamespace))
+                {
+                    return Helper.SafeNamespace(sharedNamespace);
+                }
+            }
+
+            return string.Empty;
+        }
+
+        private static string ReadSharedNamespaceFromProjectFile(string projectFile)
+        {
+            if (string.IsNullOrWhiteSpace(projectFile) || !File.Exists(projectFile)) return string.Empty;
+            try
+            {
+                var doc = XDocument.Load(projectFile);
+                var import = doc.Descendants()
+                    .FirstOrDefault(e => e.Name.LocalName == "Import"
+                        && ((string)e.Attribute("Project") ?? string.Empty).EndsWith(".projitems", StringComparison.OrdinalIgnoreCase));
+                var projectAttr = (string)import?.Attribute("Project");
+                if (string.IsNullOrWhiteSpace(projectAttr)) return string.Empty;
+                var fileName = projectAttr.Replace('\\', '/').Split('/').LastOrDefault();
+                return string.IsNullOrWhiteSpace(fileName) ? string.Empty : Path.GetFileNameWithoutExtension(fileName);
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         private static string ResolveOutputDirectory(string outputDirectory)

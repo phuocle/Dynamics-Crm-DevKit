@@ -219,7 +219,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             Assert.AreEqual("Plugin-Managed-Identity.md", result.Files[2].FileName);
 
             var ps1 = File.ReadAllText(Path.Combine(_projectDirectory, "Plugin-Managed-Identity.ps1"));
-            Assert.AreEqual(await TemplatePayload.ReadSharedResourceAsync("ManagedIdentity.Plugin-Managed-Identity.ps1"), ps1);
+            var ps1Resource = await TemplatePayload.ReadSharedResourceAsync("ManagedIdentity.Plugin-Managed-Identity.ps1");
+            Assert.AreEqual(ps1Resource.Replace("$SharedNameSpace$", "Contoso.Shared"), ps1);
+            StringAssert.Contains(ps1, "using Contoso.Shared;\r\n\r\n[assembly: DynamicsCrmDevKitPluginManagedIdentityAssembly(");
+            Assert.IsFalse(ps1.Contains("$SharedNameSpace$"), "Shared namespace placeholder should be replaced.");
+            Assert.IsFalse(ps1.Replace("\r\n", string.Empty).Contains("\n"), "Plugin-Managed-Identity.ps1 must use consistent CRLF line endings.");
 
             // The config json and the readme md resources carry a BOM —
             // neither output carries the resource's BOM. But the md IS
@@ -238,6 +242,63 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             var md = File.ReadAllText(Path.Combine(_projectDirectory, "Plugin-Managed-Identity.md"));
             var mdResource = await TemplatePayload.ReadSharedResourceAsync("ManagedIdentity.Plugin-Managed-Identity.md");
             Assert.AreEqual(mdResource + "\r\n", md);
+        }
+
+        [TestMethod]
+        public async Task ScaffoldAsync_ManagedIdentityPick_ResolvesSharedProjectNamespaceAndConsistentLineEndings()
+        {
+            var solutionDir = Path.Combine(_directory, "AbizSolution");
+            var sharedDir = Path.Combine(solutionDir, "Abiz.UnionHub.Shared");
+            var serverDir = Path.Combine(solutionDir, "Abiz.UnionHub.Server2");
+            Directory.CreateDirectory(sharedDir);
+            Directory.CreateDirectory(serverDir);
+
+            File.WriteAllText(Path.Combine(solutionDir, "Abiz.UnionHub.slnx"), "<Solution />");
+            File.WriteAllText(Path.Combine(sharedDir, "Abiz.UnionHub.Shared.shproj"), "<Project />");
+            File.WriteAllText(Path.Combine(serverDir, "Abiz.UnionHub.Server2.csproj"),
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\r\n  <PropertyGroup>\r\n    <TargetFramework>net462</TargetFramework>\r\n  </PropertyGroup>\r\n</Project>");
+
+            var input = new ItemTemplateInput
+            {
+                TemplateId = "BatFile",
+                Name = "Plugin-Managed-Identity.ps1",
+                OutputDirectory = serverDir,
+                Offline = true,
+            };
+
+            var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
+
+            Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+            var ps1 = File.ReadAllText(Path.Combine(serverDir, "Plugin-Managed-Identity.ps1"));
+            StringAssert.Contains(ps1, "$assemblyContent = @\"\r\nusing Abiz.UnionHub.Shared;\r\n\r\n[assembly: DynamicsCrmDevKitPluginManagedIdentityAssembly(");
+            Assert.IsFalse(ps1.Contains("$SharedNameSpace$"), "Shared namespace placeholder should be replaced.");
+            Assert.IsFalse(ps1.Replace("\r\n", string.Empty).Contains("\n"), "Plugin-Managed-Identity.ps1 must use consistent CRLF line endings.");
+            StringAssert.Contains(ps1, "# Power Platform managed identity v2 self-signed uses HEX hash.\r\n");
+            StringAssert.Contains(ps1, "# Build Power Platform managed identity v2 self-signed federated credential.\r\n");
+        }
+
+        [TestMethod]
+        public async Task ScaffoldAsync_ManagedIdentityPick_ResolvesSharedNamespaceFromProjectImportWhenShprojMissing()
+        {
+            var serverDir = Path.Combine(_directory, "Custom.Server");
+            Directory.CreateDirectory(serverDir);
+            File.WriteAllText(Path.Combine(serverDir, "Custom.Server.csproj"),
+                "<Project Sdk=\"Microsoft.NET.Sdk\">\r\n  <PropertyGroup>\r\n    <TargetFramework>net462</TargetFramework>\r\n  </PropertyGroup>\r\n  <Import Project=\"..\\Custom.Core.Shared\\Custom.Core.Shared.projitems\" Label=\"Shared\" />\r\n</Project>");
+
+            var input = new ItemTemplateInput
+            {
+                TemplateId = "BatFile",
+                Name = "Plugin-Managed-Identity.ps1",
+                OutputDirectory = serverDir,
+                Offline = true,
+            };
+
+            var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
+
+            Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+            var ps1 = File.ReadAllText(Path.Combine(serverDir, "Plugin-Managed-Identity.ps1"));
+            StringAssert.Contains(ps1, "$assemblyContent = @\"\r\nusing Custom.Core.Shared;\r\n\r\n[assembly: DynamicsCrmDevKitPluginManagedIdentityAssembly(");
+            Assert.IsFalse(ps1.Contains("$SharedNameSpace$"));
         }
 
         [TestMethod]
