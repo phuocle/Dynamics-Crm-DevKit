@@ -202,7 +202,7 @@
           <td><code>ManageUi-AppSettings-Review.html</code></td>
           <td><span class="tag tag-ok">39 / 41 ✅</span> (28 <code>settingdefinition</code> + 5 <code>appmodule</code> + 5 navigation + 1 offline end-to-end); <strong>0 ⚠️</strong>; <strong>0 ⏳</strong>; 2 ℹ️ portal.</td>
           <td><span class="tag tag-ok">Đầy đủ</span> <code>set_setting</code> &amp; <code>reset_setting</code> đều có Envelope v2 backup + <code>undo</code>; <code>appsetting</code> đã khóa trong <code>ProtectedSystemTables.cs</code>.</td>
-          <td><strong>Wave 1 (P0) &amp; Wave 2 (P1) ✅ Đã xong.</strong> Chỉ còn Wave 3 (P2 Backlog: batch <code>set_settings</code>).</td>
+          <td><strong>Hoàn thành 100% (P0 + P1 + P2 ✅):</strong> đã có batch <code>set_settings</code> + bảng tra cứu nhanh trong <code>instructions_for_manage_app.md</code>.</td>
         </tr>
       </tbody>
     </table>
@@ -266,7 +266,7 @@
       <h3><span class="tag tag-info">ƯU TIÊN #4</span> Wave 3 — Could-have (P2) &amp; Danh sách Out of Scope (Won't-have)</h3>
       <ul>
         <li><strong><code>env_setting</code> P2:</strong> 27+ cột RPA / Computer Use / Process Mining / Desktop flow / Capacity (chỉ thêm sau khi <code>env_setting list</code> có <code>filter</code>/<code>group</code>); nhóm Fabric &amp; Long-term retention trong <code>OrgDBOrgSettings</code> (giữ read-only qua <code>orgdb_raw</code> hoặc yêu cầu Elicitation).</li>
-        <li><strong><code>app_setting</code> P2:</strong> batch <code>set_settings</code> (nhiều setting trong 1 snapshot + 1 lần publish); bổ sung bảng tra cứu nhanh vào <code>instructions_for_manage_app.md</code>. <em>(Guardrail <code>appsetting</code> đã được đẩy lên làm ngay ở Wave 1.)</em></li>
+        <li><strong><code>app_setting</code> P2 (<span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span>):</strong> đã bổ sung batch <code>set_settings</code> (ghi 1–50 setting trong 1 snapshot + 1 lần publish + <code>undo</code>, 321/321 tests PASS, CLI Release <code>4.44.44.44 Build: 15.12.2026 12:13:34</code>) và bảng tra cứu nhanh 13 <code>setting_name</code> phổ biến + mục out-of-scope vào <code>instructions_for_manage_app.md</code>. <em>(Guardrail <code>appsetting</code> đã hoàn thành ở Wave 1.)</em></li>
         <li><strong>Won't-have / Out of scope (ghi rõ vào <code>instructions_*.md</code> để AI báo thẳng cách làm ngoài MCP):</strong>
           <ul>
             <li><em>PPAC / M365 control-plane (không nằm trong Dataverse API):</em> Block unmanaged customizations (dùng <code>Set-AdminPowerAppEnvironment</code>), Anthropic / Mistral / Preview AI models, Dataverse MCP server GA/Preview master toggle, Power Apps Code Apps, TDS user-level access control toggle, Work IQ, Prompt columns / Formula column AI.</li>

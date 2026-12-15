@@ -57,7 +57,7 @@
   <header>
     <span class="badge">manage_ui · app</span>
     <span class="badge verified">Đối chiếu Source + Metadata live trên mcp-dev (Dataverse 9.2.26114.151)</span>
-    <span class="badge verified">P0 + P1 (Wave 1 + Wave 2B): ✅ Đã hoàn thành · 39/41 mục hỗ trợ trực tiếp · 0 khoảng trống</span>
+    <span class="badge verified">P0 + P1 + P2: ✅ Đã hoàn thành 100% · 39/41 mục hỗ trợ trực tiếp · 0 khoảng trống</span>
     <h1>Model-Driven App Settings — Đối chiếu Real Maker Portal với MCP</h1>
     <p>Đối chiếu toàn bộ <strong>41 mục cấu hình</strong> trong 9 hình chụp thực tế từ Modern App Designer (<em>About this app</em>, <em>Copilot and AI</em>, <em>App features</em> [Interface / Mobile / Performance / Reporting / Others / Deprecated], và <em>Navigation</em>) với source MCP (<code>ManageAppTool.cs</code>, <code>AppSettings.cs</code>, <code>AppNavigationOperationsHelper.cs</code>, <code>MobileOfflineProfileOperations.cs</code>, <code>ProtectedSystemTables.cs</code>) và metadata/catalog đọc thực tế trên môi trường <code>mcp-dev</code> (115 <code>settingdefinition</code>, 41 cột <code>appmodule</code>, 24 cột <code>sitemap</code>).</p>
     <p class="muted">
@@ -438,12 +438,13 @@
       </ul>
     </div>
 
-    <div class="tier p2">
-      <h3>3. Could-have / Nice-to-have (P2 · Tối ưu vận hành &amp; tài liệu)</h3>
+    <div class="tier p2" style="border-left-color:#136b3a;background:#f5fbf7;">
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH (Wave 3B)</span> 3. Could-have / Nice-to-have (P2 · Tối ưu vận hành &amp; tài liệu)</h3>
+      <p class="muted">Đã triển khai &amp; kiểm chứng ngày 2026-12-15: <strong>321/321</strong> focused MCP unit tests PASS, CLI Release <code>4.44.44.44 Build: 15.12.2026 12:13:34</code>.</p>
       <ul>
-        <li><strong>Gom nhóm &amp; cập nhật <code>docs://instructions_for_manage_app</code>:</strong> bổ sung bảng tra cứu nhanh <code>setting_name</code> cho các mục hay dùng nhất (<em>AppChannel</em>, <em>ChannelAvailability</em>, <em>AsyncOnLoad/Save</em>, <em>HeaderAndNavigationRefresh</em>, <em>HideQuickCreate</em>, <em>HideShowAs</em>, <em>EnablePowerBIQuickReport</em>, <em>m365copilotmodelappenabled</em>, <em>FormFillBarUXEnabled</em>) và ghi rõ mục ngoài phạm vi MCP (<em>Open Integrations / Declarative Agent package</em>).</li>
-        <li><strong>Hỗ trợ batch <code>set_settings</code> (nhiều setting trong 1 lần publish):</strong> hiện mỗi lần gọi <code>set_setting</code> đều publish App riêng lẻ (trừ khi caller nhớ truyền <code>publish: false</code>); hỗ trợ thiết lập nhiều setting cùng lúc với 1 snapshot + 1 lần publish sẽ nhanh và gọn hơn khi cấu hình App mới.</li>
-        <li><strong>Đưa <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code> sau khi có <code>reset_setting</code>:</strong> đảm bảo mọi thay đổi <code>appsetting</code> đều đi qua <code>manage_ui(resource='app')</code> để có validate kiểu dữ liệu, backup và publish tự động.</li>
+        <li>✅ <strong>Gom nhóm &amp; cập nhật <code>docs://instructions_for_manage_app</code>:</strong> đã bổ sung bảng tra cứu nhanh 13 <code>setting_name</code> phổ biến nhất và ghi rõ mục ngoài phạm vi MCP (<em>Open Integrations / Declarative Agent package</em>).</li>
+        <li>✅ <strong>Hỗ trợ batch <code>set_settings</code> (nhiều setting trong 1 lần publish):</strong> <code>manage_ui(resource='app', action='set_settings', payload={"settings":{...}})</code> validate toàn bộ 1–50 setting trước khi ghi, lưu 1 Envelope v2 backup (<code>manage_app.settings_batch_snapshot</code>), publish App 1 lần, và hỗ trợ <code>action='undo'</code> khôi phục toàn bộ batch.</li>
+        <li>✅ <strong>Đưa <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code>:</strong> đã hoàn thành ở Wave 1.</li>
       </ul>
     </div>
   </section>
