@@ -23,7 +23,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             if (entity == null || !value.HasValue)
                 return;
-            EnforceStateTransitionsProperty?.SetValue(entity, value.Value);
+            if (EnforceStateTransitionsProperty == null)
+                throw new InvalidOperationException("EntityMetadata.EnforceStateTransitions property was not found.");
+            EnforceStateTransitionsProperty.SetValue(entity, value.Value);
         }
 
         public static string BuildTransitionDataXml(int sourceStatusId, IEnumerable<int>? allowedTransitions)

@@ -753,7 +753,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var updateRequest = new UpdateEntityRequest
             {
-                Entity = updatedMetadata
+                Entity = updatedMetadata,
+                MergeLabels = true
             };
             SolutionComponentCreateHelper.ApplySolutionUniqueName(updateRequest, solutionUniqueName);
             DataverseMutationExecutor.Execute(_context, _orgService, updateRequest);
@@ -766,6 +767,66 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
             EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+
+            bool? effectiveEnforceStateTransitions = existingMetadata.EnforceStateTransitions;
+            if (tableOptions.EnforceStateTransitions is bool requestedEnforceStateTransitions &&
+                structuredChanges.ContainsKey("enforceStateTransitions"))
+            {
+                EntityMetadata verifiedMetadata = null;
+                try
+                {
+                    verifiedMetadata = ((RetrieveEntityResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, new RetrieveEntityRequest
+                    {
+                        LogicalName = entityName,
+                        EntityFilters = EntityFilters.Entity,
+                        RetrieveAsIfPublished = true
+                    }))?.EntityMetadata;
+                }
+                catch
+                {
+                    // Fall through to verification failure check below if readback fails.
+                }
+
+                var actualEnforceStateTransitions = verifiedMetadata?.EnforceStateTransitions;
+                if (actualEnforceStateTransitions != requestedEnforceStateTransitions)
+                {
+                    var requestedText = requestedEnforceStateTransitions.ToString().ToLowerInvariant();
+                    var actualText = actualEnforceStateTransitions?.ToString().ToLowerInvariant() ?? "unknown";
+                    var otherChangesCount = changes.Count - 1;
+                    var otherNote = otherChangesCount > 0 ? $"; {otherChangesCount} other table change(s) were submitted" : "";
+                    var failureStructured = new ManageTableResult
+                    {
+                        DisplayName = effectiveDisplayName,
+                        DisplayCollectionName = effectiveDisplayCollectionName,
+                        SchemaName = existingMetadata.SchemaName,
+                        LogicalName = existingMetadata.LogicalName,
+                        OwnershipType = existingMetadata.OwnershipType?.ToString() ?? "",
+                        MetadataId = existingMetadata.MetadataId?.ToString() ?? "",
+                        EntitySetName = existingMetadata.EntitySetName,
+                        SolutionName = association?.SolutionUniqueName,
+                        IsAddToSolution = association?.IsAddToSolution,
+                        AddToSolutionMethod = association?.AddToSolutionMethod,
+                        AddToSolutionWarning = association?.AddToSolutionWarning,
+                        Published = published,
+                        IsAuditEnabled = (updatedMetadata.IsAuditEnabled ?? existingMetadata.IsAuditEnabled)?.Value,
+                        IsQuickCreateEnabled = (updatedMetadata.IsQuickCreateEnabled ?? existingMetadata.IsQuickCreateEnabled) == true,
+                        EnforceStateTransitions = actualEnforceStateTransitions,
+                        IsSearchEnabled = (updatedMetadata.SyncToExternalSearchIndex ?? existingMetadata.SyncToExternalSearchIndex) == true,
+                        SyncToExternalSearchIndex = updatedMetadata.SyncToExternalSearchIndex ?? existingMetadata.SyncToExternalSearchIndex,
+                        CanEnableSyncToExternalSearchIndex = existingMetadata.CanEnableSyncToExternalSearchIndex?.Value,
+                        CanEnableSyncToExternalSearchIndexCanBeChanged = existingMetadata.CanEnableSyncToExternalSearchIndex?.CanBeChanged,
+                        Description = string.IsNullOrWhiteSpace(effectiveDescription) ? null : effectiveDescription,
+                        Warnings = warnings.Count > 0 ? warnings : null,
+                        Status = "verification_failed"
+                    };
+                    return Error(
+                        $"EnforceStateTransitions on table '{entityName}' ({existingMetadata.MetadataId}) did not persist after UpdateEntityRequest and publish (requested {requestedText}, Dataverse still reports {actualText}){otherNote}.",
+                        "Dataverse's UpdateEntityRequest metadata API treats EntityMetadata.EnforceStateTransitions as application-managed/read-only in most environments. Toggle Status Reason Transitions via Classic Solution Explorer (Table -> Status Reason -> Edit Status Reason Transitions -> Enable Status Reason Transitions) or via solution import (<EnforceStateTransitions>1</EnforceStateTransitions> in customizations.xml).",
+                        failureStructured);
+                }
+
+                effectiveEnforceStateTransitions = actualEnforceStateTransitions;
+            }
 
             var summary = $"Updated table '{entityName}' ({existingMetadata.MetadataId}) — {changes.Count} change(s), published={(published ? "yes" : "no")}.";
             if (warnings.Count > 0)
@@ -787,6 +848,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Published = published,
                 IsAuditEnabled = (updatedMetadata.IsAuditEnabled ?? existingMetadata.IsAuditEnabled)?.Value,
                 IsQuickCreateEnabled = (updatedMetadata.IsQuickCreateEnabled ?? existingMetadata.IsQuickCreateEnabled) == true,
+                EnforceStateTransitions = effectiveEnforceStateTransitions,
                 IsSearchEnabled = (updatedMetadata.SyncToExternalSearchIndex ?? existingMetadata.SyncToExternalSearchIndex) == true,
                 SyncToExternalSearchIndex = updatedMetadata.SyncToExternalSearchIndex ?? existingMetadata.SyncToExternalSearchIndex,
                 CanEnableSyncToExternalSearchIndex = existingMetadata.CanEnableSyncToExternalSearchIndex?.Value,

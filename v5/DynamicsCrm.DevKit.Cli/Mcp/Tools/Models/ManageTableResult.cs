@@ -74,6 +74,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("isQuickCreateEnabled")]
         public bool IsQuickCreateEnabled { get; set; }
 
+        [JsonPropertyName("enforceStateTransitions")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? EnforceStateTransitions { get; set; }
+
         [JsonPropertyName("isSearchEnabled")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? IsSearchEnabled { get; set; }

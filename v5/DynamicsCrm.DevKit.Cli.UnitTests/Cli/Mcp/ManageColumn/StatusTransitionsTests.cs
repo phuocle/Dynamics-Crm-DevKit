@@ -156,6 +156,7 @@ public sealed class StatusTransitionsTests
         using var fake = new FakeSdkClient();
         UpdateEntityRequest? capturedUpdate = null;
         PublishXmlRequest? capturedPublish = null;
+        var retrieveEntityCallsAfterPublish = 0;
 
         var existingEntity = new EntityMetadata
         {
@@ -168,6 +169,78 @@ public sealed class StatusTransitionsTests
         };
         StatusTransitionHelper.SetEnforceStateTransitions(existingEntity, false);
 
+        fake.OnExecute = req => req switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { existingEntity } } },
+            RetrieveEntityRequest => Capture(req, () =>
+            {
+                if (capturedPublish != null)
+                    retrieveEntityCallsAfterPublish++;
+                return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = existingEntity } };
+            }),
+            UpdateEntityRequest u => Capture(u, () =>
+            {
+                capturedUpdate = u;
+                if (u.Entity.EnforceStateTransitions.HasValue)
+                    StatusTransitionHelper.SetEnforceStateTransitions(existingEntity, u.Entity.EnforceStateTransitions.Value);
+                return new UpdateEntityResponse();
+            }),
+            PublishXmlRequest p => Capture(p, () =>
+            {
+                capturedPublish = p;
+                return new PublishXmlResponse();
+            }),
+            _ => throw new InvalidOperationException($"Unexpected request {req.RequestName}")
+        };
+
+        var schemaTool = new ManageSchemaTool(CreateResolver(fake));
+
+        var result = await schemaTool.InvokeAsync(
+            resource: "table",
+            action: "update",
+            name: InvoiceEntity,
+            payload: new JsonObject { ["enforce_state_transitions"] = true });
+
+        Assert.IsFalse(result.IsError == true, result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        Assert.IsNotNull(capturedUpdate);
+        Assert.AreEqual(true, capturedUpdate.Entity.EnforceStateTransitions);
+        Assert.IsTrue(capturedUpdate.MergeLabels);
+        Assert.IsNotNull(capturedPublish);
+        Assert.AreEqual(1, retrieveEntityCallsAfterPublish, "Should re-read EntityMetadata after PublishXml to verify persistence.");
+
+        // Verify DataContractSerializer actually serializes EnforceStateTransitions on UpdateEntityRequest.Entity
+        var serializer = new System.Runtime.Serialization.DataContractSerializer(typeof(EntityMetadata));
+        using var ms = new System.IO.MemoryStream();
+        serializer.WriteObject(ms, capturedUpdate.Entity);
+        var serializedXml = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+        StringAssert.Contains(serializedXml, "<EnforceStateTransitions>true</EnforceStateTransitions>");
+
+        var structured = GetStructuredJson(result);
+        Assert.AreEqual("updated", structured["status"]?.GetValue<string>());
+        Assert.AreEqual(true, structured["enforceStateTransitions"]?.GetValue<bool>());
+        Assert.AreEqual("false", structured["changes"]?["enforceStateTransitions"]?["oldValue"]?.GetValue<string>());
+        Assert.AreEqual("true", structured["changes"]?["enforceStateTransitions"]?["newValue"]?.GetValue<string>());
+    }
+
+    [TestMethod]
+    public async Task ManageSchemaTable_UpdateEnforceStateTransitions_FailsClearlyWhenDataverseDoesNotPersist()
+    {
+        using var fake = new FakeSdkClient();
+        UpdateEntityRequest? capturedUpdate = null;
+        PublishXmlRequest? capturedPublish = null;
+
+        var existingEntity = new EntityMetadata
+        {
+            MetadataId = Guid.NewGuid(),
+            LogicalName = InvoiceEntity,
+            SchemaName = "ab_Invoice",
+            DisplayName = new Label("Invoice", 1033),
+            DisplayCollectionName = new Label("Invoices", 1033),
+            OwnershipType = OwnershipTypes.UserOwned
+        };
+        StatusTransitionHelper.SetEnforceStateTransitions(existingEntity, false);
+
+        // Simulate live Dataverse ignoring EnforceStateTransitions on UpdateEntityRequest
         fake.OnExecute = req => req switch
         {
             RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { existingEntity } } },
@@ -193,15 +266,15 @@ public sealed class StatusTransitionsTests
             name: InvoiceEntity,
             payload: new JsonObject { ["enforce_state_transitions"] = true });
 
-        Assert.IsFalse(result.IsError == true, result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
         Assert.IsNotNull(capturedUpdate);
         Assert.AreEqual(true, capturedUpdate.Entity.EnforceStateTransitions);
         Assert.IsNotNull(capturedPublish);
-
-        var structured = GetStructuredJson(result);
-        Assert.AreEqual("updated", structured["status"]?.GetValue<string>());
-        Assert.AreEqual("false", structured["changes"]?["enforceStateTransitions"]?["oldValue"]?.GetValue<string>());
-        Assert.AreEqual("true", structured["changes"]?["enforceStateTransitions"]?["newValue"]?.GetValue<string>());
+        Assert.IsTrue(result.IsError == true, "Must fail clearly when Dataverse does not persist EnforceStateTransitions.");
+        var text = result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text ?? "";
+        StringAssert.Contains(text, "did not persist");
+        StringAssert.Contains(text, "requested true");
+        StringAssert.Contains(text, "false");
+        StringAssert.Contains(text, "Classic Solution Explorer");
     }
 
     // ──────────────────────────────────────────────
