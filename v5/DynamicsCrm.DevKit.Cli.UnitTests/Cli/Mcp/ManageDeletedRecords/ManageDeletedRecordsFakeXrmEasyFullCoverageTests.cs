@@ -824,6 +824,70 @@ public sealed class ManageDeletedRecordsFakeXrmEasyFullCoverageTests
     }
 
     // ──────────────────────────────────────────────
+    // set_retention
+    // ──────────────────────────────────────────────
+
+    [TestMethod]
+    public void SetRetention_UpdatesRetentionWhileOn()
+    {
+        SeedOrgBinRow(ready: true, statecode: 0, days: 21);
+        GrantAdmin();
+
+        var result = NewTool().manage_deleted_records("set_retention", retention_days: 14);
+        Assert.IsFalse(result.IsError == true);
+        var structured = Structured(result);
+        Assert.AreEqual("set_retention", structured.GetProperty("action").GetString());
+        Assert.AreEqual("updated", structured.GetProperty("status").GetString());
+        Assert.AreEqual(14, structured.GetProperty("currentRetentionDays").GetInt32());
+        Assert.AreEqual(1, _service.Updates);
+    }
+
+    [TestMethod]
+    public void SetRetention_SameValue_ReturnsNoChanges()
+    {
+        SeedOrgBinRow(ready: true, statecode: 0, days: 21);
+        GrantAdmin();
+
+        var result = NewTool().manage_deleted_records("set_retention", retention_days: 21);
+        Assert.IsFalse(result.IsError == true);
+        Assert.AreEqual("no_changes", Structured(result).GetProperty("status").GetString());
+        Assert.AreEqual(0, _service.Updates);
+    }
+
+    [TestMethod]
+    public void SetRetention_WhenOff_ReturnsError()
+    {
+        SeedOrgBinRow(ready: false, statecode: 1, days: 21);
+        GrantAdmin();
+
+        var result = NewTool().manage_deleted_records("set_retention", retention_days: 14);
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "currently OFF");
+        Assert.AreEqual(0, _service.Updates);
+    }
+
+    [TestMethod]
+    public void SetRetention_OutOfRangeOrNonAdminOrDryRun()
+    {
+        SeedOrgBinRow(ready: true, statecode: 0, days: 21);
+
+        var bad = NewTool().manage_deleted_records("set_retention", retention_days: 31);
+        Assert.IsTrue(bad.IsError == true);
+
+        var withEntity = NewTool().manage_deleted_records("set_retention", entity_name: "account", retention_days: 14);
+        Assert.IsTrue(withEntity.IsError == true);
+
+        var nonAdmin = NewTool().manage_deleted_records("set_retention", retention_days: 14);
+        Assert.IsTrue(nonAdmin.IsError == true);
+        StringAssert.Contains(Text(nonAdmin), "System Administrator");
+
+        var dryRun = NewTool(dryRun: true).manage_deleted_records("set_retention", retention_days: 14);
+        Assert.IsFalse(dryRun.IsError == true);
+        Assert.AreEqual("not_executed", Structured(dryRun).GetProperty("status").GetString());
+        Assert.AreEqual(0, _service.Updates);
+    }
+
+    // ──────────────────────────────────────────────
     // fakes
     // ──────────────────────────────────────────────
 

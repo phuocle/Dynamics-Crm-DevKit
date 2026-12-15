@@ -142,10 +142,20 @@ public sealed class EnvSettingExpansionTests
     [DataRow("single_table_search_enabled", "true", "tablescopeddvsearchinapps", true)]
     [DataRow("show_edit_columns_on_views", "false", "advancedcolumneditorenabled", false)]
     [DataRow("show_edit_filters_on_views", "false", "advancedcolumnfilteringenabled", false)]
-    [DataRow("show_app_activities_only", "true", "activitytypefilter", true)]
+    [DataRow("show_app_activities_only", "true", "activitytypefilterv2", true)]
     [DataRow("advanced_settings_redirection", "true", "enableredirectiontomodernsettings", true)]
     [DataRow("mobile_offline_conflict_detection", "true", "isconflictdetectionenabledformobileclient", true)]
     [DataRow("create_canvas_apps_in_solutions", "true", "enablecanvasappsinsolutionsbydefault", true)]
+    [DataRow("create_flows_in_solutions", "true", "enableflowsinsolutionbydefault", true)]
+    [DataRow("append_help_url_parameters", "true", "globalappendurlparametersenabled", true)]
+    [DataRow("share_reassigned_records_with_original_owner", "true", "sharetopreviousowneronassign", true)]
+    [DataRow("load_static_content_from_cdn", "true", "servestaticresourcesfromazurecdn", true)]
+    [DataRow("lookup_min_chars_for_typeahead", "3", "lookupcharactercountbeforeresolve", 3)]
+    [DataRow("lookup_typeahead_delay_ms", "500", "lookupresolvedelayms", 500)]
+    [DataRow("modern_readonly_grid_enabled", "\"on\"", "pcfdatasetgridenabled", "on")]
+    [DataRow("allow_leading_wildcards_in_grid_search", "true", "allowleadingwildcardsingridsearch", true)]
+    [DataRow("enable_email_address_validation", "true", "isemailaddressvalidationenabled", true)]
+    [DataRow("flow_run_ttl_seconds", "1209600", "flowruntimetoliveinseconds", 1209600)]
     public async Task NewOrganizationColumns_SetValidValuesIncludingNullableColumns(
         string key, string jsonValue, string column, object expected)
     {
@@ -293,8 +303,58 @@ public sealed class EnvSettingExpansionTests
         var updated = Result(await probe.Set("form_fill_assistance", "\"on\""), "updated");
         Assert.AreEqual(4, updated.GetProperty("currentSettings").GetArrayLength());
         Assert.AreEqual(4, probe.SaveSettingRequests.Count);
+        var backupPath = updated.GetProperty("backupPath").GetString()!;
+        Assert.IsTrue(File.Exists(backupPath));
         Result(await probe.Set("form_fill_assistance", "\"on\""), "no_changes");
         Assert.AreEqual(4, probe.SaveSettingRequests.Count);
+
+        using var dryRunUndo = new Probe(dryRun: true);
+        Result(await dryRunUndo.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+            payload: new JsonObject { ["backup_path"] = backupPath }), "not_executed");
+
+        var undone = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+            payload: new JsonObject { ["backup_path"] = backupPath }), "undone");
+        Assert.AreEqual("form_fill_assistance", undone.GetProperty("source").GetString());
+        Assert.AreEqual(4, undone.GetProperty("restoredSettings").GetArrayLength());
+        Assert.AreEqual(4, probe.DeletedOverrides.Count);
+    }
+
+    [TestMethod]
+    public async Task P0OrganizationColumns_ReleaseChannelGridStringChoiceAndLookupValidation()
+    {
+        using var probe = new Probe();
+
+        var channel = Result(await probe.Set("app_release_channel", "\"monthly\""), "updated");
+        Assert.AreEqual("monthly", channel.GetProperty("currentValue").GetString());
+        Assert.AreEqual(1, ((OptionSetValue)probe.Updates.Single()["releasechannel"]).Value);
+
+        var badDelay = await probe.Set("lookup_typeahead_delay_ms", "100");
+        Assert.IsTrue(badDelay.IsError);
+        Assert.AreEqual(1, probe.Updates.Count);
+
+        // modern_readonly_grid_enabled treats null and "" as equal (default)
+        Result(await probe.Set("modern_readonly_grid_enabled", "\"\""), "no_changes");
+        Result(await probe.Set("modern_readonly_grid_enabled", "\"off\""), "updated");
+        Result(await probe.Set("modern_readonly_grid_enabled", "\"\""), "updated");
+        Assert.AreEqual("", probe.Updates.Last()["pcfdatasetgridenabled"]);
+    }
+
+    [TestMethod]
+    [DataRow("allow_mentions_in_rte", "MentionsInNotes", 2, "false", "true", "true")]
+    [DataRow("enable_canvas_app_security_roles", "PowerAppsAppLevelSecurityRolesEnabled", 2, "false", "true", "true")]
+    [DataRow("enable_plan_security_roles", "PlanShareSecurityRolesEnabled", 2, "false", "true", "true")]
+    [DataRow("show_share_button", "UCIShareButton", 2, "true", "false", "false")]
+    [DataRow("copilot_in_apps", "appcopilotenabled", 0, "0", "\"on\"", "2")]
+    [DataRow("ai_insight_cards_forms_mode", "EnableFormInsightsAppSetting", 0, "2", "\"off\"", "1")]
+    public async Task P0CuratedSettingDefinitionAliases_SetAndVerify(
+        string alias, string uniqueName, int dataType, string defaultRaw, string inputJson, string expectedWire)
+    {
+        using var probe = new Probe();
+        probe.AddDefinition(uniqueName, alias, dataType, defaultRaw);
+        var updated = Result(await probe.Set(alias, inputJson), "updated");
+        Assert.AreEqual(uniqueName, updated.GetProperty("uniqueName").GetString());
+        Assert.AreEqual(expectedWire, updated.GetProperty("requestedStoredValue").GetString());
+        Assert.IsTrue(File.Exists(updated.GetProperty("backupPath").GetString()!));
     }
 
     [TestMethod]
@@ -408,10 +468,21 @@ public sealed class EnvSettingExpansionTests
             ["tablescopeddvsearchinapps"] = false,
             ["advancedcolumneditorenabled"] = true,
             ["advancedcolumnfilteringenabled"] = true,
-            ["activitytypefilter"] = false,
+            ["activitytypefilterv2"] = false,
             ["enableredirectiontomodernsettings"] = false,
             ["isconflictdetectionenabledformobileclient"] = false,
             ["enablecanvasappsinsolutionsbydefault"] = false,
+            ["enableflowsinsolutionbydefault"] = false,
+            ["globalappendurlparametersenabled"] = false,
+            ["sharetopreviousowneronassign"] = false,
+            ["releasechannel"] = new OptionSetValue(0),
+            ["servestaticresourcesfromazurecdn"] = false,
+            ["lookupcharactercountbeforeresolve"] = null,
+            ["lookupresolvedelayms"] = null,
+            ["pcfdatasetgridenabled"] = null,
+            ["allowleadingwildcardsingridsearch"] = false,
+            ["isemailaddressvalidationenabled"] = false,
+            ["flowruntimetoliveinseconds"] = 2419200,
             ["orgdborgsettings"] = "<OrgSettings />"
         };
 

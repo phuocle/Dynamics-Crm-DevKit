@@ -516,10 +516,12 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.Contains(GetStringArray(admin["action"]!.AsObject(), "enum"), "list_timezones");
         var adminPayload = admin["payload"]!["properties"]!.AsObject();
         var writable = new[] { "date_format_string", "date_separator", "long_date_format_code", "time_format_string", "time_separator",
-            "am_symbol", "pm_symbol", "time_zone", "locale_id", "ui_language_id", "help_language_id", "paging_limit", "currency_format_code",
+            "am_symbol", "pm_symbol", "time_zone", "locale_id", "ui_language_id", "help_language_id", "paging_limit",
+            "default_pane", "default_tab", "advanced_find_mode", "default_search_experience", "enable_high_contrast",
+            "country_code_prefixing_enabled", "default_country_code", "report_script_errors", "currency_format_code",
             "currency_decimal_precision", "negative_currency_format_code", "number_separator", "decimal_symbol", "number_group_format",
             "negative_format_code", "transaction_currency_id",
-            "workday_start_time", "workday_stop_time", "show_week_number", "is_send_as_allowed" };
+            "workday_start_time", "workday_stop_time", "show_week_number", "default_calendar_view", "is_send_as_allowed" };
         foreach (var action in new[] { "copy", "compare", "list_currencies", "list_languages", "list_locales" })
             CollectionAssert.Contains(GetStringArray(admin["action"]!.AsObject(), "enum"), action);
         foreach (var action in new[] { "bulk_set", "bulk_copy", "export", "import", "list_presets", "apply_preset", "save_preset", "delete_preset", "preview" })
@@ -536,7 +538,7 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var key in new[] { "all_users", "exclude_admins", "exclude_self", "include_reason", "include_excluded" })
             Assert.AreEqual("boolean", adminPayload[key]!["type"]!.GetValue<string>());
         Assert.AreEqual("integer", adminPayload["locale_id"]!["type"]!.GetValue<string>());
-        Assert.AreEqual(23, adminPayload["overrides"]!["properties"]!.AsObject().Count);
+        Assert.AreEqual(32, adminPayload["overrides"]!["properties"]!.AsObject().Count);
         Assert.IsNull(adminPayload["overrides"]!["properties"]!["is_send_as_allowed"]);
         Assert.AreEqual("string", adminPayload["source_user"]!["type"]!.GetValue<string>());
         CollectionAssert.AreEquivalent(new[] { "timezone", "regional", "language", "number", "currency", "calendar", "display" },
