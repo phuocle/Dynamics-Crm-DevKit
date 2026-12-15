@@ -39,6 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private const int ViewComponentType = 26;
         private const int ChartComponentType = 59;
         private const int SystemFormComponentType = 60;
+        private const int MobileOfflineProfileComponentType = 161;
         private const int CanvasAppComponentType = 300;
         private static readonly object[] DashboardFormTypes = [0, 10, 13, 103];
         private const int SvgWebResourceType = 11;
@@ -90,7 +91,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
             [Description("Required for create. Optional for update.")] string display_name = "",
             [Description("Optional for create. The solution publisher prefix is always prepended (e.g. 'MyApp' with solution all_in_one becomes 'all_MyApp'). If empty, derived from display_name.")] string unique_name = "",
-            [Description("Optional for create/update.")] string description = "",
+            [Description("Optional for create/update.")] string description = null,
             [Description("Optional app icon web resource name or GUID.")] string icon_webresource = "",
             [Description("update_navigation: JSON array serialized as a string. add_item/update_item targets: entity, url, dashboard_id (alias default_dashboard), or webresource. Dashboard and WebResource items accept icon (SVG web resource name, $webresource: reference, or /WebResources/ path). See docs://instructions_for_manage_app for examples. undo: .app.json backup file path from result.backupPath.")] string operations = "",
             [Description("list/get_settings. 1-500.")] int max_records = 100,
@@ -126,7 +127,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
             [Description("Required for create. Optional for update.")] string display_name = "",
             [Description("Optional for create. The solution publisher prefix is always prepended (e.g. 'MyApp' with solution all_in_one becomes 'all_MyApp'). If empty, derived from display_name.")] string unique_name = "",
-            [Description("Optional for create/update.")] string description = "",
+            [Description("Optional for create/update.")] string description = null,
             [Description("Optional app icon web resource name or GUID.")] string icon_webresource = "",
             [Description("update_navigation: JSON array serialized as a string. Dashboard and WebResource add_item/update_item operations accept icon (SVG web resource name, $webresource: reference, or /WebResources/ path). See docs://instructions_for_manage_app for examples. undo: .app.json backup file path from result.backupPath.")] string operations = "",
             [Description("list/get_settings. 1-500.")] int max_records = 100,
@@ -146,7 +147,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string setting_filter = null,
             bool? overridable_only = null,
             bool overridden_only = false,
-            bool include_hidden = true)
+            bool include_hidden = true,
+            string[] offline_profile_ids = null,
+            bool clear_description = false)
         {
             try
             {
@@ -164,10 +167,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "get_roles" or "set_roles" => HandleAppRoles(normalizedAction, app, role_ids),
                     "get_settings" or "set_setting" or "reset_setting" => HandleAppSettings(normalizedAction, app, setting_name, value, max_records, solution_name, setting_filter, overridable_only, overridden_only, include_hidden),
                     "create" => HandleCreateCore(solution_name, display_name, unique_name, description, icon_webresource, welcome_page_webresource),
-                    "update" => HandleUpdateCore(app, display_name, description, icon_webresource, welcome_page_webresource),
+                    "update" => HandleUpdateCore(app, display_name, description, icon_webresource, welcome_page_webresource, clear_description),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
                     "add_components" or "remove_components" => HandleAppComponentsCore(
-                        normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? []),
+                        normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? [], offline_profile_ids ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, backup_path, solution_name),
                     "delete" => await HandleDeleteAsync(app, cancellationToken).ConfigureAwait(false),
@@ -431,6 +434,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var navigationOptions = BuildNavigationOptionsResult(siteMap);
             var welcomePageId = GetGuidAttribute(appModule, "welcomepageid");
             var welcomePageName = welcomePageId.HasValue ? ResolveWebResourceName(welcomePageId.Value) : null;
+            var iconWebResourceId = GetGuidAttribute(appModule, "webresourceid");
+            var iconWebResourceName = iconWebResourceId.HasValue ? ResolveWebResourceName(iconWebResourceId.Value) : null;
+            var navigationType = appModule.GetAttributeValue<OptionSetValue>("navigationtype")?.Value switch
+            {
+                0 => "SingleSession",
+                1 => "MultiSession",
+                int other => other.ToString(),
+                _ => null
+            };
             var appComponents = appModuleIdUnique.HasValue
                 ? GetAppComponents(appModuleIdUnique.Value)
                 : [];
@@ -449,6 +461,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AppName = appModule.GetAttributeValue<string>("name"),
                 UniqueName = appModule.GetAttributeValue<string>("uniquename"),
                 Description = appModule.GetAttributeValue<string>("description"),
+                IconWebResourceId = iconWebResourceId?.ToString(),
+                IconWebResourceName = iconWebResourceName,
+                NavigationType = navigationType,
                 WelcomePageId = welcomePageId?.ToString(),
                 WelcomePageName = welcomePageName,
                 SiteMapId = siteMapId?.ToString(),
@@ -620,10 +635,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleUpdate(string app, string displayName, string description,
             string iconWebResource) =>
-            HandleUpdateCore(app, displayName, description, iconWebResource, null);
+            HandleUpdateCore(app, displayName, description, iconWebResource, null, false);
 
         private CallToolResult HandleUpdateCore(string app, string displayName, string description,
-            string iconWebResource, string welcomePageWebResource)
+            string iconWebResource, string welcomePageWebResource, bool clearDescription = false)
         {
             if (string.IsNullOrWhiteSpace(app))
                 return Error("app is required for action='update'. Provide an app display name, unique name, or GUID.",
@@ -634,7 +649,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return resolveError;
 
             var hasName = !string.IsNullOrWhiteSpace(displayName);
-            var hasDescription = !string.IsNullOrWhiteSpace(description);
+            var hasDescription = clearDescription || !string.IsNullOrWhiteSpace(description);
             var hasIcon = !string.IsNullOrWhiteSpace(iconWebResource);
             var hasWelcomePage = welcomePageWebResource != null;
             if (!hasName && !hasDescription && !hasIcon && !hasWelcomePage)
@@ -650,16 +665,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             if (hasDescription)
             {
-                update["description"] = description.Trim();
-                changes.Add("description updated");
+                var trimmedDesc = clearDescription ? "" : (description ?? "").Trim();
+                update["description"] = trimmedDesc;
+                changes.Add(trimmedDesc.Length == 0 ? "description cleared" : "description updated");
             }
             if (hasIcon)
             {
-                var iconId = ResolveIconWebResourceId(iconWebResource, out var iconError);
-                if (iconError != null)
-                    return Error(iconError, "Provide an existing image web resource name/GUID (allowed types: png, jpg, gif, svg, ico), or omit icon_webresource to use the default icon.");
-                update["webresourceid"] = iconId;
-                changes.Add($"icon_webresource='{iconWebResource.Trim()}'");
+                var trimmedIcon = iconWebResource.Trim();
+                if (string.Equals(trimmedIcon, "default", StringComparison.OrdinalIgnoreCase))
+                {
+                    update["webresourceid"] = DefaultAppIconWebResourceId;
+                    changes.Add("icon_webresource reset to default");
+                }
+                else
+                {
+                    var iconId = ResolveIconWebResourceId(trimmedIcon, out var iconError);
+                    if (iconError != null)
+                        return Error(iconError, "Provide an existing image web resource name/GUID (allowed types: png, jpg, gif, svg, ico), 'default' to reset to the default icon, or omit icon_webresource.");
+                    update["webresourceid"] = iconId;
+                    changes.Add($"icon_webresource='{trimmedIcon}'");
+                }
             }
             if (hasWelcomePage)
             {
@@ -1043,22 +1068,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleAppComponents(string action, string app, string entityName,
             string[] views, string[] forms, string[] dashboards, string[] charts) =>
-            HandleAppComponentsCore(action, app, entityName, views, forms, dashboards, charts, [], []);
+            HandleAppComponentsCore(action, app, entityName, views, forms, dashboards, charts, [], [], []);
 
         private CallToolResult HandleAppComponentsCore(string action, string app, string entityName,
-            string[] views, string[] forms, string[] dashboards, string[] charts, string[] pages, string[] bpfs)
+            string[] views, string[] forms, string[] dashboards, string[] charts, string[] pages, string[] bpfs,
+            string[] offlineProfiles = null)
         {
             pages ??= [];
             bpfs ??= [];
+            offlineProfiles ??= [];
             if (string.IsNullOrWhiteSpace(app))
                 return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
             var add = action == "add_components";
             var hasEntity = !string.IsNullOrWhiteSpace(entityName);
-            var noSelectors = views.Length + forms.Length + dashboards.Length + charts.Length + pages.Length + bpfs.Length == 0;
+            var noSelectors = views.Length + forms.Length + dashboards.Length + charts.Length + pages.Length + bpfs.Length + offlineProfiles.Length == 0;
             if (noSelectors && !hasEntity)
                 return Error($"At least one component is required for action='{action}'.",
-                    "Supply entity_name for a table or view_ids, form_ids, chart_ids, dashboard_ids, page_ids, or bpf_ids as an array of GUIDs or names.");
-            if (views.Concat(forms).Concat(dashboards).Concat(charts).Concat(pages).Concat(bpfs).Any(string.IsNullOrWhiteSpace))
+                    "Supply entity_name for a table or view_ids, form_ids, chart_ids, dashboard_ids, page_ids, bpf_ids, or offline_profile_ids as an array of GUIDs or names.");
+            if (views.Concat(forms).Concat(dashboards).Concat(charts).Concat(pages).Concat(bpfs).Concat(offlineProfiles).Any(string.IsNullOrWhiteSpace))
                 return Error("Component selectors must be non-empty GUIDs or names.");
             if (!hasEntity && charts.Length > 0)
                 return Error($"entity_name is required with chart_ids for action='{action}'.",
@@ -1087,6 +1114,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 .Concat(ResolveComponentSelectors(charts, logicalName, "chart"))
                 .Concat(ResolvePageSelectors(pages))
                 .Concat(ResolveBpfSelectors(bpfs))
+                .Concat(ResolveOfflineProfileSelectors(offlineProfiles))
                 .Distinct().ToList();
             var tableId = entityMetadata?.MetadataId;
             var removeCharts = !add && charts.Length > 0;
@@ -1138,6 +1166,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (matches.Count > 1)
                     throw new ArgumentException($"BPF name '{selector}' is ambiguous. Use its GUID. Matches: {string.Join(", ", matches.Select(row => row.Id))}.");
                 yield return new AppComponent(WorkflowComponentType, matches[0].Id);
+            }
+        }
+
+        private IEnumerable<AppComponent> ResolveOfflineProfileSelectors(string[] selectors)
+        {
+            foreach (var selector in selectors.Select(v => v.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var query = new QueryExpression("mobileofflineprofile") { ColumnSet = new ColumnSet("mobileofflineprofileid", "name"), TopCount = 2 };
+                if (Guid.TryParse(selector, out var id))
+                    query.Criteria.AddCondition("mobileofflineprofileid", ConditionOperator.Equal, id);
+                else
+                    query.Criteria.AddCondition("name", ConditionOperator.Equal, selector);
+
+                var matches = _orgService.RetrieveMultiple(query).Entities;
+                if (matches.Count == 0)
+                    throw new ArgumentException($"Mobile Offline Profile '{selector}' was not found. Use manage_ui(resource='offline_profile', action='list') to discover available profiles.");
+                if (matches.Count > 1)
+                    throw new ArgumentException($"Mobile Offline Profile name '{selector}' is ambiguous. Use its GUID. Matches: {string.Join(", ", matches.Select(row => row.Id))}.");
+                yield return new AppComponent(MobileOfflineProfileComponentType, matches[0].Id);
             }
         }
 
@@ -1617,6 +1664,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         ChartComponentType => "savedqueryvisualization",
                         SystemFormComponentType => "systemform",
                         WorkflowComponentType => "workflow",
+                        MobileOfflineProfileComponentType => "mobileofflineprofile",
                         CanvasAppComponentType => "canvasapp",
                         62 => "sitemap",
                         _ => null
@@ -2041,6 +2089,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ChartComponentType => "savedqueryvisualization",
                 SystemFormComponentType => "systemform",
                 CanvasAppComponentType => "canvasapp",
+                MobileOfflineProfileComponentType => "mobileofflineprofile",
                 WorkflowComponentType => "workflow",
                 _ => throw new ArgumentException($"Unsupported app component type '{component.Type}'.", nameof(component))
             };
@@ -2795,7 +2844,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string ObjectId { get; set; }
 
             public AppComponent? ToComponent() =>
-                ComponentType is EntityComponentType or ViewComponentType or ChartComponentType or SystemFormComponentType &&
+                ComponentType is EntityComponentType or ViewComponentType or ChartComponentType or SystemFormComponentType or MobileOfflineProfileComponentType or CanvasAppComponentType or WorkflowComponentType &&
                 Guid.TryParse(ObjectId, out var id) && id != Guid.Empty
                     ? new AppComponent(ComponentType.Value, id)
                     : null;

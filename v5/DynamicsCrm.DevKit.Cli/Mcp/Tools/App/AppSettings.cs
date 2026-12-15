@@ -355,24 +355,74 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
         private static string SanitizeSegment(string value) =>
             string.Concat(value.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
 
-        private static object FormatPublicEntry(SettingEntry s) => new
+        private static readonly Dictionary<string, object[]> CuratedAllowedValues = new(StringComparer.OrdinalIgnoreCase)
         {
-            s.settingId,
-            s.settingName,
-            s.displayName,
-            s.description,
-            s.releaseLevel,
-            s.isHidden,
-            s.dataType,
-            s.canOverrideForApp,
-            s.overridableLevel,
-            s.defaultValue,
-            s.environmentValue,
-            s.appValue,
-            s.effectiveValue,
-            s.source,
-            s.appSettingId
+            ["AppChannel"] =
+            [
+                new { value = 0, label = "Auto" },
+                new { value = 1, label = "Monthly channel" },
+                new { value = 2, label = "Semi-annual channel" }
+            ],
+            ["ChannelAvailability"] =
+            [
+                new { value = "PowerAppsMobile", label = "Power Apps mobile" },
+                new { value = "FieldServiceMobile", label = "Field Service mobile" },
+                new { value = "SalesMobile", label = "Sales mobile" }
+            ],
+            ["m365copilotmodelappenabled"] =
+            [
+                new { value = 0, label = "Default" },
+                new { value = 1, label = "Off" },
+                new { value = 2, label = "On" }
+            ],
+            ["FormFillBarUXEnabled"] =
+            [
+                new { value = 0, label = "Default" },
+                new { value = 1, label = "Off" },
+                new { value = 2, label = "On" }
+            ],
+            ["HeaderAndNavigationRefresh"] =
+            [
+                new { value = 0, label = "Default" },
+                new { value = 1, label = "Off" },
+                new { value = 2, label = "On" }
+            ],
+            ["DisplayDensity"] =
+            [
+                new { value = 0, label = "Compact" },
+                new { value = 1, label = "Comfortable" }
+            ],
+            ["AppLandingPage"] =
+            [
+                new { value = 0, label = "Default" },
+                new { value = 1, label = "Home" },
+                new { value = 2, label = "First navigation item" }
+            ]
         };
+
+        private static object FormatPublicEntry(SettingEntry s)
+        {
+            CuratedAllowedValues.TryGetValue(s.settingName, out var allowedValues);
+            return new
+            {
+                s.settingId,
+                s.settingName,
+                s.displayName,
+                s.description,
+                s.releaseLevel,
+                s.isHidden,
+                s.dataType,
+                s.canOverrideForApp,
+                s.overridableLevel,
+                s.defaultValue,
+                s.environmentValue,
+                s.appValue,
+                s.effectiveValue,
+                s.source,
+                s.appSettingId,
+                allowedValues
+            };
+        }
 
         private static bool MatchesType(JsonElement value, string type) => type switch
         {

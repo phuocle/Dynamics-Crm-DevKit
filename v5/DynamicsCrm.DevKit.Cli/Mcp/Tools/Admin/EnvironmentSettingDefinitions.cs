@@ -74,28 +74,46 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "Stored modes: default (0), off (1), on (2). App-specific overrides may also apply.")
         ];
 
-        internal static object[] CatalogEntries =>
-            new object[]
+        internal static object[] CatalogEntries => GetCatalogEntries(null);
+
+        internal static object[] GetCatalogEntries(string? filter)
+        {
+            var trimmed = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
+            bool Matches(string? a, string? b, string? c = null) =>
+                trimmed == null ||
+                (a?.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0 ||
+                (b?.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0 ||
+                (c?.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0;
+
+            var list = new List<object>();
+            if (Matches(FormFillAssistanceTarget, "AI Form fill assistance"))
             {
-                new
+                list.Add(new
                 {
                     name = FormFillAssistanceTarget, label = "AI Form fill assistance", type = "choice",
                     allowedValues = new[] { "on", "off", "default" }, scope = "environment",
                     detailRequired = true, settingNames = FormFillAssistanceSettingNames
-                }
+                });
             }
-            .Concat(CuratedAliases.Select(item => (object)new
+
+            foreach (var item in CuratedAliases)
             {
-                name = item.Name,
-                label = item.Label,
-                type = item.Kind == CuratedKind.ModeChoice012 ? "choice" : "boolean",
-                allowedValues = item.Kind == CuratedKind.ModeChoice012 ? new[] { "on", "off", "default" } : null,
-                source = "settingdefinition",
-                settingName = item.SettingUniqueName,
-                scope = "environment",
-                detailRequired = true
-            }))
-            .ToArray();
+                if (!Matches(item.Name, item.Label, item.SettingUniqueName))
+                    continue;
+                list.Add(new
+                {
+                    name = item.Name,
+                    label = item.Label,
+                    type = item.Kind == CuratedKind.ModeChoice012 ? "choice" : "boolean",
+                    allowedValues = item.Kind == CuratedKind.ModeChoice012 ? new[] { "on", "off", "default" } : null,
+                    source = "settingdefinition",
+                    settingName = item.SettingUniqueName,
+                    scope = "environment",
+                    detailRequired = true
+                });
+            }
+            return list.ToArray();
+        }
 
         internal static CuratedAlias? FindAlias(string? target)
         {

@@ -105,7 +105,7 @@ For `list`, use optional `name` or `payload.app_name` as a contains filter and `
  "payload":{"description":"Updated description","icon_webresource":"prefix_/icons/app.svg","welcome_page_webresource":"prefix_/html/welcome.html"}}
 ```
 
-Pass `welcome_page_webresource: ""` or `"none"` on `update` to clear the app welcome page. `welcome_page_webresource` must resolve to an HTML web resource (`webresourcetype = 1`).
+Pass `welcome_page_webresource: ""` or `"none"` on `update` to clear the app welcome page. `welcome_page_webresource` must resolve to an HTML web resource (`webresourcetype = 1`). Pass `description: ""` to clear description, and `icon_webresource: "default"` to reset to the default app icon. `detail` returns `iconWebResourceId`, `iconWebResourceName`, `navigationType`, `welcomePageId`, `welcomePageName`, and `navigationOptions`.
 
 ## `nav_positions` — Navigation Position Values
 
@@ -231,6 +231,8 @@ To enable or disable In-App Notifications for a Model-Driven App, call `manage_u
 - **Classic theme (`detail`, `clone`, `update`, `publish`, `delete`):** select by top-level `id` or `name`. `clone` takes `payload.new_name`; `update` accepts `payload.colors` (16 Classic keys: `navbar_background_color`, `navbar_shelf_color`, `main_color`, `accent_color`, `global_link_color`, `header_color`, `page_header_background_color`, `panel_header_background_color`, `hover_link_effect`, `selected_link_effect`, `process_control_color`, `default_entity_color`, `default_custom_entity_color`, `control_border`, `control_shade`, `background_color`), `payload.logo_webresource`, `payload.logo_tooltip`. `undo` takes `payload.backup_path`.
 
 ## `offline_profile` — Mobile Offline Profiles (`manage_ui(resource='offline_profile')`)
-- Actions: `list` (default), `detail`, `add_entity`, `remove_entity`, `publish`, `delete`, `undo`.
+- Actions: `list` (default), `detail`, `create`, `add_entity`, `remove_entity`, `publish`, `delete`, `undo`.
+- `create` takes top-level `name` (required), optional `solution_name`, and optional `payload.description`.
 - Select an existing profile by top-level `id` or `name` (optional `payload.max_records`, default 50, on `list`).
 - `add_entity` and `remove_entity` require top-level `entity_name`. `add_entity` accepts `payload.criteria`: `'related_only'`, `'all_records'` (default), `'other'`, or `'custom_filter'` (requires `payload.filter_xml` FetchXML). `undo` takes `payload.backup_path`.
+- Attach or detach a Mobile Offline Profile on a Model-Driven App via `manage_ui(resource='app', action='add_components'|'remove_components', payload={"offline_profile_ids": ["<profileId or name>"]})` (component type `161`), and toggle offline mode via `set_setting(setting_name="EnableRoleBasedOfflineProfileAccess", value=true|false)`.

@@ -37,6 +37,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Description { get; set; }
 
+        [JsonPropertyName("iconWebResourceId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string IconWebResourceId { get; set; }
+
+        [JsonPropertyName("iconWebResourceName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string IconWebResourceName { get; set; }
+
+        [JsonPropertyName("navigationType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string NavigationType { get; set; }
+
         [JsonPropertyName("welcomePageId")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string WelcomePageId { get; set; }

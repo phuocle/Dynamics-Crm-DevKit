@@ -243,7 +243,7 @@ Live deletion requires System Administrator, fast-fails on the built-in System A
 
 ## `env_settings` — Environment settings
 
-Use `resource='env_setting'`. Call `list` without a target to read all curated settings (direct `organization` columns, curated `OrgDBOrgSettings` XML flags, and curated `settingdefinition` catalog entries) plus a read-only map of existing `orgdborgsettings` keys in the environment. Use `detail` with a curated key, `orgdb_raw`, or `setting:<UniqueName>`. Use `list_definitions` (optional `payload.filter`, `payload.max_records`) to discover all environment-overridable `settingdefinition` rows. Use top-level `env` to select the environment.
+Use `resource='env_setting'`. Call `list` without a target (optional `payload.filter` substring match on key/label/column) to read curated settings (direct `organization` columns, curated `OrgDBOrgSettings` XML flags, and curated `settingdefinition` catalog entries) plus a read-only map of existing `orgdborgsettings` keys in the environment. Use `detail` with a curated key, `orgdb_raw`, or `setting:<UniqueName>`. Use `list_definitions` (optional `payload.filter`, `payload.max_records`) to discover all environment-overridable `settingdefinition` rows. Use top-level `env` to select the environment.
 
 ```json
 {"resource":"env_setting","action":"set","target":"is_auto_save_enabled","payload":{"value":true}}
@@ -301,6 +301,33 @@ Use `resource='env_setting'`. Call `list` without a target to read all curated s
 | `allow_leading_wildcards_in_grid_search` | Boolean. Allow leading wildcards in grid search; set `false` to prevent slow keyword filters on view pages (`allowleadingwildcardsingridsearch`). |
 | `enable_email_address_validation` | Boolean. Enable Smart Email Address Validation at org level (`isemailaddressvalidationenabled`). |
 | `flow_run_ttl_seconds` | Integer `>= 0` (seconds). Cloud flow run history TTL (`flowruntimetoliveinseconds`; default `2419200` = 28 days, `0` disables retention). |
+| `redirect_admin_settings_to_modern_ui` | Boolean. Redirect admin settings to modern UI (`allowredirectadminsettingstomodernui`). |
+| `enable_maker_switch_to_classic` | Boolean. Allow makers to switch to classic designer (`enablemakerswitchtoclassic`). |
+| `allow_users_see_app_download_message` | Boolean. Show Dynamics 365 mobile app download message (`allowusersseeappdownloadmessage`). |
+| `allow_legacy_client_experience` | Boolean. Allow legacy web client experience (`allowlegacyclientexperience`). |
+| `legacy_app_toggle` | Boolean. Legacy app toggle (`legacyapptoggle`). |
+| `default_crm_custom_name` | String (max 100 chars, `""` to clear). Default custom app name (`defaultcrmcustomname`). |
+| `display_navigation_tour` | Boolean. Display navigation tour for users (`displaynavigationtour`). |
+| `is_app_mode` | Boolean. Enable app mode (`isappmode`). |
+| `bound_dashboard_default_card_expanded` | Boolean. Expand bound dashboard cards by default (`bounddashboarddefaultcardexpanded`). |
+| `enable_microsoft_flow_integration` | Boolean. Show Power Automate on forms and sitemaps (`enablemicrosoftflowintegration`). |
+| `collaboration_experience_enabled` | Boolean. Show other people viewing the same form (`iscollaborationexperienceenabled`). |
+| `presence_enabled` | Boolean. Enable user presence indicators (`ispresenceenabled`). |
+| `allow_read_only_record_links` | Boolean. Allow read-only record links between users (`issharinginorgallowed`). |
+| `teams_meetings_from_appointments` | Boolean. Let users add and join Teams meetings from appointments (`appointmentwithteamsmeetingv2`). |
+| `auto_install_d365_app_for_teams` | Boolean. Auto-install Dynamics 365 app for Teams (`isautoinstallappford365inteamsenabled`). |
+| `teams_activity_feed_notifications` | Boolean. Teams activity feed notifications for sharing events (`isnotificationford365inteamsenabled`). |
+| `ms_teams_enabled` | Boolean. Basic Microsoft Teams integration (`ismsteamsenabled`). |
+| `ms_teams_collaboration_enabled` | Boolean. Enhanced Microsoft Teams collaboration (`ismsteamscollaborationenabled`). |
+| `geospatial_limited_enabled` | Boolean. Map and address services — Limited (`isbasicgeospatialintegrationenabled`). |
+| `geospatial_full_azure_maps_enabled` | Boolean. Map and address services — Full / Azure Maps (`isgeospatialazuremapsintegrationenabled`; requires third-party terms acceptance in PPAC). |
+| `power_apps_maker_bot_enabled` | Boolean. Enable Copilot features for app makers (`powerappsmakerbotenabled`). |
+| `ai_prompts_enabled` | Boolean. Enable AI prompts in Power Platform and Copilot Studio (`aipromptsenabled`). |
+| `block_copilot_studio_session_transcripts` | Boolean (inverted). `true` blocks viewing Copilot Studio session transcripts (`blockaccesstosessiontranscriptsforcopilotstudio`). |
+| `block_copilot_studio_transcript_recording` | Boolean (inverted). `true` blocks saving transcripts in Dataverse (`blocktranscriptrecordingforcopilotstudio`). |
+| `copilot_studio_share_viva_insights` | Boolean. Share Copilot Studio agent data with Viva Insights (`enablecopilotstudiosharedatawithvivainsights`). |
+| `copilot_studio_cross_geo_viva_insights` | Boolean. Cross-geo Viva Insights analytics sharing (`enablecopilotstudiocrossgeosharedatawithvivainsights`). |
+| `block_copilot_author_authentication` | Boolean. Block maker-provided credentials in Copilot Studio (`blockcopilotauthorauthentication`). |
 
 ### Curated `OrgDBOrgSettings` XML flags
 
@@ -314,6 +341,8 @@ Stored in `organization.orgdborgsettings`. Writes are restricted to curated keys
 | `enable_tds_endpoint` | `EnableTDSEndpoint` | Boolean (default `true`). |
 | `enable_attachment_security` | `EnableAttachmentSecurity` | Boolean (default `false`). |
 | `always_move_record_to_owner_business_unit` | `AlwaysMoveRecordToOwnerBusinessUnit` | Boolean (default `true`). |
+| `enable_ownership_across_business_units` | `EnableOwnershipAcrossBusinessUnits` | Boolean (default `false`). Publish customizations after changing. |
+| `search_and_copilot_index_mode` | `SearchAndCopilotIndexMode` | Integer `0..2` (default `0`). Dataverse Search & Copilot indexing mode. |
 
 ### Environment `settingdefinition` overrides (`SaveSettingValue`)
 
@@ -328,6 +357,11 @@ Generic access for any environment-overridable `settingdefinition`:
 - `{"resource":"env_setting","action":"set","target":"setting:EnableGenerativePages","payload":{"value":false}}`
 
 Server-level dry-run previews previous and requested values without writing or creating a backup. Live updates require System Administrator. Setting the same value returns `no_changes` without writing or creating a backup. Before mutating any environment setting, a JSON backup is saved to `.devkit/{envId}/env_setting/{yyyyMMddHHmmss}-{settingName}.json` (`backupPath` in `[Detail]`), followed by readback verification. For `date_format_string`, `date_separator`, `time_format_string`, and `locale_id`, individual users' Personal Options (`usersettings`) override org-level defaults if customized.
+
+### Allowed MCP clients (`allowedmcpclient`) & Out-of-scope PPAC toggles
+
+- **Allowed MCP clients list:** Manage Dataverse `allowedmcpclient` records directly with `query_data` (read) and `manage_data(resource='record', entity_name='allowedmcpclient', action='create'|'update'|'delete')` (`name`, `uniquename`, `applicationid`, `isenabled`).
+- **Control-plane only (not in Dataverse API):** Block unmanaged customizations (use `Set-AdminPowerAppEnvironment`), Anthropic/Mistral/Preview AI models, Dataverse MCP server GA/Preview master toggles, Power Apps Code Apps, TDS user-level access control toggle, Work IQ, and Prompt/Formula AI control-plane toggles must be configured in Power Platform Admin Center / M365 Admin Center.
 
 Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), Off (1) and On (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
 

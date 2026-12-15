@@ -70,7 +70,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "app", "display_name", "unique_name", "description", "icon_webresource", "welcome_page_webresource",
             "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids",
-            "page_ids", "bpf_ids", "backup_path", "publish"
+            "page_ids", "bpf_ids", "offline_profile_ids", "backup_path", "publish"
         ];
 
         private static readonly string[] DashboardKeys =
@@ -91,7 +91,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AppResetSettingKeys = ["setting_name", "publish"];
         private static readonly string[] AppDeleteKeys = ["app", "publish"];
         private static readonly string[] SiteMapDeleteKeys = ["publish"];
-        private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records", "backup_path"];
+        private static readonly string[] OfflineProfileKeys = ["description", "criteria", "filter_xml", "max_records", "backup_path"];
 
         [McpServerTool(
             Name = "manage_ui",
@@ -113,7 +113,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| chart | list, detail, create, update, rename, set_default, delete, undo | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
             "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, reset_setting, validate, delete, undo | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
             "| sitemap | delete | Delete an unmanaged, unreferenced, non-default SiteMap by GUID in id. |\n" +
-            "| offline_profile | list (default), detail, add_entity, remove_entity, publish, delete, undo | Use id or name for an existing profile. add_entity and remove_entity also require entity_name. |\n\n" +
+            "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | Create takes top-level name (optional solution_name, payload.description). Existing profiles use id or name. add_entity and remove_entity also require entity_name. |\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_formxml | sections: create=create_form; roles=read_roles, set_roles; order=set_order; state=set_state; delete=delete_form; update=operation_contract, tabs_sections, tab_section_positioning, manage_fields, manage_subgrid, form_webresource, form_pcf, related_navigation, libraries_events, specialized_controls; safety=backup, rollback, verify_fields, before_changes, after_changes; conventions=naming_conventions, placement_rules; reference=structure_reference, control_classids; dashboards\n" +
             "- docs://instructions_for_views | sections: query=fetchxml_query; quick_find; icons=custom_icons; pcf=view_pcf; state=set_state; delete=delete_view; share=share_personal_view; names=view_names; description_solution; structure, layoutxml, hidden_columns; safety=auto_backup, rollback, verify_fields, after_changes\n" +
@@ -234,7 +234,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return McpToolInvocation.InvokeAsync(connections, env,
                     conn => MobileOfflineProfileOperations.RunAsync(conn, normalizedAction ?? "list", entity_name, id, name, p, cancellationToken,
                         InteractiveConfirmation.FormHandler(server),
-                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)),
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                        solution_name),
                     cancellationToken);
             }
 
@@ -550,7 +551,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 solution_name ?? "",
                                 p.GetString("display_name"),
                                 p.GetString("unique_name"),
-                                p.GetString("description"),
+                                p.HasKey("description") ? (p.GetString("description") ?? "") : null,
                                 p.GetString("icon_webresource"),
                                 p.GetJsonString("operations"),
                                 p.GetInt("max_records", 100),
@@ -570,7 +571,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("filter"),
                                 p.HasKey("overridable_only") ? p.GetBool("overridable_only", true) : null,
                                 p.GetBool("overridden_only", false),
-                                p.GetBool("include_hidden", true)).ConfigureAwait(false);
+                                p.GetBool("include_hidden", true),
+                                p.GetStringArray("offline_profile_ids"),
+                                p.HasKey("description") && string.IsNullOrWhiteSpace(p.GetString("description"))).ConfigureAwait(false);
                         }
                     }
                 }

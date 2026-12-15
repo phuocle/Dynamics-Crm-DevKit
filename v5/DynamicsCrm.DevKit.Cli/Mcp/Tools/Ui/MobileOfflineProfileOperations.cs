@@ -38,21 +38,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             McpPayload payload,
             CancellationToken cancellationToken,
             Func<ModelContextProtocol.Protocol.ElicitRequestParams, CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>>? askUser = null,
-            Func<Task<string>>? resolveWorkspace = null)
+            Func<Task<string>>? resolveWorkspace = null,
+            string? solutionName = null)
         {
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("list" or "detail" or "add_entity" or "remove_entity" or "publish" or "delete" or "undo"))
+                if (effectiveAction is not ("list" or "detail" or "create" or "add_entity" or "remove_entity" or "publish" or "delete" or "undo"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_ui(resource='offline_profile').",
-                        "Valid actions: 'list' (default), 'detail', 'add_entity', 'remove_entity', 'publish', 'delete', 'undo'.");
+                        "Valid actions: 'list' (default), 'detail', 'create', 'add_entity', 'remove_entity', 'publish', 'delete', 'undo'.");
 
                 return effectiveAction switch
                 {
                     "list" => HandleList(conn.OrgService, name, payload),
                     "detail" => HandleDetail(conn.OrgService, id, name),
+                    "create" => HandleCreate(conn, name, solutionName, payload),
                     "add_entity" => HandleAddEntity(conn, id, name, entityName, payload),
                     "remove_entity" => await HandleRemoveEntityAsync(conn, id, name, entityName, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "publish" => HandlePublish(conn, id, name, payload),
@@ -65,6 +67,81 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             {
                 return McpToolResults.ThrowExceptionFriendly(ex);
             }
+        }
+
+        private static CallToolResult HandleCreate(ConnectionBundle conn, string? name, string? solutionName, McpPayload payload)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return McpToolResults.Error("name is required for offline_profile create.",
+                    "Provide a unique display name for the new Mobile Offline Profile in top-level name.");
+
+            var trimmedName = name.Trim();
+            var description = payload.GetNullableString("description");
+
+            var existingQuery = new QueryExpression("mobileofflineprofile")
+            {
+                ColumnSet = new ColumnSet("mobileofflineprofileid"),
+                TopCount = 1
+            };
+            existingQuery.Criteria.AddCondition("name", ConditionOperator.Equal, trimmedName);
+            if ((conn.OrgService.RetrieveMultiple(existingQuery)?.Entities?.Count ?? 0) > 0)
+                return McpToolResults.Error($"Mobile Offline Profile '{trimmedName}' already exists.",
+                    "Choose a different name or manage the existing profile with action='detail' / 'add_entity'.");
+
+            string? resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(conn.OrgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return McpToolResults.Error(sol.Error);
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would create Mobile Offline Profile '{trimmedName}'" +
+                    (resolvedSolution != null ? $" in solution '{resolvedSolution}'." : "."),
+                    new
+                    {
+                        action = "create",
+                        status = "not_executed",
+                        name = trimmedName,
+                        description,
+                        solutionUniqueName = resolvedSolution
+                    });
+
+            var entity = new Entity("mobileofflineprofile")
+            {
+                ["name"] = trimmedName
+            };
+            if (!string.IsNullOrWhiteSpace(description))
+                entity["description"] = description.Trim();
+
+            var profileId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, entity);
+
+            string? solutionWarning = null;
+            if (resolvedSolution != null)
+            {
+                var solAdd = SolutionComponentCreateHelper.AddExistingComponent(
+                    conn.Context, conn.OrgService, profileId, 161, resolvedSolution, addRequiredComponents: false);
+                if (!string.IsNullOrWhiteSpace(solAdd.AddToSolutionWarning))
+                    solutionWarning = solAdd.AddToSolutionWarning;
+            }
+
+            return McpToolResults.Success(
+                $"Created Mobile Offline Profile '{trimmedName}' ({profileId:D})" +
+                (resolvedSolution != null ? $" in solution '{resolvedSolution}'." : ".") +
+                " Add tables with action='add_entity', publish with action='publish', and attach to an app via manage_ui(resource='app', action='add_components', payload={\"offline_profile_ids\":[\"" + profileId.ToString("D") + "\"]}).",
+                new
+                {
+                    action = "create",
+                    status = "created",
+                    profileId,
+                    name = trimmedName,
+                    description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                    solutionUniqueName = resolvedSolution,
+                    solutionWarning
+                });
         }
 
         private static CallToolResult HandleList(IOrganizationService orgService, string? nameFilter, McpPayload payload)

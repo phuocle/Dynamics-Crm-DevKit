@@ -27,7 +27,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             string XmlKey,
             string Label,
             bool DefaultValue,
-            string? BehaviorHint = null);
+            string? BehaviorHint = null,
+            bool IsInteger = false,
+            int DefaultInt = 0,
+            int? Min = null,
+            int? Max = null);
 
         internal static readonly OrgDbSetting[] CuratedSettings =
         [
@@ -48,7 +52,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "Enforces security checks on the Attachment entity."),
             new("always_move_record_to_owner_business_unit", "AlwaysMoveRecordToOwnerBusinessUnit",
                 "Always move record to owner's Business Unit", true,
-                "Set to false to keep a record's owning Business Unit when record ownership changes across Business Units.")
+                "Set to false to keep a record's owning Business Unit when record ownership changes across Business Units."),
+            new("enable_ownership_across_business_units", "EnableOwnershipAcrossBusinessUnits",
+                "Enable modernized Business Unit record ownership across Business Units", false,
+                "After changing this setting, publish customizations so cross-Business-Unit record ownership takes effect."),
+            new("search_and_copilot_index_mode", "SearchAndCopilotIndexMode",
+                "Dataverse Search and Copilot indexing mode", false,
+                "Integer mode stored in OrgDBOrgSettings (e.g. 0 = default/off, 1 = Dataverse Search & Copilot indexing enabled, 2 = extended). Verify environment behavior after changing.",
+                IsInteger: true, DefaultInt: 0, Min: 0, Max: 2)
         ];
 
         internal static bool IsRawTarget(string? target) =>
@@ -76,7 +87,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             return result;
         }
 
-        internal static string UpsertBoolean(string? xml, string xmlKey, bool value)
+        internal static string UpsertBoolean(string? xml, string xmlKey, bool value) =>
+            UpsertRaw(xml, xmlKey, value ? "true" : "false");
+
+        internal static string UpsertRaw(string? xml, string xmlKey, string wireValue)
         {
             XDocument doc;
             if (string.IsNullOrWhiteSpace(xml))
@@ -90,7 +104,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     throw new InvalidOperationException("organization.orgdborgsettings root element must be <OrgSettings>.");
             }
 
-            var wireValue = value ? "true" : "false";
             var existing = doc.Root!.Elements()
                 .FirstOrDefault(e => string.Equals(e.Name.LocalName, xmlKey, StringComparison.OrdinalIgnoreCase));
             if (existing != null)
@@ -99,6 +112,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 doc.Root.Add(new XElement(xmlKey, wireValue));
 
             return doc.ToString(SaveOptions.DisableFormatting);
+        }
+
+        internal static int? TryReadInteger(IReadOnlyDictionary<string, string> entries, string xmlKey)
+        {
+            if (!entries.TryGetValue(xmlKey, out var raw) || string.IsNullOrWhiteSpace(raw))
+                return null;
+            return int.TryParse(raw.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : null;
         }
 
         internal static bool? TryReadBoolean(IReadOnlyDictionary<string, string> entries, string xmlKey)
@@ -115,6 +137,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
         internal static object FormatCatalogEntry(OrgDbSetting item, IReadOnlyDictionary<string, string> entries)
         {
+            if (item.IsInteger)
+            {
+                var explicitInt = TryReadInteger(entries, item.XmlKey);
+                return new
+                {
+                    name = item.Name,
+                    label = item.Label,
+                    type = "integer",
+                    source = "orgdborgsettings",
+                    xmlKey = item.XmlKey,
+                    value = explicitInt ?? item.DefaultInt,
+                    explicitlySet = explicitInt.HasValue,
+                    defaultValue = item.DefaultInt,
+                    min = item.Min,
+                    max = item.Max
+                };
+            }
+
             var explicitValue = TryReadBoolean(entries, item.XmlKey);
             return new
             {
@@ -152,12 +192,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (setting == null)
                 return McpToolResults.Error($"Unsupported OrgDB setting '{target?.Trim()}'.");
 
-            bool desired = false;
+            object desired = false;
+            string wireValue = "false";
             if (action == "set")
             {
-                if (value is not { ValueKind: JsonValueKind.True or JsonValueKind.False } flag)
-                    return McpToolResults.Error($"payload.value for '{setting.Name}' must be a JSON Boolean (true or false).");
-                desired = flag.GetBoolean();
+                if (setting.IsInteger)
+                {
+                    if (value is not { ValueKind: JsonValueKind.Number } num || !num.TryGetInt32(out var parsedInt))
+                        return McpToolResults.Error($"payload.value for '{setting.Name}' must be a JSON integer" +
+                            (setting.Min.HasValue && setting.Max.HasValue ? $" ({setting.Min}..{setting.Max})." : "."));
+                    if ((setting.Min.HasValue && parsedInt < setting.Min.Value) || (setting.Max.HasValue && parsedInt > setting.Max.Value))
+                        return McpToolResults.Error($"payload.value for '{setting.Name}' must be between {setting.Min} and {setting.Max}.");
+                    desired = parsedInt;
+                    wireValue = parsedInt.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    if (value is not { ValueKind: JsonValueKind.True or JsonValueKind.False } flag)
+                        return McpToolResults.Error($"payload.value for '{setting.Name}' must be a JSON Boolean (true or false).");
+                    var flagVal = flag.GetBoolean();
+                    desired = flagVal;
+                    wireValue = flagVal ? "true" : "false";
+                }
             }
 
             var orgService = connection.OrgService;
@@ -184,8 +240,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     }, setting.BehaviorHint);
                 }
 
-                var explicitBefore = TryReadBoolean(entries, setting.XmlKey);
-                var effectiveBefore = explicitBefore ?? setting.DefaultValue;
+                object? explicitBefore = setting.IsInteger
+                    ? (object?)TryReadInteger(entries, setting.XmlKey)
+                    : (object?)TryReadBoolean(entries, setting.XmlKey);
+                object effectiveBefore = explicitBefore ?? (setting.IsInteger ? (object)setting.DefaultInt : setting.DefaultValue);
 
                 object Details(string status, object? current = null, string? backupPath = null) => new
                 {
@@ -197,18 +255,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     source = "orgdborgsettings",
                     xmlKey = setting.XmlKey,
                     previousValue = effectiveBefore,
-                    wasExplicitlySet = explicitBefore.HasValue,
+                    wasExplicitlySet = explicitBefore != null,
                     requestedValue = desired,
                     currentValue = current,
                     backupPath
                 };
 
-                if (explicitBefore.HasValue && explicitBefore.Value == desired)
+                if (explicitBefore != null && Equals(explicitBefore, desired))
                     return McpToolResults.Success(
                         $"Environment setting '{setting.Name}' already has the requested value.",
                         Details("no_changes", effectiveBefore), setting.BehaviorHint);
 
-                var updatedXml = UpsertBoolean(rawXml, setting.XmlKey, desired);
+                var updatedXml = UpsertRaw(rawXml, setting.XmlKey, wireValue);
 
                 if (dryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
                     return McpToolResults.DryRun(
@@ -234,8 +292,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 {
                     var readbackOrg = orgService.Retrieve("organization", organizationId, new ColumnSet(OrgDbColumn));
                     var readbackEntries = ParseEntries(readbackOrg.GetAttributeValue<string>(OrgDbColumn));
-                    var current = TryReadBoolean(readbackEntries, setting.XmlKey);
-                    if (current != desired)
+                    object? current = setting.IsInteger
+                        ? (object?)TryReadInteger(readbackEntries, setting.XmlKey)
+                        : (object?)TryReadBoolean(readbackEntries, setting.XmlKey);
+                    if (!Equals(current, desired))
                         return McpToolResults.Partial(
                             $"Dataverse accepted the update for '{setting.Name}', but the requested XML value could not be verified.",
                             Details("updated_readback_mismatch", current, backupPath));
@@ -299,7 +359,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var settingName = McpUndoPipeline.GetString(data, "settingName") ?? "orgdb_setting";
             var xmlKey = McpUndoPipeline.GetString(data, "xmlKey");
             var previousXml = McpUndoPipeline.GetString(data, "previousXml");
-            var previousValue = McpUndoPipeline.GetBool(data, "previousValue");
+            object? previousValue = McpUndoPipeline.GetBool(data, "previousValue") is { } prevBool
+                ? prevBool
+                : McpUndoPipeline.GetInt(data, "previousValue");
 
             if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun(
@@ -315,8 +377,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (organization == null)
                 return McpToolResults.Error("Could not read the Dataverse organization record.");
 
-            var restoredXml = previousXml ?? (previousValue.HasValue && !string.IsNullOrWhiteSpace(xmlKey)
-                ? UpsertBoolean(organization.GetAttributeValue<string>(OrgDbColumn), xmlKey, previousValue.Value)
+            var restoredXml = previousXml ?? (previousValue != null && !string.IsNullOrWhiteSpace(xmlKey)
+                ? UpsertRaw(organization.GetAttributeValue<string>(OrgDbColumn), xmlKey, previousValue is bool b ? (b ? "true" : "false") : previousValue.ToString()!)
                 : null);
 
             DataverseMutationExecutor.Update(connection.Context, orgService,
@@ -333,8 +395,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             string? environmentHost,
             Guid organizationId,
             OrgDbSetting setting,
-            bool previousValue,
-            bool requestedValue,
+            object previousValue,
+            object requestedValue,
             string? previousXml,
             string requestedXml)
         {

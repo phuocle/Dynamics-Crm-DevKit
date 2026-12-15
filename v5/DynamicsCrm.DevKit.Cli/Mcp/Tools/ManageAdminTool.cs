@@ -54,6 +54,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] UserSettingCompareKeys = [.. UserSettingCopyKeys, "only_differences"];
         private static readonly string[] UserSettingSetKeys = ["user_id", "settings", "setting", "value", "sync_date_separator"];
         private static readonly string[] EnvSettingSetKeys = ["value"];
+        private static readonly string[] EnvSettingListKeys = ["filter"];
         private static readonly string[] EnvSettingListDefinitionsKeys = ["filter", "max_records"];
         private static readonly string[] EnvSettingUndoKeys = ["backup_path"];
         private static readonly string[] FieldSecurityProfileKeys = ["name", "description"];
@@ -154,6 +155,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "set" => EnvSettingSetKeys,
                     "list_definitions" => EnvSettingListDefinitionsKeys,
                     "undo" => EnvSettingUndoKeys,
+                    "" or "list" => EnvSettingListKeys,
                     _ => Array.Empty<string>()
                 },
                 "publisher" => PublisherKeys,

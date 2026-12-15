@@ -120,7 +120,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             new("enable_email_address_validation", "isemailaddressvalidationenabled", "Enable Smart Email Address Validation", AllowNull: true),
             new("flow_run_ttl_seconds", "flowruntimetoliveinseconds", "Cloud flow run history time-to-live (FlowRun TTL)", SettingType.Integer,
                 Min: 0, Max: int.MaxValue, Unit: "seconds", AllowNull: true,
-                BehaviorHint: "Default is 2419200 (28 days). Set to 0 to disable cloud flow run history retention in Dataverse.")
+                BehaviorHint: "Default is 2419200 (28 days). Set to 0 to disable cloud flow run history retention in Dataverse."),
+            // Wave 2A — Display behavior & Legacy app (10 live-verified organization columns)
+            new("redirect_admin_settings_to_modern_ui", "allowredirectadminsettingstomodernui", "Redirect admin settings to modern UI", AllowNull: true),
+            new("enable_maker_switch_to_classic", "enablemakerswitchtoclassic", "Allow makers to switch to classic designer", AllowNull: true),
+            new("allow_users_see_app_download_message", "allowusersseeappdownloadmessage", "Show Dynamics 365 mobile app download message", AllowNull: true),
+            new("allow_legacy_client_experience", "allowlegacyclientexperience", "Allow legacy web client experience", AllowNull: true),
+            new("legacy_app_toggle", "legacyapptoggle", "Legacy app toggle", AllowNull: true),
+            new("default_crm_custom_name", "defaultcrmcustomname", "Default custom app name", SettingType.FreeString,
+                Max: 100, AllowNull: true, BehaviorHint: "Pass an empty string \"\" to clear the custom name."),
+            new("display_navigation_tour", "displaynavigationtour", "Display navigation tour for users", AllowNull: true),
+            new("is_app_mode", "isappmode", "Enable app mode (open without browser chrome)", AllowNull: true),
+            new("bound_dashboard_default_card_expanded", "bounddashboarddefaultcardexpanded", "Expand bound dashboard cards by default", AllowNull: true),
+            new("enable_microsoft_flow_integration", "enablemicrosoftflowintegration", "Show Power Automate on forms and sitemaps", AllowNull: true),
+            // Wave 2A — Collaboration & Teams (8 live-verified organization columns)
+            new("collaboration_experience_enabled", "iscollaborationexperienceenabled", "Show other people viewing the same form (co-presence)", AllowNull: true),
+            new("presence_enabled", "ispresenceenabled", "Enable user presence indicators", AllowNull: true),
+            new("allow_read_only_record_links", "issharinginorgallowed", "Allow read-only record links between users in the environment", AllowNull: true),
+            new("teams_meetings_from_appointments", "appointmentwithteamsmeetingv2", "Let users add and join Teams meetings from appointments", AllowNull: true),
+            new("auto_install_d365_app_for_teams", "isautoinstallappford365inteamsenabled", "Install Dynamics 365 app for Teams for organization users", AllowNull: true),
+            new("teams_activity_feed_notifications", "isnotificationford365inteamsenabled", "Teams activity feed notifications for sharing events", AllowNull: true),
+            new("ms_teams_enabled", "ismsteamsenabled", "Basic Microsoft Teams integration", AllowNull: true),
+            new("ms_teams_collaboration_enabled", "ismsteamscollaborationenabled", "Enhanced Microsoft Teams collaboration", AllowNull: true),
+            // Wave 2A — Map & Geospatial services (2 live-verified organization columns)
+            new("geospatial_limited_enabled", "isbasicgeospatialintegrationenabled", "Map and address services (Limited)", AllowNull: true),
+            new("geospatial_full_azure_maps_enabled", "isgeospatialazuremapsintegrationenabled", "Map and address services (Full — Azure Maps)", AllowNull: true,
+                BehaviorHint: "Full geospatial features use Azure Maps and may require acceptance of third-party terms in Power Platform Admin Center."),
+            // Wave 2A — Copilot Studio & AI governance (7 live-verified organization columns)
+            new("power_apps_maker_bot_enabled", "powerappsmakerbotenabled", "Enable Copilot features for app makers", AllowNull: true),
+            new("ai_prompts_enabled", "aipromptsenabled", "Enable AI prompts feature in Power Platform and Copilot Studio", AllowNull: true),
+            new("block_copilot_studio_session_transcripts", "blockaccesstosessiontranscriptsforcopilotstudio", "Block agent owners/editors from viewing Copilot Studio session transcripts", AllowNull: true,
+                BehaviorHint: "Inverted flag: true blocks access to session transcripts; false allows agent owners and editors to view them."),
+            new("block_copilot_studio_transcript_recording", "blocktranscriptrecordingforcopilotstudio", "Block saving Copilot Studio conversation transcripts in Dataverse", AllowNull: true,
+                BehaviorHint: "Inverted flag: true blocks recording transcripts in Dataverse; false allows saving transcripts."),
+            new("copilot_studio_share_viva_insights", "enablecopilotstudiosharedatawithvivainsights", "Share Copilot Studio agent data with Viva Insights", AllowNull: true),
+            new("copilot_studio_cross_geo_viva_insights", "enablecopilotstudiocrossgeosharedatawithvivainsights", "Allow cross-geo sharing of aggregated Viva Insights analytics", AllowNull: true),
+            new("block_copilot_author_authentication", "blockcopilotauthorauthentication", "Block maker-provided credentials in Copilot Studio (enforce end-user credentials)", AllowNull: true,
+                BehaviorHint: "When true, blocks maker-provided credentials and restricts agents to end-user credentials.")
         ];
 
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
@@ -174,10 +210,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 {
                     if (action == "list")
                     {
+                        var trimmedFilter = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
+                        bool Matches(string? a, string? b, string? c = null) =>
+                            trimmedFilter == null ||
+                            (a?.IndexOf(trimmedFilter, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0 ||
+                            (b?.IndexOf(trimmedFilter, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0 ||
+                            (c?.IndexOf(trimmedFilter, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0;
+
                         var orgDbEntries = ParseOrgDbSafe(organization.GetAttributeValue<string>(OrgDbSettings.OrgDbColumn));
-                        var allEntries = Settings.Select(item => FormatSettingEntry(item, organization))
-                            .Concat(OrgDbSettings.CuratedSettings.Select(item => OrgDbSettings.FormatCatalogEntry(item, orgDbEntries)))
-                            .Concat(EnvironmentSettingDefinitions.CatalogEntries)
+                        var allEntries = Settings
+                            .Where(item => Matches(item.Name, item.Label, item.Column))
+                            .Select(item => FormatSettingEntry(item, organization))
+                            .Concat(OrgDbSettings.CuratedSettings
+                                .Where(item => Matches(item.Name, item.Label, item.XmlKey))
+                                .Select(item => OrgDbSettings.FormatCatalogEntry(item, orgDbEntries)))
+                            .Concat(EnvironmentSettingDefinitions.GetCatalogEntries(trimmedFilter))
                             .ToArray();
                         return McpToolResults.Success($"Read {allEntries.Length} environment setting(s).", new
                         {
@@ -185,6 +232,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                             status = "success",
                             organizationId,
                             env = connection.EnvFolderName,
+                            filter = trimmedFilter,
                             settings = allEntries,
                             orgDbSettings = orgDbEntries
                         });
