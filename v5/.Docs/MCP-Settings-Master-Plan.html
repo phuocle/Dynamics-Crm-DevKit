@@ -61,7 +61,8 @@
     <span class="badge blue">MASTER PLAN · 3 TẦNG SETTINGS</span>
     <span class="badge ok">Env P0: Done</span>
     <span class="badge ok">User UI: 100%</span>
-    <span class="badge bad">Token Audit: user_setting chiếm 53.9% manage_admin</span>
+    <span class="badge ok">Wave 0 (Token): Done</span>
+    <span class="badge ok">Wave 1 (App P0): Done</span>
     <h1>MCP Settings Master Plan — Tổng hợp <code>env_setting</code>, <code>user_setting</code>, <code>app_setting</code> &amp; Kiểm soát Token</h1>
     <p>Tài liệu tổng hợp duy nhất từ 3 bản đối chiếu chi tiết trong <code>.Docs/</code> (<code>ManageAdmin-Environment-Behavior-Review.html</code>, <code>ManageAdmin-UserSettings-UI-Review.html</code>, <code>ManageUi-AppSettings-Review.html</code>) kết hợp kết quả đo token thực tế của 14 MCP tools trong <code>tools/list</code>. Thiết kế để bất kỳ AI hay dev nào mở lên là nắm trọn: <strong>hiện trạng, quyết định kiến trúc, cách cắt &amp; chống bùng nổ token, và lộ trình thực thi chi tiết theo từng Wave</strong>.</p>
   </header>
@@ -73,7 +74,7 @@
       <div class="kpi bad"><div class="num">~3,723 tok</div><div class="lbl">Riêng <code>user_setting</code> trong <code>manage_admin</code> (53.9% tool!)</div></div>
       <div class="kpi ok"><div class="num">~66 tok</div><div class="lbl">Toàn bộ <code>env_setting</code> (66 settings) — <strong>+0 tok/setting</strong></div></div>
       <div class="kpi ok"><div class="num">~76 tok</div><div class="lbl">Toàn bộ <code>app_setting</code> (91 app-overridable) — <strong>+0 tok/setting</strong></div></div>
-      <div class="kpi ok"><div class="num">-2,300+ tok</div><div class="lbl">Mục tiêu cắt ngay ở Wave 0 (mọi turn, giữ 100% tính năng)</div></div>
+      <div class="kpi ok"><div class="num">Wave 0 ✅</div><div class="lbl"><code>manage_admin</code> cắt từ 27,651 → ≤19,500 chars (~-2,300+ tok/turn)</div></div>
     </div>
   </section>
 
@@ -149,7 +150,17 @@
         </tr>
       </tbody>
     </table>
-    <p class="muted"><strong>Kết luận:</strong> Tách tool <strong>không</strong> tự giảm token. Luôn thực hiện <strong>Wave 0 (thu gọn 4 field lặp của <code>user_setting</code>)</strong> trước để cắt ngay ~2,300+ tokens/turn; sau đó giữ nguyên 14 tools (Phương án A) trừ khi chủ động muốn tách <code>manage_settings</code> ở đợt refactor lớn.</p>
+    <p class="muted"><strong>Kết luận (đã chốt qua <code>/grill-me</code>):</strong> Chọn <strong>Phương án A</strong> — giữ nguyên 14 tools, không tách tool #15; cắt ~2,300+ tokens/turn ở <strong>Wave 0</strong> bằng Mức 2 cho <code>user_setting</code>.</p>
+    <div class="note">
+      <strong>5 quyết định thiết kế đã chốt (locked spec):</strong>
+      <ol style="margin:6px 0 0;padding-left:20px;">
+        <li><strong>Kiến trúc tool:</strong> Giữ nguyên 14 tools (Phương án A — không tách tool #15).</li>
+        <li><strong>Wave 0 (<code>user_setting</code> schema):</strong> Áp dụng <strong>Mức 2</strong> — thu gọn cả 4 field (<code>settings</code>, <code>overrides</code>, <code>setting</code>, <code>setting_names</code>) về generic <code>object</code>/<code>string</code>/<code>string[]</code> giống <code>env_setting</code> &amp; <code>app_setting</code> (giảm ~2,300 tok/turn; C# giữ nguyên 100% runtime validation).</li>
+        <li><strong>Wave 1 (4 cờ Navigation <code>sitemap</code>):</strong> Đặt làm operation <code>set_navigation_options</code> trong <code>manage_ui(resource='app', action='update_navigation')</code> (+0 payload key mới vào <code>tools/list</code>).</li>
+        <li><strong>Wave 1 (Guardrail <code>appsetting</code>):</strong> Đưa bảng <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code> ngay trong Wave 1 sau khi có <code>reset_setting</code> + backup/undo.</li>
+        <li><strong>Phạm vi thực thi tiếp theo:</strong> Chạy <strong>Wave 0 + Wave 1</strong> trước, xong đánh giá lại rồi mới xét Wave 2 (P1); giữ Wave 3 (27+ cột RPA) ở Backlog.</li>
+      </ol>
+    </div>
   </section>
 
   <section class="card rules">
@@ -182,15 +193,15 @@
           <td><code>ManageAdmin-UserSettings-UI-Review.html</code></td>
           <td><span class="tag tag-ok">100% UI ghi được</span> <strong>33</strong> keys + 29 actions (single, copy/compare, presets, export/import, bulk, prepared batches up to 5,000, validate, history, <code>reset_regional</code>).</td>
           <td><span class="tag tag-ok">Đầy đủ</span> v2 backups + bulk manifest + checksum/conflict undo.</td>
-          <td><strong>Wave 0 (Token):</strong> thu gọn 4 field lặp trong <code>McpInputSchemaEnricher.cs</code> (-2,300+ tok/turn). Không thiếu field UI nào (3 mục ℹ️ là read-only/link/XML).</td>
+          <td><strong>Wave 0 ✅ Đã xong:</strong> đã thu gọn cả 4 field lặp trong <code>McpInputSchemaEnricher.cs</code> + thêm test schema budget (<code>≤19,500 chars</code>). Không thiếu field UI nào (3 mục ℹ️ là read-only/link/XML).</td>
         </tr>
         <tr>
           <td><strong>3. App Settings</strong><br><span class="muted">Modern App Designer (9 hình UI, 41 mục)</span></td>
           <td><code>manage_ui(app)</code> + <code>manage_ui(offline_profile)</code></td>
           <td><code>ManageUi-AppSettings-Review.html</code></td>
-          <td><span class="tag tag-part">33 / 41 ✅</span> (28 <code>settingdefinition</code> + 4 <code>appmodule</code> + 1 navigation); 1 ⚠️ offline; 5 ⏳ bị guardrail chặn; 2 ℹ️ portal.</td>
-          <td><span class="tag tag-part">Thiếu ở <code>AppSettings.cs</code></span> <code>app</code> CRUD có backup/undo, nhưng <code>set_setting</code> chưa có backup/undo và chưa có <code>reset_setting</code>.</td>
-          <td><strong>Wave 1 (P0):</strong> 4 cột <code>sitemap</code>, <code>welcomepageid</code>, <code>reset_setting</code> + backup/undo, sửa cắt cụt <code>get_settings</code> + <code>filter</code>. <strong>Wave 2 (P1):</strong> offline end-to-end, enum hints, hoàn thiện <code>detail</code>/<code>update</code>.</td>
+          <td><span class="tag tag-ok">38 / 41 ✅</span> (28 <code>settingdefinition</code> + 5 <code>appmodule</code> + 5 navigation); 1 ⚠️ offline; <strong>0 ⏳</strong>; 2 ℹ️ portal.</td>
+          <td><span class="tag tag-ok">Đầy đủ</span> <code>set_setting</code> &amp; <code>reset_setting</code> đều có Envelope v2 backup + <code>undo</code>; <code>appsetting</code> đã khóa trong <code>ProtectedSystemTables.cs</code>.</td>
+          <td><strong>Wave 1 (P0) ✅ Đã xong.</strong> <strong>Wave 2 (P1 — chờ duyệt):</strong> offline end-to-end, enum hints, hoàn thiện <code>detail</code>/<code>update</code>.</td>
         </tr>
       </tbody>
     </table>
@@ -207,37 +218,24 @@
       </ul>
     </div>
 
-    <div class="wave w0">
-      <h3><span class="tag tag-gap">ƯU TIÊN #1</span> Wave 0 — Giảm ~2,300+ tokens cố định ở <code>user_setting</code> (Trước khi thêm tính năng mới)</h3>
-      <p class="muted"><strong>Mục tiêu:</strong> Chặn bùng nổ token ở <code>tools/list</code> mà không phá vỡ bất kỳ hành vi runtime hay validation nào.</p>
+    <div class="wave done">
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span> Wave 0 — Giảm ~2,300+ tokens cố định ở <code>user_setting</code> (Mức 2)</h3>
+      <p class="muted"><strong>Kết quả kiểm chứng:</strong> Đã thu gọn cả 4 field lặp (<code>settings</code>, <code>overrides</code>, <code>setting</code>, <code>setting_names</code>) trong <code>McpInputSchemaEnricher.cs</code> về generic <code>object</code>/<code>string</code>/<code>string[]</code> (giữ 1 example key <code>time_zone</code> + <code>additionalProperties: true</code> + <code>minProperties: 1</code> để tương thích strict clients), bổ sung schema budget test (<code>manage_admin ≤ 19,500 chars</code>), giữ nguyên 100% runtime validation trong C#.</p>
       <ul>
-        <li><strong>File sửa chính:</strong> <code>DynamicsCrm.DevKit.Cli/Mcp/McpInputSchemaEnricher.cs</code>
-          <ul>
-            <li><em>Phương án chuẩn (Mức 2 — tiết kiệm ~2,300 tok/turn, đồng bộ 100% với <code>env_setting</code> &amp; <code>app_setting</code>):</em>
-              <ul>
-                <li>Thay <code>settings = UserSettingFields(false)</code> (~1,046 tok) → generic <code>object</code> (<code>minProperties: 1</code>, mô tả ngắn: map <code>user_setting</code> keys → typed values; gọi <code>detail</code> hoặc <code>read_instruction</code> để xem danh sách 33 keys).</li>
-                <li>Thay <code>overrides = UserSettingFields(true)</code> (~990 tok) → generic <code>object</code> (<code>minProperties: 1</code>, mô tả ngắn: <code>apply_preset</code> overrides, Send As excluded).</li>
-                <li>Thay <code>setting = StrEnum(..., WritableKeys)</code> (~197 tok) → <code>Str("user_setting set. Single setting key with payload.value.")</code>.</li>
-                <li>Thay <code>setting_names = StrEnumArray(..., Keys)</code> (~210 tok) → <code>StrArray("user_setting field selection. Individual keys combined with groups; Send As excluded.")</code>.</li>
-                <li>Xóa hàm helper <code>UserSettingFields(bool)</code> nếu không còn nơi dùng.</li>
-              </ul>
-            </li>
-            <li><em>Lưu ý an toàn:</em> Toàn bộ validation key, kiểu, allowlist, cặp <code>number_separator</code>/<code>decimal_symbol</code>, và Send As gate vẫn nằm nguyên trong <code>UserSettingsInput.cs</code> / <code>UserSettingsValues.cs</code> / <code>UserSettingsSelection.cs</code> — runtime không hề yếu đi.</li>
-          </ul>
-        </li>
-        <li><strong>Cập nhật test:</strong> Điều chỉnh các assertion kiểm tra schema của <code>user_setting</code> trong <code>McpInputSchemaEnricherTests.cs</code> (và bổ sung test giới hạn kích thước ký tự/schema budget để không bao giờ bị phình lại!).</li>
-        <li><strong>Tác động token dự kiến:</strong> <code>manage_admin</code> giảm từ <strong>27,651 → ~18,400 chars (~6,913 → ~4,600 tok)</strong>; tổng 14 tools giảm từ <strong>~28,505 → ~26,200 tok/turn</strong>.</li>
+        <li><strong>File đã sửa:</strong> <code>DynamicsCrm.DevKit.Cli/Mcp/McpInputSchemaEnricher.cs</code>, <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Infrastructure/McpInputSchemaEnricherTests.cs</code>.</li>
+        <li><strong>Tác động token:</strong> <code>manage_admin</code> giảm từ <strong>27,651 chars → ≤19,500 chars</strong> (~<strong>-2,300+ tok/turn</strong>); pass 100% <code>McpInputSchemaEnricherTests</code> &amp; <code>UserSettings*</code> tests.</li>
       </ul>
     </div>
 
-    <div class="wave w1">
-      <h3><span class="tag tag-part">ƯU TIÊN #2</span> Wave 1 — Hoàn thiện <code>app_setting</code> P0 (<code>manage_ui</code> · <code>app</code>)</h3>
-      <p class="muted"><strong>Nguồn chi tiết:</strong> <code>ManageUi-AppSettings-Review.html</code> · <strong>Tác động token <code>tools/list</code>:</strong> chỉ ~<strong>+100–150 tokens</strong> (giữ pattern dynamic, không bung 91 keys).</p>
+    <div class="wave done">
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span> Wave 1 — Hoàn thiện <code>app_setting</code> P0 (<code>manage_ui</code> · <code>app</code>)</h3>
+      <p class="muted"><strong>Nguồn chi tiết:</strong> <code>ManageUi-AppSettings-Review.html</code> · <strong>Kiểm chứng:</strong> <strong>793/793</strong> MCP unit tests PASS (6s) · CLI Release <code>4.44.44.44 Build: 15.12.2026 11:21:39</code> (0 warnings, 0 errors, SHA-256 &amp; placeholders đã xác minh).</p>
       <ul>
-        <li><strong>1. Hỗ trợ 4 cờ Navigation trên <code>sitemap</code> (Hình 9):</strong> đọc <code>showhome</code>, <code>showrecents</code>, <code>showpinned</code>, <code>enablecollapsiblegroups</code> trong <code>ManageAppTool</code> (<code>detail</code> + snapshot <code>delete</code>/<code>undo</code>); cho phép cập nhật qua <code>update</code> (hoặc operation <code>set_navigation_options</code> trong <code>update_navigation</code>) kèm backup + auto-publish SiteMap &amp; App.</li>
-        <li><strong>2. Hỗ trợ <code>welcome_page_webresource</code> (Hình 1 — <code>appmodule.welcomepageid</code>):</strong> đọc GUID + tên HTML web resource trong <code>detail</code>; cho phép gán/xóa trong <code>create</code> / <code>update</code> (validate web resource loại HTML = type <code>1</code>; hỗ trợ <code>""</code> hoặc <code>"none"</code> để gỡ).</li>
-        <li><strong>3. Thêm action <code>reset_setting</code> + backup/<code>undo</code> cho <code>AppSettings.cs</code> (Hình 3, 4, 7):</strong> xóa bản ghi unmanaged <code>appsetting</code> override để trả về giá trị environment/default (tương ứng nút <em>"Reset to environment value"</em>), kiểm tra <code>ismanaged</code>, lưu Envelope v2 backup cho cả <code>set_setting</code> &amp; <code>reset_setting</code>, hỗ trợ <code>undo</code>, và auto-publish App.</li>
-        <li><strong>4. Sửa cắt cụt mặc định &amp; thêm bộ lọc cho <code>get_settings</code> (<code>AppSettings.cs</code>):</strong> mặc định chỉ trả <code>canOverrideForApp == true</code> (91 bản ghi nằm gọn trong <code>max_records=100</code>, không còn cắt mất <code>ServerMode</code> / <code>SyncFrequency</code> / <code>SyncOnWifi</code> / <code>UCIShareButton</code>); thêm <code>filter</code> (contains trên <code>uniqueName</code>/<code>displayName</code>), <code>overridden_only</code>, <code>include_hidden</code> và trả thêm <code>description</code> + <code>releaseLevel</code>.</li>
+        <li><strong>1. 4 cờ Navigation trên <code>sitemap</code> (Hình 9):</strong> Đọc <code>showhome</code>, <code>showrecents</code>, <code>showpinned</code>, <code>enablecollapsiblegroups</code> trong <code>detail</code> (<code>navigationOptions</code>) + lưu/khôi phục trong snapshot <code>update_navigation</code>/<code>delete</code>/<code>undo</code>; cập nhật qua operation <strong><code>set_navigation_options</code></strong> trong <code>update_navigation</code> (+0 payload key mới vào <code>tools/list</code>).</li>
+        <li><strong>2. <code>welcome_page_webresource</code> (Hình 1 — <code>appmodule.welcomepageid</code>):</strong> Trả <code>welcomePageId</code> &amp; <code>welcomePageName</code> trong <code>detail</code>/<code>update</code>; hỗ trợ gán/xóa (<code>""</code> hoặc <code>"none"</code>) trong <code>create</code>/<code>update</code> (validate HTML web resource <code>webresourcetype = 1</code>) kèm backup + <code>undo</code>.</li>
+        <li><strong>3. Action <code>reset_setting</code> + backup/<code>undo</code> + guardrail <code>appsetting</code> (Hình 3, 4, 7):</strong> Xóa override unmanaged <code>appsetting</code> (chặn managed), lưu Envelope v2 backup (<code>manage_app.setting_snapshot</code>) cho cả <code>set_setting</code> &amp; <code>reset_setting</code>, hỗ trợ <code>undo</code>, auto-publish App, và khóa bảng <code>appsetting</code> trong <code>ProtectedSystemTables.cs</code>.</li>
+        <li><strong>4. Sửa cắt cụt mặc định &amp; lọc cho <code>get_settings</code>:</strong> Mặc định <code>overridable_only: true</code> khi list (91 app-overridable definitions nằm gọn trong <code>max_records=100</code>); bổ sung <code>filter</code>, <code>overridable_only</code>, <code>overridden_only</code>, <code>include_hidden</code> và trả thêm <code>description</code> + <code>releaseLevel</code> (<code>GA</code>/<code>Preview</code>/<code>Early Access</code>).</li>
+        <li><strong>Tài liệu hướng dẫn:</strong> Đã cập nhật <code>instructions_for_manage_app.md</code> và <code>ManageUiTool.cs</code> / <code>McpInputSchemaEnricher.cs</code>.</li>
       </ul>
     </div>
 
@@ -270,7 +268,7 @@
       <h3><span class="tag tag-info">ƯU TIÊN #4</span> Wave 3 — Could-have (P2) &amp; Danh sách Out of Scope (Won't-have)</h3>
       <ul>
         <li><strong><code>env_setting</code> P2:</strong> 27+ cột RPA / Computer Use / Process Mining / Desktop flow / Capacity (chỉ thêm sau khi <code>env_setting list</code> có <code>filter</code>/<code>group</code>); nhóm Fabric &amp; Long-term retention trong <code>OrgDBOrgSettings</code> (giữ read-only qua <code>orgdb_raw</code> hoặc yêu cầu Elicitation).</li>
-        <li><strong><code>app_setting</code> P2:</strong> batch <code>set_settings</code> (nhiều setting trong 1 snapshot + 1 lần publish); đưa <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code> sau khi đã có <code>reset_setting</code>; bổ sung bảng tra cứu nhanh vào <code>instructions_for_manage_app.md</code>.</li>
+        <li><strong><code>app_setting</code> P2:</strong> batch <code>set_settings</code> (nhiều setting trong 1 snapshot + 1 lần publish); bổ sung bảng tra cứu nhanh vào <code>instructions_for_manage_app.md</code>. <em>(Guardrail <code>appsetting</code> đã được đẩy lên làm ngay ở Wave 1.)</em></li>
         <li><strong>Won't-have / Out of scope (ghi rõ vào <code>instructions_*.md</code> để AI báo thẳng cách làm ngoài MCP):</strong>
           <ul>
             <li><em>PPAC / M365 control-plane (không nằm trong Dataverse API):</em> Block unmanaged customizations (dùng <code>Set-AdminPowerAppEnvironment</code>), Anthropic / Mistral / Preview AI models, Dataverse MCP server GA/Preview master toggle, Power Apps Code Apps, TDS user-level access control toggle, Work IQ, Prompt columns / Formula column AI.</li>

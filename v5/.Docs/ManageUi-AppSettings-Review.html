@@ -57,7 +57,7 @@
   <header>
     <span class="badge">manage_ui · app</span>
     <span class="badge verified">Đối chiếu Source + Metadata live trên mcp-dev (Dataverse 9.2.26114.151)</span>
-    <span class="badge warn-b">Phát hiện 5 điểm trống / hạn chế UX trong AppSettings.cs &amp; ManageAppTool.cs</span>
+    <span class="badge verified">P0 (Wave 1): ✅ Đã hoàn thành · 38/41 mục hỗ trợ trực tiếp · 0 khoảng trống</span>
     <h1>Model-Driven App Settings — Đối chiếu Real Maker Portal với MCP</h1>
     <p>Đối chiếu toàn bộ <strong>41 mục cấu hình</strong> trong 9 hình chụp thực tế từ Modern App Designer (<em>About this app</em>, <em>Copilot and AI</em>, <em>App features</em> [Interface / Mobile / Performance / Reporting / Others / Deprecated], và <em>Navigation</em>) với source MCP (<code>ManageAppTool.cs</code>, <code>AppSettings.cs</code>, <code>AppNavigationOperationsHelper.cs</code>, <code>MobileOfflineProfileOperations.cs</code>, <code>ProtectedSystemTables.cs</code>) và metadata/catalog đọc thực tế trên môi trường <code>mcp-dev</code> (115 <code>settingdefinition</code>, 41 cột <code>appmodule</code>, 24 cột <code>sitemap</code>).</p>
     <p class="muted">
@@ -72,11 +72,11 @@
   <section class="card live">
     <h2>Tổng quan độ phủ (41 mục trên 9 hình + 1 thao tác Reset xuyên suốt)</h2>
     <div class="summary-grid">
-      <div class="kpi ok"><div class="num">33 / 41</div><div class="lbl">✅ Hỗ trợ trực tiếp (28 settingdefinition + 4 appmodule + 1 navigation)</div></div>
+      <div class="kpi ok"><div class="num">38 / 41</div><div class="lbl">✅ Hỗ trợ trực tiếp (28 settingdefinition + 5 appmodule + 5 navigation)</div></div>
       <div class="kpi part"><div class="num">1 / 41</div><div class="lbl">⚠️ Hỗ trợ một phần (Can be used offline)</div></div>
-      <div class="kpi gap"><div class="num">5 / 41</div><div class="lbl">⏳ Chưa hỗ trợ ghi (1 appmodule + 4 sitemap)</div></div>
+      <div class="kpi ok"><div class="num">0 / 41</div><div class="lbl">⏳ Chưa hỗ trợ ghi (Đã lấp toàn bộ 5 mục ở Wave 1)</div></div>
       <div class="kpi"><div class="num">2 / 41</div><div class="lbl">ℹ️ Read-only / UI workflow (Solution, Open Integrations)</div></div>
-      <div class="kpi gap"><div class="num">9 mục</div><div class="lbl">Nút "Reset to environment value" chưa có action <code>reset_setting</code></div></div>
+      <div class="kpi ok"><div class="num">9 / 9 ✅</div><div class="lbl">Nút "Reset to environment value" đã hỗ trợ qua <code>reset_setting</code> + <code>undo</code></div></div>
     </div>
     <p class="muted" style="margin-top: 12px;">
       <strong>Catalog live trên <code>mcp-dev</code> (chỉ đọc, không ghi dữ liệu):</strong>
@@ -145,7 +145,7 @@
         <tr>
           <td><strong>Advanced · Welcome page</strong><br><span class="muted">Dropdown chọn HTML web resource</span></td>
           <td>Cột <code>appmodule.welcomepageid</code> (Uniqueidentifier, <code>create=True, upd=True</code>)</td>
-          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> <code>ManageAppTool.cs</code> chưa đọc/ghi <code>welcomepageid</code> trong <code>detail</code>/<code>create</code>/<code>update</code>/<code>undo</code>; <code>ProtectedSystemTables.cs</code> chặn ghi trực tiếp vào <code>appmodule</code>.</td>
+          <td><span class="tag tag-ok">✅</span> <strong>Đã hỗ trợ (Wave 1):</strong> <code>detail</code> trả <code>welcomePageId</code> &amp; <code>welcomePageName</code>; <code>create</code>/<code>update</code> nhận <code>payload.welcome_page_webresource</code> (validate HTML <code>webresourcetype=1</code>; truyền <code>""</code> hoặc <code>"none"</code> để gỡ) kèm backup + <code>undo</code>.</td>
         </tr>
         <tr>
           <td><strong>Advanced · Primary mobile player</strong><br><span class="muted">Dropdown: <code>Power Apps mobile</code></span></td>
@@ -341,22 +341,22 @@
         <tr>
           <td><strong>Show Home</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
           <td>Cột <code>sitemap.showhome</code> (Boolean, <code>create=True, upd=True</code>)</td>
-          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> <code>ManageAppTool.cs</code> không đọc và không cập nhật cột này; <code>ProtectedSystemTables.cs</code> &amp; <code>ExecuteWebApiTool.cs</code> chặn ghi trực tiếp vào <code>sitemap</code>.</td>
+          <td><span class="tag tag-ok">✅</span> <strong>Đã hỗ trợ (Wave 1):</strong> đọc trong <code>detail</code> (<code>navigationOptions.showHome</code>); cập nhật qua <code>update_navigation</code> với operation <code>{"action":"set_navigation_options","show_home":true|false}</code> kèm backup + <code>undo</code> + auto-publish.</td>
         </tr>
         <tr>
           <td><strong>Show Recent</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
           <td>Cột <code>sitemap.showrecents</code> (Boolean, <code>create=True, upd=True</code>)</td>
-          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> Cùng lý do như <code>showhome</code>.</td>
+          <td><span class="tag tag-ok">✅</span> <strong>Đã hỗ trợ (Wave 1):</strong> <code>navigationOptions.showRecents</code> &amp; <code>set_navigation_options.show_recents</code>.</td>
         </tr>
         <tr>
           <td><strong>Show Pinned</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
           <td>Cột <code>sitemap.showpinned</code> (Boolean, <code>create=True, upd=True</code>)</td>
-          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> Cùng lý do như <code>showhome</code>.</td>
+          <td><span class="tag tag-ok">✅</span> <strong>Đã hỗ trợ (Wave 1):</strong> <code>navigationOptions.showPinned</code> &amp; <code>set_navigation_options.show_pinned</code>.</td>
         </tr>
         <tr>
           <td><strong>Enable collapsible groups</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
           <td>Cột <code>sitemap.enablecollapsiblegroups</code> (Boolean, <code>create=True, upd=True</code>)</td>
-          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> Cùng lý do như <code>showhome</code>.</td>
+          <td><span class="tag tag-ok">✅</span> <strong>Đã hỗ trợ (Wave 1):</strong> <code>navigationOptions.enableCollapsibleGroups</code> &amp; <code>set_navigation_options.enable_collapsible_groups</code>.</td>
         </tr>
         <tr>
           <td><strong>Enable Areas</strong><br><span class="muted">Toggle (<code>No</code>) — <em>"Available only when this app has multiple areas configured"</em></span></td>
@@ -417,13 +417,14 @@
   <section class="card">
     <h2>Đề xuất lộ trình ưu tiên triển khai (MoSCoW / P0–P2)</h2>
 
-    <div class="tier p0">
-      <h3>1. Must-have (P0 · Lấp trọn khoảng trống thực tế của 9 hình)</h3>
+    <div class="tier p0" style="border-left-color:#136b3a;background:#f5fbf7;">
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH (Wave 1)</span> 1. Must-have (P0 · Lấp trọn khoảng trống thực tế của 9 hình)</h3>
+      <p class="muted">Đã triển khai &amp; kiểm chứng ngày 2026-12-15: <strong>793/793</strong> MCP unit tests PASS, CLI Release <code>4.44.44.44 Build: 15.12.2026 11:21:39</code>.</p>
       <ul>
-        <li><strong>Hỗ trợ 4 cờ Navigation trên <code>sitemap</code> (Hình 9):</strong> đọc và trả về <code>showHome</code>, <code>showRecents</code>, <code>showPinned</code>, <code>enableCollapsibleGroups</code> trong <code>detail</code> (và lưu trong backup <code>delete</code>/<code>undo</code>); cho phép cập nhật qua <code>manage_ui(resource='app', action='update')</code> hoặc operation <code>set_navigation_options</code> trong <code>update_navigation</code> (kèm snapshot + auto-publish SiteMap &amp; App).</li>
-        <li><strong>Bổ sung <code>welcome_page_webresource</code> (Hình 1 — <code>appmodule.welcomepageid</code>):</strong> cho phép đọc trong <code>detail</code> (GUID + tên HTML web resource) và gán/xóa trong <code>create</code> / <code>update</code> (validate web resource loại HTML = type <code>1</code>, hỗ trợ truyền <code>""</code> hoặc <code>"none"</code> để gỡ welcome page).</li>
-        <li><strong>Bổ sung action <code>reset_setting</code> + backup/<code>undo</code> cho <code>AppSettings.cs</code> (Hình 3, 4, 7):</strong> cho phép xóa bản ghi <code>appsetting</code> override của App (tương ứng nút <em>"Reset to environment value"</em> trong UI), kèm kiểm tra <code>ismanaged</code>, tạo backup envelope trước khi <code>set_setting</code> / <code>reset_setting</code>, và publish App.</li>
-        <li><strong>Sửa lỗi cắt cụt mặc định &amp; thêm bộ lọc cho <code>get_settings</code> (<code>AppSettings.cs</code>):</strong> mặc định chỉ trả các setting <code>canOverrideForApp == true</code> (91 bản ghi → nằm gọn trong <code>max_records=100</code>, không còn cắt mất <code>ServerMode</code> / <code>SyncFrequency</code> / <code>SyncOnWifi</code> / <code>UCIShareButton</code>!), bổ sung tham số tùy chọn <code>filter</code> (contains trên <code>uniqueName</code> / <code>displayName</code>), <code>overridden_only</code>, <code>include_hidden</code> và trả thêm <code>description</code> + <code>releaseLevel</code>.</li>
+        <li>✅ <strong>4 cờ Navigation trên <code>sitemap</code> (Hình 9):</strong> đọc <code>navigationOptions</code> (<code>showHome</code>, <code>showRecents</code>, <code>showPinned</code>, <code>enableCollapsibleGroups</code>) trong <code>detail</code>, lưu/khôi phục trong snapshot <code>update_navigation</code>/<code>delete</code>/<code>undo</code>, cập nhật qua operation <code>set_navigation_options</code> trong <code>update_navigation</code>.</li>
+        <li>✅ <strong><code>welcome_page_webresource</code> (Hình 1 — <code>appmodule.welcomepageid</code>):</strong> đọc <code>welcomePageId</code>/<code>welcomePageName</code> trong <code>detail</code>, gán/xóa (<code>""</code> hoặc <code>"none"</code>) trong <code>create</code>/<code>update</code> (validate HTML <code>webresourcetype = 1</code>) kèm backup &amp; <code>undo</code>.</li>
+        <li>✅ <strong>Action <code>reset_setting</code> + backup/<code>undo</code> + guardrail <code>appsetting</code> (Hình 3, 4, 7):</strong> xóa override unmanaged <code>appsetting</code> (chặn managed), lưu Envelope v2 backup cho cả <code>set_setting</code> &amp; <code>reset_setting</code>, hỗ trợ <code>undo</code>, auto-publish App, và đã đưa <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code>.</li>
+        <li>✅ <strong>Sửa cắt cụt mặc định &amp; thêm bộ lọc cho <code>get_settings</code> (<code>AppSettings.cs</code>):</strong> mặc định <code>overridable_only: true</code> khi list (91 bản ghi nằm gọn trong <code>max_records=100</code>), bổ sung <code>filter</code>, <code>overridable_only</code>, <code>overridden_only</code>, <code>include_hidden</code> và trả thêm <code>description</code> + <code>releaseLevel</code>.</li>
       </ul>
     </div>
 
