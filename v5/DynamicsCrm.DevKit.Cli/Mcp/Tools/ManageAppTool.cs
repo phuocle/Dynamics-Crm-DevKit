@@ -120,7 +120,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public async Task<CallToolResult> manage_app(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo', or 'delete'.")] string action = "detail",
+            [Description("'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'reset_setting', 'validate', 'undo', or 'delete'.")] string action = "detail",
             [Description("App display name, unique name, or GUID. Required except for list and create.")] string app = "",
             [Description("list only. App display/unique name contains filter.")] string app_name = "",
             [Description("Required for create. Used to resolve the solution publisher prefix.")] string solution_name = "",
@@ -141,14 +141,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string[] page_ids = null,
             string[] bpf_ids = null,
             CancellationToken cancellationToken = default,
-            string backup_path = "")
+            string backup_path = "",
+            string welcome_page_webresource = null,
+            string setting_filter = null,
+            bool? overridable_only = null,
+            bool overridden_only = false,
+            bool include_hidden = true)
         {
             try
             {
                 var normalizedAction = (action ?? "detail").Trim().ToLowerInvariant();
 
                 if (string.IsNullOrWhiteSpace(_workspaceFolder) &&
-                    normalizedAction is "update" or "update_navigation" or "add_components" or "remove_components" or "undo" or "delete")
+                    (normalizedAction is "update" or "update_navigation" or "add_components" or "remove_components" or "undo" or "delete" ||
+                     (server != null && normalizedAction is "set_setting" or "reset_setting")))
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
 
                 return normalizedAction switch
@@ -156,16 +162,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "list" => HandleList(app_name, max_records),
                     "detail" => HandleDetail(app),
                     "get_roles" or "set_roles" => HandleAppRoles(normalizedAction, app, role_ids),
-                    "get_settings" or "set_setting" => HandleAppSettings(normalizedAction, app, setting_name, value, max_records, solution_name),
-                    "create" => HandleCreate(solution_name, display_name, unique_name, description, icon_webresource),
-                    "update" => HandleUpdate(app, display_name, description, icon_webresource),
+                    "get_settings" or "set_setting" or "reset_setting" => HandleAppSettings(normalizedAction, app, setting_name, value, max_records, solution_name, setting_filter, overridable_only, overridden_only, include_hidden),
+                    "create" => HandleCreateCore(solution_name, display_name, unique_name, description, icon_webresource, welcome_page_webresource),
+                    "update" => HandleUpdateCore(app, display_name, description, icon_webresource, welcome_page_webresource),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
                     "add_components" or "remove_components" => HandleAppComponentsCore(
                         normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, backup_path, solution_name),
                     "delete" => await HandleDeleteAsync(app, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'validate', 'undo', 'delete'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'reset_setting', 'validate', 'undo', 'delete'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -227,13 +233,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleAppSettings(string action, string app, string settingName, JsonElement? value,
-            int maxRecords, string solutionName)
+            int maxRecords, string solutionName, string settingFilter = null, bool? overridableOnly = null,
+            bool overriddenOnly = false, bool includeHidden = true)
         {
             if (string.IsNullOrWhiteSpace(app))
                 return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
             var (appModule, resolveError) = ResolveApp(app.Trim());
             return resolveError ?? AppSettings.Apply(_orgService, _options, _context, action, appModule,
-                settingName, value, maxRecords, solutionName);
+                settingName, value, maxRecords, solutionName,
+                settingFilter, overridableOnly, overriddenOnly, includeHidden,
+                _workspaceFolder, _envFolder, _environmentHost);
         }
 
         private async Task<CallToolResult> HandleDeleteAsync(string app, CancellationToken cancellationToken)
@@ -268,7 +277,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 .Select(c => $"{c.GetAttributeValue<OptionSetValue>("componenttype")?.Value}:{c.GetAttributeValue<Guid?>("objectid")}")
                 .ToList();
             var siteMapId = appModuleIdUnique.HasValue ? ResolveSiteMapId(appModuleIdUnique.Value, uniqueName) : null;
-            var siteMapXml = siteMapId.HasValue ? RetrieveSiteMapXml(siteMapId.Value) : null;
+            var siteMap = siteMapId.HasValue ? RetrieveSiteMap(siteMapId.Value) : null;
+            var siteMapXml = siteMap?.GetAttributeValue<string>("sitemapxml");
             var siteMapShared = siteMapId.HasValue && appModuleIdUnique.HasValue && IsSiteMapSharedByOtherApps(siteMapId.Value, appModuleIdUnique.Value);
 
             var siteMapNote = siteMapId.HasValue
@@ -356,9 +366,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     navigationType = appModule.GetAttributeValue<OptionSetValue>("navigationtype")?.Value,
                     formFactor = appModule.GetAttributeValue<int?>("formfactor"),
                     webResourceId = appModule.GetAttributeValue<Guid?>("webresourceid"),
+                    welcomePageId = GetGuidAttribute(appModule, "welcomepageid"),
                     siteMapId,
                     siteMapShared,
                     siteMapXml,
+                    showHome = siteMap?.GetAttributeValue<bool?>("showhome"),
+                    showRecents = siteMap?.GetAttributeValue<bool?>("showrecents"),
+                    showPinned = siteMap?.GetAttributeValue<bool?>("showpinned"),
+                    enableCollapsibleGroups = siteMap?.GetAttributeValue<bool?>("enablecollapsiblegroups"),
                     roleIds = appRoleIds,
                     appSettings = appSettingRows,
                     components = appComponents.Select(c => new
@@ -409,9 +424,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var siteMapId = appModuleIdUnique.HasValue
                 ? ResolveSiteMapId(appModuleIdUnique.Value, appModule.GetAttributeValue<string>("uniquename"))
                 : null;
-            var siteMapXml = siteMapId.HasValue ? RetrieveSiteMapXml(siteMapId.Value) : null;
+            var siteMap = siteMapId.HasValue ? RetrieveSiteMap(siteMapId.Value) : null;
+            var siteMapXml = siteMap?.GetAttributeValue<string>("sitemapxml");
             var navigationTree = FormatNavigationTree(siteMapXml);
             var navigationAreas = ParseNavigationAreas(siteMapXml);
+            var navigationOptions = BuildNavigationOptionsResult(siteMap);
+            var welcomePageId = GetGuidAttribute(appModule, "welcomepageid");
+            var welcomePageName = welcomePageId.HasValue ? ResolveWebResourceName(welcomePageId.Value) : null;
             var appComponents = appModuleIdUnique.HasValue
                 ? GetAppComponents(appModuleIdUnique.Value)
                 : [];
@@ -430,7 +449,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AppName = appModule.GetAttributeValue<string>("name"),
                 UniqueName = appModule.GetAttributeValue<string>("uniquename"),
                 Description = appModule.GetAttributeValue<string>("description"),
+                WelcomePageId = welcomePageId?.ToString(),
+                WelcomePageName = welcomePageName,
                 SiteMapId = siteMapId?.ToString(),
+                NavigationOptions = navigationOptions,
                 NavigationTree = string.IsNullOrWhiteSpace(navigationTree) ? null : navigationTree,
                 NavigationAreas = navigationAreas.Count > 0 ? navigationAreas : null,
                 AppComponents = componentRefs.Count > 0 ? componentRefs : null
@@ -438,7 +460,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleCreate(string solutionName, string displayName, string uniqueName,
-            string description, string iconWebResource)
+            string description, string iconWebResource) =>
+            HandleCreateCore(solutionName, displayName, uniqueName, description, iconWebResource, null);
+
+        private CallToolResult HandleCreateCore(string solutionName, string displayName, string uniqueName,
+            string description, string iconWebResource, string welcomePageWebResource)
         {
             if (string.IsNullOrWhiteSpace(solutionName))
                 return Error("solution_name is required for action='create'.",
@@ -481,6 +507,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var iconId = ResolveIconWebResourceId(iconWebResource, out var iconError);
             if (iconError != null)
                 return Error(iconError, "Provide an existing image web resource name/GUID (allowed types: png, jpg, gif, svg, ico), or omit icon_webresource to use the default icon.");
+
+            Guid? welcomePageId = null;
+            if (!string.IsNullOrWhiteSpace(welcomePageWebResource) &&
+                !string.Equals(welcomePageWebResource.Trim(), "none", StringComparison.OrdinalIgnoreCase))
+            {
+                welcomePageId = ResolveWelcomePageWebResourceId(welcomePageWebResource, out var welcomeError);
+                if (welcomeError != null)
+                    return Error(welcomeError, "Provide an existing HTML web resource name/GUID (webresourcetype = 1), or omit welcome_page_webresource.");
+            }
 
             var baseLanguage = McpHelper.GetBaseLanguageCode(_orgService);
             var starterSiteMapXml = BuildStarterSiteMapXml(baseLanguage);
@@ -525,6 +560,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             if (!string.IsNullOrWhiteSpace(description))
                 appModule["description"] = description.Trim();
+            if (welcomePageId.HasValue)
+                appModule["welcomepageid"] = welcomePageId.Value;
 
             var appModuleId = DataverseMutationExecutor.Create(_context, _orgService, appModule);
             var createdApp = RetrieveCreatedApp(appModuleId, appUniqueName);
@@ -582,7 +619,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleUpdate(string app, string displayName, string description,
-            string iconWebResource)
+            string iconWebResource) =>
+            HandleUpdateCore(app, displayName, description, iconWebResource, null);
+
+        private CallToolResult HandleUpdateCore(string app, string displayName, string description,
+            string iconWebResource, string welcomePageWebResource)
         {
             if (string.IsNullOrWhiteSpace(app))
                 return Error("app is required for action='update'. Provide an app display name, unique name, or GUID.",
@@ -595,9 +636,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var hasName = !string.IsNullOrWhiteSpace(displayName);
             var hasDescription = !string.IsNullOrWhiteSpace(description);
             var hasIcon = !string.IsNullOrWhiteSpace(iconWebResource);
-            if (!hasName && !hasDescription && !hasIcon)
-                return Error("action='update' requires at least one of display_name, description, or icon_webresource.",
-                    "Provide the value(s) to change; omitting all three is a no-op.");
+            var hasWelcomePage = welcomePageWebResource != null;
+            if (!hasName && !hasDescription && !hasIcon && !hasWelcomePage)
+                return Error("action='update' requires at least one of display_name, description, icon_webresource, or welcome_page_webresource.",
+                    "Provide the value(s) to change; omitting all fields is a no-op.");
 
             var update = new Entity("appmodule", appModule.Id);
             var changes = new List<string>();
@@ -618,6 +660,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(iconError, "Provide an existing image web resource name/GUID (allowed types: png, jpg, gif, svg, ico), or omit icon_webresource to use the default icon.");
                 update["webresourceid"] = iconId;
                 changes.Add($"icon_webresource='{iconWebResource.Trim()}'");
+            }
+            if (hasWelcomePage)
+            {
+                var trimmedWelcome = welcomePageWebResource.Trim();
+                if (string.IsNullOrEmpty(trimmedWelcome) || string.Equals(trimmedWelcome, "none", StringComparison.OrdinalIgnoreCase))
+                {
+                    update["welcomepageid"] = null;
+                    changes.Add("welcome_page_webresource cleared");
+                }
+                else
+                {
+                    var welcomeId = ResolveWelcomePageWebResourceId(trimmedWelcome, out var welcomeError);
+                    if (welcomeError != null)
+                        return Error(welcomeError, "Provide an existing HTML web resource name/GUID (webresourcetype = 1), or '' / 'none' to clear.");
+                    update["welcomepageid"] = welcomeId.Value;
+                    changes.Add($"welcome_page_webresource='{trimmedWelcome}'");
+                }
             }
 
             if (_options.DryRun)
@@ -640,13 +699,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var published = PublishAppModule(appModule.Id);
             var refreshQuery = new QueryExpression("appmodule")
             {
-                ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid"),
+                ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid", "welcomepageid"),
                 TopCount = 1
             };
             refreshQuery.Criteria.AddCondition("appmoduleid", ConditionOperator.Equal, appModule.Id);
             var refreshed = RetrieveAppModules(refreshQuery).FirstOrDefault()
                 ?? throw new InvalidOperationException($"App '{appModule.Id}' could not be retrieved after update.");
             var validation = ValidateApp(refreshed.Id);
+            var refreshedWelcomeId = GetGuidAttribute(refreshed, "welcomepageid");
 
             var text = $"Updated app '{refreshed.GetAttributeValue<string>("name")}' ({refreshed.GetAttributeValue<string>("uniquename")}){(published ? " and published" : "")}: {string.Join(", ", changes)}." +
                 (published ? "" : " Publishing failed.") +
@@ -660,6 +720,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AppModuleIdUnique = refreshed.GetAttributeValue<Guid>("appmoduleidunique").ToString(),
                 AppName = refreshed.GetAttributeValue<string>("name"),
                 UniqueName = refreshed.GetAttributeValue<string>("uniquename"),
+                WelcomePageId = refreshedWelcomeId?.ToString(),
+                WelcomePageName = refreshedWelcomeId.HasValue ? ResolveWebResourceName(refreshedWelcomeId.Value) : null,
                 SiteMapId = ResolveSiteMapId(refreshed.GetAttributeValue<Guid>("appmoduleidunique"), refreshed.GetAttributeValue<string>("uniquename"))?.ToString(),
                 Validated = true,
                 ValidationErrors = validation.Errors,
@@ -723,7 +785,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"App '{appModule.GetAttributeValue<string>("name")}' has no sitemap component.",
                     "Create the app with manage_ui(resource='app', action='create') so a starter sitemap is generated.");
 
-            var currentSiteMapXml = RetrieveSiteMapXml(siteMapId.Value);
+            var currentSiteMap = RetrieveSiteMap(siteMapId.Value);
+            var currentSiteMapXml = currentSiteMap?.GetAttributeValue<string>("sitemapxml");
             if (string.IsNullOrWhiteSpace(currentSiteMapXml))
                 return Error($"Sitemap '{siteMapId}' has no sitemapxml content.",
                     "The sitemap record is empty; edit it in the app designer or re-create the app with manage_ui(resource='app', action='create').");
@@ -852,6 +915,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
+            var navOptionUpdates = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            void CheckNavFlag(string col, bool? requested)
+            {
+                if (!requested.HasValue) return;
+                if (currentSiteMap.GetAttributeValue<bool?>(col) != requested.Value)
+                    navOptionUpdates[col] = requested.Value;
+            }
+            CheckNavFlag("showhome", navResult.ShowHome);
+            CheckNavFlag("showrecents", navResult.ShowRecents);
+            CheckNavFlag("showpinned", navResult.ShowPinned);
+            CheckNavFlag("enablecollapsiblegroups", navResult.EnableCollapsibleGroups);
+            var effectiveNavChanged = navResult.HasXmlChanges || navOptionUpdates.Count > 0;
+            var effectiveNavOptions = navResult.HasNavigationOptionChanges
+                ? new ManageAppNavigationOptionsResult
+                {
+                    ShowHome = navResult.ShowHome ?? currentSiteMap.GetAttributeValue<bool?>("showhome"),
+                    ShowRecents = navResult.ShowRecents ?? currentSiteMap.GetAttributeValue<bool?>("showrecents"),
+                    ShowPinned = navResult.ShowPinned ?? currentSiteMap.GetAttributeValue<bool?>("showpinned"),
+                    EnableCollapsibleGroups = navResult.EnableCollapsibleGroups ?? currentSiteMap.GetAttributeValue<bool?>("enablecollapsiblegroups")
+                }
+                : null;
+
             if (_options.DryRun)
             {
                 var previewText = $"Would update navigation of app '{appModule.GetAttributeValue<string>("name")}' with {ops.Count} operation(s): {navResult.ChangedOperations} changed, {navResult.NoOpOperations} no-op.";
@@ -864,9 +949,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     AppName = appModule.GetAttributeValue<string>("name"),
                     UniqueName = appModule.GetAttributeValue<string>("uniquename"),
                     SiteMapId = siteMapId.Value.ToString(),
+                    NavigationOptions = effectiveNavOptions,
                     Published = false,
                     OperationsCount = ops.Count,
-                    NavigationChanged = navResult.HasChanges,
+                    NavigationChanged = effectiveNavChanged,
                     ChangedOperations = navResult.ChangedOperations,
                     NoOpOperations = navResult.NoOpOperations,
                     OperationSummaries = navResult.OperationSummaries,
@@ -874,7 +960,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
             }
 
-            if (!navResult.HasChanges && pageComponents.Count == 0)
+            if (!effectiveNavChanged && pageComponents.Count == 0)
             {
                 var noOpText = $"No changes for app '{appModule.GetAttributeValue<string>("name")}': all {ops.Count} navigation operation(s) already satisfied — sitemap update and publish skipped.";
 
@@ -887,14 +973,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     AppName = appModule.GetAttributeValue<string>("name"),
                     UniqueName = appModule.GetAttributeValue<string>("uniquename"),
                     SiteMapId = siteMapId.Value.ToString(),
+                    NavigationOptions = effectiveNavOptions,
                     BackupPath = null,
                     Validated = true,
                     ValidationWarnings = xsdWarnings.Count > 0 ? xsdWarnings : null,
                     Published = false,
                     OperationsCount = ops.Count,
                     NavigationChanged = false,
-                    ChangedOperations = navResult.ChangedOperations,
-                    NoOpOperations = navResult.NoOpOperations,
+                    ChangedOperations = 0,
+                    NoOpOperations = ops.Count,
                     OperationSummaries = navResult.OperationSummaries
                 });
             }
@@ -906,12 +993,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (pageComponents.Count > 0)
                 AddAppComponents(appModule.Id, pageComponents);
 
-            if (navResult.HasChanges)
+            if (effectiveNavChanged)
             {
-                var updateSiteMap = new Entity("sitemap", siteMapId.Value)
-                {
-                    ["sitemapxml"] = navResult.ModifiedSiteMapXml
-                };
+                var updateSiteMap = new Entity("sitemap", siteMapId.Value);
+                if (navResult.HasXmlChanges)
+                    updateSiteMap["sitemapxml"] = navResult.ModifiedSiteMapXml;
+                foreach (var kvp in navOptionUpdates)
+                    updateSiteMap[kvp.Key] = kvp.Value;
                 DataverseMutationExecutor.Update(_context, _orgService, updateSiteMap);
             }
 
@@ -938,13 +1026,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AppName = appModule.GetAttributeValue<string>("name"),
                 UniqueName = appModule.GetAttributeValue<string>("uniquename"),
                 SiteMapId = siteMapId.Value.ToString(),
+                NavigationOptions = effectiveNavOptions,
                 Validated = true,
                 ValidationErrors = validation.Errors,
                 ValidationWarnings = MergeWarnings(validation.Warnings, xsdWarnings),
                 BackupPath = backupPath,
                 NextStep = published ? null : "Publish the app from Power Apps App Designer to apply the saved navigation changes.",
                 OperationsCount = ops.Count,
-                NavigationChanged = navResult.HasChanges,
+                NavigationChanged = effectiveNavChanged,
                 ChangedOperations = navResult.ChangedOperations,
                 NoOpOperations = navResult.NoOpOperations,
                 OperationSummaries = navResult.OperationSummaries,
@@ -1264,6 +1353,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (resolveError != null)
                 return resolveError;
 
+            if (string.Equals(McpUndoPipeline.GetString(loaded.Envelope.Data, "kind"), AppSettings.SettingSnapshotKind, StringComparison.Ordinal))
+                return AppSettings.Undo(_orgService, _options, _context, appModule, loaded);
+
             var appModuleIdUnique = appModule.GetAttributeValue<Guid?>("appmoduleidunique");
             if (!appModuleIdUnique.HasValue)
                 return Error($"App '{appModule.GetAttributeValue<string>("name")}' has no appmoduleidunique.",
@@ -1287,6 +1379,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var currentName = appModule.GetAttributeValue<string>("name");
             var currentDescription = appModule.GetAttributeValue<string>("description");
             var currentIconId = GetGuidAttribute(appModule, "webresourceid");
+            var currentWelcomePageId = GetGuidAttribute(appModule, "welcomepageid");
             var appUpdate = new Entity("appmodule", appModule.Id);
             var restoredAppFields = new List<string>();
             if (!string.IsNullOrWhiteSpace(snapshot.AppName) &&
@@ -1307,11 +1400,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 appUpdate["webresourceid"] = snapshotIconId;
                 restoredAppFields.Add("icon");
             }
+            if (McpUndoPipeline.TryGetPropertyIgnoreCase(loaded.Envelope.Data, "welcomePageId", out _))
+            {
+                Guid? snapshotWelcomeId = Guid.TryParse(snapshot.WelcomePageId, out var parsedWelcome) ? parsedWelcome : null;
+                if (snapshotWelcomeId != currentWelcomePageId)
+                {
+                    appUpdate["welcomepageid"] = snapshotWelcomeId.HasValue ? (object)snapshotWelcomeId.Value : null;
+                    restoredAppFields.Add("welcome_page");
+                }
+            }
 
             var hasSiteMapXml = !string.IsNullOrWhiteSpace(snapshot.SiteMapXml);
-            if (hasSiteMapXml && !siteMapId.HasValue)
+            var hasNavOptionRestore = snapshot.ShowHome.HasValue || snapshot.ShowRecents.HasValue || snapshot.ShowPinned.HasValue || snapshot.EnableCollapsibleGroups.HasValue;
+            if ((hasSiteMapXml || hasNavOptionRestore) && !siteMapId.HasValue)
                 return MissingSiteMap();
-            if (!hasSiteMapXml && restoredAppFields.Count == 0)
+            if (!hasSiteMapXml && !hasNavOptionRestore && restoredAppFields.Count == 0)
             {
                 if (!siteMapId.HasValue)
                     return MissingSiteMap();
@@ -1367,12 +1470,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (restoredAppFields.Count > 0)
                 DataverseMutationExecutor.Update(_context, _orgService, appUpdate);
-            if (hasSiteMapXml)
+            if (hasSiteMapXml || hasNavOptionRestore)
             {
-                DataverseMutationExecutor.Update(_context, _orgService, new Entity("sitemap", siteMapId.Value)
-                {
-                    ["sitemapxml"] = snapshot.SiteMapXml
-                });
+                var siteMapRestore = new Entity("sitemap", siteMapId.Value);
+                if (hasSiteMapXml)
+                    siteMapRestore["sitemapxml"] = snapshot.SiteMapXml;
+                if (snapshot.ShowHome.HasValue) siteMapRestore["showhome"] = snapshot.ShowHome.Value;
+                if (snapshot.ShowRecents.HasValue) siteMapRestore["showrecents"] = snapshot.ShowRecents.Value;
+                if (snapshot.ShowPinned.HasValue) siteMapRestore["showpinned"] = snapshot.ShowPinned.Value;
+                if (snapshot.EnableCollapsibleGroups.HasValue) siteMapRestore["enablecollapsiblegroups"] = snapshot.EnableCollapsibleGroups.Value;
+                DataverseMutationExecutor.Update(_context, _orgService, siteMapRestore);
             }
             var published = PublishAppModule(appModule.Id);
 
@@ -1421,8 +1528,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var navigationType = McpUndoPipeline.GetInt(data, "navigationType") ?? 0;
             var formFactor = McpUndoPipeline.GetInt(data, "formFactor") ?? 1;
             var webResourceId = McpUndoPipeline.GetGuid(data, "webResourceId") ?? DefaultAppIconWebResourceId;
+            var welcomePageId = McpUndoPipeline.GetGuid(data, "welcomePageId");
             var backupSiteMapId = McpUndoPipeline.GetGuid(data, "siteMapId");
             var siteMapXml = McpUndoPipeline.GetString(data, "siteMapXml", "sitemapxml");
+            var showHome = McpUndoPipeline.GetBool(data, "showHome");
+            var showRecents = McpUndoPipeline.GetBool(data, "showRecents");
+            var showPinned = McpUndoPipeline.GetBool(data, "showPinned");
+            var enableCollapsibleGroups = McpUndoPipeline.GetBool(data, "enableCollapsibleGroups");
 
             if (!string.IsNullOrWhiteSpace(appSelector) &&
                 Guid.TryParse(appSelector.Trim(), out var requestedAppId) &&
@@ -1455,6 +1567,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ["navigationtype"] = new OptionSetValue(navigationType)
             };
             if (description != null) appEntity["description"] = description;
+            if (welcomePageId.HasValue) appEntity["welcomepageid"] = welcomePageId.Value;
 
             var warnings = new List<string>();
             var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
@@ -1479,6 +1592,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ["sitemapnameunique"] = string.IsNullOrWhiteSpace(uniqueName) ? name : uniqueName,
                     ["sitemapxml"] = siteMapXml
                 };
+                if (showHome.HasValue) smEntity["showhome"] = showHome.Value;
+                if (showRecents.HasValue) smEntity["showrecents"] = showRecents.Value;
+                if (showPinned.HasValue) smEntity["showpinned"] = showPinned.Value;
+                if (enableCollapsibleGroups.HasValue) smEntity["enablecollapsiblegroups"] = enableCollapsibleGroups.Value;
                 effectiveSiteMapId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
                     _context, _orgService, smEntity, backupSiteMapId ?? Guid.Empty, out _, out var smWarn);
                 if (!string.IsNullOrWhiteSpace(smWarn)) warnings.Add(smWarn);
@@ -1659,7 +1776,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var queryById = new QueryExpression("appmodule")
                 {
-                    ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid", "ismanaged", "clienttype", "navigationtype", "formfactor"),
+                    ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid", "welcomepageid", "ismanaged", "clienttype", "navigationtype", "formfactor"),
                     TopCount = 1
                 };
                 queryById.Criteria.AddCondition("appmoduleid", ConditionOperator.Equal, appModuleId);
@@ -1671,7 +1788,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var query = new QueryExpression("appmodule")
             {
-                ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid", "ismanaged", "clienttype", "navigationtype", "formfactor"),
+                ColumnSet = new ColumnSet("appmoduleid", "appmoduleidunique", "name", "uniquename", "description", "webresourceid", "welcomepageid", "ismanaged", "clienttype", "navigationtype", "formfactor"),
                 TopCount = 10,
                 Criteria = new FilterExpression(LogicalOperator.Or)
             };
@@ -1882,15 +1999,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return _orgService.RetrieveMultiple(query).Entities.FirstOrDefault()?.Id;
         }
 
-        private string RetrieveSiteMapXml(Guid siteMapId)
+        private Entity RetrieveSiteMap(Guid siteMapId)
         {
             var query = new QueryExpression("sitemap")
             {
-                ColumnSet = new ColumnSet("sitemapxml"),
+                ColumnSet = new ColumnSet("sitemapxml", "showhome", "showrecents", "showpinned", "enablecollapsiblegroups"),
                 TopCount = 1
             };
             query.Criteria.AddCondition("sitemapid", ConditionOperator.Equal, siteMapId);
-            return _orgService.RetrieveMultiple(query).Entities.FirstOrDefault()?.GetAttributeValue<string>("sitemapxml");
+            return _orgService.RetrieveMultiple(query).Entities.FirstOrDefault();
+        }
+
+        private string RetrieveSiteMapXml(Guid siteMapId) =>
+            RetrieveSiteMap(siteMapId)?.GetAttributeValue<string>("sitemapxml");
+
+        private static ManageAppNavigationOptionsResult BuildNavigationOptionsResult(Entity siteMap)
+        {
+            if (siteMap == null)
+                return null;
+            var showHome = siteMap.GetAttributeValue<bool?>("showhome");
+            var showRecents = siteMap.GetAttributeValue<bool?>("showrecents");
+            var showPinned = siteMap.GetAttributeValue<bool?>("showpinned");
+            var enableCollapsibleGroups = siteMap.GetAttributeValue<bool?>("enablecollapsiblegroups");
+            if (!showHome.HasValue && !showRecents.HasValue && !showPinned.HasValue && !enableCollapsibleGroups.HasValue)
+                return null;
+            return new ManageAppNavigationOptionsResult
+            {
+                ShowHome = showHome,
+                ShowRecents = showRecents,
+                ShowPinned = showPinned,
+                EnableCollapsibleGroups = enableCollapsibleGroups
+            };
         }
 
         private EntityReference ToComponentReference(AppComponent component, string entityLogicalName)
@@ -2078,6 +2217,63 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static bool IsImageWebResourceType(int typeCode) =>
             typeCode is 5 or 6 or 7 or 10 or SvgWebResourceType;
+
+        private Guid? ResolveWelcomePageWebResourceId(string welcomePageWebResource, out string error)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(welcomePageWebResource))
+                return null;
+
+            var trimmed = welcomePageWebResource.Trim();
+            Entity wr;
+            if (Guid.TryParse(trimmed, out var wrId))
+            {
+                var query = new QueryExpression("webresource")
+                {
+                    ColumnSet = new ColumnSet("name", "displayname", "webresourcetype"),
+                    TopCount = 1
+                };
+                query.Criteria.AddCondition("webresourceid", ConditionOperator.Equal, wrId);
+                wr = _orgService.RetrieveMultiple(query).Entities.FirstOrDefault();
+                if (wr == null)
+                {
+                    error = $"welcome_page_webresource GUID '{trimmed}' was not found.";
+                    return null;
+                }
+            }
+            else
+            {
+                var result = DisplayNameFirstResolver.ResolveWebResource(_orgService, trimmed, "manage_ui(resource='app')");
+                if (!result.IsSuccess)
+                {
+                    error = $"welcome_page_webresource '{trimmed}': {result.Error}";
+                    return null;
+                }
+                wr = result.Value;
+            }
+
+            var typeCode = wr.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value ?? -1;
+            if (typeCode != 1)
+            {
+                error = $"welcome_page_webresource '{trimmed}' must be an HTML web resource (webresourcetype = 1).";
+                return null;
+            }
+
+            return wr.Id;
+        }
+
+        private string ResolveWebResourceName(Guid webResourceId)
+        {
+            try
+            {
+                return _orgService.Retrieve("webresource", webResourceId, new ColumnSet("name"))
+                    ?.GetAttributeValue<string>("name");
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         private List<Entity> GetAppComponents(Guid appModuleIdUnique)
         {
@@ -2317,7 +2513,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var siteMapId = appModuleIdUnique.HasValue
                 ? ResolveSiteMapId(appModuleIdUnique.Value, appModule.GetAttributeValue<string>("uniquename"))
                 : null;
-            var siteMapXml = siteMapId.HasValue ? RetrieveSiteMapXml(siteMapId.Value) : null;
+            var siteMap = siteMapId.HasValue ? RetrieveSiteMap(siteMapId.Value) : null;
+            var siteMapXml = siteMap?.GetAttributeValue<string>("sitemapxml");
             var components = existingComponents ?? (appModuleIdUnique.HasValue ? GetAppComponents(appModuleIdUnique.Value) : []);
 
             var uniqueName = appModule.GetAttributeValue<string>("uniquename");
@@ -2335,7 +2532,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 uniqueName,
                 description = appModule.GetAttributeValue<string>("description"),
                 iconWebResourceId = GetGuidAttribute(appModule, "webresourceid")?.ToString(),
+                welcomePageId = GetGuidAttribute(appModule, "welcomepageid")?.ToString(),
                 siteMapId = siteMapId?.ToString(),
+                showHome = siteMap?.GetAttributeValue<bool?>("showhome"),
+                showRecents = siteMap?.GetAttributeValue<bool?>("showrecents"),
+                showPinned = siteMap?.GetAttributeValue<bool?>("showpinned"),
+                enableCollapsibleGroups = siteMap?.GetAttributeValue<bool?>("enablecollapsiblegroups"),
                 appComponents = components.Select(c => new
                 {
                     componentType = c.GetAttributeValue<OptionSetValue>("componenttype")?.Value,
@@ -2576,7 +2778,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string UniqueName { get; set; }
             public string Description { get; set; }
             public string IconWebResourceId { get; set; }
+            public string WelcomePageId { get; set; }
             public string SiteMapId { get; set; }
+            public bool? ShowHome { get; set; }
+            public bool? ShowRecents { get; set; }
+            public bool? ShowPinned { get; set; }
+            public bool? EnableCollapsibleGroups { get; set; }
             public List<ManageAppSnapshotComponent> AppComponents { get; set; }
             public List<ManageAppSnapshotComponent> ComponentScope { get; set; }
             public string SiteMapXml { get; set; }

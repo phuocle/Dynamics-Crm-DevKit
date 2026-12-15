@@ -37,6 +37,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Description { get; set; }
 
+        [JsonPropertyName("welcomePageId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string WelcomePageId { get; set; }
+
+        [JsonPropertyName("welcomePageName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string WelcomePageName { get; set; }
+
+        [JsonPropertyName("navigationOptions")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ManageAppNavigationOptionsResult NavigationOptions { get; set; }
+
         [JsonPropertyName("totalCount")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public int? TotalCount { get; set; }
@@ -132,5 +144,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("nextStep")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string NextStep { get; set; }
+    }
+
+    internal sealed class ManageAppNavigationOptionsResult
+    {
+        [JsonPropertyName("showHome")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ShowHome { get; set; }
+
+        [JsonPropertyName("showRecents")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ShowRecents { get; set; }
+
+        [JsonPropertyName("showPinned")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ShowPinned { get; set; }
+
+        [JsonPropertyName("enableCollapsibleGroups")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? EnableCollapsibleGroups { get; set; }
     }
 }

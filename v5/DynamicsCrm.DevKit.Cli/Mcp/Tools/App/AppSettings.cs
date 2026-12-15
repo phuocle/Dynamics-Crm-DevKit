@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
@@ -13,30 +14,58 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
 {
     internal static class AppSettings
     {
+        internal const string SettingSnapshotKind = "manage_app.setting_snapshot";
+
         internal static CallToolResult Apply(IOrganizationService orgService, McpDryRunOptions options,
             McpExecutionContext context, string action, Entity app, string? settingName, JsonElement? value,
-            int maxRecords, string? solutionName)
+            int maxRecords, string? solutionName,
+            string? filter = null, bool? overridableOnly = null, bool overriddenOnly = false, bool includeHidden = true,
+            string? workspaceFolder = null, string? envFolder = null, string? environmentHost = null)
         {
             settingName = string.IsNullOrWhiteSpace(settingName) ? null : settingName.Trim();
-            if (action == "set_setting" && string.IsNullOrWhiteSpace(settingName))
-                return McpToolResults.Error("payload.setting_name is required for set_setting. Use the setting definition unique name.");
+            if (action is "set_setting" or "reset_setting" && string.IsNullOrWhiteSpace(settingName))
+                return McpToolResults.Error($"payload.setting_name is required for {action}. Use the setting definition unique name.");
 
             var settings = ReadSettings(orgService, app.Id, settingName);
             if (!string.IsNullOrEmpty(settingName) && settings.Count == 0)
                 return McpToolResults.Error($"Setting '{settingName}' was not found.", "Use get_settings to discover setting names.");
+
             if (action == "get_settings")
             {
+                var filtered = settings.AsEnumerable();
+                if (string.IsNullOrEmpty(settingName))
+                {
+                    var effectiveOverridableOnly = overridableOnly ?? true;
+                    if (effectiveOverridableOnly)
+                        filtered = filtered.Where(s => s.canOverrideForApp);
+                    if (overriddenOnly)
+                        filtered = filtered.Where(s => s.appSettingId != null);
+                    if (!includeHidden)
+                        filtered = filtered.Where(s => !s.isHidden);
+                    if (!string.IsNullOrWhiteSpace(filter))
+                    {
+                        var term = filter.Trim();
+                        filtered = filtered.Where(s =>
+                            s.settingName.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            (s.displayName?.IndexOf(term, StringComparison.OrdinalIgnoreCase) ?? -1) >= 0);
+                    }
+                }
+
+                var list = filtered.ToList();
                 var limit = Math.Clamp(maxRecords <= 0 ? 100 : maxRecords, 1, 500);
-                return McpToolResults.Success($"Found {settings.Count} setting(s) for App '{app.GetAttributeValue<string>("name")}'.",
+                return McpToolResults.Success($"Found {list.Count} setting(s) for App '{app.GetAttributeValue<string>("name")}'.",
                     new
                     {
                         action, appModuleId = app.Id, appName = app.GetAttributeValue<string>("name"),
-                        status = "success", totalCount = settings.Count, truncated = settings.Count > limit,
-                        settings = settings.Take(limit).ToArray()
+                        status = "success", totalCount = list.Count, truncated = list.Count > limit,
+                        settings = list.Take(limit).Select(FormatPublicEntry).ToArray()
                     });
             }
 
             var before = settings.Single();
+            if (action == "reset_setting")
+                return ResetSetting(orgService, options, context, app, before, workspaceFolder, envFolder, environmentHost);
+
             if (!before.canOverrideForApp)
                 return McpToolResults.Error($"Setting '{before.settingName}' cannot be overridden at App level.");
             if (value == null || !MatchesType(value.Value, before.dataType))
@@ -60,11 +89,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             var status = changed ? "updated" : "no_changes";
             bool? published = null;
             string? nextStep = null;
+            string? backupPath = null;
             var after = before;
             if (changed && options.DryRun)
                 status = "not_executed";
             else if (changed)
             {
+                if (!string.IsNullOrWhiteSpace(workspaceFolder))
+                {
+                    backupPath = WriteSettingBackup(workspaceFolder, envFolder,
+                        McpUndoPipeline.ResolveHost(orgService, environmentHost),
+                        app, before, action: "set_setting", requestedRaw: wireValue);
+                }
+
                 var request = new OrganizationRequest("SaveSettingValue")
                 {
                     ["AppUniqueName"] = uniqueName,
@@ -101,11 +138,241 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                 action, appModuleId = app.Id, appName = app.GetAttributeValue<string>("name"),
                 settingName = before.settingName, before.dataType, status,
                 previousValue = before.effectiveValue, previousAppValue = before.appValue,
-                value = requestedValue, setting = after, published, nextStep
+                value = requestedValue, setting = FormatPublicEntry(after), published, backupPath, nextStep
             };
             var summary = $"App '{result.appName}', setting '{before.settingName}': {status}.";
             return options.DryRun ? McpToolResults.DryRun(summary, result) : McpToolResults.Success(summary, result);
         }
+
+        private static CallToolResult ResetSetting(
+            IOrganizationService orgService,
+            McpDryRunOptions options,
+            McpExecutionContext context,
+            Entity app,
+            SettingEntry before,
+            string? workspaceFolder,
+            string? envFolder,
+            string? environmentHost)
+        {
+            var appName = app.GetAttributeValue<string>("name");
+            if (before.appSettingId == null)
+            {
+                return McpToolResults.Success(
+                    $"App '{appName}', setting '{before.settingName}': no_changes (no app-level override exists).",
+                    new
+                    {
+                        action = "reset_setting", appModuleId = app.Id, appName,
+                        settingName = before.settingName, before.dataType, status = "no_changes",
+                        previousValue = before.effectiveValue, previousAppValue = (object?)null,
+                        effectiveValue = before.effectiveValue, source = before.source,
+                        setting = FormatPublicEntry(before)
+                    });
+            }
+
+            if (before.isManagedOverride == true)
+            {
+                return McpToolResults.Error(
+                    $"App setting override '{before.settingName}' on App '{appName}' is managed and cannot be deleted.",
+                    "Use set_setting to apply an unmanaged override value instead.");
+            }
+
+            var fallbackSource = before.environmentValue != null ? "environment" : "default";
+            var fallbackValue = before.environmentValue ?? before.defaultValue;
+            if (options.DryRun || context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would reset App '{appName}', setting '{before.settingName}' from {JsonSerializer.Serialize(before.appValue)} back to {fallbackSource} value {JsonSerializer.Serialize(fallbackValue)}.",
+                    new
+                    {
+                        action = "reset_setting", appModuleId = app.Id, appName,
+                        settingName = before.settingName, before.dataType, status = "not_executed",
+                        previousValue = before.effectiveValue, previousAppValue = before.appValue,
+                        effectiveValue = fallbackValue, source = fallbackSource,
+                        setting = FormatPublicEntry(before)
+                    });
+            }
+
+            string? backupPath = null;
+            if (!string.IsNullOrWhiteSpace(workspaceFolder))
+            {
+                backupPath = WriteSettingBackup(workspaceFolder, envFolder,
+                    McpUndoPipeline.ResolveHost(orgService, environmentHost),
+                    app, before, action: "reset_setting", requestedRaw: null);
+            }
+
+            DataverseMutationExecutor.Delete(context, orgService, "appsetting", before.appSettingId.Value);
+            var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
+            if (!published)
+            {
+                return McpToolResults.Success(
+                    $"App '{appName}', setting '{before.settingName}': reset_publish_failed.",
+                    new
+                    {
+                        action = "reset_setting", appModuleId = app.Id, appName,
+                        settingName = before.settingName, before.dataType, status = "reset_publish_failed",
+                        previousValue = before.effectiveValue, previousAppValue = before.appValue,
+                        effectiveValue = fallbackValue, source = fallbackSource,
+                        published = false, backupPath,
+                        nextStep = $"App override deleted. Publish the App with manage_admin(resource='publish', payload={{appmodules:'{app.Id:D}'}}), then call get_settings."
+                    });
+            }
+
+            var after = ReadSettings(orgService, app.Id, before.settingName).Single();
+            if (after.appSettingId != null)
+            {
+                return McpToolResults.Error(
+                    $"App setting override '{before.settingName}' was deleted and published, but readback still shows an app override.",
+                    "Call get_settings to inspect the current value before retrying.");
+            }
+
+            return McpToolResults.Success(
+                $"Reset App '{appName}', setting '{before.settingName}' to {after.source} value ({JsonSerializer.Serialize(after.effectiveValue)}).",
+                new
+                {
+                    action = "reset_setting", appModuleId = app.Id, appName,
+                    settingName = before.settingName, before.dataType, status = "reset",
+                    previousValue = before.effectiveValue, previousAppValue = before.appValue,
+                    effectiveValue = after.effectiveValue, source = after.source,
+                    setting = FormatPublicEntry(after), published = true, backupPath
+                });
+        }
+
+        internal static CallToolResult Undo(
+            IOrganizationService orgService,
+            McpDryRunOptions options,
+            McpExecutionContext context,
+            Entity app,
+            LoadedBackupEnvelope loaded)
+        {
+            var data = loaded.Envelope.Data;
+            var backupAppId = McpUndoPipeline.GetGuid(data, "appModuleId");
+            if (!backupAppId.HasValue || backupAppId.Value != app.Id)
+                return McpToolResults.Error(
+                    $"backup app ID does not match current app. BackupAppModuleId: {backupAppId}. CurrentAppModuleId: {app.Id}.");
+
+            var settingName = McpUndoPipeline.GetString(data, "settingName");
+            if (string.IsNullOrWhiteSpace(settingName))
+                return McpToolResults.Error("App setting backup is missing 'settingName'.");
+
+            var previousAppRaw = McpUndoPipeline.GetString(data, "previousAppRaw");
+            var appName = app.GetAttributeValue<string>("name");
+            var appUniqueName = app.GetAttributeValue<string>("uniquename");
+            if (string.IsNullOrWhiteSpace(appUniqueName))
+                return McpToolResults.Error("The selected App has no unique name. Cannot undo App-scoped setting.");
+
+            if (options.DryRun || context.MutationsBlocked)
+            {
+                var targetDesc = previousAppRaw != null
+                    ? $"restore app override '{previousAppRaw}'"
+                    : "remove app override (revert to environment/default)";
+                return McpToolResults.DryRun(
+                    $"Would UNDO App '{appName}', setting '{settingName}': {targetDesc} from '{loaded.ResolvedPath}'.",
+                    new
+                    {
+                        action = "undo", status = "not_executed", appModuleId = app.Id, appName,
+                        settingName, restoredAppRaw = previousAppRaw, backupPath = loaded.ResolvedPath
+                    });
+            }
+
+            if (previousAppRaw != null)
+            {
+                var request = new OrganizationRequest("SaveSettingValue")
+                {
+                    ["AppUniqueName"] = appUniqueName,
+                    ["SettingName"] = settingName,
+                    ["Value"] = previousAppRaw
+                };
+                DataverseMutationExecutor.Execute(context, orgService, request);
+            }
+            else
+            {
+                var current = ReadSettings(orgService, app.Id, settingName).SingleOrDefault();
+                if (current?.appSettingId != null)
+                {
+                    if (current.isManagedOverride == true)
+                        return McpToolResults.Error($"Cannot undo '{settingName}': current app override is managed.");
+                    DataverseMutationExecutor.Delete(context, orgService, "appsetting", current.appSettingId.Value);
+                }
+            }
+
+            var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
+            var after = ReadSettings(orgService, app.Id, settingName).SingleOrDefault();
+            return McpToolResults.Success(
+                $"Undid App '{appName}', setting '{settingName}' from '{loaded.ResolvedPath}'{(published ? " and published." : ". Publishing failed.")}",
+                new
+                {
+                    action = "undo", status = published ? "undone" : "undone_publish_failed",
+                    appModuleId = app.Id, appName, settingName,
+                    restoredAppRaw = previousAppRaw,
+                    effectiveValue = after?.effectiveValue,
+                    source = after?.source,
+                    published,
+                    backupPath = loaded.ResolvedPath
+                });
+        }
+
+        private static string WriteSettingBackup(
+            string workspaceFolder,
+            string? envFolder,
+            string? environmentHost,
+            Entity app,
+            SettingEntry before,
+            string action,
+            string? requestedRaw)
+        {
+            var uniqueName = app.GetAttributeValue<string>("uniquename");
+            var safeScope = SanitizeSegment(!string.IsNullOrWhiteSpace(uniqueName) ? uniqueName : app.Id.ToString("N"));
+            var safeSetting = SanitizeSegment(before.settingName);
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder: workspaceFolder,
+                envFolder: envFolder ?? "default",
+                environmentHost: environmentHost,
+                tool: "manage_ui",
+                resource: "app",
+                action: action,
+                objectId: app.Id,
+                objectName: app.GetAttributeValue<string>("name"),
+                undoSupported: true,
+                suffixWithExt: $"{action}-{safeSetting}.app.json",
+                data: new
+                {
+                    kind = SettingSnapshotKind,
+                    timestampUtc = DateTime.UtcNow.ToString("O"),
+                    appModuleId = app.Id.ToString(),
+                    appUniqueName = uniqueName,
+                    appName = app.GetAttributeValue<string>("name"),
+                    settingName = before.settingName,
+                    dataType = before.dataType,
+                    previousAppSettingId = before.appSettingId?.ToString(),
+                    previousAppRaw = before.appRawValue,
+                    previousEffectiveValue = before.effectiveValue,
+                    previousSource = before.source,
+                    requestedRaw
+                },
+                subSegments: safeScope);
+        }
+
+        private static string SanitizeSegment(string value) =>
+            string.Concat(value.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+
+        private static object FormatPublicEntry(SettingEntry s) => new
+        {
+            s.settingId,
+            s.settingName,
+            s.displayName,
+            s.description,
+            s.releaseLevel,
+            s.isHidden,
+            s.dataType,
+            s.canOverrideForApp,
+            s.overridableLevel,
+            s.defaultValue,
+            s.environmentValue,
+            s.appValue,
+            s.effectiveValue,
+            s.source,
+            s.appSettingId
+        };
 
         private static bool MatchesType(JsonElement value, string type) => type switch
         {
@@ -128,12 +395,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             };
         }
 
+        private static string? FormatReleaseLevel(int? code) => code switch
+        {
+            0 => "GA",
+            1 => "Preview",
+            2 => "Early Access",
+            _ => null
+        };
+
         private static List<SettingEntry> ReadSettings(IOrganizationService orgService, Guid appId, string? name)
         {
             var query = new QueryExpression("settingdefinition")
             {
-                ColumnSet = new ColumnSet("settingdefinitionid", "uniquename", "displayname", "datatype",
-                    "defaultvalue", "isoverridable", "overridablelevel"),
+                ColumnSet = new ColumnSet("settingdefinitionid", "uniquename", "displayname", "description", "datatype",
+                    "defaultvalue", "isoverridable", "overridablelevel", "releaselevel", "ishidden"),
                 Orders = { new OrderExpression("settingdefinitionid", OrderType.Ascending) }
             };
             if (!string.IsNullOrEmpty(name))
@@ -161,22 +436,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                 appValues.TryGetValue(definition.Id, out var appValue);
                 orgValues.TryGetValue(definition.Id, out var orgValue);
                 var defaultValue = ParseStored(definition.GetAttributeValue<string>("defaultvalue"), type);
-                var appSettingValue = ParseStored(appValue?.GetAttributeValue<string>("value"), type);
+                var appRaw = appValue?.GetAttributeValue<string>("value");
+                var appSettingValue = ParseStored(appRaw, type);
                 var organizationValue = ParseStored(orgValue?.GetAttributeValue<string>("value"), type);
                 var source = appAllowed && appValue != null ? "app" : orgAllowed && orgValue != null ? "environment" : "default";
                 var effective = source == "app" ? appSettingValue : source == "environment" ? organizationValue : defaultValue;
                 return new SettingEntry(definition.Id, definition.GetAttributeValue<string>("uniquename"),
-                    definition.GetAttributeValue<string>("displayname"), type, appAllowed, level,
-                    defaultValue, organizationValue, appSettingValue, effective, source, appValue?.Id);
+                    definition.GetAttributeValue<string>("displayname"),
+                    definition.GetAttributeValue<string>("description"),
+                    FormatReleaseLevel(definition.GetAttributeValue<OptionSetValue>("releaselevel")?.Value),
+                    definition.GetAttributeValue<bool>("ishidden"),
+                    type, appAllowed, level,
+                    defaultValue, organizationValue, appSettingValue, appRaw, effective, source,
+                    appValue?.Id, appValue?.GetAttributeValue<bool?>("ismanaged"));
             }).OrderBy(setting => setting.settingName, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         private static Dictionary<Guid, Entity> ReadOverrides(IOrganizationService orgService, string table, Guid? appId,
             List<Entity> definitions, bool filtered)
         {
+            var cols = table == "appsetting"
+                ? new ColumnSet(table + "id", "settingdefinitionid", "value", "ismanaged")
+                : new ColumnSet(table + "id", "settingdefinitionid", "value");
             var query = new QueryExpression(table)
             {
-                ColumnSet = new ColumnSet(table + "id", "settingdefinitionid", "value"),
+                ColumnSet = cols,
                 Orders = { new OrderExpression(table + "id", OrderType.Ascending) }
             };
             if (appId != null)
@@ -202,8 +486,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             return rows;
         }
 
-        private sealed record SettingEntry(Guid settingId, string settingName, string? displayName, string dataType,
-            bool canOverrideForApp, int? overridableLevel, object? defaultValue, object? environmentValue, object? appValue,
-            object? effectiveValue, string source, Guid? appSettingId);
+        private sealed record SettingEntry(Guid settingId, string settingName, string? displayName,
+            string? description, string? releaseLevel, bool isHidden, string dataType,
+            bool canOverrideForApp, int? overridableLevel, object? defaultValue, object? environmentValue,
+            object? appValue, string? appRawValue, object? effectiveValue, string source,
+            Guid? appSettingId, bool? isManagedOverride);
     }
 }

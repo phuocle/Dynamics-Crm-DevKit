@@ -68,7 +68,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] AppKeys =
         [
-            "app", "display_name", "unique_name", "description", "icon_webresource",
+            "app", "display_name", "unique_name", "description", "icon_webresource", "welcome_page_webresource",
             "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids",
             "page_ids", "bpf_ids", "backup_path", "publish"
         ];
@@ -86,8 +86,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
 
         private static readonly string[] AppRoleKeys = ["role_ids", "publish"];
-        private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records"];
+        private static readonly string[] AppGetSettingKeys = ["setting_name", "max_records", "filter", "overridable_only", "overridden_only", "include_hidden"];
         private static readonly string[] AppSetSettingKeys = ["setting_name", "value", "publish"];
+        private static readonly string[] AppResetSettingKeys = ["setting_name", "publish"];
         private static readonly string[] AppDeleteKeys = ["app", "publish"];
         private static readonly string[] SiteMapDeleteKeys = ["publish"];
         private static readonly string[] OfflineProfileKeys = ["criteria", "filter_xml", "max_records", "backup_path"];
@@ -110,7 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | Use entity_name for list, create and standard editing. Create also takes name. Use id for copy, delete, sharing. Grid binding accepts id, or entity_name with name or payload.view_type (e.g. 'associated'). Detail accepts id or name. |\n" +
             "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | Use entity_name for detail and grid binding. Table-level customcontroldefaultconfig applies to both Homepage Grid and Associated Grid unless overridden. |\n" +
             "| chart | list, detail, create, update, rename, set_default, delete, undo | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
-            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, validate, delete, undo | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
+            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, reset_setting, validate, delete, undo | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
             "| sitemap | delete | Delete an unmanaged, unreferenced, non-default SiteMap by GUID in id. |\n" +
             "| offline_profile | list (default), detail, add_entity, remove_entity, publish, delete, undo | Use id or name for an existing profile. add_entity and remove_entity also require entity_name. |\n\n" +
             "Optional read_instruction (name | sections):\n" +
@@ -168,6 +169,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "app" when normalizedAction == "set_roles" => (AppRoleKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "get_settings" => (AppGetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "set_setting" => (AppSetSettingKeys, "docs://instructions_for_manage_app"),
+                "app" when normalizedAction == "reset_setting" => (AppResetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "delete" => (AppDeleteKeys, "docs://instructions_for_manage_app"),
                 "sitemap" => (SiteMapDeleteKeys, "docs://instructions_for_manage_app"),
                 "offline_profile" => (OfflineProfileKeys, "docs://instructions_for_manage_app"),
@@ -563,7 +565,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetStringArray("page_ids"),
                                 p.GetStringArray("bpf_ids"),
                                 cancellationToken,
-                                p.GetString("backup_path")).ConfigureAwait(false);
+                                p.GetString("backup_path"),
+                                p.HasKey("welcome_page_webresource") ? (p.GetString("welcome_page_webresource") ?? "") : null,
+                                p.GetNullableString("filter"),
+                                p.HasKey("overridable_only") ? p.GetBool("overridable_only", true) : null,
+                                p.GetBool("overridden_only", false),
+                                p.GetBool("include_hidden", true)).ConfigureAwait(false);
                         }
                     }
                 }

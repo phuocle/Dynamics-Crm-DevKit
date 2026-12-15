@@ -41,50 +41,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         private static JsonObject Int(string desc, int? defaultValue = null) => Prop("integer", desc, defaultValue);
         private static JsonObject UserSettingFields(bool overrides)
         {
-            var schema = new JsonObject
+            var desc = overrides
+                ? "apply_preset overrides (map of user_setting keys to typed values; Send As excluded)."
+                : "user_setting set, bulk_set or save_preset (map of user_setting keys to typed values; Send As only on set; do not combine with setting/value). Call detail or read_instruction for valid keys.";
+            var schema = ObjectWith(desc, new JsonObject
             {
-                ["type"] = "object",
-                ["description"] = overrides ? "apply_preset overrides. Send As excluded." : "user_setting set, bulk_set or save_preset. One or more changes. Send As only on set. Do not combine with setting/value.",
-                ["minProperties"] = 1,
-                ["additionalProperties"] = false,
-                ["properties"] = new JsonObject
-                {
-                    ["time_zone"] = StringOrInt("Active code, standard name, city or UTC offset."),
-                    ["date_format_string"] = StrEnum("Case-sensitive date pattern.", Tools.Admin.RegionalSettingValidation.DateFormats),
-                    ["date_separator"] = StrEnum("Date separator.", Tools.Admin.RegionalSettingValidation.DateSeparators),
-                    ["long_date_format_code"] = Int("Locale-dependent long date format index (0 = locale default)."),
-                    ["time_format_string"] = StrEnum("Case-sensitive time pattern.", Tools.Admin.RegionalSettingValidation.TimeFormats),
-                    ["time_separator"] = StrEnum("Time separator.", Tools.Admin.RegionalSettingValidation.TimeSeparators),
-                    ["am_symbol"] = Str("AM designator string (empty string allowed for 24-hour locales)."),
-                    ["pm_symbol"] = Str("PM designator string (empty string allowed for 24-hour locales)."),
-                    ["locale_id"] = Int("Specific Windows LCID."),
-                    ["ui_language_id"] = Int("Provisioned UI language LCID."),
-                    ["help_language_id"] = Int("Provisioned help language LCID."),
-                    ["paging_limit"] = IntEnum("Rows per page.", Tools.Admin.UserSettingsInput.PageSizes),
-                    ["default_pane"] = Str("Default pane / homepage area (e.g. 'Sales', '<Default>')."),
-                    ["default_tab"] = Str("Default tab / homepage subarea (e.g. 'Dashboards', '<Default>')."),
-                    ["advanced_find_mode"] = IntEnum("Advanced Find startup mode (1=Simple, 2=Detailed).", [1, 2]),
-                    ["default_search_experience"] = IntEnum("Default search experience (0=Relevance, 1=Categorized, 2=Use last search, 3=Custom).", [0, 1, 2, 3]),
-                    ["enable_high_contrast"] = Bool("Enable high contrast display (inverted mapping to usersettings.useimagestrips)."),
-                    ["country_code_prefixing_enabled"] = Bool("Enable personal country/region code prefixing for phone numbers."),
-                    ["default_country_code"] = Str("Personal default country/region code prefix (max 10 chars, empty string to clear)."),
-                    ["report_script_errors"] = IntEnum("Script error reporting preference (1=Ask, 2=Automatically send, 3=Never send).", [1, 2, 3]),
-                    ["currency_format_code"] = IntEnum("Currency symbol layout.", [0, 1, 2, 3]),
-                    ["currency_decimal_precision"] = IntEnum("Currency decimal places.", [0, 1, 2, 3, 4]),
-                    ["negative_currency_format_code"] = IntEnum("Negative currency format layout (0-15).", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
-                    ["number_separator"] = StrEnum("Grouping separator. Must differ from decimal_symbol.", Tools.Admin.UserSettingsInput.NumberSeparators),
-                    ["decimal_symbol"] = StrEnum("Decimal separator. Must differ from number_separator.", Tools.Admin.UserSettingsInput.NumberSeparators),
-                    ["number_group_format"] = Str("Comma-separated digit group sizes (e.g. '3', '0', '3,2')."),
-                    ["negative_format_code"] = IntEnum("Negative number format layout (0-4).", [0, 1, 2, 3, 4]),
-                    ["transaction_currency_id"] = Str("Active transaction currency GUID or ISO code (e.g. VND)."),
-                    ["workday_start_time"] = Str("HH:mm, before workday_stop_time."),
-                    ["workday_stop_time"] = Str("HH:mm, after workday_start_time."),
-                    ["show_week_number"] = Bool("Display calendar week numbers."),
-                    ["default_calendar_view"] = IntEnum("Default calendar view (0=Day, 1=Week, 2=Month).", [0, 1, 2]),
-                    ["is_send_as_allowed"] = Bool("Allow sending email as this user. Changing this requires System Administrator and Elicitation.")
-                }
-            };
-            if (overrides) schema["properties"]!.AsObject().Remove("is_send_as_allowed");
+                ["time_zone"] = StringOrInt("Example user_setting key (code, standard name, city or UTC offset).")
+            });
+            schema["minProperties"] = 1;
             return schema;
         }
 
@@ -435,7 +399,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "copy", "delete", "create", "update", "rename", "undo", "set_default", "apply_modern",
                         "clone", "publish", "share", "unshare", "bind_control", "update_control",
                         "unbind_control", "update_navigation", "add_components", "remove_components",
-                        "get_settings", "set_setting", "validate", "add_entity", "remove_entity"
+                        "get_settings", "set_setting", "reset_setting", "validate", "add_entity", "remove_entity"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -446,7 +410,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["formxml"] = Str("form or dashboard. Inline FormXML."),
                     ["backup_path"] = Str("undo. Path to the Envelope v2 backup file (or .fetchxml.xml for view update pair)."),
                     ["backup_path2"] = Str("view undo (update pair only). Path to the paired .layoutxml.xml backup file."),
-                    ["operations"] = Operations("form or app. Structured edit operations. See the corresponding instructions."),
+                    ["operations"] = Operations("form or app. Structured edit operations (app supports add/update/move/remove area/group/item and set_navigation_options). See the corresponding instructions."),
                     ["role_ids"] = StrArray("form or app set_roles. Desired role GUIDs. An empty form array selects Everyone."),
                     ["is_fallback"] = Bool("form set_roles. Set whether the form is available as a fallback."),
                     ["form_ids"] = StrArray("form set_order or app components. Form GUIDs, ordered for set_order."),
@@ -510,7 +474,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["aggregate_column"] = Str("chart. Logical name of the aggregate column."),
                     ["aggregate_type"] = StrEnum("chart. Aggregation type.", ["count", "countcolumn", "sum", "avg", "min", "max"]),
                     ["measures"] = Str("chart. Semicolon-separated column:aggregate_type[:label] definitions."),
-                    ["filter"] = Str("chart. Semicolon-separated filter clauses (e.g. 'statecode=0; estimatedvalue>100000')."),
+                    ["filter"] = Str("chart filter clauses (e.g. 'statecode=0') or app get_settings contains filter on name/displayName."),
                     ["presentationdescription"] = Str("chart. Presentation XML override (create/update). For undo, use backup_path."),
                     ["validate"] = Bool("chart. Validate the chart before writing.", true),
                     ["confirmed"] = Bool("chart create. Confirm the planned write.", false),
@@ -518,6 +482,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["display_name"] = Str("app create or update. Display name."),
                     ["unique_name"] = Str("app create. Unique name."),
                     ["icon_webresource"] = Str("app. Icon web resource name."),
+                    ["welcome_page_webresource"] = Str("app create/update. HTML web resource name/GUID for app welcome page ('' or 'none' to clear on update)."),
                     ["view_ids"] = StrArray("app components. View GUIDs."),
                     ["dashboard_ids"] = StrArray("app components. Dashboard GUIDs."),
                     ["chart_ids"] = StrArray("app components. Chart GUIDs."),
@@ -525,6 +490,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["bpf_ids"] = StrArray("app components. Business process flow GUIDs."),
                     ["setting_name"] = Str("app settings. Setting unique name."),
                     ["value"] = SettingValue("app set_setting. JSON value matching the setting type."),
+                    ["overridable_only"] = Bool("app get_settings. Only return app-overridable settings (default: true).", true),
+                    ["overridden_only"] = Bool("app get_settings. Only return settings with an app-level override.", false),
+                    ["include_hidden"] = Bool("app get_settings. Include hidden setting definitions (default: true).", true),
                     ["max_records"] = Int("app or offline_profile. Limit results. Default 100 for apps and 50 for offline profiles."),
                     ["kind"] = StrEnum("dashboard. Dashboard kind ('all' for list).", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),
                     ["layout"] = StrEnum("dashboard. Layout preset for the tile builder.", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
@@ -813,10 +781,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["overrides"] = UserSettingFields(true),
                     ["source_user"] = Str("user_setting bulk_copy, save_preset or copy/compare. Source GUID, email or domain name. Only copy/compare require top-level target."),
                     ["groups"] = StrEnumArray("user_setting field selection. Defaults to timezone, regional, language and number if no selection.", Tools.Admin.UserSettingsSelection.GroupNames),
-                    ["setting_names"] = StrEnumArray("user_setting field selection. Individual keys, combined with any explicit groups. Send As is excluded.", Tools.Admin.UserSettingsSelection.Keys),
+                    ["setting_names"] = StrArray("user_setting field selection. Individual keys combined with any explicit groups (Send As excluded)."),
                     ["value"] = TypedValue("env_var, env_setting or user_setting (with setting). Typed value."),
                     ["settings"] = UserSettingFields(false),
-                    ["setting"] = StrEnum("user_setting set. Single key with value instead of settings.", Tools.Admin.UserSettingsInput.WritableKeys),
+                    ["setting"] = Str("user_setting set. Single setting key with payload.value (call detail or read_instruction for valid keys)."),
                     ["sync_date_separator"] = Bool("user_setting set or bulk_set with date_format_string only. Defaults to true."),
                     ["filter"] = Str("env_setting list_definitions by name, or user_setting preset or lookup by ID, code, name, LCID, currency GUID, city or offset."),
                     ["privileges"] = ArrayOf("role update. Security privilege changes.",

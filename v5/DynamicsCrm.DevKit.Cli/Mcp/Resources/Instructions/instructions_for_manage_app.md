@@ -21,16 +21,22 @@ User and Team role assignments use `manage_admin(resource='role', action='assign
 ## `app_settings` — App Settings
 
 ```json
-{"resource":"app","action":"get_settings","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave","max_records":100}}
+{"resource":"app","action":"get_settings","id":"11111111-1111-1111-1111-111111111111","payload":{"filter":"Notification","overridable_only":true,"overridden_only":false,"include_hidden":true,"max_records":100}}
 ```
 
 ```json
 {"resource":"app","action":"set_setting","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave","value":true}}
 ```
 
-Use the App GUID in `id` or its display/unique name in `name`. Omit `setting_name` from `get_settings` to discover definitions. The response includes `defaultValue`, `environmentValue`, `appValue`, `effectiveValue`, `source` (app, environment, or default), `dataType`, and `canOverrideForApp`. App overrides take precedence over environment overrides when permitted by the definition's override level. Lists default to 100 entries, with a maximum of 500. Check `totalCount` and `truncated`; backend reads use paging.
+```json
+{"resource":"app","action":"reset_setting","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave"}}
+```
 
-`set_setting` requires an exact definition unique name and a JSON value matching `dataType`. Use `true` or `false` for Boolean, a JSON 32-bit integer for Number, and a JSON string for String. Decimal numbers, quoted Boolean/Number values, null, arrays, and objects are rejected. Settings that prohibit App overrides are rejected. Optional `solution_name` must resolve to an unmanaged solution.
+Use the App GUID in `id` or its display/unique name in `name`. Omit `setting_name` from `get_settings` to discover definitions (defaults to `overridable_only: true` so non-overridable environment-only definitions are excluded; pass `overridable_only: false` to list all, `overridden_only: true` to list only active app overrides, `include_hidden: false` to hide hidden definitions, or `filter` to match unique/display name). The response includes `defaultValue`, `environmentValue`, `appValue`, `effectiveValue`, `source` (app, environment, or default), `dataType`, `canOverrideForApp`, `description`, and `releaseLevel` (`GA`, `Preview`, or `Early Access`). Lists default to 100 entries, with a maximum of 500.
+
+`set_setting` requires an exact definition unique name and a JSON value matching `dataType`. Use `true` or `false` for Boolean, a JSON 32-bit integer for Number, and a JSON string for String. Decimal numbers, quoted Boolean/Number values, null, arrays, and objects are rejected. Settings that prohibit App overrides are rejected. Optional `solution_name` must resolve to an unmanaged solution. Before mutating, `set_setting` saves an Envelope v2 `.app.json` backup (`backupPath`) that can be restored with `action='undo'`.
+
+`reset_setting` removes the unmanaged app-level `appsetting` override so the app falls back to the environment or default value. Managed overrides are blocked. Before deleting, `reset_setting` saves a `.app.json` backup (`backupPath`) for `action='undo'`, then publishes the app and verifies readback. Direct `appsetting` writes via `execute_webapi` are blocked; use `set_setting` / `reset_setting` instead.
 
 Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppValue`, and the requested `value` without writing or publishing. An existing equal App override returns `no_changes`. Writes use `SaveSettingValue` with the selected App's unique name, then publish that App and verify the stored override. Check `published` and `nextStep` if publication fails. Failed post-write verification reports that the setting was saved.
 
@@ -89,15 +95,17 @@ For `list`, use optional `name` or `payload.app_name` as a contains filter and `
 
 ```json
 {"resource":"app","action":"create","solution_name":"MySolution",
- "payload":{"display_name":"Sales App","unique_name":"SalesApp","description":"Sales workspace"}}
+ "payload":{"display_name":"Sales App","unique_name":"SalesApp","description":"Sales workspace","welcome_page_webresource":"prefix_/html/welcome.html"}}
 ```
 
 ## `update_app` — Update App Metadata
 
 ```json
 {"resource":"app","action":"update","name":"Sales App",
- "payload":{"description":"Updated description","icon_webresource":"prefix_/icons/app.svg"}}
+ "payload":{"description":"Updated description","icon_webresource":"prefix_/icons/app.svg","welcome_page_webresource":"prefix_/html/welcome.html"}}
 ```
+
+Pass `welcome_page_webresource: ""` or `"none"` on `update` to clear the app welcome page. `welcome_page_webresource` must resolve to an HTML web resource (`webresourcetype = 1`).
 
 ## `nav_positions` — Navigation Position Values
 
@@ -184,6 +192,22 @@ Move item:
   }
 ]
 ```
+
+Toggle SiteMap navigation bar options (`show_home`, `show_recents`, `show_pinned`, `enable_collapsible_groups`) on the app's `sitemap` record:
+
+```json
+[
+  {
+    "action": "set_navigation_options",
+    "show_home": true,
+    "show_recents": true,
+    "show_pinned": true,
+    "enable_collapsible_groups": true
+  }
+]
+```
+
+`detail` returns the current values in `navigationOptions`, and `action='undo'` restores previous navigation option values alongside the sitemap XML.
 
 Undo:
 

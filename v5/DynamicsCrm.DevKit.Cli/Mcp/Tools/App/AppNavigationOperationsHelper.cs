@@ -16,6 +16,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
         internal Dictionary<XElement, string> ItemIconNames { get; } = [];
         public int ChangedOperations { get; set; }
         public int NoOpOperations { get; set; }
+        public bool? ShowHome { get; set; }
+        public bool? ShowRecents { get; set; }
+        public bool? ShowPinned { get; set; }
+        public bool? EnableCollapsibleGroups { get; set; }
+        public bool HasXmlChanges { get; set; }
+        public bool HasNavigationOptionChanges => ShowHome.HasValue || ShowRecents.HasValue || ShowPinned.HasValue || EnableCollapsibleGroups.HasValue;
         public bool HasChanges => ChangedOperations > 0;
     }
 
@@ -49,12 +55,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
 
                 try
                 {
-                    var summary = Dispatch(doc, op, action.Trim().ToLowerInvariant(), lcid, result);
+                    var normalizedAction = action.Trim().ToLowerInvariant();
+                    var summary = Dispatch(doc, op, normalizedAction, lcid, result);
                     result.OperationSummaries.Add(summary);
                     if (IsNoOpSummary(summary))
                         result.NoOpOperations++;
                     else
+                    {
                         result.ChangedOperations++;
+                        if (normalizedAction != "set_navigation_options")
+                            result.HasXmlChanges = true;
+                    }
                 }
                 catch (AppNavigationOperationException)
                 {
@@ -88,9 +99,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                 "update_item" => UpdateItem(doc, op, lcid, result),
                 "move_item" => MoveItem(doc, op),
                 "remove_item" => RemoveItem(doc, op),
+                "set_navigation_options" => SetNavigationOptions(op, result),
                 _ => throw new InvalidOperationException(
-                    $"Unknown action '{action}'. Valid actions: add_area, order_area, remove_area, add_group, order_group, remove_group, add_item, update_item, move_item, remove_item.")
+                    $"Unknown action '{action}'. Valid actions: add_area, order_area, remove_area, add_group, order_group, remove_group, add_item, update_item, move_item, remove_item, set_navigation_options.")
             };
+
+        private static string SetNavigationOptions(JsonElement op, AppNavigationOperationsResult result)
+        {
+            var updates = new List<string>();
+            bool? ReadOptionalBool(string propName)
+            {
+                if (!op.TryGetProperty(propName, out var el) || el.ValueKind == JsonValueKind.Null)
+                    return null;
+                if (el.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new InvalidOperationException($"set_navigation_options.{propName} must be a JSON Boolean (true or false).");
+                return el.GetBoolean();
+            }
+
+            if (ReadOptionalBool("show_home") is { } showHome)
+            {
+                result.ShowHome = showHome;
+                updates.Add($"show_home={showHome.ToString().ToLowerInvariant()}");
+            }
+            if (ReadOptionalBool("show_recents") is { } showRecents)
+            {
+                result.ShowRecents = showRecents;
+                updates.Add($"show_recents={showRecents.ToString().ToLowerInvariant()}");
+            }
+            if (ReadOptionalBool("show_pinned") is { } showPinned)
+            {
+                result.ShowPinned = showPinned;
+                updates.Add($"show_pinned={showPinned.ToString().ToLowerInvariant()}");
+            }
+            if (ReadOptionalBool("enable_collapsible_groups") is { } collapsible)
+            {
+                result.EnableCollapsibleGroups = collapsible;
+                updates.Add($"enable_collapsible_groups={collapsible.ToString().ToLowerInvariant()}");
+            }
+
+            if (updates.Count == 0)
+                throw new InvalidOperationException("set_navigation_options requires at least one boolean flag: show_home, show_recents, show_pinned, or enable_collapsible_groups.");
+
+            return $"Set navigation options ({string.Join(", ", updates)})";
+        }
 
         private static string AddArea(XDocument doc, JsonElement op, int lcid)
         {
