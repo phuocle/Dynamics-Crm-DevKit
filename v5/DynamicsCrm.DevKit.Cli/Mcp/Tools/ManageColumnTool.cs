@@ -38,6 +38,57 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         internal string RequestedAction { get; init; } = "";
+        internal string CascadePreset { get; init; } = "";
+        internal string CascadeAssign { get; init; } = "";
+        internal string CascadeDelete { get; init; } = "";
+        internal string CascadeMerge { get; init; } = "";
+        internal string CascadeReparent { get; init; } = "";
+        internal string CascadeShare { get; init; } = "";
+        internal string CascadeUnshare { get; init; } = "";
+
+        private bool HasCascadeOptions() =>
+            !string.IsNullOrWhiteSpace(CascadePreset) ||
+            !string.IsNullOrWhiteSpace(CascadeAssign) ||
+            !string.IsNullOrWhiteSpace(CascadeDelete) ||
+            !string.IsNullOrWhiteSpace(CascadeMerge) ||
+            !string.IsNullOrWhiteSpace(CascadeReparent) ||
+            !string.IsNullOrWhiteSpace(CascadeShare) ||
+            !string.IsNullOrWhiteSpace(CascadeUnshare);
+
+        private CascadeConfiguration ResolveCascadeConfiguration(bool isCustomer = false)
+        {
+            if (isCustomer && !HasCascadeOptions())
+            {
+                return new CascadeConfiguration
+                {
+                    Assign = CascadeType.NoCascade,
+                    Delete = CascadeType.RemoveLink,
+                    Merge = CascadeType.Cascade,
+                    Reparent = CascadeType.NoCascade,
+                    Share = CascadeType.NoCascade,
+                    Unshare = CascadeType.NoCascade
+                };
+            }
+
+            return ManageRelationshipTool.BuildCascadeConfiguration(
+                CascadePreset ?? "",
+                CascadeAssign ?? "",
+                CascadeDelete ?? "",
+                CascadeMerge ?? "",
+                CascadeReparent ?? "",
+                CascadeShare ?? "",
+                CascadeUnshare ?? "");
+        }
+
+        private static CascadeConfiguration CloneCascadeConfiguration(CascadeConfiguration source) => new()
+        {
+            Assign = source.Assign,
+            Delete = source.Delete,
+            Merge = source.Merge,
+            Reparent = source.Reparent,
+            Share = source.Share,
+            Unshare = source.Unshare
+        };
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         private IOrganizationService _formulaSourceOrgService;
@@ -697,6 +748,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // only the supplied flags whose new value differs from the current one
                 // and tracks each real change into the result's changes list.
                 var createFlags = new ColumnFlags(reqLevel.Value, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable);
+
+                if (HasCascadeOptions() && attribute_type != "lookup" && attribute_type != "customer")
+                {
+                    return Error(
+                        $"cascade_preset and cascade_* options are only supported when creating 'lookup' or 'customer' columns (not '{attribute_type}').",
+                        "Remove cascade_* keys for non-lookup column types, or use manage_schema(resource='relationship', action='update') to update cascade rules on an existing relationship.");
+                }
 
                 switch (attribute_type)
                 {
@@ -1397,9 +1455,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (targets.Count == 0)
                 return Error($"No valid target entities found in lookup_target: '{lookupTarget}'.", "Use inspect_metadata(resource='tables') to find valid entity logical names.");
 
+            // Resolve cascade configuration early so invalid cascade values fail fast (including DryRun).
+            var cascade = ResolveCascadeConfiguration();
+
             // Multiple targets → Polymorphic Lookup
             if (targets.Count > 1)
-                return CreatePolymorphicLookupAttribute(entityName, logicalName, schemaName, displayName, description, targets.ToArray(), prefix, solutionName, createFlags);
+                return CreatePolymorphicLookupAttribute(entityName, logicalName, schemaName, displayName, description, targets.ToArray(), prefix, solutionName, createFlags, cascade);
 
             // Single target → Regular Lookup
             var singleTarget = targets[0];
@@ -1422,15 +1483,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Group = AssociatedMenuGroup.Details,
                         Order = 10000
                     },
-                    CascadeConfiguration = new CascadeConfiguration
-                    {
-                        Assign = CascadeType.NoCascade,
-                        Delete = CascadeType.RemoveLink,
-                        Merge = CascadeType.NoCascade,
-                        Reparent = CascadeType.NoCascade,
-                        Share = CascadeType.NoCascade,
-                        Unshare = CascadeType.NoCascade
-                    }
+                    CascadeConfiguration = cascade
                 },
                 Lookup = new LookupAttributeMetadata
                 {
@@ -1483,9 +1536,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         // --- Polymorphic Lookup (multiple targets) ---
         private CallToolResult CreatePolymorphicLookupAttribute(string entityName, string logicalName, string schemaName,
             string displayName, string description,
-            string[] targets, string prefix, string solutionName, ColumnFlags createFlags = null)
+            string[] targets, string prefix, string solutionName, ColumnFlags createFlags = null, CascadeConfiguration cascade = null)
         {
             var reqLevel = createFlags?.RequiredLevel ?? AttributeRequiredLevel.None;
+            cascade ??= ResolveCascadeConfiguration();
             var relationships = new OneToManyRelationshipMetadata[targets.Length];
             var relNames = new string[targets.Length];
             for (int i = 0; i < targets.Length; i++)
@@ -1505,15 +1559,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Group = AssociatedMenuGroup.Details,
                         Order = 10000 + i
                     },
-                    CascadeConfiguration = new CascadeConfiguration
-                    {
-                        Assign = CascadeType.NoCascade,
-                        Delete = CascadeType.RemoveLink,
-                        Merge = CascadeType.NoCascade,
-                        Reparent = CascadeType.NoCascade,
-                        Share = CascadeType.NoCascade,
-                        Unshare = CascadeType.NoCascade
-                    }
+                    CascadeConfiguration = CloneCascadeConfiguration(cascade)
                 };
             }
 
@@ -1598,6 +1644,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Apply flag overrides (audit / advanced find / field security / sort).
             createFlags?.Apply(lookup);
 
+            var cascade = ResolveCascadeConfiguration(isCustomer: true);
             var request = new CreateCustomerRelationshipsRequest
             {
                 Lookup = lookup,
@@ -1614,15 +1661,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Group = AssociatedMenuGroup.Details,
                             Order = 10000
                         },
-                        CascadeConfiguration = new CascadeConfiguration
-                        {
-                            Assign = CascadeType.NoCascade,
-                            Delete = CascadeType.RemoveLink,
-                            Merge = CascadeType.Cascade,
-                            Reparent = CascadeType.NoCascade,
-                            Share = CascadeType.NoCascade,
-                            Unshare = CascadeType.NoCascade
-                        }
+                        CascadeConfiguration = CloneCascadeConfiguration(cascade)
                     },
                     new OneToManyRelationshipMetadata
                     {
@@ -1635,15 +1674,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Group = AssociatedMenuGroup.Details,
                             Order = 10001
                         },
-                        CascadeConfiguration = new CascadeConfiguration
-                        {
-                            Assign = CascadeType.NoCascade,
-                            Delete = CascadeType.RemoveLink,
-                            Merge = CascadeType.Cascade,
-                            Reparent = CascadeType.NoCascade,
-                            Share = CascadeType.NoCascade,
-                            Unshare = CascadeType.NoCascade
-                        }
+                        CascadeConfiguration = CloneCascadeConfiguration(cascade)
                     }
                 }
             };
@@ -4905,6 +4936,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
             return Success(
                 $"Undid delete_options on '{entityName}.{attributeName}' — re-inserted {optList.Count} local option(s) from '{loaded.ResolvedPath}'{(published ? " and published." : " (publish failed).")}",
                 new ManageColumnResult

@@ -12,6 +12,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
@@ -37,6 +40,9 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
     private Entity? _publisher;
     private readonly List<AttributeMetadata> _created = new();
     private readonly List<AttributeMetadata> _updated = new();
+    private CreateOneToManyRequest? _lastOneToMany;
+    private CreateCustomerRelationshipsRequest? _lastCustomerRel;
+    private OrganizationRequest? _lastPolymorphicRel;
     private int _createLockFailures;
     private int _seedLockFailures;
     private bool _failSeedPlain;
@@ -62,6 +68,9 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
         };
         _created.Clear();
         _updated.Clear();
+        _lastOneToMany = null;
+        _lastCustomerRel = null;
+        _lastPolymorphicRel = null;
         _createLockFailures = 0;
         _seedLockFailures = 0;
         _failSeedPlain = false;
@@ -140,15 +149,22 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
                 throw new InvalidOperationException("Seed executor forced failure.");
             case SetAutoNumberSeedRequest:
                 return new OrganizationResponse();
+            case RetrieveMultipleRequest r:
+                return new RetrieveMultipleResponse { Results = { ["EntityCollection"] = RetrieveMultipleHandler(r.Query) } };
+            case CreateOneToManyRequest r:
+                _lastOneToMany = r;
+                return new CreateOneToManyResponse { Results = { ["AttributeId"] = Guid.NewGuid(), ["RelationshipId"] = Guid.NewGuid() } };
             case CreateCustomerRelationshipsRequest when _createLockFailures > 0:
                 _createLockFailures--;
                 throw new InvalidOperationException("The metadata operation failed due to a metadata lock. Another operation is running.");
-            case CreateCustomerRelationshipsRequest:
+            case CreateCustomerRelationshipsRequest r:
+                _lastCustomerRel = r;
                 return new CreateCustomerRelationshipsResponse { Results = { ["AttributeId"] = Guid.NewGuid() } };
             case OrganizationRequest { RequestName: "CreatePolymorphicLookupAttribute" } when _createLockFailures > 0:
                 _createLockFailures--;
                 throw new InvalidOperationException("The metadata operation failed due to a metadata lock. Another operation is running.");
-            case OrganizationRequest { RequestName: "CreatePolymorphicLookupAttribute" }:
+            case OrganizationRequest { RequestName: "CreatePolymorphicLookupAttribute" } r:
+                _lastPolymorphicRel = r;
                 return new OrganizationResponse { Results = { ["AttributeId"] = Guid.NewGuid() } };
             case RetrieveAllOptionSetsRequest:
                 return new RetrieveAllOptionSetsResponse { Results = { ["OptionSetMetadata"] = _globalOptionSets } };
@@ -252,6 +268,134 @@ public sealed class ManageColumnFakeSdkCreateCoverageTests
         StringAssert.Contains(result.GetText(), "Created PolymorphicLookup column");
         var json = result.StructuredContent?.GetRawText() ?? "";
         StringAssert.Contains(json, "contact, lead");
+    }
+
+    private sealed class SingleResolver(ConnectionBundle connection) : IMcpConnectionResolver
+    {
+        public string StartupEnvId => connection.EnvId;
+        public Task<ConnectionBundle> ResolveAsync(string? env, CancellationToken token) => Task.FromResult(connection);
+        public IReadOnlyList<ConnectionGroupInfo> ListGroups() => [];
+        public IDisposable BeginInvocation() => new Lease();
+        private sealed class Lease : IDisposable { public void Dispose() { } }
+    }
+
+    private ManageSchemaTool NewSchemaTool() =>
+        new(new SingleResolver(new ConnectionBundle("dev", _fake.Client, false, null, _fake.Client, _fake.Client, null!, null, null)));
+
+    [TestMethod]
+    public async Task ManageSchema_Column_CreateLookup_AppliesCascadePresetAndOverride()
+    {
+        var payload = JsonNode.Parse("""
+            {
+                "attribute_type": "lookup",
+                "display_name": "Primary Contact",
+                "lookup_target": "contact",
+                "cascade_preset": "Parental",
+                "cascade_delete": "RemoveLink"
+            }
+            """)!.AsObject();
+
+        var result = await NewSchemaTool().InvokeAsync(
+            resource: "column",
+            action: "create",
+            entity_name: "account",
+            name: "dev_primarycontact",
+            solution_name: "DevKit",
+            payload: payload);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsNotNull(_lastOneToMany);
+        var cascade = _lastOneToMany.OneToManyRelationship.CascadeConfiguration;
+        Assert.AreEqual(CascadeType.Cascade, cascade.Assign);
+        Assert.AreEqual(CascadeType.RemoveLink, cascade.Delete);
+        Assert.AreEqual(CascadeType.Cascade, cascade.Merge);
+        Assert.AreEqual(CascadeType.Cascade, cascade.Reparent);
+        Assert.AreEqual(CascadeType.Cascade, cascade.Share);
+        Assert.AreEqual(CascadeType.Cascade, cascade.Unshare);
+    }
+
+    [TestMethod]
+    public async Task ManageSchema_Column_CreatePolymorphicLookup_AppliesCascadeToAllTargetRelationships()
+    {
+        var payload = JsonNode.Parse("""
+            {
+                "attribute_type": "lookup",
+                "display_name": "Related Party",
+                "lookup_target": "contact,lead",
+                "cascade_preset": "ReferentialRestrictDelete"
+            }
+            """)!.AsObject();
+
+        var result = await NewSchemaTool().InvokeAsync(
+            resource: "column",
+            action: "create",
+            entity_name: "account",
+            name: "dev_relatedparty",
+            solution_name: "DevKit",
+            payload: payload);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsNotNull(_lastPolymorphicRel);
+        var rels = (OneToManyRelationshipMetadata[])_lastPolymorphicRel["OneToManyRelationships"];
+        Assert.AreEqual(2, rels.Length);
+        foreach (var rel in rels)
+        {
+            Assert.AreEqual(CascadeType.Restrict, rel.CascadeConfiguration.Delete);
+            Assert.AreEqual(CascadeType.NoCascade, rel.CascadeConfiguration.Assign);
+        }
+    }
+
+    [TestMethod]
+    public async Task ManageSchema_Column_CreateCustomer_AppliesCascadeToAccountAndContactRelationships()
+    {
+        var payload = JsonNode.Parse("""
+            {
+                "attribute_type": "customer",
+                "display_name": "Billing Customer",
+                "cascade_delete": "Restrict",
+                "cascade_merge": "NoCascade"
+            }
+            """)!.AsObject();
+
+        var result = await NewSchemaTool().InvokeAsync(
+            resource: "column",
+            action: "create",
+            entity_name: "account",
+            name: "dev_billingcustomer",
+            solution_name: "DevKit",
+            payload: payload);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsNotNull(_lastCustomerRel);
+        Assert.AreEqual(2, _lastCustomerRel.OneToManyRelationships.Length);
+        foreach (var rel in _lastCustomerRel.OneToManyRelationships)
+        {
+            Assert.AreEqual(CascadeType.Restrict, rel.CascadeConfiguration.Delete);
+            Assert.AreEqual(CascadeType.NoCascade, rel.CascadeConfiguration.Merge);
+        }
+    }
+
+    [TestMethod]
+    public async Task ManageSchema_Column_CreateNonLookupWithCascade_ReturnsError()
+    {
+        var payload = JsonNode.Parse("""
+            {
+                "attribute_type": "string",
+                "display_name": "Notes Code",
+                "cascade_delete": "RemoveLink"
+            }
+            """)!.AsObject();
+
+        var result = await NewSchemaTool().InvokeAsync(
+            resource: "column",
+            action: "create",
+            entity_name: "account",
+            name: "dev_notescode",
+            solution_name: "DevKit",
+            payload: payload);
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "only supported when creating 'lookup' or 'customer' columns");
     }
 
     [TestMethod]

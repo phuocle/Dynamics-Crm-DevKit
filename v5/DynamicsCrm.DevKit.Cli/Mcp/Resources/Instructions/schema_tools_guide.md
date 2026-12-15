@@ -204,8 +204,8 @@ Optional column payload fields include string `description` and booleans `is_aud
 | float / double | same | min_value, max_value, precision | precision=2 (max 5) |
 | boolean | same | true_label, false_label | 'Yes'/'No' |
 | datetime | same | format, behavior | format='DateAndTime', behavior='UserLocal' |
-| lookup | same + lookup_target | lookup_relationship_name | Single target = 1:N lookup; comma-separated targets (e.g. `account,contact`) = custom polymorphic lookup (supports `add_target`/`remove_target`) |
-| customer | same | -- | Fixed Customer lookup (`CustomerType`: `account` + `contact` only; cannot use `add_target`) |
+| lookup | same + lookup_target | lookup_relationship_name, cascade_preset, cascade_delete/assign/merge/reparent/share/unshare | Single target = 1:N lookup; comma-separated targets (e.g. `account,contact`) = custom polymorphic lookup (supports `add_target`/`remove_target`). Cascade options apply to all generated 1:N relationship(s) (default: `Referential` / `RemoveLink`). |
+| customer | same | cascade_preset, cascade_delete/assign/merge/reparent/share/unshare | Fixed Customer lookup (`CustomerType`: `account` + `contact` only; cannot use `add_target`). Cascade options apply to both `account` and `contact` 1:N relationships. |
 | picklist | same + options OR global_optionset_name | -- | Local or global option set |
 | multipicklist | same + options OR global_optionset_name | -- | Multi-select version of picklist |
 | image | same | max_length, can_store_full_image, is_primary_image | max_length=10240 (KB, max 30720) |

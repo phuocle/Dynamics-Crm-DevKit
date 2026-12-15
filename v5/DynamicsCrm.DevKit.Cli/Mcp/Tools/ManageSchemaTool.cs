@@ -38,7 +38,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_secured", "is_sortable", "default_value", "schema_name", "formula_definition",
             "formula_source_type", "can_store_full_image", "is_primary_image", "auto_number_format",
             "clear_auto_number", "auto_number_seed", "formula_expression",
-            "raw_formula_definition", "publish"
+            "raw_formula_definition", "cascade_preset", "cascade_assign",
+            "cascade_delete", "cascade_merge", "cascade_reparent",
+            "cascade_share", "cascade_unshare", "publish"
         ];
 
         private static readonly string[] RelationshipKeys =
@@ -251,7 +253,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 _environmentHost = conn.EnvironmentHost,
                                 _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
                                 AskUser = InteractiveConfirmation.FormHandler(server),
-                                RequestedAction = normalizedAction
+                                RequestedAction = normalizedAction,
+                                CascadePreset = p.GetString("cascade_preset"),
+                                CascadeAssign = p.GetString("cascade_assign"),
+                                CascadeDelete = p.GetString("cascade_delete"),
+                                CascadeMerge = p.GetString("cascade_merge"),
+                                CascadeReparent = p.GetString("cascade_reparent"),
+                                CascadeShare = p.GetString("cascade_share"),
+                                CascadeUnshare = p.GetString("cascade_unshare")
                             };
                             return await worker.manage_column_async(
                                 entity_name ?? "",
