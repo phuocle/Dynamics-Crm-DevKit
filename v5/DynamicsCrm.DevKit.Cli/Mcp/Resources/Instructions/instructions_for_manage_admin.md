@@ -21,30 +21,38 @@ Use `resource='user_setting'` for personal settings, bulk changes and portable p
 | `language` | Yes | `ui_language_id`, `help_language_id` |
 | `number` | Yes | `number_separator`, `decimal_symbol`, `number_group_format`, `negative_format_code` |
 | `currency` | No | `transaction_currency_id`, `currency_format_code`, `currency_decimal_precision`, `negative_currency_format_code` |
-| `calendar` | No | `workday_start_time`, `workday_stop_time`, `show_week_number` |
-| `display` | No | `paging_limit` |
+| `calendar` | No | `workday_start_time`, `workday_stop_time`, `show_week_number`, `default_calendar_view` |
+| `display` | No | `paging_limit`, `default_pane`, `default_tab`, `advanced_find_mode`, `default_search_experience`, `enable_high_contrast`, `country_code_prefixing_enabled`, `default_country_code`, `report_script_errors` |
 
 | Setting | Accepted input |
 |---|---|
 | `time_zone` | Active integer code, standard name, city or offset string such as `"+7 GMT"` or `"UTC+07:00"`. |
 | `date_format_string` | `dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd`, `d/M/yyyy`, `M/d/yyyy`, `dd-MM-yyyy`, `MM-dd-yyyy`, `dd.MM.yyyy`, `yyyy/MM/dd` (case-sensitive). |
 | `date_separator` | `/`, `-` or `.`. A date pattern sets its separator by default. A conflicting separator requires explicit `payload.sync_date_separator=false` with the pattern. |
-| `long_date_format_code` | Non-negative integer index for the locale's long date pattern (`0` = locale default; maps to `usersettings.longdateformatcode`). |
+| `long_date_format_code` | Non-negative integer (`0` = locale default). |
 | `time_format_string` | `HH:mm`, `H:mm`, `h:mm tt`, `hh:mm tt`, `HH:mm:ss` or `h:mm:ss tt`. |
 | `time_separator` | `:` or `.`. |
-| `am_symbol`, `pm_symbol` | String designators for AM/PM (maps to `usersettings.amdesignator` / `pmdesignator`; empty string `""` allowed for 24-hour locales). |
+| `am_symbol`, `pm_symbol` | AM/PM string (`""` allowed for 24-hour locales). |
 | `locale_id` | Specific Windows LCID such as 1066. |
-| `ui_language_id`, `help_language_id` | Language LCIDs provisioned in the organization. |
+| `ui_language_id`, `help_language_id` | Provisioned language LCIDs. |
 | `paging_limit` | Integer 25, 50, 75, 100 or 250. |
-| `currency_format_code` | Integer 0, 1, 2 or 3 for `$123`, `123$`, `$ 123` or `123 $` respectively. |
-| `currency_decimal_precision` | Integer from 0 to 4. |
-| `negative_currency_format_code` | Integer from 0 to 15 (standard Windows/Dataverse negative currency layout; maps to `usersettings.negativecurrencyformatcode`). |
-| `number_separator`, `decimal_symbol` | Comma, period or a single space. They must differ. To swap separators, send both together. |
-| `number_group_format` | Comma-separated digit group sizes (`"3"`, `"0"`, `"3,2"`, etc.; each element `1`–`9`, last element may be `0`; maps to `usersettings.numbergroupformat`). |
-| `negative_format_code` | Integer from 0 to 4 (`0` = `(1.1)`, `1` = `-1.1`, `2` = `- 1.1`, `3` = `1.1-`, `4` = `1.1 -`; maps to `usersettings.negativeformatcode`). |
-| `transaction_currency_id` | Active currency GUID or unique three-letter ISO code. Detail, changes and backups use the GUID. |
-| `workday_start_time`, `workday_stop_time` | Same-day 24-hour `HH:mm`. Start must precede stop. Send both if either is unset. |
+| `default_pane`, `default_tab` | Homepage area/subarea string (`""` allowed). |
+| `advanced_find_mode` | `1` (Simple) or `2` (Detailed). |
+| `default_search_experience` | `0` (Relevance), `1` (Categorized), `2` (Use last search) or `3` (Custom). |
+| `enable_high_contrast` | Boolean (inverted `useimagestrips`). |
+| `country_code_prefixing_enabled` | Boolean for personal country/region code prefixing. |
+| `default_country_code` | String up to 10 chars (`""` to clear). |
+| `report_script_errors` | `1` (Ask), `2` (Automatically send) or `3` (Never send). |
+| `currency_format_code` | `0`–`3` (`$123`, `123$`, `$ 123`, `123 $`). |
+| `currency_decimal_precision` | Integer `0`–`4`. |
+| `negative_currency_format_code` | Integer `0`–`15` (Windows/Dataverse layout). |
+| `number_separator`, `decimal_symbol` | `,`, `.` or space. Must differ; send both to swap. |
+| `number_group_format` | Comma-separated group sizes (`"3"`, `"0"`, `"3,2"`). |
+| `negative_format_code` | `0`–`4` (`(1.1)`, `-1.1`, `- 1.1`, `1.1-`, `1.1 -`). |
+| `transaction_currency_id` | Active currency GUID or 3-letter ISO code. |
+| `workday_start_time`, `workday_stop_time` | Same-day 24-hour `HH:mm` (start < stop). |
 | `show_week_number` | Boolean for calendar week numbers. |
+| `default_calendar_view` | `0` (Day), `1` (Week) or `2` (Month). |
 | `is_send_as_allowed` | Boolean for allowing email to be sent as this user. Changing this value requires a directly assigned System Administrator role even for self and a separate confirmation subject to the server elicitation policy. This applies to undo as well. |
 
 The administrator check uses direct roles only. A team role alone does not satisfy it. Dry-run and no-op requests skip confirmation. Declining Send As prevents the entire update, including other settings in the same request. Use this resource for personal settings instead of direct record, bulk or Web API writes to `usersettings`.
@@ -83,7 +91,7 @@ Use `preview` with `payload.operation` set to `set`, `copy`, `bulk_set`, `bulk_c
 - `import` takes `file_path` to a v1 `user_settings_export` file within the workspace, up to 5 MB and 100 profiles. Choose a profile with `profile` and specify an explicit target or a bulk selector. Alternatively supply `user_mapping` with profile and target pairs. Duplicate destinations are rejected. Imported email metadata never selects a destination. You may narrow fields with `groups` and `setting_names`. Import requires confirmation and the destination resolves active currency ISO codes and exact time zone standard names. Never use a backup or preset as an import file.
 - `list_presets` supports `filter` and `max_records`. Built-ins are vi-VN, en-US, en-GB, ja-JP, ko-KR, zh-CN, fr-FR, de-DE, en-AU and en-SG. `apply_preset` uses the current user, a single target or a bulk selector. Built-ins apply regional and number settings plus timezone except for en-US and en-AU, which leave timezone alone. Currency and language require explicit selection. Custom presets default to saved fields. Choose fields first and then supply optional `overrides`. Applying to others requires confirmation.
 - `save_preset` takes a `preset` ID and either explicit `settings` or a source user (default self) with optional group/field selection. IDs use 1–64 ASCII letters, digits, underscores and hyphens, starting with a letter or digit. Files live under `.devkit/presets/user_setting/`. Overwrite requires `overwrite=true`. Overwrite and `delete_preset` require confirmation and preserve the previous file under `backups/`. Built-ins cannot be replaced or deleted.
-- `reset_regional` resets the regional formatting options (Number, Currency, Time, and Date tabs) to the defaults of the target locale. Omit `target` and bulk selectors for self, pass `target` for one user, or supply a bulk selector. Omit `payload.locale_id` to reset each user to their current `locale_id`, or pass `payload.locale_id` (valid Windows LCID) to switch locale and reset formats together. Optional `groups` / `setting_names` narrow which regional fields are reset. Supports `preview`, `prepare_batch`, backups, and `undo`.
+- `reset_regional` resets regional formats (Number, Currency, Time, Date) to locale defaults for self, `target` or a bulk selector. Omit `payload.locale_id` to use each user's current `locale_id`, or pass an LCID to switch locale and reset together. Optional `groups`/`setting_names` narrow fields; supports `preview`, `prepare_batch`, backups and `undo`.
 
 Examples of arguments for manage_admin
 
@@ -278,10 +286,21 @@ Use `resource='env_setting'`. Call `list` without a target to read all curated s
 | `single_table_search_enabled` | Boolean. Single table search option (`tablescopeddvsearchinapps`). |
 | `show_edit_columns_on_views` | Boolean. Show the Edit columns button on views (`advancedcolumneditorenabled`). |
 | `show_edit_filters_on_views` | Boolean. Show the Edit filters button on views (`advancedcolumnfilteringenabled`). |
-| `show_app_activities_only` | Boolean. Show only activities configured in the app on the New activity button (`activitytypefilter`). |
+| `show_app_activities_only` | Boolean. Show only activities configured in the app on the New activity button (`activitytypefilterv2`). |
 | `advanced_settings_redirection` | Boolean. Advanced Settings redirection (`enableredirectiontomodernsettings`). |
 | `mobile_offline_conflict_detection` | Boolean. Enable conflict detection for mobile offline synchronization (`isconflictdetectionenabledformobileclient`). |
-| `create_canvas_apps_in_solutions` | Boolean. Create new canvas apps and cloud flows in Dataverse solutions (`enablecanvasappsinsolutionsbydefault`). |
+| `create_canvas_apps_in_solutions` | Boolean. Create new canvas apps in Dataverse solutions (`enablecanvasappsinsolutionsbydefault`). |
+| `create_flows_in_solutions` | Boolean. Create new cloud flows in Dataverse solutions (`enableflowsinsolutionbydefault`). |
+| `append_help_url_parameters` | Boolean. Append parameters to custom help URL (`globalappendurlparametersenabled`). |
+| `share_reassigned_records_with_original_owner` | Boolean. Share reassigned records with original owner (`sharetopreviousowneronassign`). |
+| `app_release_channel` | String. `"auto"` (`0`), `"monthly"` (`1`), `"inner"` (`2`), or `"semi_annual"` (`3`) (`releasechannel`). |
+| `load_static_content_from_cdn` | Boolean. Load default static content from Content Delivery Network (`servestaticresourcesfromazurecdn`). |
+| `lookup_min_chars_for_typeahead` | Integer `>= 0`. Minimum characters to trigger lookup typeahead search (`lookupcharactercountbeforeresolve`). |
+| `lookup_typeahead_delay_ms` | Integer `>= 250` (ms). Delay between character inputs that trigger lookup search (`lookupresolvedelayms`). |
+| `modern_readonly_grid_enabled` | String. `"on"`, `"off"`, or `""` (empty string for default) (`pcfdatasetgridenabled`). |
+| `allow_leading_wildcards_in_grid_search` | Boolean. Allow leading wildcards in grid search; set `false` to prevent slow keyword filters on view pages (`allowleadingwildcardsingridsearch`). |
+| `enable_email_address_validation` | Boolean. Enable Smart Email Address Validation at org level (`isemailaddressvalidationenabled`). |
+| `flow_run_ttl_seconds` | Integer `>= 0` (seconds). Cloud flow run history TTL (`flowruntimetoliveinseconds`; default `2419200` = 28 days, `0` disables retention). |
 
 ### Curated `OrgDBOrgSettings` XML flags
 
@@ -299,9 +318,9 @@ Stored in `organization.orgdborgsettings`. Writes are restricted to curated keys
 ### Environment `settingdefinition` overrides (`SaveSettingValue`)
 
 Curated aliases:
-- `form_fill_assistance`: `"on"`, `"off"`, or `"default"` (updates all 4 Form Fill Assistance settings atomically).
-- `natural_language_grid_search` (`NLGridSearchSetting`), `ai_chart_generation` (`NLChartDataVisualizationSetting`): `"on"`, `"off"`, or `"default"`.
-- `ai_chart_styling` (`NLChartConvergeStylingSetting`), `ai_insight_cards_forms` (`EnableFormInsights`), `ai_insight_cards_views` (`EnableGridInsights`), `enable_copilot_answer_control` (`EnableCopilotAnswerControl`), `enable_generative_pages` (`EnableGenerativePages`), `enable_power_bi_quick_report` (`EnablePowerBIQuickReport`): Boolean.
+- `form_fill_assistance`: `"on"`, `"off"`, or `"default"` (updates all 4 Form Fill Assistance settings atomically, saves a backup, and supports `action='undo'`).
+- `natural_language_grid_search` (`NLGridSearchSetting`), `ai_chart_generation` (`NLChartDataVisualizationSetting`), `copilot_in_apps` (`appcopilotenabled`), `ai_insight_cards_forms_mode` (`EnableFormInsightsAppSetting`): `"on"`, `"off"`, or `"default"`.
+- `ai_chart_styling` (`NLChartConvergeStylingSetting`), `ai_insight_cards_forms` (`EnableFormInsights`), `ai_insight_cards_views` (`EnableGridInsights`), `enable_copilot_answer_control` (`EnableCopilotAnswerControl`), `enable_generative_pages` (`EnableGenerativePages`), `enable_power_bi_quick_report` (`EnablePowerBIQuickReport`), `allow_mentions_in_rte` (`MentionsInNotes`), `enable_canvas_app_security_roles` (`PowerAppsAppLevelSecurityRolesEnabled`), `enable_plan_security_roles` (`PlanShareSecurityRolesEnabled`), `show_share_button` (`UCIShareButton`): Boolean.
 
 Generic access for any environment-overridable `settingdefinition`:
 - `{"resource":"env_setting","action":"list_definitions","payload":{"filter":"Copilot","max_records":50}}`

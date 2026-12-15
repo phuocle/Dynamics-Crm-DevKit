@@ -64,7 +64,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'record': create | read | update | delete (supports payload.partition_id for Elastic Tables) | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare | remove_from_access_team | remove_from_queue\n" +
             "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 5,000 rows). delete — synchronous row-version checked transactions for standard tables or DeleteMultiple for Elastic Tables (optional payload.partition_id), up to 100 explicit GUIDs. delete_job (alias async_delete) — preview or submit a confirmed native asynchronous BulkDeleteRequest for large or filtered sets without sending record GUID arrays. delete_job_status — read job progress and counts.\n" +
             "- 'file': info | upload | download | delete | undo — Delete backs up the file or full-sized image locally before clearing the column. Undo takes payload.backup_path (.meta.json or companion binary) and restores to the original record on the same environment host.\n" +
-            "- 'deleted': list (default) | detail | undo | status | turn | empty (org-wide EmptyRecycleBin, SysAdmin + 2FA) — Recycle Bin / soft-deleted records\n" +
+            "- 'deleted': list (default) | detail | undo | status | turn | set_retention (adjust retention_days 1-30 while ON) | empty (org-wide EmptyRecycleBin, SysAdmin + 2FA) — Recycle Bin / soft-deleted records\n" +
             "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://data_operations_guide | sections: record share=record_share; record fields=field_formats; bulk upsert=bulk_upsert; bulk delete=bulk_delete; bulk delete job=bulk_delete_job; file delete and undo=file_backup\n" +
@@ -115,6 +115,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Task.FromResult(Error("solution_name is not supported for record share, unshare, set_state, remove_from_access_team, or remove_from_queue."));
             if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete" or "delete_job" or "async_delete" or "delete_job_status"))
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default), 'delete', 'delete_job' (alias 'async_delete'), or 'delete_job_status'."));
+            if (normalizedResource == "deleted" && normalizedAction == "set_retention" && !p.HasKey("retention_days"))
+                return Task.FromResult(Error("payload.retention_days (integer 1..30) is required for deleted set_retention."));
             if (normalizedResource == "bulk" && normalizedAction == "delete" &&
                 (!string.IsNullOrWhiteSpace(record_id) || !string.IsNullOrWhiteSpace(solution_name)))
                 return Task.FromResult(Error("Bulk delete accepts selectors only in payload.record_ids or payload.importsequencenumber."));

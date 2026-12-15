@@ -98,10 +98,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             new("single_table_search_enabled", "tablescopeddvsearchinapps", "Single table search option"),
             new("show_edit_columns_on_views", "advancedcolumneditorenabled", "Show the Edit columns button on views"),
             new("show_edit_filters_on_views", "advancedcolumnfilteringenabled", "Show the Edit filters button on views"),
-            new("show_app_activities_only", "activitytypefilter", "Show only activities configured in the app (New activity button)"),
+            new("show_app_activities_only", "activitytypefilterv2", "Show only activities configured in the app (New activity button)", AllowNull: true),
             new("advanced_settings_redirection", "enableredirectiontomodernsettings", "Advanced Settings redirection"),
             new("mobile_offline_conflict_detection", "isconflictdetectionenabledformobileclient", "Enable conflict detection for mobile offline synchronization"),
-            new("create_canvas_apps_in_solutions", "enablecanvasappsinsolutionsbydefault", "Create new canvas apps and cloud flows in Dataverse solutions")
+            new("create_canvas_apps_in_solutions", "enablecanvasappsinsolutionsbydefault", "Create new canvas apps in Dataverse solutions"),
+            new("create_flows_in_solutions", "enableflowsinsolutionbydefault", "Create new cloud flows in Dataverse solutions", AllowNull: true),
+            new("append_help_url_parameters", "globalappendurlparametersenabled", "Append parameters to custom help URL", AllowNull: true),
+            new("share_reassigned_records_with_original_owner", "sharetopreviousowneronassign", "Share reassigned records with original owner", AllowNull: true),
+            new("app_release_channel", "releasechannel", "Model-driven app release channel", SettingType.Choice,
+                Choices: [new("auto", 0), new("monthly", 1), new("inner", 2), new("semi_annual", 3)], AllowNull: true),
+            new("load_static_content_from_cdn", "servestaticresourcesfromazurecdn", "Load default static content from Content Delivery Network", AllowNull: true),
+            new("lookup_min_chars_for_typeahead", "lookupcharactercountbeforeresolve", "Minimum number of characters to trigger typeahead search", SettingType.Integer,
+                Min: 0, Max: int.MaxValue, Unit: "characters", AllowNull: true),
+            new("lookup_typeahead_delay_ms", "lookupresolvedelayms", "Delay between character inputs that trigger a search", SettingType.Integer,
+                Min: 250, Max: int.MaxValue, Unit: "ms", AllowNull: true),
+            new("modern_readonly_grid_enabled", "pcfdatasetgridenabled", "Modern read-only grid experience", SettingType.StringChoice,
+                AllowedStrings: ["", "on", "off"], AllowNull: true,
+                BehaviorHint: "Use \"on\", \"off\", or \"\" (empty string for default)."),
+            new("allow_leading_wildcards_in_grid_search", "allowleadingwildcardsingridsearch", "Allow leading wildcards in grid search", AllowNull: true,
+                BehaviorHint: "Set to false to prevent slow keyword filters for Quick Find terms on view pages."),
+            new("enable_email_address_validation", "isemailaddressvalidationenabled", "Enable Smart Email Address Validation", AllowNull: true),
+            new("flow_run_ttl_seconds", "flowruntimetoliveinseconds", "Cloud flow run history time-to-live (FlowRun TTL)", SettingType.Integer,
+                Min: 0, Max: int.MaxValue, Unit: "seconds", AllowNull: true,
+                BehaviorHint: "Default is 2419200 (28 days). Set to 0 to disable cloud flow run history retention in Dataverse.")
         ];
 
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
@@ -246,7 +265,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
         private static bool ValuesEqual(Setting setting, object? current, object? desired)
         {
-            if (setting.Type == SettingType.FreeString &&
+            if ((setting.Type == SettingType.FreeString || (setting.Type == SettingType.StringChoice && setting.AllowNull)) &&
                 string.IsNullOrEmpty(current as string) && string.IsNullOrEmpty(desired as string))
                 return true;
             return Equals(current, desired);
@@ -308,6 +327,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return OrgDbSettings.Undo(connection, loaded, cancellationToken);
                 if (string.Equals(source, "settingdefinition", StringComparison.OrdinalIgnoreCase))
                     return EnvironmentSettingDefinitions.Undo(connection, loaded, cancellationToken);
+                if (string.Equals(source, "form_fill_assistance", StringComparison.OrdinalIgnoreCase))
+                    return EnvironmentSettingDefinitions.UndoFormFillAssistance(connection, loaded, cancellationToken);
 
                 var settingName = McpUndoPipeline.GetString(data, "settingName");
                 if (string.IsNullOrWhiteSpace(settingName))
@@ -397,7 +418,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 (SettingType.Boolean, bool flag) => flag,
                 (SettingType.Integer, int number) => number,
                 (SettingType.LocaleId, int lcid) => lcid,
-                (SettingType.StringChoice, string text) when !string.IsNullOrEmpty(text) => text,
+                (SettingType.StringChoice, string text) when !string.IsNullOrEmpty(text) || setting.AllowNull => text,
                 (SettingType.FreeString, string text) => text,
                 (SettingType.Choice, OptionSetValue option) => setting.Choices!.FirstOrDefault(choice => choice.Value == option.Value)?.Name,
                 (SettingType.IntegerChoice, OptionSetValue option) => setting.IntegerChoices!.Any(choice => choice.Value == option.Value) ? option.Value : null,

@@ -61,6 +61,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["ui_language_id"] = Int("Provisioned UI language LCID."),
                     ["help_language_id"] = Int("Provisioned help language LCID."),
                     ["paging_limit"] = IntEnum("Rows per page.", Tools.Admin.UserSettingsInput.PageSizes),
+                    ["default_pane"] = Str("Default pane / homepage area (e.g. 'Sales', '<Default>')."),
+                    ["default_tab"] = Str("Default tab / homepage subarea (e.g. 'Dashboards', '<Default>')."),
+                    ["advanced_find_mode"] = IntEnum("Advanced Find startup mode (1=Simple, 2=Detailed).", [1, 2]),
+                    ["default_search_experience"] = IntEnum("Default search experience (0=Relevance, 1=Categorized, 2=Use last search, 3=Custom).", [0, 1, 2, 3]),
+                    ["enable_high_contrast"] = Bool("Enable high contrast display (inverted mapping to usersettings.useimagestrips)."),
+                    ["country_code_prefixing_enabled"] = Bool("Enable personal country/region code prefixing for phone numbers."),
+                    ["default_country_code"] = Str("Personal default country/region code prefix (max 10 chars, empty string to clear)."),
+                    ["report_script_errors"] = IntEnum("Script error reporting preference (1=Ask, 2=Automatically send, 3=Never send).", [1, 2, 3]),
                     ["currency_format_code"] = IntEnum("Currency symbol layout.", [0, 1, 2, 3]),
                     ["currency_decimal_precision"] = IntEnum("Currency decimal places.", [0, 1, 2, 3, 4]),
                     ["negative_currency_format_code"] = IntEnum("Negative currency format layout (0-15).", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]),
@@ -72,6 +80,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["workday_start_time"] = Str("HH:mm, before workday_stop_time."),
                     ["workday_stop_time"] = Str("HH:mm, after workday_start_time."),
                     ["show_week_number"] = Bool("Display calendar week numbers."),
+                    ["default_calendar_view"] = IntEnum("Default calendar view (0=Day, 1=Week, 2=Month).", [0, 1, 2]),
                     ["is_send_as_allowed"] = Bool("Allow sending email as this user. Changing this requires System Administrator and Elicitation.")
                 }
             };
@@ -696,7 +705,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "remove_from_solution", "list_solutions", "add_solution_component", "share", "unshare",
                         "set_state", "remove_from_access_team", "remove_from_queue", "upsert", "delete_job",
                         "async_delete", "delete_job_status", "info", "upload", "download", "list", "detail",
-                        "undo", "status", "turn", "empty", "generate"
+                        "undo", "status", "turn", "set_retention", "empty", "generate"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -738,7 +747,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["name_filter"] = Str("deleted list. Filter by record name."),
                     ["max_records"] = Int("deleted list. Limit results.", 100),
                     ["turn"] = StrEnum("deleted turn. Enable or disable Recycle Bin.", ["on", "off"]),
-                    ["retention_days"] = Int("deleted turn. Retention in days (1-30).", 30),
+                    ["retention_days"] = Int("deleted turn or set_retention. Retention in days (1-30).", 30),
                     ["name_prefix"] = Str("deleted undo. Prefix for restored record names.", "[RESTORE] "),
                     ["from_date"] = Str("demo. REQUIRED — ISO 8601 start date (ask user if omitted)."),
                     ["to_date"] = Str("demo. REQUIRED — ISO 8601 end date (ask user if omitted)."),

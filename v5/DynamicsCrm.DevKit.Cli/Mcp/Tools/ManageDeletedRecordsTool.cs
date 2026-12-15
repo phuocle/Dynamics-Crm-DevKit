@@ -57,26 +57,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         
         [Description(
-            "Manage soft-deleted (recycle bin) records. Actions: 'list', 'detail', 'status' (read-only) | 'undo', 'turn', 'empty' (mutations). " +
+            "Manage soft-deleted (recycle bin) records. Actions: 'list', 'detail', 'status' (read-only) | 'undo', 'turn', 'set_retention', 'empty' (mutations). " +
             "Soft-deleted records stay recoverable up to the retention period (1-30 days, default 30), then are auto-purged. " +
             "Bin exposes record attributes only (no deletedon/deletedby; use modifiedOn as delete-time proxy).\n\n" +
             "WHEN TO USE:\n" +
             "- List or inspect records in the recycle bin before undoing deletion\n" +
             "- Undo deletion of one or many soft-deleted records back to the live table via Dataverse Restore API (undo prepends name_prefix, default '[RESTORE] ', to the primary name)\n" +
-            "- Check (status) or toggle (turn on/off) the org-level 'Keep deleted Dataverse records' setting\n\n" +
+            "- Check (status), toggle (turn on/off), or adjust retention_days (set_retention) for the org-level 'Keep deleted Dataverse records' setting\n\n" +
             "RELATED TOOLS:\n" +
             "- manage_data(resource='record') → live CRUD; delete becomes soft-delete when the bin is ON\n" +
             "- inspect_diagnostics(resource='audit') → who deleted a record and when\n" +
             "- execute_webapi → raw access (Restore action is redirected here)")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
-            [Description("Action: 'list' (default) | 'detail' | 'undo' | 'status' | 'turn' | 'empty'.")] string action = "list",
-            [Description("Entity Display/logical name. Required for list, detail, and undo, including mixed-entity undos. Not used for status, turn, or empty.")] string entity_name = "",
-            [Description("Single GUID. detail: required. list/status/turn/empty: not used. undo: optional if record_ids set.")] string record_id = "",
+            [Description("Action: 'list' (default) | 'detail' | 'undo' | 'status' | 'turn' | 'set_retention' | 'empty'.")] string action = "list",
+            [Description("Entity Display/logical name. Required for list, detail, and undo, including mixed-entity undos. Not used for status, turn, set_retention, or empty.")] string entity_name = "",
+            [Description("Single GUID. detail: required. list/status/turn/set_retention/empty: not used. undo: optional if record_ids set.")] string record_id = "",
             [Description("Array of GUIDs (preferred for undo). detail/list: not used. undo: alternative to record_id.")] string[] record_ids = null,
             [Description("Search by primary attribute value (contains, case-insensitive). list only. Empty = all deleted records of entity.")] string name_filter = "",
-            [Description("Max records. list: default 100, max 5000. detail/undo/status/turn/empty: not used.")] int max_records = 100,
+            [Description("Max records. list: default 100, max 5000. detail/undo/status/turn/set_retention/empty: not used.")] int max_records = 100,
             [Description("Toggle direction for action='turn': 'on' to enable soft-delete, 'off' to disable. Required when action='turn'.")] string turn = "",
-            [Description("Retention days for action='turn' turn='on'. Integer 1..30 inclusive. Default 30. Ignored for turn='off' or other actions.")] int retention_days = 30,
+            [Description("Retention days for action='turn' (turn='on') or action='set_retention'. Integer 1..30 inclusive. Default 30.")] int retention_days = 30,
             [Description("undo only. Prefix prepended to the primary name of each restored record. Default '[RESTORE] '. Pass '' (empty string) to keep names unchanged.")] string name_prefix = "[RESTORE] ",
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default)
@@ -118,7 +118,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'undo', 'status', 'turn', 'empty'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'undo', 'status', 'turn', 'set_retention', 'empty'.");
 
                 var normalized = action.Trim().ToLowerInvariant();
                 return normalized switch
@@ -128,8 +128,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "undo" => ExecuteUndo(entity_name, record_id, record_ids, name_prefix),
                     "status" => ExecuteStatus(),
                     "turn" => await ExecuteTurnAsync(turn, retention_days, cancellationToken).ConfigureAwait(false),
+                    "set_retention" => ExecuteSetRetention(retention_days, entity_name, record_id),
                     "empty" => await ExecuteEmptyAsync(entity_name, record_id, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'undo', 'status', 'turn', 'empty'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'undo', 'status', 'turn', 'set_retention', 'empty'.")
                 };
             }
             catch (OperationCanceledException)
@@ -652,6 +653,103 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 };
                 return Success(text, structured);
             }
+        }
+
+        private CallToolResult ExecuteSetRetention(int retentionDays, string entityName, string recordId)
+        {
+            if (!string.IsNullOrWhiteSpace(entityName) || !string.IsNullOrWhiteSpace(recordId))
+                return Error(
+                    "action='set_retention' configures org-level Recycle Bin retention. Omit entity_name and record_id.");
+
+            if (retentionDays < MinRetentionDays || retentionDays > MaxRetentionDays)
+                return Error(
+                    $"retention_days={retentionDays} out of range.",
+                    $"Valid range: {MinRetentionDays}..{MaxRetentionDays}. Default = {DefaultRetentionDays}.");
+
+            var orgRow = GetOrgRecycleBinConfigRow();
+            bool isReady = orgRow?.GetAttributeValue<bool?>("isreadyforrecyclebin").GetValueOrDefault(false) ?? false;
+            int state = orgRow?.GetAttributeValue<OptionSetValue>("statecode")?.Value ?? 1;
+            bool isOn = orgRow != null && state == 0 && isReady;
+            if (!isOn)
+            {
+                return Error(
+                    "Dataverse Recycle Bin is currently OFF (or not provisioned). Cannot update retention_days while disabled.",
+                    "Enable Recycle Bin first via manage_data(resource='deleted', action='turn', payload={\"turn\":\"on\",\"retention_days\":30}).");
+            }
+
+            var currentDays = orgRow.GetAttributeValue<int?>("cleanupintervalindays");
+            if (currentDays.HasValue && currentDays.Value == retentionDays)
+            {
+                return Success(
+                    $"Soft-delete retention is already {retentionDays} day(s) (no changes).",
+                    new ManageDeletedRecordsResult
+                    {
+                        Action = "set_retention",
+                        Status = "no_changes",
+                        SoftDeleteSupported = true,
+                        MaxRetentionDays = retentionDays,
+                        CurrentRetentionDays = retentionDays
+                    });
+            }
+
+            if (_options.DryRun || _context.MutationsBlocked)
+            {
+                var beforeText = currentDays.HasValue ? currentDays.Value.ToString(CultureInfo.InvariantCulture) : "(default)";
+                return DryRun(
+                    $"Would update soft-delete retention period from {beforeText} to {retentionDays} day(s).",
+                    new ManageDeletedRecordsResult
+                    {
+                        Action = "set_retention",
+                        Status = "not_executed",
+                        SoftDeleteSupported = true,
+                        MaxRetentionDays = retentionDays,
+                        CurrentRetentionDays = currentDays
+                    });
+            }
+
+            const string requiredRoleName = DynamicsCrm.DevKit.Shared.Const.SystemAdministratorRoleName;
+            if (!RoleGateHelper.IsSystemAdministrator(_orgService))
+            {
+                var haveRoles = RoleGateHelper.GetCurrentRoleNames(_orgService);
+                var haveList = haveRoles.Count > 0 ? string.Join(", ", haveRoles) : "(no roles assigned)";
+                return Error(
+                    $"Action 'set_retention' requires the '{requiredRoleName}' role. The calling user does not have it.",
+                    $"Ask a System Administrator to assign the '{requiredRoleName}' role to your user, then retry. Current roles on the calling user: {haveList}.");
+            }
+
+            EnsureMutationAllowed();
+            var update = new Entity(RecycleBinConfigTable, orgRow.Id)
+            {
+                ["cleanupintervalindays"] = retentionDays
+            };
+            DataverseMutationExecutor.Update(_context, _orgService, update);
+
+            var readback = GetOrgRecycleBinConfigRow();
+            var verifiedDays = readback?.GetAttributeValue<int?>("cleanupintervalindays");
+            if (verifiedDays != retentionDays)
+            {
+                return Partial(
+                    $"Updated Recycle Bin retention to {retentionDays} day(s), but readback returned {verifiedDays?.ToString(CultureInfo.InvariantCulture) ?? "null"}.",
+                    new ManageDeletedRecordsResult
+                    {
+                        Action = "set_retention",
+                        Status = "updated_readback_mismatch",
+                        SoftDeleteSupported = true,
+                        MaxRetentionDays = verifiedDays ?? retentionDays,
+                        CurrentRetentionDays = verifiedDays
+                    });
+            }
+
+            return Success(
+                $"Updated soft-delete retention period from {currentDays?.ToString(CultureInfo.InvariantCulture) ?? "(default)"} to {retentionDays} day(s).",
+                new ManageDeletedRecordsResult
+                {
+                    Action = "set_retention",
+                    Status = "updated",
+                    SoftDeleteSupported = true,
+                    MaxRetentionDays = retentionDays,
+                    CurrentRetentionDays = retentionDays
+                });
         }
 
         private async Task<CallToolResult> ExecuteEmptyAsync(string entityName, string recordId, CancellationToken cancellationToken)

@@ -56,7 +56,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             new("enable_generative_pages", "EnableGenerativePages",
                 "Enable Power Apps Generative Pages", CuratedKind.Boolean),
             new("enable_power_bi_quick_report", "EnablePowerBIQuickReport",
-                "Enable Power BI quick report visualization on a table", CuratedKind.Boolean)
+                "Enable Power BI quick report visualization on a table", CuratedKind.Boolean),
+            new("allow_mentions_in_rte", "MentionsInNotes",
+                "Allow @mention in rich text editors", CuratedKind.Boolean,
+                "In-app notifications must be enabled for users to receive mention notifications."),
+            new("enable_canvas_app_security_roles", "PowerAppsAppLevelSecurityRolesEnabled",
+                "Enable app-level security roles for canvas apps", CuratedKind.Boolean),
+            new("enable_plan_security_roles", "PlanShareSecurityRolesEnabled",
+                "Enable plan-level security roles for plan designer", CuratedKind.Boolean),
+            new("show_share_button", "UCIShareButton",
+                "Show Share button in model-driven apps", CuratedKind.Boolean),
+            new("copilot_in_apps", "appcopilotenabled",
+                "Allow users to analyze data using AI-powered chat in apps", CuratedKind.ModeChoice012,
+                "Stored modes: default (0), off (1), on (2). App-specific overrides may also apply."),
+            new("ai_insight_cards_forms_mode", "EnableFormInsightsAppSetting",
+                "AI insight cards on main forms (tri-state mode)", CuratedKind.ModeChoice012,
+                "Stored modes: default (0), off (1), on (2). App-specific overrides may also apply.")
         ];
 
         internal static object[] CatalogEntries =>
@@ -197,7 +212,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             if (string.Equals(target?.Trim(), FormFillAssistanceTarget, StringComparison.OrdinalIgnoreCase))
-                return RunFormFillAssistance(connection, action, value, dryRun, cancellationToken);
+                return await RunFormFillAssistanceAsync(connection, action, value, dryRun, getWorkspace, cancellationToken).ConfigureAwait(false);
 
             var alias = FindAlias(target);
             string uniqueName;
@@ -584,20 +599,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 });
         }
 
-        private static CallToolResult RunFormFillAssistance(ConnectionBundle connection, string action, JsonElement? value,
-            bool dryRun, CancellationToken cancellationToken)
+        private static async Task<CallToolResult> RunFormFillAssistanceAsync(ConnectionBundle connection, string action, JsonElement? value,
+            bool dryRun, Func<Task<string>>? getWorkspace, CancellationToken cancellationToken)
         {
             var mode = value is { ValueKind: JsonValueKind.String } input ? input.GetString()?.Trim().ToLowerInvariant() : null;
             if (action == "set" && mode is not ("on" or "off" or "default"))
                 return McpToolResults.Error("payload.value for form_fill_assistance must be 'on', 'off', or 'default'.");
             var applied = false;
             var before = new List<FormFillSettingState>();
+            string? backupPath = null;
             object Details(string status, IReadOnlyList<FormFillSettingState>? current = null) => new
             {
                 resource = "env_setting", name = FormFillAssistanceTarget, action, status, scope = "environment",
                 env = connection.EnvFolderName, requestedValue = mode,
                 requestedStoredValue = ModeToStoredValue(mode),
                 previousSettings = before, currentSettings = current,
+                backupPath,
                 appOverridesMayApply = true
             };
             try
@@ -623,6 +640,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         Details("not_executed", before));
                 if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } gate) return gate;
                 cancellationToken.ThrowIfCancellationRequested();
+                var workspace = getWorkspace != null
+                    ? await getWorkspace().ConfigureAwait(false)
+                    : WorkspaceFolderHelper.ResolveFallbackDirectory(WorkspaceFolderHelper.GetCurrentDirectory());
+                backupPath = WriteFormFillBackup(workspace, connection.EnvFolderName,
+                    McpUndoPipeline.ResolveHost(connection.OrgService, connection.EnvironmentHost),
+                    before, mode!, desired);
+                cancellationToken.ThrowIfCancellationRequested();
                 DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, transaction);
                 applied = true;
                 var after = ReadFormFillAssistance(connection.OrgService);
@@ -636,6 +660,132 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     ? McpToolResults.Partial($"Saved Form fill assistance settings but readback failed: {ex.Message}", Details("updated_readback_failed"))
                     : McpToolResults.Error($"Could not access Form fill assistance settings: {ex.Message}");
             }
+        }
+
+        internal static CallToolResult UndoFormFillAssistance(
+            ConnectionBundle connection,
+            LoadedBackupEnvelope loaded,
+            CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            var data = loaded.Envelope.Data;
+            if (!McpUndoPipeline.TryGetPropertyIgnoreCase(data, "settings", out var settingsEl) ||
+                settingsEl.ValueKind != JsonValueKind.Array ||
+                settingsEl.GetArrayLength() == 0)
+                return McpToolResults.Error("form_fill_assistance backup is missing 'settings' array.");
+
+            var entries = new List<(string UniqueName, string? PreviousEnvRaw, string? PreviousDefaultRaw)>();
+            foreach (var item in settingsEl.EnumerateArray())
+            {
+                var uniqueName = McpUndoPipeline.GetString(item, "uniqueName");
+                if (string.IsNullOrWhiteSpace(uniqueName))
+                    return McpToolResults.Error("form_fill_assistance backup contains an entry missing 'uniqueName'.");
+                var prevEnv = McpUndoPipeline.GetString(item, "previousEnvironmentRaw");
+                var prevDef = McpUndoPipeline.GetString(item, "previousDefaultRaw");
+                entries.Add((uniqueName, prevEnv, prevDef));
+            }
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                return McpToolResults.DryRun(
+                    $"Would UNDO '{FormFillAssistanceTarget}' ({entries.Count} setting(s)) from '{loaded.ResolvedPath}'.",
+                    new
+                    {
+                        action = "undo",
+                        status = "not_executed",
+                        source = FormFillAssistanceTarget,
+                        name = FormFillAssistanceTarget,
+                        restoredSettings = entries.Select(e => new { uniqueName = e.UniqueName, restoredRaw = e.PreviousEnvRaw ?? e.PreviousDefaultRaw }).ToArray(),
+                        backupPath = loaded.ResolvedPath
+                    });
+
+            if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
+                return gate;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var (uniqueName, previousEnvRaw, previousDefaultRaw) in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (previousEnvRaw != null)
+                {
+                    DataverseMutationExecutor.Execute(connection.Context, orgService, new OrganizationRequest("SaveSettingValue")
+                    {
+                        ["SettingName"] = uniqueName,
+                        ["Value"] = previousEnvRaw
+                    });
+                }
+                else
+                {
+                    var defQuery = new QueryExpression("settingdefinition") { ColumnSet = new ColumnSet("settingdefinitionid"), TopCount = 1 };
+                    defQuery.Criteria.AddCondition("uniquename", ConditionOperator.Equal, uniqueName);
+                    var def = orgService.RetrieveMultiple(defQuery).Entities.FirstOrDefault();
+                    var deletedOverride = false;
+                    if (def != null)
+                    {
+                        var ovQuery = new QueryExpression("organizationsetting") { ColumnSet = new ColumnSet("organizationsettingid"), TopCount = 2 };
+                        ovQuery.Criteria.AddCondition("settingdefinitionid", ConditionOperator.Equal, def.Id);
+                        foreach (var row in orgService.RetrieveMultiple(ovQuery).Entities)
+                        {
+                            DataverseMutationExecutor.Delete(connection.Context, orgService, "organizationsetting", row.Id);
+                            deletedOverride = true;
+                        }
+                    }
+                    if (!deletedOverride && previousDefaultRaw != null)
+                    {
+                        DataverseMutationExecutor.Execute(connection.Context, orgService, new OrganizationRequest("SaveSettingValue")
+                        {
+                            ["SettingName"] = uniqueName,
+                            ["Value"] = previousDefaultRaw
+                        });
+                    }
+                }
+            }
+
+            return McpToolResults.Success(
+                $"Undid environment setting '{FormFillAssistanceTarget}' ({entries.Count} setting(s)) from '{loaded.ResolvedPath}'.",
+                new
+                {
+                    action = "undo",
+                    status = "undone",
+                    source = FormFillAssistanceTarget,
+                    name = FormFillAssistanceTarget,
+                    restoredSettings = entries.Select(e => new { uniqueName = e.UniqueName, restoredRaw = e.PreviousEnvRaw ?? e.PreviousDefaultRaw }).ToArray(),
+                    backupPath = loaded.ResolvedPath
+                });
+        }
+
+        private static string WriteFormFillBackup(
+            string workspace,
+            string envFolder,
+            string? environmentHost,
+            IReadOnlyList<FormFillSettingState> before,
+            string requestedValue,
+            string requestedStoredValue)
+        {
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder: workspace,
+                envFolder: envFolder,
+                environmentHost: environmentHost,
+                tool: "manage_admin",
+                resource: "env_setting",
+                action: "set",
+                objectId: Guid.Empty,
+                objectName: FormFillAssistanceTarget,
+                undoSupported: true,
+                suffixWithExt: $"{FormFillAssistanceTarget}.json",
+                data: new
+                {
+                    source = FormFillAssistanceTarget,
+                    env = envFolder,
+                    settingName = FormFillAssistanceTarget,
+                    requestedValue,
+                    requestedStoredValue,
+                    settings = before.Select(s => new
+                    {
+                        uniqueName = s.SettingName,
+                        previousDefaultRaw = s.DefaultValue,
+                        previousEnvironmentRaw = s.EnvironmentValue
+                    }).ToArray()
+                });
         }
 
         private static string? ModeToStoredValue(string? mode) => mode switch
