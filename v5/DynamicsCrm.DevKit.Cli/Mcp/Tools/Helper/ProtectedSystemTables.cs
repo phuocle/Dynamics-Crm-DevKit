@@ -79,7 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             ["fieldpermission"] = new("fieldpermission",
                 "manage_admin(resource='field_security')",
                 "Field permissions must be managed via manage_admin(resource='field_security', action='set_permissions')."),
-            ["securedmaskingrule"] = new("securedmaskingrule",
+            ["maskingrule"] = new("maskingrule",
                 "manage_admin(resource='masking_rule')",
                 "Secured masking rules control column-level data masking. Use manage_admin(resource='masking_rule')."),
             ["attributemaskingrule"] = new("attributemaskingrule",

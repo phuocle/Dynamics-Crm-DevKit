@@ -56,7 +56,7 @@ public sealed class MaskingRuleAndFieldSecurityTests
 
         _fake.OnRetrieve = (entity, id, _) =>
         {
-            if (entity == "securedmaskingrule")
+            if (entity == "maskingrule")
                 return _rules.FirstOrDefault(r => r.Id == id) ?? throw new InvalidOperationException("does not exist");
             if (entity == "attributemaskingrule")
                 return _bindings.FirstOrDefault(b => b.Id == id) ?? throw new InvalidOperationException("does not exist");
@@ -70,7 +70,7 @@ public sealed class MaskingRuleAndFieldSecurityTests
         _fake.OnCreate = entity =>
         {
             if (entity.Id == Guid.Empty) entity.Id = Guid.NewGuid();
-            if (entity.LogicalName == "securedmaskingrule") _rules.Add(Clone(entity));
+            if (entity.LogicalName == "maskingrule") _rules.Add(Clone(entity));
             else if (entity.LogicalName == "attributemaskingrule") _bindings.Add(Clone(entity));
             else if (entity.LogicalName == "fieldpermission") _fieldPermissions.Add(Clone(entity));
             return entity.Id;
@@ -80,7 +80,7 @@ public sealed class MaskingRuleAndFieldSecurityTests
         {
             var list = entity.LogicalName switch
             {
-                "securedmaskingrule" => _rules,
+                "maskingrule" => _rules,
                 "attributemaskingrule" => _bindings,
                 "fieldpermission" => _fieldPermissions,
                 _ => null
@@ -95,7 +95,7 @@ public sealed class MaskingRuleAndFieldSecurityTests
 
         _fake.OnDelete = (entity, id) =>
         {
-            if (entity == "securedmaskingrule") _rules.RemoveAll(r => r.Id == id);
+            if (entity == "maskingrule") _rules.RemoveAll(r => r.Id == id);
             else if (entity == "attributemaskingrule") _bindings.RemoveAll(b => b.Id == id);
         };
 
@@ -118,13 +118,13 @@ public sealed class MaskingRuleAndFieldSecurityTests
 
         if (query is QueryExpression qe)
         {
-            if (qe.EntityName == "securedmaskingrule")
+            if (qe.EntityName == "maskingrule")
             {
                 IEnumerable<Entity> rows = _rules;
                 foreach (var c in qe.Criteria.Conditions)
                 {
-                    if (c.AttributeName == "uniquename" && c.Values.Count > 0)
-                        rows = rows.Where(r => string.Equals(r.GetAttributeValue<string>("uniquename"), c.Values[0]?.ToString(), StringComparison.OrdinalIgnoreCase));
+                    if (c.AttributeName == "name" && c.Values.Count > 0)
+                        rows = rows.Where(r => string.Equals(r.GetAttributeValue<string>("name"), c.Values[0]?.ToString(), StringComparison.OrdinalIgnoreCase));
                 }
                 return new EntityCollection(rows.Select(Clone).ToList());
             }
@@ -136,8 +136,8 @@ public sealed class MaskingRuleAndFieldSecurityTests
                 {
                     if (c.AttributeName == "maskingruleid" && c.Values.Count > 0 && c.Values[0] is Guid ruleId)
                         rows = rows.Where(b => b.GetAttributeValue<EntityReference>("maskingruleid")?.Id == ruleId);
-                    if (c.AttributeName == "entitylogicalname" && c.Values.Count > 0)
-                        rows = rows.Where(b => string.Equals(b.GetAttributeValue<string>("entitylogicalname"), c.Values[0]?.ToString(), StringComparison.OrdinalIgnoreCase));
+                    if (c.AttributeName == "entityname" && c.Values.Count > 0)
+                        rows = rows.Where(b => string.Equals(b.GetAttributeValue<string>("entityname"), c.Values[0]?.ToString(), StringComparison.OrdinalIgnoreCase));
                 }
                 return new EntityCollection(rows.Select(Clone).ToList());
             }
@@ -268,25 +268,37 @@ public sealed class MaskingRuleAndFieldSecurityTests
     {
         var tool = NewAdminTool();
 
-        // 1. Create rule
+        // 1. Create rule (omitting description -> defaults to display_name)
         var create = await tool.InvokeAsync(
             resource: "masking_rule",
             action: "create",
             payload: JsonNode.Parse("""{"unique_name":"abiz_show_first_4","display_name":"Show First 4","regular_expression":"(?<=^.{4}).","masked_character":"*"}""")!.AsObject());
         Assert.IsFalse(create.IsError == true, create.GetText());
         Assert.AreEqual(1, _rules.Count);
+        Assert.AreEqual("abiz_show_first_4", _rules[0].GetAttributeValue<string>("name"));
+        Assert.AreEqual("Show First 4", _rules[0].GetAttributeValue<string>("description"));
 
         // 2. List & detail
         var list = await tool.InvokeAsync(resource: "masking_rule", action: "list");
         Assert.AreEqual(1, list.StructuredContent!.Value.GetProperty("totalCount").GetInt32());
 
-        // 3. Update rule (creates backup)
+        // 3a. Attempting to change create-only displayname is rejected
+        var badUpdate = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "update",
+            target: "abiz_show_first_4",
+            payload: JsonNode.Parse("""{"display_name":"Show First 4 Chars"}""")!.AsObject());
+        Assert.IsTrue(badUpdate.IsError == true);
+        StringAssert.Contains(badUpdate.GetText(), "create-only");
+
+        // 3b. Update rule (creates backup)
         var update = await tool.InvokeAsync(
             resource: "masking_rule",
             action: "update",
             target: "abiz_show_first_4",
-            payload: JsonNode.Parse("""{"display_name":"Show First 4 Chars","masked_character":"#"}""")!.AsObject());
+            payload: JsonNode.Parse("""{"description":"Show first 4 chars only","masked_character":"#"}""")!.AsObject());
         Assert.IsFalse(update.IsError == true, update.GetText());
+        Assert.AreEqual("Show first 4 chars only", _rules[0].GetAttributeValue<string>("description"));
         Assert.AreEqual("#", _rules[0].GetAttributeValue<string>("maskedcharacter"));
 
         // 4. Bind to secured column
@@ -298,7 +310,7 @@ public sealed class MaskingRuleAndFieldSecurityTests
             payload: JsonNode.Parse("""{"attribute_name":"abiz_client_secret"}""")!.AsObject());
         Assert.IsFalse(bind.IsError == true, bind.GetText());
         Assert.AreEqual(1, _bindings.Count);
-        Assert.AreEqual("contact", _bindings[0].GetAttributeValue<string>("entitylogicalname"));
+        Assert.AreEqual("contact", _bindings[0].GetAttributeValue<string>("entityname"));
         Assert.AreEqual("abiz_client_secret", _bindings[0].GetAttributeValue<string>("attributelogicalname"));
         Assert.IsTrue(_publishCount >= 1);
 
@@ -330,17 +342,18 @@ public sealed class MaskingRuleAndFieldSecurityTests
             payload: JsonNode.Parse(JsonSerializer.Serialize(new { backup_path = backupPath }))!.AsObject());
         Assert.IsFalse(undone.IsError == true, undone.GetText());
         Assert.AreEqual(1, _rules.Count);
-        Assert.AreEqual("abiz_show_first_4", _rules[0].GetAttributeValue<string>("uniquename"));
+        Assert.AreEqual("abiz_show_first_4", _rules[0].GetAttributeValue<string>("name"));
     }
 
     [TestMethod]
     public async Task MaskingRule_Bind_RejectsUnsecuredColumn()
     {
         _columnIsSecured = false;
-        _rules.Add(new Entity("securedmaskingrule", Guid.NewGuid())
+        _rules.Add(new Entity("maskingrule", Guid.NewGuid())
         {
-            ["uniquename"] = "abiz_mask_all",
+            ["name"] = "abiz_mask_all",
             ["displayname"] = "Mask All",
+            ["description"] = "Mask All",
             ["regularexpression"] = ".",
             ["maskedcharacter"] = "*"
         });

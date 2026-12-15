@@ -18,29 +18,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     /// <summary>
     /// Handler for manage_admin(resource="masking_rule"):
-    /// - list | detail | create | update | delete | test (securedmaskingrule)
+    /// - list | detail | create | update | delete | test (maskingrule)
     /// - bind (alias assign_column) | unbind (alias unassign_column) | list_bindings (attributemaskingrule)
     /// - undo (restore deleted/updated masking rules or unbound attribute masking rules from Envelope v2 backup)
     /// </summary>
     internal static class MaskingRuleOperations
     {
-        private const string RuleEntity = "securedmaskingrule";
+        private const string RuleEntity = "maskingrule";
         private const string BindingEntity = "attributemaskingrule";
         private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
 
         private static readonly string[] RuleColumns =
         [
-            "securedmaskingruleid", "uniquename", "displayname", "description",
+            "maskingruleid", "name", "displayname", "description",
             "regularexpression", "maskedcharacter", "ismanaged"
         ];
 
         private static readonly string[] BindingColumns =
         [
-            "attributemaskingruleid", "uniquename", "entitylogicalname",
+            "attributemaskingruleid", "uniquename", "entityname",
             "attributelogicalname", "maskingruleid", "ismanaged"
         ];
 
-        private static readonly Regex UniqueNameRegex = new("^[a-z][a-z0-9_]{1,127}$", RegexOptions.Compiled);
+        private static readonly Regex UniqueNameRegex = new("^[a-z][a-z0-9_]{1,99}$", RegexOptions.Compiled);
 
         internal static async Task<CallToolResult> RunAsync(
             ConnectionBundle conn,
@@ -98,14 +98,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ColumnSet = new ColumnSet(RuleColumns),
                 TopCount = maxRecords
             };
-            query.AddOrder("uniquename", OrderType.Ascending);
+            query.AddOrder("name", OrderType.Ascending);
 
             var rows = conn.OrgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
             if (!string.IsNullOrWhiteSpace(filter))
             {
                 var needle = filter.Trim();
                 rows = rows.Where(r =>
-                    (r.GetAttributeValue<string>("uniquename") ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                    (r.GetAttributeValue<string>("name") ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase) ||
                     (r.GetAttributeValue<string>("displayname") ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase)).ToList();
             }
 
@@ -135,7 +135,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var bindings = RetrieveBindings(conn.OrgService, ruleId: rule.Id, entityLogicalName: null, maxRecords: 500);
             var formattedBindings = bindings.Select(FormatBinding).ToArray();
-            var uniqueName = rule.GetAttributeValue<string>("uniquename") ?? rule.Id.ToString("D");
+            var uniqueName = rule.GetAttributeValue<string>("name") ?? rule.Id.ToString("D");
 
             return McpToolResults.Success(
                 $"Read secured masking rule '{uniqueName}' with {formattedBindings.Length} bound column(s).",
@@ -170,7 +170,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
                 regexPattern = rule.GetAttributeValue<string>("regularexpression");
                 maskedChar ??= rule.GetAttributeValue<string>("maskedcharacter");
-                resolvedRuleName = rule.GetAttributeValue<string>("uniquename");
+                resolvedRuleName = rule.GetAttributeValue<string>("name");
             }
 
             var regexError = ValidateRegex(regexPattern);
@@ -215,7 +215,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         }
 
         // ────────────────────────────────────────────────────────────────────────
-        // create / update / delete (securedmaskingrule)
+        // create / update / delete (maskingrule)
         // ────────────────────────────────────────────────────────────────────────
 
         private static CallToolResult HandleCreate(
@@ -239,10 +239,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.Error($"Invalid unique_name '{uniqueName}'. Use prefixed snake_case (lowercase letters, digits, underscores, e.g. 'dev_mask_first4').");
             if (string.IsNullOrWhiteSpace(displayName))
                 return McpToolResults.Error("payload.display_name is required for masking_rule create.");
+            if (displayName.Length > 100)
+                return McpToolResults.Error("payload.display_name must be at most 100 characters.");
+            var effectiveDescription = string.IsNullOrWhiteSpace(description) ? displayName : description.Trim();
+            if (effectiveDescription.Length > 500)
+                return McpToolResults.Error("payload.description must be at most 500 characters.");
 
             var regexError = ValidateRegex(regexPattern);
             if (regexError != null)
                 return McpToolResults.Error(regexError);
+            if (regexPattern!.Length > 500)
+                return McpToolResults.Error("payload.regular_expression must be at most 500 characters.");
 
             if (maskedChar.Length != 1)
                 return McpToolResults.Error("payload.masked_character must be a single character (default '*').");
@@ -271,7 +278,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         status = "not_executed",
                         uniqueName,
                         displayName,
-                        description,
+                        description = effectiveDescription,
                         regularExpression = regexPattern,
                         maskedCharacter = maskedChar,
                         solutionName = resolvedSolution
@@ -283,13 +290,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var entity = new Entity(RuleEntity)
             {
-                ["uniquename"] = uniqueName,
+                ["name"] = uniqueName,
                 ["displayname"] = displayName,
+                ["description"] = effectiveDescription,
                 ["regularexpression"] = regexPattern,
                 ["maskedcharacter"] = maskedChar
             };
-            if (!string.IsNullOrEmpty(description))
-                entity["description"] = description;
 
             var ruleId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, entity);
             var solutionNote = TryAddToSolution(conn, RuleEntity, ruleId, resolvedSolution);
@@ -304,7 +310,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     id = ruleId,
                     uniqueName,
                     displayName,
-                    description,
+                    description = effectiveDescription,
                     regularExpression = regexPattern,
                     maskedCharacter = maskedChar,
                     solutionName = resolvedSolution,
@@ -329,7 +335,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (existing == null)
                 return McpToolResults.Error($"Secured masking rule '{selector}' was not found.");
             if (existing.GetAttributeValue<bool?>("ismanaged") == true)
-                return McpToolResults.Error($"Managed secured masking rule '{existing.GetAttributeValue<string>("uniquename")}' cannot be updated.");
+                return McpToolResults.Error($"Managed secured masking rule '{existing.GetAttributeValue<string>("name")}' cannot be updated.");
 
             var newDisplayName = payload.GetNullableString("display_name")?.Trim();
             var newDescription = payload.HasKey("description") ? payload.GetNullableString("description") : null;
@@ -337,18 +343,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var newMaskedChar = payload.GetNullableString("masked_character");
             var publish = payload.GetBool("publish", true);
 
+            if (!string.IsNullOrWhiteSpace(newDisplayName) &&
+                !string.Equals(newDisplayName, existing.GetAttributeValue<string>("displayname"), StringComparison.Ordinal))
+            {
+                return McpToolResults.Error(
+                    "maskingrule.displayname is create-only in Dataverse (IsValidForUpdate=false) and cannot be updated after creation.",
+                    "Omit payload.display_name on update (only description, regular_expression, and masked_character are updatable), or delete and recreate the rule.");
+            }
+            if (newDescription != null && newDescription.Length > 500)
+                return McpToolResults.Error("payload.description must be at most 500 characters.");
             if (newRegex != null)
             {
                 var regexError = ValidateRegex(newRegex);
                 if (regexError != null)
                     return McpToolResults.Error(regexError);
+                if (newRegex.Length > 500)
+                    return McpToolResults.Error("payload.regular_expression must be at most 500 characters.");
             }
             if (newMaskedChar != null && newMaskedChar.Length != 1)
                 return McpToolResults.Error("payload.masked_character must be a single character.");
 
             var update = new Entity(RuleEntity, existing.Id);
-            if (!string.IsNullOrWhiteSpace(newDisplayName) && newDisplayName != existing.GetAttributeValue<string>("displayname"))
-                update["displayname"] = newDisplayName;
             if (payload.HasKey("description") && (newDescription ?? "") != (existing.GetAttributeValue<string>("description") ?? ""))
                 update["description"] = newDescription ?? "";
             if (newRegex != null && newRegex != existing.GetAttributeValue<string>("regularexpression"))
@@ -356,7 +371,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (newMaskedChar != null && newMaskedChar != existing.GetAttributeValue<string>("maskedcharacter"))
                 update["maskedcharacter"] = newMaskedChar;
 
-            var uniqueName = existing.GetAttributeValue<string>("uniquename") ?? existing.Id.ToString("D");
+            var uniqueName = existing.GetAttributeValue<string>("name") ?? existing.Id.ToString("D");
             if (update.Attributes.Count == 0)
             {
                 return McpToolResults.Success(
@@ -414,7 +429,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (publish)
             {
                 var bindings = RetrieveBindings(conn.OrgService, ruleId: existing.Id, entityLogicalName: null, maxRecords: 100);
-                foreach (var ent in bindings.Select(b => b.GetAttributeValue<string>("entitylogicalname"))
+                foreach (var ent in bindings.Select(b => b.GetAttributeValue<string>("entityname"))
                     .Where(e => !string.IsNullOrWhiteSpace(e)).Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     if (PublishHelper.PublishEntity(conn.Context, conn.OrgService, ent!))
@@ -454,7 +469,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (existing == null)
                 return McpToolResults.Error($"Secured masking rule '{selector}' was not found.");
 
-            var uniqueName = existing.GetAttributeValue<string>("uniquename") ?? existing.Id.ToString("D");
+            var uniqueName = existing.GetAttributeValue<string>("name") ?? existing.Id.ToString("D");
             var displayName = existing.GetAttributeValue<string>("displayname") ?? uniqueName;
             if (existing.GetAttributeValue<bool?>("ismanaged") == true)
                 return McpToolResults.Error($"Managed secured masking rule '{uniqueName}' cannot be deleted.");
@@ -463,7 +478,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (bindings.Count > 0)
             {
                 var boundCols = string.Join(", ", bindings.Take(5).Select(b =>
-                    $"{b.GetAttributeValue<string>("entitylogicalname")}.{b.GetAttributeValue<string>("attributelogicalname")}"));
+                    $"{b.GetAttributeValue<string>("entityname")}.{b.GetAttributeValue<string>("attributelogicalname")}"));
                 return McpToolResults.Error(
                     $"Secured masking rule '{uniqueName}' is still bound to {bindings.Count} column(s) ({boundCols}) and cannot be deleted.",
                     "Unbind all columns first using manage_admin(resource='masking_rule', action='unbind').");
@@ -623,7 +638,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 publisherPrefix = sol.Prefix;
             }
 
-            var ruleUniqueName = rule.GetAttributeValue<string>("uniquename") ?? "";
+            var ruleUniqueName = rule.GetAttributeValue<string>("name") ?? "";
             var bindingUniqueName = payload.GetString("unique_name")?.Trim().ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(bindingUniqueName))
             {
@@ -631,8 +646,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     ? publisherPrefix
                     : (ruleUniqueName.Contains('_') ? ruleUniqueName.Split('_')[0] : "new");
                 bindingUniqueName = $"{prefix}_{entityLogical}_{attrLogical}";
-                if (bindingUniqueName.Length > 128)
-                    bindingUniqueName = bindingUniqueName[..128];
+                if (bindingUniqueName.Length > 100)
+                    bindingUniqueName = bindingUniqueName[..100];
             }
 
             if (conn.Options.DryRun || conn.Context.MutationsBlocked)
@@ -659,7 +674,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var binding = new Entity(BindingEntity)
             {
                 ["uniquename"] = bindingUniqueName,
-                ["entitylogicalname"] = entityLogical,
+                ["entityname"] = entityLogical,
                 ["attributelogicalname"] = attrLogical,
                 ["maskingruleid"] = new EntityReference(RuleEntity, rule.Id)
             };
@@ -728,7 +743,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (binding == null)
                 return McpToolResults.Error("Attribute masking rule binding was not found.");
 
-            var boundEntity = binding.GetAttributeValue<string>("entitylogicalname") ?? "";
+            var boundEntity = binding.GetAttributeValue<string>("entityname") ?? "";
             var boundAttr = binding.GetAttributeValue<string>("attributelogicalname") ?? "";
             var bindingUniqueName = binding.GetAttributeValue<string>("uniquename") ?? binding.Id.ToString("D");
             if (binding.GetAttributeValue<bool?>("ismanaged") == true)
@@ -910,7 +925,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing 'binding' object.");
 
                 var bUniqueName = McpUndoPipeline.GetString(bEl, "uniqueName") ?? "";
-                var bEntity = McpUndoPipeline.GetString(bEl, "entityLogicalName") ?? "";
+                var bEntity = McpUndoPipeline.GetString(bEl, "entityName") ?? McpUndoPipeline.GetString(bEl, "entityLogicalName") ?? "";
                 var bAttr = McpUndoPipeline.GetString(bEl, "attributeLogicalName") ?? "";
                 var bRuleId = McpUndoPipeline.GetGuid(bEl, "maskingRuleId") ?? Guid.Empty;
                 if (string.IsNullOrWhiteSpace(bEntity) || string.IsNullOrWhiteSpace(bAttr) || bRuleId == Guid.Empty)
@@ -919,7 +934,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var restored = new Entity(BindingEntity)
                 {
                     ["uniquename"] = bUniqueName,
-                    ["entitylogicalname"] = bEntity,
+                    ["entityname"] = bEntity,
                     ["attributelogicalname"] = bAttr,
                     ["maskingruleid"] = new EntityReference(RuleEntity, bRuleId)
                 };
@@ -936,9 +951,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.Error($"Backup file '{loaded.ResolvedPath}' is missing 'rule' object.");
 
             var ruleId = McpUndoPipeline.GetGuid(rEl, "id") ?? Guid.Empty;
-            var rUniqueName = McpUndoPipeline.GetString(rEl, "uniqueName") ?? "";
+            var rUniqueName = McpUndoPipeline.GetString(rEl, "name") ?? McpUndoPipeline.GetString(rEl, "uniqueName") ?? "";
             var rDisplayName = McpUndoPipeline.GetString(rEl, "displayName") ?? rUniqueName;
-            var rDesc = McpUndoPipeline.GetString(rEl, "description") ?? "";
+            var rDesc = McpUndoPipeline.GetString(rEl, "description") ?? rDisplayName;
             var rRegex = McpUndoPipeline.GetString(rEl, "regularExpression") ?? "";
             var rMaskChar = McpUndoPipeline.GetString(rEl, "maskedCharacter") ?? "*";
 
@@ -946,7 +961,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 var restoreUpdate = new Entity(RuleEntity, ruleId)
                 {
-                    ["displayname"] = rDisplayName,
                     ["description"] = rDesc,
                     ["regularexpression"] = rRegex,
                     ["maskedcharacter"] = rMaskChar
@@ -959,9 +973,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var recreate = new Entity(RuleEntity)
             {
-                ["uniquename"] = rUniqueName,
+                ["name"] = rUniqueName,
                 ["displayname"] = rDisplayName,
-                ["description"] = rDesc,
+                ["description"] = string.IsNullOrWhiteSpace(rDesc) ? rDisplayName : rDesc,
                 ["regularexpression"] = rRegex,
                 ["maskedcharacter"] = rMaskChar
             };
@@ -1011,7 +1025,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ColumnSet = new ColumnSet(RuleColumns),
                 TopCount = 2
             };
-            query.Criteria.AddCondition("uniquename", ConditionOperator.Equal, trimmed);
+            query.Criteria.AddCondition("name", ConditionOperator.Equal, trimmed);
             return orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
         }
 
@@ -1025,8 +1039,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (ruleId.HasValue && ruleId.Value != Guid.Empty)
                 query.Criteria.AddCondition("maskingruleid", ConditionOperator.Equal, ruleId.Value);
             if (!string.IsNullOrWhiteSpace(entityLogicalName))
-                query.Criteria.AddCondition("entitylogicalname", ConditionOperator.Equal, entityLogicalName);
-            query.AddOrder("entitylogicalname", OrderType.Ascending);
+                query.Criteria.AddCondition("entityname", ConditionOperator.Equal, entityLogicalName);
+            query.AddOrder("entityname", OrderType.Ascending);
             query.AddOrder("attributelogicalname", OrderType.Ascending);
             return orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
         }
@@ -1044,7 +1058,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         private static object FormatRule(Entity row) => new
         {
             id = row.Id,
-            uniqueName = row.GetAttributeValue<string>("uniquename"),
+            name = row.GetAttributeValue<string>("name"),
+            uniqueName = row.GetAttributeValue<string>("name"),
             displayName = row.GetAttributeValue<string>("displayname"),
             description = row.GetAttributeValue<string>("description"),
             regularExpression = row.GetAttributeValue<string>("regularexpression"),
@@ -1055,11 +1070,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         private static object FormatBinding(Entity row)
         {
             var ruleRef = row.GetAttributeValue<EntityReference>("maskingruleid");
+            var entityName = row.GetAttributeValue<string>("entityname");
             return new
             {
                 id = row.Id,
                 uniqueName = row.GetAttributeValue<string>("uniquename"),
-                entityLogicalName = row.GetAttributeValue<string>("entitylogicalname"),
+                entityName,
+                entityLogicalName = entityName,
                 attributeLogicalName = row.GetAttributeValue<string>("attributelogicalname"),
                 maskingRuleId = ruleRef?.Id,
                 maskingRuleName = ruleRef?.Name,

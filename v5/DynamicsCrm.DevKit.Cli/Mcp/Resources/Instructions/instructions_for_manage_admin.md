@@ -241,17 +241,17 @@ Delete an unmanaged profile by GUID (`action='delete'`):
 
 Live deletion requires System Administrator, fast-fails on the built-in System Administrator profile, managed profiles, and `RetrieveDependenciesForDelete` blockers (component type `70`), follows the MCP Elicitation confirmation policy (two-factor typing of `confirmProfileName` when users or teams are assigned), saves a fail-closed `.fieldsecurity.json` backup (`backupPath`), and emits MCP progress notifications.
 
-## `masking_rule` — Column-Level Masking Rules (`securedmaskingrule` & `attributemaskingrule`)
+## `masking_rule` — Column-Level Masking Rules (`maskingrule` & `attributemaskingrule`)
 
-Manage Dataverse Secured Masking Rules and bind them to secured columns (`IsSecured = true`).
+Manage Dataverse Secured Masking Rules (`maskingrule`) and bind them to secured columns (`attributemaskingrule`, requires `IsSecured = true`).
 
-- `list` (default): list `securedmaskingrule` records (optional `payload.filter`, `payload.max_records`).
-- `detail`: inspect one rule by GUID or `uniquename` (`target`), including bound columns (`attributemaskingrule`).
+- `list` (default): list `maskingrule` records (optional `payload.filter`, `payload.max_records`).
+- `detail`: inspect one rule by GUID or `name` (`target`), including bound columns (`attributemaskingrule`).
 - `test`: locally preview `regular_expression` + `masked_character` (default `*`) against `sample_input` or `sample_inputs` (or an existing rule via `target`). Read-only; no Dataverse write.
-- `create`: create an unmanaged `securedmaskingrule` (`unique_name`, `display_name`, `regular_expression`, optional `description`, `masked_character`, `solution_name`, `publish`). Validates .NET regex syntax.
-- `update`: update `display_name`, `description`, `regular_expression`, or `masked_character` by GUID or `uniquename` (saves `.maskingrule.json` backup for `undo`).
-- `delete`: delete an unmanaged `securedmaskingrule` (blocks if still bound to columns or dependencies exist; requires SysAdmin + MCP Elicitation; saves `.maskingrule.json` backup).
-- `bind` (alias `assign_column`): bind a `securedmaskingrule` (`target` or `payload.rule`) to `(entity_name, payload.attribute_name)`. Validates that the column has `IsSecured = true`. Optional `payload.unique_name`, `solution_name`, `payload.publish` (default `true`).
+- `create`: create an unmanaged `maskingrule` (`unique_name` → `maskingrule.name`, `display_name`, `regular_expression`, optional `description` [defaults to `display_name` since Dataverse requires it], `masked_character`, `solution_name`, `publish`). Validates .NET regex syntax.
+- `update`: update `description`, `regular_expression`, or `masked_character` by GUID or `name` (saves `.maskingrule.json` backup for `undo`). Note: `displayname` is create-only in Dataverse (`IsValidForUpdate=false`).
+- `delete`: delete an unmanaged `maskingrule` (blocks if still bound to columns or dependencies exist; requires SysAdmin + MCP Elicitation; saves `.maskingrule.json` backup).
+- `bind` (alias `assign_column`): bind a `maskingrule` (`target` or `payload.rule`) to `(entity_name, payload.attribute_name)` via `attributemaskingrule` (`entityname` + `attributelogicalname`). Validates that the column has `IsSecured = true`. Optional `payload.unique_name`, `solution_name`, `payload.publish` (default `true`).
 - `unbind` (alias `unassign_column`): remove an `attributemaskingrule` binding by GUID (`target`) or `(entity_name, payload.attribute_name)` (requires SysAdmin + MCP Elicitation; saves `.maskingrule.json` backup).
 - `list_bindings`: list `attributemaskingrule` bindings (optional filter by `entity_name` and/or `target`/`payload.rule`).
 - `undo`: restore a deleted/updated masking rule or unbound column binding from `payload.backup_path` (`.maskingrule.json`).
