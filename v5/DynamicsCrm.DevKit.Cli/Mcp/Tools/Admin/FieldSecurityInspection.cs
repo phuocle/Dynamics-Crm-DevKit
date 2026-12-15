@@ -37,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
                 var permissionsQuery = new QueryExpression("fieldpermission")
                 {
-                    ColumnSet = new ColumnSet("entityname", "attributelogicalname", "canread", "cancreate", "canupdate")
+                    ColumnSet = new ColumnSet("entityname", "attributelogicalname", "canread", "cancreate", "canupdate", "canreadunmasked")
                 };
                 permissionsQuery.Criteria.AddCondition("fieldsecurityprofileid", ConditionOperator.Equal, profileId);
                 permissionsQuery.AddOrder("fieldpermissionid", OrderType.Ascending);
@@ -47,7 +47,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         id = row.Id, entityName = row.GetAttributeValue<string>("entityname"),
                         attributeLogicalName = row.GetAttributeValue<string>("attributelogicalname"),
                         canRead = Permission(row, "canread"), canCreate = Permission(row, "cancreate"),
-                        canUpdate = Permission(row, "canupdate")
+                        canUpdate = Permission(row, "canupdate"),
+                        canReadUnmasked = ReadUnmaskedPermission(row)
                     }).ToArray();
                 var users = Members(connection.OrgService, "systemuser", "systemuserprofiles", "systemuserid", "fullname",
                     profileId, cancellationToken);
@@ -76,6 +77,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         {
             var code = row.GetAttributeValue<OptionSetValue>(column)?.Value;
             return new { value = code, label = code switch { 0 => "Not Allowed", 4 => "Allowed", _ => "Unknown" } };
+        }
+
+        private static object ReadUnmaskedPermission(Entity row)
+        {
+            var code = row.GetAttributeValue<OptionSetValue>("canreadunmasked")?.Value;
+            return new
+            {
+                value = code,
+                label = code switch
+                {
+                    0 => "Not Allowed",
+                    1 => "One Record",
+                    3 => "All Records",
+                    _ => "Unknown"
+                }
+            };
         }
 
         private static object[] Members(IOrganizationService orgService, string table, string intersect,

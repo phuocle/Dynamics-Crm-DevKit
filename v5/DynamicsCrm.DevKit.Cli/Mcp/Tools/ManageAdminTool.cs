@@ -61,6 +61,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] FieldSecurityPermissionKeys = ["permissions"];
         private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id"];
         private static readonly string[] FieldSecurityUndoKeys = ["backup_path"];
+        private static readonly string[] MaskingRuleKeys =
+        [
+            "unique_name", "display_name", "description", "regular_expression", "masked_character",
+            "rule", "entity_name", "attribute_name", "sample_input", "sample_inputs",
+            "filter", "max_records", "publish", "backup_path"
+        ];
         private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "record_id", "older_than_days", "before_date", "mode", "preview", "job_name"];
         private static readonly string[] DiagnosticsKeys = ["target_type", "older_than_days", "status_filter", "preview", "job_name"];
         private static readonly string[] TeamKeys = ["team_id", "user_id", "user_ids"];
@@ -78,7 +84,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse administration, security, and deployment operations: security roles & privileges, field security, environment variables, environment settings, personal user settings, publishers, solutions, and PublishXml / PublishAll.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'role': list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | undo\n" +
-            "- 'field_security': list (default) | detail (profile GUID in target) | create | update | set_permissions | assign | unassign | delete | undo\n" +
+            "- 'field_security': list (default) | detail (profile GUID in target; includes canReadUnmasked) | create | update | set_permissions (can_read/can_create/can_update + optional can_read_unmasked) | assign | unassign | delete | undo\n" +
+            "- 'masking_rule': list (default) | detail | create | update | delete (Elicitation) | test (local regex preview) | bind (alias assign_column) | unbind (alias unassign_column, Elicitation) | list_bindings | undo\n" +
             "- 'env_var': list | detail | create | update | delete | clear | undo\n" +
             "- 'env_setting': list (default) | detail (setting key, 'orgdb_raw', or 'setting:<UniqueName>') | set (typed value) | list_definitions (overridable settingdefinition catalog) | undo (payload.backup_path)\n" +
             "- 'user_setting': detail (default, alias list) | set (payload.settings or setting + value) | copy / compare (explicit target, payload.source_user, optional groups and setting_names) | list_timezones / list_currencies / list_languages / list_locales (filter, max_records) | bulk_set / bulk_copy (targets, team_id, business_unit_id, role_id, role_name or fetch_xml) | export / import | list_presets / apply_preset / save_preset / delete_preset | reset_regional (optional locale_id, groups, setting_names) | preview (operation) | list_targets / bulk_compare / validate | prepare_batch / apply_batch / batch_status / resume_batch / batch_detail / history | undo (backup_path). Use prepare_batch for all_users or over 100 users. Omit target for self on detail/set/reset_regional. Use a GUID, email or domain name for another user. Changing is_send_as_allowed requires SysAdmin + Elicitation.\n" +
@@ -91,11 +98,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'search_index': status (default) | set_org | set_table | set_find_columns (Dataverse Search org/table index & Quick Find View Find Columns; Elicitation when disabling org search)\n" +
             "- 'publish': publish (default) — targeted PublishXml or full PublishAll (when no targets are supplied)\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_admin | sections: role, field_security, env_var; env_setting=env_settings; user_setting, user_setting_batches, publisher, connection_ref; solution=solution_lifecycle; remove_active_layer, audit, diagnostics, team, search_index, publish\n" +
+            "- docs://instructions_for_manage_admin | sections: role, field_security, masking_rule, env_var; env_setting=env_settings; user_setting, user_setting_batches, publisher, connection_ref; solution=solution_lifecycle; remove_active_layer, audit, diagnostics, team, search_index, publish\n" +
             "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'role', 'field_security', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', or 'publish'.")] string? resource = null,
+            [Description("Required: 'role', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', or 'publish'.")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Primary target: field_security profile GUID, role GUID/name, env_var schema name, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), user_setting user GUID/email/domain name (default current caller), publisher GUID/name/prefix, solution GUID/name (or component GUID for solution remove_active_layer), connection_ref GUID/name, team GUID, audit/search_index table name, diagnostics target_type, or comma-separated entities for publish.")] string? target = null,
             [Description("role (detail/user/effective_privileges/compare), audit (set_table/set_column/status), search_index (status/set_table/set_find_columns), or publish (fallback entity list when target is empty).")] string? entity_name = null,
@@ -105,11 +112,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "field_security" or "env_var" or "env_setting" or "user_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+            if (normalizedResource is not ("role" or "field_security" or "masking_rule" or "env_var" or "env_setting" or "user_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
@@ -140,6 +147,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "undo" => FieldSecurityUndoKeys,
                     _ => Array.Empty<string>()
                 },
+                "masking_rule" => MaskingRuleKeys,
                 "user_setting" => normalizedAction switch
                 {
                     "set" => UserSettingSetKeys,
@@ -266,6 +274,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     conn, settingAction, target, p.GetJsonElement("value"), false,
                     () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
                     cancellationToken, filter, maxRecords), cancellationToken);
+            }
+
+            if (normalizedResource == "masking_rule")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    MaskingRuleOperations.RunAsync(conn, normalizedAction, target, entity_name, solution_name, p,
+                        UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server),
+                        async () => WorkspaceResolver != null ? await WorkspaceResolver(cancellationToken).ConfigureAwait(false) : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
+                        cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "publisher")

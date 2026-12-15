@@ -15,7 +15,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     internal static class FieldSecurityMutation
     {
-        internal sealed record Permission(string Entity, string Attribute, bool Read, bool Create, bool Update);
+        internal sealed record Permission(string Entity, string Attribute, bool Read, bool Create, bool Update, int? CanReadUnmasked = null);
         internal sealed record Request(string? Name, string? Description, bool DryRun, Permission[] Permissions);
 
         internal static Request Parse(string action, JsonObject? payload)
@@ -43,9 +43,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var node in items)
                 {
-                    if (node is not JsonObject item || item.Count != 5 ||
-                        item.Any(pair => pair.Key is not ("entity_name" or "attribute_name" or "can_read" or "can_create" or "can_update")))
-                        throw new ArgumentException("Each permission requires entity_name, attribute_name, can_read, can_create and can_update.");
+                    if (node is not JsonObject item || item.Count is < 5 or > 6 ||
+                        item.Any(pair => pair.Key is not ("entity_name" or "attribute_name" or "can_read" or "can_create" or "can_update" or "can_read_unmasked")))
+                        throw new ArgumentException("Each permission requires entity_name, attribute_name, can_read, can_create, can_update (and optional can_read_unmasked).");
                     string LogicalName(string key)
                     {
                         if (item[key] is not JsonValue value || !value.TryGetValue<string>(out var text) ||
@@ -60,8 +60,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                             throw new ArgumentException($"permissions.{key} must be a JSON Boolean.");
                         return grant;
                     }
+                    int? ReadUnmasked()
+                    {
+                        if (!item.TryGetPropertyValue("can_read_unmasked", out var raw) || raw == null)
+                            return null;
+                        if (raw is JsonValue val)
+                        {
+                            if (val.TryGetValue<int>(out var intCode) && intCode is 0 or 1 or 3)
+                                return intCode;
+                            if (val.TryGetValue<string>(out var strVal) && !string.IsNullOrWhiteSpace(strVal))
+                            {
+                                return strVal.Trim().ToLowerInvariant() switch
+                                {
+                                    "0" or "notallowed" or "not_allowed" or "not allowed" => 0,
+                                    "1" or "onerecord" or "one_record" or "one record" => 1,
+                                    "3" or "allrecords" or "all_records" or "all records" => 3,
+                                    _ => throw new ArgumentException($"Invalid permissions.can_read_unmasked '{strVal}'. Valid values: 'NotAllowed' (0), 'OneRecord' (1), or 'AllRecords' (3).")
+                                };
+                            }
+                        }
+                        throw new ArgumentException("permissions.can_read_unmasked must be 'NotAllowed' (0), 'OneRecord' (1), or 'AllRecords' (3).");
+                    }
                     var permission = new Permission(LogicalName("entity_name"), LogicalName("attribute_name"),
-                        Grant("can_read"), Grant("can_create"), Grant("can_update"));
+                        Grant("can_read"), Grant("can_create"), Grant("can_update"), ReadUnmasked());
                     if (!seen.Add(permission.Entity + "." + permission.Attribute))
                         throw new ArgumentException("Each column may occur only once in payload.permissions.");
                     permissions.Add(permission);
@@ -116,7 +137,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                             (permission.Create && metadata.CanBeSecuredForCreate != true) || (permission.Update && metadata.CanBeSecuredForUpdate != true))
                             return McpToolResults.Error($"Column '{permission.Entity}.{permission.Attribute}' is not secured or does not support a requested permission.");
                         var query = new QueryExpression("fieldpermission")
-                        { ColumnSet = new ColumnSet("canread", "cancreate", "canupdate", "versionnumber"), TopCount = 2 };
+                        { ColumnSet = new ColumnSet("canread", "cancreate", "canupdate", "canreadunmasked", "versionnumber"), TopCount = 2 };
                         query.Criteria.AddCondition("fieldsecurityprofileid", ConditionOperator.Equal, profileId);
                         query.Criteria.AddCondition("entityname", ConditionOperator.Equal, permission.Entity);
                         query.Criteria.AddCondition("attributelogicalname", ConditionOperator.Equal, permission.Attribute);
@@ -127,9 +148,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                             ["cancreate"] = new OptionSetValue(permission.Create ? 4 : 0),
                             ["canupdate"] = new OptionSetValue(permission.Update ? 4 : 0)
                         };
+                        if (permission.CanReadUnmasked.HasValue)
+                            target["canreadunmasked"] = new OptionSetValue(permission.CanReadUnmasked.Value);
                         changes.Add(new { entityName = permission.Entity, attributeName = permission.Attribute,
-                            previous = current == null ? null : new { canRead = Code(current, "canread"), canCreate = Code(current, "cancreate"), canUpdate = Code(current, "canupdate") },
-                            requested = new { canRead = Code(target, "canread"), canCreate = Code(target, "cancreate"), canUpdate = Code(target, "canupdate") } });
+                            previous = current == null ? null : new { canRead = Code(current, "canread"), canCreate = Code(current, "cancreate"), canUpdate = Code(current, "canupdate"), canReadUnmasked = Code(current, "canreadunmasked") },
+                            requested = new { canRead = Code(target, "canread"), canCreate = Code(target, "cancreate"), canUpdate = Code(target, "canupdate"), canReadUnmasked = permission.CanReadUnmasked ?? Code(current, "canreadunmasked") } });
                         if (current == null)
                         {
                             target["fieldsecurityprofileid"] = new EntityReference("fieldsecurityprofile", profileId);
@@ -165,7 +188,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
         }
 
-        private static int? Code(Entity row, string name) => row.GetAttributeValue<OptionSetValue>(name)?.Value;
+        private static int? Code(Entity? row, string name) => row?.GetAttributeValue<OptionSetValue>(name)?.Value;
         internal static bool IsProtected(Entity profile) => profile.GetAttributeValue<bool>("ismanaged") ||
             string.Equals(profile.GetAttributeValue<string>("name"), "System Administrator", StringComparison.OrdinalIgnoreCase);
         private static bool Matches(string name, object expected, object? actual) =>

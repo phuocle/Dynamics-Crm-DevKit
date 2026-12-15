@@ -740,7 +740,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["role", "field_security", "env_var", "env_setting", "user_setting", "publisher", "solution", "connection_ref", "audit", "diagnostics", "team", "search_index", "publish"],
+                    ["resource"] = ["role", "field_security", "masking_rule", "env_var", "env_setting", "user_setting", "publisher", "solution", "connection_ref", "audit", "diagnostics", "team", "search_index", "publish"],
                     ["action"] =
                     [
                         "list", "detail", "create", "update", "set_permissions", "assign", "unassign", "user",
@@ -748,7 +748,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "list_currencies", "list_languages", "list_locales", "export",
                         "bulk_set", "bulk_copy", "list_presets", "apply_preset", "save_preset", "delete_preset", "reset_regional", "preview",
                         .. Tools.Admin.UserSettingsRequest.Actions,
-                        "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "status",
+                        "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
                         "set_org", "set_table", "set_column", "delete_record_history", "purge_logs", "cleanup",
                         "remove_members", "set_find_columns", "publish"
                     ]
@@ -844,8 +844,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             ["attribute_name"] = Str("Column logical name."),
                             ["can_read"] = Bool("Allow read."),
                             ["can_create"] = Bool("Allow setting on create."),
-                            ["can_update"] = Bool("Allow update.")
+                            ["can_update"] = Bool("Allow update."),
+                            ["can_read_unmasked"] = TypedValue("Optional unmasked read permission: 'NotAllowed' (0), 'OneRecord' (1), or 'AllRecords' (3). Omit to preserve existing value.")
                         })),
+                    ["regular_expression"] = Str("masking_rule create/update/test. Valid .NET regular expression (e.g. '(?<=^.{4}).')."),
+                    ["masked_character"] = Str("masking_rule create/update/test. Single replacement character (default '*')."),
+                    ["rule"] = Str("masking_rule detail/update/delete/test/bind/list_bindings. Masking rule GUID or uniquename (fallback for target)."),
+                    ["entity_name"] = Str("masking_rule bind/unbind/list_bindings. Target table logical or display name (fallback for top-level entity_name)."),
+                    ["attribute_name"] = Str("masking_rule bind/unbind. Secured column logical name."),
+                    ["sample_input"] = Str("masking_rule test. Single sample input string to preview masking."),
+                    ["sample_inputs"] = StrArray("masking_rule test. Array of sample input strings to preview masking."),
                     ["is_audit_enabled"] = Bool("audit. Enable auditing for the selected scope."),
                     ["is_user_access_audit_enabled"] = Bool("audit set_org. Enable user access auditing."),
                     ["record_id"] = Str("audit delete_record_history. Record GUID whose audit history will be purged."),

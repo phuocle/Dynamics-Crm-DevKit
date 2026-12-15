@@ -201,7 +201,7 @@ Delete
 {"resource":"field_security","action":"detail","target":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Both actions are read-only. Omit payload, entity_name and solution_name. List returns profile GUIDs, names, descriptions and managed flags. Detail uses a profile GUID and returns column permissions plus directly assigned users and teams, with full paging. Permission values are 0 (Not Allowed) or 4 (Allowed). Missing or unfamiliar values have label Unknown and retain their raw value. These are profile grants. Effective access also depends on other profiles, team membership and administrator privileges.
+Both actions are read-only. Omit payload, entity_name and solution_name. List returns profile GUIDs, names, descriptions and managed flags. Detail uses a profile GUID and returns column permissions (including `canReadUnmasked`: `0` = Not Allowed, `1` = One Record, `3` = All Records) plus directly assigned users and teams, with full paging. Read/Create/Update permission values are 0 (Not Allowed) or 4 (Allowed). Missing or unfamiliar values have label Unknown and retain their raw value. These are profile grants. Effective access also depends on other profiles, team membership and administrator privileges.
 
 Create a profile with a name of up to 100 characters and optional description of up to 2000 characters.
 
@@ -215,10 +215,10 @@ Update by profile GUID. Omitted fields keep their current values. An empty descr
 {"resource":"field_security","action":"update","target":"11111111-1111-1111-1111-111111111111","payload":{"description":"Reviewed grants"}}
 ```
 
-Set permission tuples for 1–100 distinct secured columns by profile GUID. All three flags are required JSON Booleans. Each tuple replaces the selected column's Read/Create/Update grants. Columns omitted from the list keep their grants. Use table and column logical names.
+Set permission tuples for 1–100 distinct secured columns by profile GUID. `can_read`, `can_create`, and `can_update` are required JSON Booleans; `can_read_unmasked` is optional (`"NotAllowed"` / `0`, `"OneRecord"` / `1`, or `"AllRecords"` / `3` — omit to preserve existing value). Columns omitted from the list keep their grants. Use table and column logical names.
 
 ```json
-{"resource":"field_security","action":"set_permissions","target":"11111111-1111-1111-1111-111111111111","payload":{"permissions":[{"entity_name":"account","attribute_name":"prefix_secret","can_read":true,"can_create":false,"can_update":false}]}}
+{"resource":"field_security","action":"set_permissions","target":"11111111-1111-1111-1111-111111111111","payload":{"permissions":[{"entity_name":"contact","attribute_name":"abiz_client_secret","can_read":true,"can_create":false,"can_update":false,"can_read_unmasked":"OneRecord"}]}}
 ```
 
 Server-level dry-run previews previous/requested values without writing. Live calls require System Administrator. Managed profiles and the System Administrator profile are protected. The tool validates secured-column capabilities before submitting a transaction, uses row versions for updates, and reads back the affected rows. Existing User/Team assignments are preserved.
@@ -240,6 +240,33 @@ Delete an unmanaged profile by GUID (`action='delete'`):
 ```
 
 Live deletion requires System Administrator, fast-fails on the built-in System Administrator profile, managed profiles, and `RetrieveDependenciesForDelete` blockers (component type `70`), follows the MCP Elicitation confirmation policy (two-factor typing of `confirmProfileName` when users or teams are assigned), saves a fail-closed `.fieldsecurity.json` backup (`backupPath`), and emits MCP progress notifications.
+
+## `masking_rule` — Column-Level Masking Rules (`securedmaskingrule` & `attributemaskingrule`)
+
+Manage Dataverse Secured Masking Rules and bind them to secured columns (`IsSecured = true`).
+
+- `list` (default): list `securedmaskingrule` records (optional `payload.filter`, `payload.max_records`).
+- `detail`: inspect one rule by GUID or `uniquename` (`target`), including bound columns (`attributemaskingrule`).
+- `test`: locally preview `regular_expression` + `masked_character` (default `*`) against `sample_input` or `sample_inputs` (or an existing rule via `target`). Read-only; no Dataverse write.
+- `create`: create an unmanaged `securedmaskingrule` (`unique_name`, `display_name`, `regular_expression`, optional `description`, `masked_character`, `solution_name`, `publish`). Validates .NET regex syntax.
+- `update`: update `display_name`, `description`, `regular_expression`, or `masked_character` by GUID or `uniquename` (saves `.maskingrule.json` backup for `undo`).
+- `delete`: delete an unmanaged `securedmaskingrule` (blocks if still bound to columns or dependencies exist; requires SysAdmin + MCP Elicitation; saves `.maskingrule.json` backup).
+- `bind` (alias `assign_column`): bind a `securedmaskingrule` (`target` or `payload.rule`) to `(entity_name, payload.attribute_name)`. Validates that the column has `IsSecured = true`. Optional `payload.unique_name`, `solution_name`, `payload.publish` (default `true`).
+- `unbind` (alias `unassign_column`): remove an `attributemaskingrule` binding by GUID (`target`) or `(entity_name, payload.attribute_name)` (requires SysAdmin + MCP Elicitation; saves `.maskingrule.json` backup).
+- `list_bindings`: list `attributemaskingrule` bindings (optional filter by `entity_name` and/or `target`/`payload.rule`).
+- `undo`: restore a deleted/updated masking rule or unbound column binding from `payload.backup_path` (`.maskingrule.json`).
+
+```json
+{"resource":"masking_rule","action":"test","payload":{"regular_expression":"(?<=^.{4}).","masked_character":"*","sample_input":"Abcd123456"}}
+```
+
+```json
+{"resource":"masking_rule","action":"create","solution_name":"abiz_union_hub","payload":{"unique_name":"abiz_show_first_4","display_name":"Show First 4 Chars","regular_expression":"(?<=^.{4}).","masked_character":"*"}}
+```
+
+```json
+{"resource":"masking_rule","action":"bind","target":"abiz_show_first_4","entity_name":"contact","solution_name":"abiz_union_hub","payload":{"attribute_name":"abiz_client_secret"}}
+```
 
 ## `env_settings` — Environment settings
 
