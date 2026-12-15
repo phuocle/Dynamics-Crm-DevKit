@@ -320,6 +320,35 @@ public sealed class AppSettingsTests
         StringAssert.Contains(blocked.Value.Hint, "reset_setting");
     }
 
+    [TestMethod]
+    public async Task GetSettings_IncludesCuratedAllowedValuesForDropdownSettings()
+    {
+        using var probe = new Probe();
+        probe.Definitions.Add(new Entity("settingdefinition", Guid.NewGuid())
+        {
+            ["uniquename"] = "AppChannel", ["displayname"] = "App release channel",
+            ["datatype"] = new OptionSetValue(0), ["defaultvalue"] = "0",
+            ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(0)
+        });
+        probe.Definitions.Add(new Entity("settingdefinition", Guid.NewGuid())
+        {
+            ["uniquename"] = "DisplayDensity", ["displayname"] = "Display density",
+            ["datatype"] = new OptionSetValue(0), ["defaultvalue"] = "1",
+            ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(0)
+        });
+
+        var list = Success(await probe.Invoke("get_settings", settingName: ""), "success");
+        var appChannel = list.GetProperty("settings").EnumerateArray()
+            .Single(s => s.GetProperty("settingName").GetString() == "AppChannel");
+        Assert.AreEqual(3, appChannel.GetProperty("allowedValues").GetArrayLength());
+        Assert.AreEqual("Monthly channel", appChannel.GetProperty("allowedValues")[1].GetProperty("label").GetString());
+
+        var density = list.GetProperty("settings").EnumerateArray()
+            .Single(s => s.GetProperty("settingName").GetString() == "DisplayDensity");
+        Assert.AreEqual(2, density.GetProperty("allowedValues").GetArrayLength());
+        Assert.AreEqual("Comfortable", density.GetProperty("allowedValues")[1].GetProperty("label").GetString());
+    }
+
     private static JsonElement Success(CallToolResult result, string status)
     {
         Assert.IsFalse(result.IsError == true, Text(result));

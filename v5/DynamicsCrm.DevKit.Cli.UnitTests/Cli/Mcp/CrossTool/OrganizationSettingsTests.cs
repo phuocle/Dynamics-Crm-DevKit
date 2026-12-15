@@ -71,7 +71,18 @@ public sealed class OrganizationSettingsTests
             "globalappendurlparametersenabled", "sharetopreviousowneronassign", "releasechannel",
             "servestaticresourcesfromazurecdn", "lookupcharactercountbeforeresolve", "lookupresolvedelayms",
             "pcfdatasetgridenabled", "allowleadingwildcardsingridsearch", "isemailaddressvalidationenabled",
-            "flowruntimetoliveinseconds", "orgdborgsettings" }, probe.ReadColumns.Single());
+            "flowruntimetoliveinseconds",
+            "allowredirectadminsettingstomodernui", "enablemakerswitchtoclassic", "allowusersseeappdownloadmessage",
+            "allowlegacyclientexperience", "legacyapptoggle", "defaultcrmcustomname", "displaynavigationtour",
+            "isappmode", "bounddashboarddefaultcardexpanded", "enablemicrosoftflowintegration",
+            "iscollaborationexperienceenabled", "ispresenceenabled", "issharinginorgallowed",
+            "appointmentwithteamsmeetingv2", "isautoinstallappford365inteamsenabled",
+            "isnotificationford365inteamsenabled", "ismsteamsenabled", "ismsteamscollaborationenabled",
+            "isbasicgeospatialintegrationenabled", "isgeospatialazuremapsintegrationenabled",
+            "powerappsmakerbotenabled", "aipromptsenabled", "blockaccesstosessiontranscriptsforcopilotstudio",
+            "blocktranscriptrecordingforcopilotstudio", "enablecopilotstudiosharedatawithvivainsights",
+            "enablecopilotstudiocrossgeosharedatawithvivainsights", "blockcopilotauthorauthentication",
+            "orgdborgsettings" }, probe.ReadColumns.Single());
         Assert.IsTrue(settings["form_fill_assistance"].GetProperty("detailRequired").GetBoolean());
         Assert.HasCount(0, probe.Updates);
         Assert.AreEqual(0, probe.RoleReads);

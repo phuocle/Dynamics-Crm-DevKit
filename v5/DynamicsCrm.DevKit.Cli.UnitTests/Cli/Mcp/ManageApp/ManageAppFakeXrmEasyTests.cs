@@ -470,6 +470,79 @@ public sealed class ManageAppFakeXrmEasyTests
         Assert.IsFalse(smRestored.GetAttributeValue<bool>("enablecollapsiblegroups"));
     }
 
+    [TestMethod]
+    public async Task DetailAndUpdate_ReturnsIconNavTypeClearsDescriptionAndResetsDefaultIcon()
+    {
+        var (appId, _, _) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);
+        var customIconId = Guid.NewGuid();
+        _context.GetOrganizationService().Create(new Entity("webresource", customIconId)
+        {
+            ["name"] = "new_/app.svg",
+            ["displayname"] = "App Icon",
+            ["webresourcetype"] = new OptionSetValue(11)
+        });
+        _context.GetOrganizationService().Update(new Entity("appmodule", appId)
+        {
+            ["description"] = "Initial description",
+            ["webresourceid"] = customIconId,
+            ["navigationtype"] = new OptionSetValue(0)
+        });
+
+        var tool = NewTool();
+        SetWorkspace(tool, _workspace);
+
+        var detail = await tool.manage_app(null!, action: "detail", app: "Sales Hub");
+        Assert.IsFalse(detail.IsError == true, detail.GetText());
+        var detailJson = detail.StructuredContent!.Value;
+        Assert.AreEqual(customIconId.ToString(), detailJson.GetProperty("iconWebResourceId").GetString());
+        Assert.AreEqual("new_/app.svg", detailJson.GetProperty("iconWebResourceName").GetString());
+        Assert.AreEqual("SingleSession", detailJson.GetProperty("navigationType").GetString());
+
+        // Clear description + reset icon to default
+        var updated = await tool.manage_app(null!, action: "update", app: "Sales Hub",
+            description: "", icon_webresource: "default", clear_description: true);
+        Assert.IsFalse(updated.IsError == true, updated.GetText());
+
+        var after = _context.GetOrganizationService().Retrieve("appmodule", appId, new ColumnSet("description", "webresourceid"));
+        Assert.IsTrue(string.IsNullOrEmpty(after.GetAttributeValue<string>("description")));
+        Assert.AreEqual(new Guid("953b9fac-1e5e-e611-80d6-00155ded156f"), after.GetAttributeValue<Guid>("webresourceid"));
+    }
+
+    [TestMethod]
+    public async Task OfflineProfile_CreateAndAttachDetachOnAppComponents()
+    {
+        var (appId, _, _) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);
+        var conn = new DynamicsCrm.DevKit.Cli.Mcp.ConnectionBundle(
+            "default", null, false, "test.crm.dynamics.com",
+            _context.GetOrganizationService(), null, null, null, null, null, false);
+
+        // Create offline profile
+        var created = await DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui.MobileOfflineProfileOperations.RunAsync(
+            conn, "create", null, null, "Field Offline Profile",
+            DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing.McpPayload.From(new System.Text.Json.Nodes.JsonObject { ["description"] = "Offline profile" }),
+            System.Threading.CancellationToken.None);
+        Assert.IsFalse(created.IsError == true, created.GetText());
+        var profileId = created.StructuredContent!.Value.GetProperty("profileId").GetGuid();
+        Assert.AreNotEqual(Guid.Empty, profileId);
+
+        // Duplicate name rejected
+        var dup = await DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui.MobileOfflineProfileOperations.RunAsync(
+            conn, "create", null, null, "Field Offline Profile",
+            DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing.McpPayload.From(null),
+            System.Threading.CancellationToken.None);
+        Assert.IsTrue(dup.IsError == true);
+
+        // Attach via manage_app add_components (component type 161)
+        var tool = NewTool();
+        SetWorkspace(tool, _workspace);
+        var added = await tool.manage_app(null!, action: "add_components", app: "Sales Hub",
+            offline_profile_ids: ["Field Offline Profile"]);
+        Assert.IsFalse(added.IsError == true, added.GetText());
+        Assert.AreEqual("updated", added.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsTrue(_componentExecutor.Requests.Any(r =>
+            r.AppId == appId && r.Components.Any(c => c.LogicalName == "mobileofflineprofile" && c.Id == profileId)));
+    }
+
     // ──────────────────────────────────────────────
     // update_navigation (mutation paths + guards)
     // ──────────────────────────────────────────────

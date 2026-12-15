@@ -410,6 +410,51 @@ public sealed class EnvSettingExpansionTests
         Assert.IsTrue(response.IsError);
     }
 
+    [TestMethod]
+    public async Task Wave2A_EnvSettingListFilter_FiltersAcrossOrgOrgDbAndCatalog()
+    {
+        using var probe = new Probe();
+        var filtered = Result(await probe.Tool.InvokeAsync(
+            resource: "env_setting", action: "list",
+            payload: new JsonObject { ["filter"] = "copilot" }), "success");
+        var names = filtered.GetProperty("settings").EnumerateArray()
+            .Select(s => s.GetProperty("name").GetString()!)
+            .ToList();
+        Assert.IsTrue(names.Contains("copilot_in_apps"));
+        Assert.IsTrue(names.Contains("block_copilot_studio_session_transcripts"));
+        Assert.IsTrue(names.Contains("search_and_copilot_index_mode"));
+        Assert.IsFalse(names.Contains("is_auto_save_enabled"));
+    }
+
+    [TestMethod]
+    public async Task Wave2A_OrganizationColumnsAndOrgDbInteger_SetAndVerify()
+    {
+        using var probe = new Probe();
+
+        // Wave 2A organization columns (string + booleans)
+        var customName = Result(await probe.Set("default_crm_custom_name", "\"Contoso CRM\""), "updated");
+        Assert.AreEqual("Contoso CRM", customName.GetProperty("currentValue").GetString());
+        Result(await probe.Set("geospatial_full_azure_maps_enabled", "true"), "updated");
+        Result(await probe.Set("block_copilot_studio_session_transcripts", "true"), "updated");
+        Result(await probe.Set("ms_teams_enabled", "true"), "updated");
+
+        // Wave 2A OrgDB boolean + integer (with range validation & undo)
+        var bu = Result(await probe.Set("enable_ownership_across_business_units", "true"), "updated");
+        Assert.IsTrue(bu.GetProperty("currentValue").GetBoolean());
+
+        var badRange = await probe.Set("search_and_copilot_index_mode", "5");
+        Assert.IsTrue(badRange.IsError == true);
+
+        var idx = Result(await probe.Set("search_and_copilot_index_mode", "1"), "updated");
+        Assert.AreEqual(1, idx.GetProperty("currentValue").GetInt32());
+        var backupPath = idx.GetProperty("backupPath").GetString()!;
+        Assert.IsTrue(File.Exists(backupPath));
+
+        var undone = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "undo",
+            payload: new JsonObject { ["backup_path"] = backupPath }), "undone");
+        Assert.AreEqual("orgdborgsettings", undone.GetProperty("source").GetString());
+    }
+
     private static JsonElement Result(CallToolResult result, string status, bool error = false)
     {
         Assert.AreEqual(error, result.IsError == true, result.StructuredContent?.GetRawText());
