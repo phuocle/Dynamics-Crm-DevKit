@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 using FakeXrmEasy.Abstractions;
 using FakeXrmEasy.Middleware;
@@ -775,6 +776,42 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         Assert.AreEqual(1, _service.DeleteRelationships);
     }
 
+    [TestMethod]
+    public void Create1N_InvalidatesAttributeMetadataCache_SoNewLookupResolvesImmediately()
+    {
+        // Pre-warm EntityParserHelper cache on referencing entity ("contact") before create_1n.
+        var existingAttr = EntityParserHelper.ResolveAttribute(_service, "contact", "fullname");
+        Assert.AreEqual("fullname", existingAttr.LogicalName);
+        Assert.Throws<ArgumentException>(() => EntityParserHelper.ResolveAttribute(_service, "contact", "devkit_account_id"));
+
+        // Simulate Dataverse adding the newly created lookup attribute when CreateOneToManyRequest executes.
+        _service.OnCreateOneToMany = req =>
+        {
+            var referencing = _service.Entities.First(e => string.Equals(e.LogicalName, req.OneToManyRelationship.ReferencingEntity, StringComparison.OrdinalIgnoreCase));
+            var lookup = new LookupAttributeMetadata
+            {
+                LogicalName = req.Lookup.SchemaName.ToLowerInvariant(),
+                SchemaName = req.Lookup.SchemaName,
+                DisplayName = req.Lookup.DisplayName
+            };
+            Set(lookup, "Targets", new[] { req.OneToManyRelationship.ReferencedEntity });
+            Set(referencing, "Attributes", referencing.Attributes.Append(lookup).ToArray());
+        };
+
+        var result = NewTool().manage_relationship(
+            "create_1n",
+            referenced_entity: "account",
+            referencing_entity: "contact",
+            relationship_name: "devkit_account_contact_newlookup",
+            attribute_name: "devkit_account_id",
+            lookup_display_name: "Account Lookup",
+            solution_name: "TestSolution");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var resolved = EntityParserHelper.ResolveAttribute(_service, "contact", "devkit_account_id");
+        Assert.AreEqual("devkit_account_id", resolved.LogicalName);
+    }
+
     // ──────────────────────────────────────────────
     // decorator
     // ──────────────────────────────────────────────
@@ -793,6 +830,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         public int DeleteRelationships;
         public UpdateRelationshipRequest? LastUpdateRequest { get; private set; }
         public CreateOneToManyRequest? LastCreateOneToManyRequest { get; private set; }
+        public Action<CreateOneToManyRequest>? OnCreateOneToMany;
         public bool ThrowDuplicateAttributeOnCreateOneToMany;
         public readonly List<AddSolutionComponentRequest> SolutionRequests = new();
         public readonly List<Entity> DeleteDependencies = new();
@@ -851,6 +889,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
                         throw new InvalidOperationException("0x80047013: An attribute with the specified name new_polymorphicid already exists for entity account.");
                     LastCreateOneToManyRequest = createOneToMany;
                     CreateRelationships++;
+                    OnCreateOneToMany?.Invoke(createOneToMany);
                     var resp = new CreateOneToManyResponse();
                     resp.Results["relationshipid"] = Guid.NewGuid();
                     return resp;

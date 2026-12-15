@@ -306,6 +306,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var published = PublishHelper.PublishEntity(_context, _orgService, referencingEntity, waitSeconds: 20);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, referencingEntity);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, referencedEntity);
 
             return Success($"Created 1:N relationship '{relationshipName}' ({referencedEntity} -> {referencingEntity}) with lookup '{lookupLogicalName}', published={(published ? "yes" : "no")}.", new ManageRelationshipResult
             {
@@ -409,6 +411,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var response = (CreateManyToManyResponse)DataverseMutationExecutor.Execute(_context, _orgService, request);
             var metadataId = response.ManyToManyRelationshipId;
             var published = PublishHelper.PublishEntity(_context, _orgService, entity1);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entity1);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entity2);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, intersectEntityName);
 
             return Success($"Created N:N relationship '{relationshipName}' between '{entity1}' and '{entity2}' (intersect: '{intersectEntityName}'), published={(published ? "yes" : "no")}.", new ManageRelationshipResult
             {
@@ -552,6 +557,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var published = changes.Count > 0 && entityToPublish != null
                 && PublishHelper.PublishEntity(_context, _orgService, entityToPublish);
+            if (changes.Count > 0)
+            {
+                foreach (var ent in CollectEntitiesToPublish(metadata))
+                    EntityParserHelper.InvalidateAttributeMetadata(_orgService, ent);
+            }
 
             var summary = $"Updated relationship '{relationshipName}' with {changes.Count} change(s), published={(published ? "yes" : "no")}.";
             if (association?.AddToSolutionWarning != null)
@@ -903,6 +913,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var metadataId = response.RelationshipId;
             EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, referencedEntity);
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
 
             var summary = $"Added target '{referencedEntity}' to polymorphic lookup '{entityName}.{attributeName}' (relationship: '{relName}'), published={(published ? "yes" : "no")}. IMPORTANT: existing form controls still display the OLD entity list — remove and re-add the field via manage_ui(resource='form') to refresh.";

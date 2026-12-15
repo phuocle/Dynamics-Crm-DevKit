@@ -187,7 +187,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 }
 
                 DataverseMutationExecutor.Execute(connection.Context, orgService, updateRequest);
-                var published = PublishHelper.PublishEntity(connection.Context, orgService, metadata.LogicalName ?? logicalName);
+                var targetLogical = metadata.LogicalName ?? logicalName;
+                var published = PublishHelper.PublishEntity(connection.Context, orgService, targetLogical);
+                EntityParserHelper.InvalidateAttributeMetadata(orgService, targetLogical);
                 var status = published ? "enabled" : "enabled_publish_failed";
 
                 return McpToolResults.Success(

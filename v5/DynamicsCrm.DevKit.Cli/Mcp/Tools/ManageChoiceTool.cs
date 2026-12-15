@@ -465,6 +465,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var requiresPublish = metadataMutated && (hasDisplayName || hasDescription || optionsToInsert.Count > 0 || hasUpdate || hasColors);
             var published = requiresPublish && PublishHelper.PublishOptionSet(_context, _orgService, name);
+            if (metadataMutated)
+                EntityParserHelper.InvalidateAllAttributeMetadata(_orgService);
 
             // Removed choices are automatically published by Dataverse — no PublishXml needed for remove-only updates.
             var changeParts = new List<string>();

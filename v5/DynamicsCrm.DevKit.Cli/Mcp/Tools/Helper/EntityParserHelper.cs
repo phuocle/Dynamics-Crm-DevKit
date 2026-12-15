@@ -117,8 +117,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         internal static void InvalidateAttributeMetadata(IOrganizationService orgService, string entityLogicalName)
         {
+            if (orgService == null || string.IsNullOrWhiteSpace(entityLogicalName))
+                return;
             if (MetadataCache.TryGetValue(orgService, out var cache))
                 cache.TryRemove(entityLogicalName, out _);
+        }
+
+        internal static void InvalidateAllAttributeMetadata(IOrganizationService orgService)
+        {
+            if (orgService == null)
+                return;
+            if (MetadataCache.TryGetValue(orgService, out var cache))
+                cache.Clear();
         }
 
         internal static AttributeMetadata FindAttribute(IOrganizationService orgService, string entityName, string logicalName)

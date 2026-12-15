@@ -515,6 +515,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+            if (createdMetadata != null)
+                EntityParserHelper.SeedTargetEntities(_orgService, [createdMetadata]);
 
             var structured = new ManageTableResult
             {
@@ -762,6 +765,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 warnings.Add($"Could not add the table to solution '{association.SolutionUniqueName}'. {association.AddToSolutionWarning}");
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
 
             var summary = $"Updated table '{entityName}' ({existingMetadata.MetadataId}) — {changes.Count} change(s), published={(published ? "yes" : "no")}.";
             if (warnings.Count > 0)
