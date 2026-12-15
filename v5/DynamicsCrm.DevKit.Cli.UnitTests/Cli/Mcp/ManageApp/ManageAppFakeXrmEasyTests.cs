@@ -371,6 +371,105 @@ public sealed class ManageAppFakeXrmEasyTests
         StringAssert.Contains(result.GetText(), "not an image web resource");
     }
 
+    [TestMethod]
+    public async Task Update_SetsClearsBlocksAndUndoesWelcomePageWebResource()
+    {
+        var (appId, _, _) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);
+        var htmlId = Guid.NewGuid();
+        var jsId = Guid.NewGuid();
+        _context.GetOrganizationService().Create(new Entity("webresource", htmlId)
+        {
+            ["name"] = "new_/welcome.html",
+            ["displayname"] = "Welcome Page",
+            ["webresourcetype"] = new OptionSetValue(1)
+        });
+        _context.GetOrganizationService().Create(new Entity("webresource", jsId)
+        {
+            ["name"] = "new_/nothtml.js",
+            ["displayname"] = "Not HTML",
+            ["webresourcetype"] = new OptionSetValue(2)
+        });
+
+        var tool = NewTool();
+        SetWorkspace(tool, _workspace);
+
+        // Non-HTML rejected
+        var bad = await tool.manage_app(null!, action: "update", app: "Sales Hub", welcome_page_webresource: "new_/nothtml.js");
+        Assert.IsTrue(bad.IsError == true);
+        StringAssert.Contains(bad.GetText(), "HTML web resource");
+
+        // Set HTML welcome page
+        var setResult = await tool.manage_app(null!, action: "update", app: "Sales Hub", welcome_page_webresource: "new_/welcome.html");
+        Assert.IsFalse(setResult.IsError == true, setResult.GetText());
+        var setStructured = setResult.StructuredContent!.Value;
+        Assert.AreEqual(htmlId.ToString(), setStructured.GetProperty("welcomePageId").GetString());
+        Assert.AreEqual("new_/welcome.html", setStructured.GetProperty("welcomePageName").GetString());
+
+        // Detail returns welcome page
+        var detail = await tool.manage_app(null!, action: "detail", app: "Sales Hub");
+        Assert.IsFalse(detail.IsError == true, detail.GetText());
+        Assert.AreEqual(htmlId.ToString(), detail.StructuredContent!.Value.GetProperty("welcomePageId").GetString());
+
+        // Clear via "none" + undo restores htmlId
+        var clearResult = await tool.manage_app(null!, action: "update", app: "Sales Hub", welcome_page_webresource: "none");
+        Assert.IsFalse(clearResult.IsError == true, clearResult.GetText());
+        var clearBackup = clearResult.StructuredContent!.Value.GetProperty("backupPath").GetString();
+        var afterClear = _context.GetOrganizationService().Retrieve("appmodule", appId, new ColumnSet("welcomepageid"));
+        Assert.IsNull(afterClear.GetAttributeValue<Guid?>("welcomepageid"));
+
+        var undoResult = await tool.manage_app(null!, action: "undo", app: "Sales Hub", backup_path: clearBackup!);
+        Assert.IsFalse(undoResult.IsError == true, undoResult.GetText());
+        var afterUndo = _context.GetOrganizationService().Retrieve("appmodule", appId, new ColumnSet("welcomepageid"));
+        Assert.AreEqual(htmlId, afterUndo.GetAttributeValue<Guid?>("welcomepageid"));
+    }
+
+    [TestMethod]
+    public async Task DetailAndUpdateNavigation_ReadsUpdatesAndUndoesNavigationOptions()
+    {
+        var (_, _, siteMapId) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);
+        _context.GetOrganizationService().Update(new Entity("sitemap", siteMapId)
+        {
+            ["showhome"] = true,
+            ["showrecents"] = true,
+            ["showpinned"] = true,
+            ["enablecollapsiblegroups"] = false
+        });
+
+        var tool = NewTool();
+        SetWorkspace(tool, _workspace);
+
+        var detail = await tool.manage_app(null!, action: "detail", app: "Sales Hub");
+        Assert.IsFalse(detail.IsError == true, detail.GetText());
+        var navOpts = detail.StructuredContent!.Value.GetProperty("navigationOptions");
+        Assert.IsTrue(navOpts.GetProperty("showHome").GetBoolean());
+        Assert.IsFalse(navOpts.GetProperty("enableCollapsibleGroups").GetBoolean());
+
+        // No-op when values match current sitemap
+        var noOp = await tool.manage_app(null!, action: "update_navigation", app: "Sales Hub",
+            operations: """[{"action":"set_navigation_options","show_home":true,"enable_collapsible_groups":false}]""");
+        Assert.IsFalse(noOp.IsError == true, noOp.GetText());
+        Assert.AreEqual("no_changes", noOp.StructuredContent!.Value.GetProperty("status").GetString());
+
+        // Update flags + undo
+        var updated = await tool.manage_app(null!, action: "update_navigation", app: "Sales Hub",
+            operations: """[{"action":"set_navigation_options","show_home":false,"enable_collapsible_groups":true}]""");
+        Assert.IsFalse(updated.IsError == true, updated.GetText());
+        Assert.AreEqual("updated", updated.StructuredContent!.Value.GetProperty("status").GetString());
+        var backupPath = updated.StructuredContent!.Value.GetProperty("backupPath").GetString();
+
+        var smAfter = _context.GetOrganizationService().Retrieve("sitemap", siteMapId,
+            new ColumnSet("showhome", "enablecollapsiblegroups"));
+        Assert.IsFalse(smAfter.GetAttributeValue<bool>("showhome"));
+        Assert.IsTrue(smAfter.GetAttributeValue<bool>("enablecollapsiblegroups"));
+
+        var undone = await tool.manage_app(null!, action: "undo", app: "Sales Hub", backup_path: backupPath!);
+        Assert.IsFalse(undone.IsError == true, undone.GetText());
+        var smRestored = _context.GetOrganizationService().Retrieve("sitemap", siteMapId,
+            new ColumnSet("showhome", "enablecollapsiblegroups"));
+        Assert.IsTrue(smRestored.GetAttributeValue<bool>("showhome"));
+        Assert.IsFalse(smRestored.GetAttributeValue<bool>("enablecollapsiblegroups"));
+    }
+
     // ──────────────────────────────────────────────
     // update_navigation (mutation paths + guards)
     // ──────────────────────────────────────────────

@@ -190,6 +190,136 @@ public sealed class AppSettingsTests
         Assert.AreEqual(2, probe.DefinitionPages);
     }
 
+    [TestMethod]
+    public async Task GetSettings_FiltersByOverridableOverriddenHiddenAndSearchTerm()
+    {
+        using var probe = new Probe();
+        probe.Definition["description"] = "Primary test setting";
+        probe.Definition["releaselevel"] = new OptionSetValue(0);
+        probe.Definition["ishidden"] = false;
+        probe.AddOverride("appsetting", probe.Definition.Id, "true");
+
+        var envOnly = new Entity("settingdefinition", Guid.NewGuid())
+        {
+            ["uniquename"] = "EnvOnlySetting", ["displayname"] = "Env only", ["datatype"] = new OptionSetValue(2),
+            ["defaultvalue"] = "false", ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(1),
+            ["releaselevel"] = new OptionSetValue(1), ["ishidden"] = false
+        };
+        var hiddenApp = new Entity("settingdefinition", Guid.NewGuid())
+        {
+            ["uniquename"] = "HiddenAppSetting", ["displayname"] = "Hidden toggle", ["datatype"] = new OptionSetValue(2),
+            ["defaultvalue"] = "false", ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(0),
+            ["releaselevel"] = new OptionSetValue(2), ["ishidden"] = true
+        };
+        probe.Definitions.Add(envOnly);
+        probe.Definitions.Add(hiddenApp);
+
+        // Default overridable_only=true excludes EnvOnlySetting
+        var defaultList = Success(await probe.Invoke("get_settings", settingName: ""), "success");
+        Assert.AreEqual(2, defaultList.GetProperty("totalCount").GetInt32());
+        var first = defaultList.GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("settingName").GetString() == "TestSetting");
+        Assert.AreEqual("Primary test setting", first.GetProperty("description").GetString());
+        Assert.AreEqual("GA", first.GetProperty("releaseLevel").GetString());
+
+        // overridable_only=false returns all 3
+        var allList = Success(await probe.Invoke("get_settings", settingName: "", overridableOnly: false), "success");
+        Assert.AreEqual(3, allList.GetProperty("totalCount").GetInt32());
+
+        // overridden_only=true returns only TestSetting
+        var overriddenList = Success(await probe.Invoke("get_settings", settingName: "", overriddenOnly: true), "success");
+        Assert.AreEqual(1, overriddenList.GetProperty("totalCount").GetInt32());
+        Assert.AreEqual("TestSetting", overriddenList.GetProperty("settings")[0].GetProperty("settingName").GetString());
+
+        // include_hidden=false excludes HiddenAppSetting
+        var visibleList = Success(await probe.Invoke("get_settings", settingName: "", includeHidden: false), "success");
+        Assert.AreEqual(1, visibleList.GetProperty("totalCount").GetInt32());
+
+        // filter matches unique or display name case-insensitively
+        var filteredList = Success(await probe.Invoke("get_settings", settingName: "", filter: "toggle"), "success");
+        Assert.AreEqual(1, filteredList.GetProperty("totalCount").GetInt32());
+        Assert.AreEqual("HiddenAppSetting", filteredList.GetProperty("settings")[0].GetProperty("settingName").GetString());
+        Assert.AreEqual("Early Access", filteredList.GetProperty("settings")[0].GetProperty("releaseLevel").GetString());
+    }
+
+    [TestMethod]
+    public async Task ResetSetting_DeletesUnmanagedOverrideBlocksManagedAndSupportsUndo()
+    {
+        var tempWorkspace = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "devkit-appsettings-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(tempWorkspace);
+        try
+        {
+            using var probe = new Probe { WorkspaceFolder = tempWorkspace };
+            // No override -> no_changes
+            Success(await probe.Invoke("reset_setting"), "no_changes");
+            Assert.HasCount(0, probe.Deletes);
+
+            // Managed override -> blocked
+            probe.AddOverride("appsetting", probe.Definition.Id, "true", isManaged: true);
+            Error(await probe.Invoke("reset_setting"), "managed");
+            Assert.HasCount(0, probe.Deletes);
+
+            // Unmanaged override -> dry-run then real reset + undo
+            probe.AppValues.Clear();
+            probe.AddOverride("appsetting", probe.Definition.Id, "true", isManaged: false);
+            Success(await probe.Invoke("reset_setting", dryRun: true), "not_executed");
+            Assert.HasCount(0, probe.Deletes);
+
+            var resetData = Success(await probe.Invoke("reset_setting"), "reset");
+            Assert.IsTrue(resetData.GetProperty("published").GetBoolean());
+            Assert.HasCount(1, probe.Deletes);
+            Assert.HasCount(0, probe.AppValues);
+            var backupPath = resetData.GetProperty("backupPath").GetString();
+            Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
+            Assert.IsTrue(System.IO.File.Exists(backupPath));
+
+            // Undo restores previous app override via SaveSettingValue
+            var undoData = Success(await probe.Invoke("undo", backupPath: backupPath!), "undone");
+            Assert.IsTrue(undoData.GetProperty("published").GetBoolean());
+            Assert.HasCount(1, probe.Saves);
+            Assert.AreEqual("true", probe.Saves.Single()["Value"]);
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(tempWorkspace))
+                System.IO.Directory.Delete(tempWorkspace, true);
+        }
+    }
+
+    [TestMethod]
+    public async Task SetSetting_SavesBackupAndUndoDeletesNewOverride()
+    {
+        var tempWorkspace = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "devkit-appsettings-undo-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(tempWorkspace);
+        try
+        {
+            using var probe = new Probe { WorkspaceFolder = tempWorkspace };
+            var setData = Success(await probe.Invoke("set_setting", "true"), "updated");
+            var backupPath = setData.GetProperty("backupPath").GetString();
+            Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
+            Assert.IsTrue(System.IO.File.Exists(backupPath));
+            Assert.HasCount(1, probe.AppValues);
+
+            var undoData = Success(await probe.Invoke("undo", backupPath: backupPath!), "undone");
+            Assert.IsTrue(undoData.GetProperty("published").GetBoolean());
+            Assert.HasCount(1, probe.Deletes);
+            Assert.HasCount(0, probe.AppValues);
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(tempWorkspace))
+                System.IO.Directory.Delete(tempWorkspace, true);
+        }
+    }
+
+    [TestMethod]
+    public void ProtectedSystemTables_BlocksDirectAppSettingWrite()
+    {
+        var blocked = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.ProtectedSystemTables.CheckRecordMutation("appsetting", "delete");
+        Assert.IsNotNull(blocked);
+        StringAssert.Contains(blocked.Value.Hint, "set_setting");
+        StringAssert.Contains(blocked.Value.Hint, "reset_setting");
+    }
+
     private static JsonElement Success(CallToolResult result, string status)
     {
         Assert.IsFalse(result.IsError == true, Text(result));
@@ -218,6 +348,7 @@ public sealed class AppSettingsTests
         internal List<Entity> AppValues { get; } = [];
         private List<Entity> EnvironmentValues { get; } = [];
         internal List<OrganizationRequest> Saves { get; } = [];
+        internal List<(string Entity, Guid Id)> Deletes { get; } = [];
         internal int Publishes { get; private set; }
         internal int DefinitionPages { get; private set; }
         internal bool FailSave { get; set; }
@@ -225,6 +356,7 @@ public sealed class AppSettingsTests
         internal bool FailRead { get; set; }
         internal bool FailReadback { get; set; }
         internal bool SolutionManaged { get; set; }
+        internal string? WorkspaceFolder { get; set; }
 
         internal Probe()
         {
@@ -270,6 +402,12 @@ public sealed class AppSettingsTests
                     MoreRecords = ordered.Count > page * 5000, PagingCookie = "cookie-" + page
                 };
             };
+            _fake.OnDelete = (table, id) =>
+            {
+                Deletes.Add((table, id));
+                if (table == "appsetting")
+                    AppValues.RemoveAll(row => row.Id == id);
+            };
             _fake.OnExecute = request =>
             {
                 if (request is RetrieveUnpublishedMultipleRequest)
@@ -291,7 +429,7 @@ public sealed class AppSettingsTests
             };
         }
 
-        internal void AddOverride(string table, Guid definitionId, string value)
+        internal void AddOverride(string table, Guid definitionId, string value, bool isManaged = false)
         {
             var row = new Entity(table, Guid.NewGuid())
             {
@@ -300,17 +438,28 @@ public sealed class AppSettingsTests
             if (table == "appsetting")
             {
                 row["parentappmoduleid"] = App.ToEntityReference();
+                row["ismanaged"] = isManaged;
                 AppValues.Add(row);
             }
             else EnvironmentValues.Add(row);
         }
 
         internal Task<CallToolResult> Invoke(string action, string? json = null, bool dryRun = false, bool blockWrites = false,
-            string settingName = "TestSetting", int maxRecords = 100, string solutionName = "") =>
-            new ManageAppTool(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(dryRun || blockWrites))
-                .manage_app(null!, action: action, app: App.Id.ToString(), setting_name: settingName,
-                    value: json == null ? null : JsonSerializer.Deserialize<JsonElement>(json), max_records: maxRecords,
-                    solution_name: solutionName);
+            string settingName = "TestSetting", int maxRecords = 100, string solutionName = "",
+            string? filter = null, bool? overridableOnly = null, bool overriddenOnly = false, bool includeHidden = true,
+            string backupPath = "")
+        {
+            var tool = new ManageAppTool(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(dryRun || blockWrites));
+            if (!string.IsNullOrWhiteSpace(WorkspaceFolder))
+            {
+                typeof(ManageAppTool).GetField("_workspaceFolder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .SetValue(tool, WorkspaceFolder);
+            }
+            return tool.manage_app(null!, action: action, app: App.Id.ToString(), setting_name: settingName,
+                value: json == null ? null : JsonSerializer.Deserialize<JsonElement>(json), max_records: maxRecords,
+                solution_name: solutionName, backup_path: backupPath,
+                setting_filter: filter, overridable_only: overridableOnly, overridden_only: overriddenOnly, include_hidden: includeHidden);
+        }
 
         public void Dispose() => _fake.Dispose();
     }

@@ -141,6 +141,23 @@ public class ManageAppNavigationOperationsTests
         AssertOperationFails(doc, """[{ "action": "remove_item", "area": "Sales", "group": "Two", "item": "missing" }]""", "Item 'missing' not found");
     }
 
+    [TestMethod]
+    public void ApplyOperations_SetNavigationOptions_ParsesFlagsAndRejectsInvalidInputs()
+    {
+        var doc = XDocument.Parse("<SiteMap />");
+
+        var result = ApplyOperations(doc, """[{"action":"set_navigation_options","show_home":false,"show_recents":true,"show_pinned":false,"enable_collapsible_groups":true}]""");
+        Assert.AreEqual(false, (bool?)result.GetType().GetProperty("ShowHome")!.GetValue(result));
+        Assert.AreEqual(true, (bool?)result.GetType().GetProperty("ShowRecents")!.GetValue(result));
+        Assert.AreEqual(false, (bool?)result.GetType().GetProperty("ShowPinned")!.GetValue(result));
+        Assert.AreEqual(true, (bool?)result.GetType().GetProperty("EnableCollapsibleGroups")!.GetValue(result));
+        Assert.AreEqual(true, (bool)result.GetType().GetProperty("HasNavigationOptionChanges")!.GetValue(result)!);
+        Assert.AreEqual(false, (bool)result.GetType().GetProperty("HasXmlChanges")!.GetValue(result)!);
+
+        AssertOperationFails("<SiteMap />", """[{"action":"set_navigation_options"}]""", "at least one boolean flag");
+        AssertOperationFails("<SiteMap />", """[{"action":"set_navigation_options","show_home":"yes"}]""", "must be a JSON Boolean");
+    }
+
     private static void AssertOperationFails(string siteMapXml, string operationsJson, string expected)
     {
         try
