@@ -22,7 +22,6 @@ if ([string]::IsNullOrWhiteSpace($BuildDate)) {
 
 $DateFiles = @(
     "DynamicsCrm.DevKit.Shared\Const.cs"
-    "ProjectTemplates\CSharp\14.DataverseTestProjectTemplate\README.md"
 )
 $DatePlaceholder = $Config.placeholders.date
 $PublishDir = Join-Path $ProjectRoot "Published\$Version"
