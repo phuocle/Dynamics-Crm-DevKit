@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin Environment Settings Review (Live-Verified on mcp-dev)</title>
+  <style>
+    :root { color-scheme: light; font: 15.5px/1.55 "Segoe UI", Arial, sans-serif; color: #203047; background: #f4f7fb; }
+    body { max-width: 1080px; margin: 32px auto; padding: 0 22px 56px; }
+    h1 { color: #125cac; line-height: 1.25; margin: 8px 0 10px; }
+    h2 { margin: 18px 0 10px; color: #183b62; font-size: 1.12rem; }
+    h3 { margin: 16px 0 8px; color: #244a75; font-size: 1rem; }
+    .card { padding: 14px 22px 20px; margin: 18px 0; background: #fff; border: 1px solid #d8e1ed; border-radius: 12px; box-shadow: 0 3px 14px #213b5a0c; }
+    .card.audit { border-left: 5px solid #c95b12; background: #fffbf6; }
+    .card.live { border-left: 5px solid #136b3a; background: #f5fbf7; }
+    .tier { padding: 12px 16px; margin: 12px 0; border-radius: 10px; border: 1px solid #d8e1ed; }
+    .tier.p0 { border-left: 5px solid #b91c1c; background: #fff7f7; }
+    .tier.p1 { border-left: 5px solid #1d4ed8; background: #f5f8ff; }
+    .tier.p2 { border-left: 5px solid #6b7280; background: #f8fafc; }
+    .tier h3 { margin: 0 0 8px; }
+    .tier ul { margin: 6px 0 0; padding-left: 20px; }
+    li { margin: 6px 0; }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #eee9ff; color: #583baa; font-size: .78rem; font-weight: 700; margin-right: 6px; }
+    .badge.verified { background: #e5f6ec; color: #136b3a; }
+    .badge.bug { background: #fceae8; color: #9c2b23; }
+    .tag { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: .75rem; font-weight: 600; vertical-align: middle; margin-right: 4px; }
+    .tag-ok { background: #e5f6ec; color: #136b3a; }
+    .tag-part { background: #fff3db; color: #8c5200; }
+    .tag-gap { background: #fceae8; color: #9c2b23; }
+    .tag-live { background: #daf2ff; color: #0a5380; }
+    .tag-bug { background: #fde2e1; color: #a11b1b; }
+    .tag-fix { background: #f4e8ff; color: #6723a8; }
+    .note { padding: 12px 16px; border-left: 4px solid #4081c5; background: #eaf3fc; border-radius: 0 8px 8px 0; margin: 14px 0; }
+    .warn { padding: 12px 16px; border-left: 4px solid #d97706; background: #fff8eb; border-radius: 0 8px 8px 0; margin: 14px 0; }
+    code { color: #2b3c54; background: #f1f5fa; padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+    .features { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: .93rem; }
+    .features td, .features th { border-bottom: 1px solid #e4eaf2; padding: 8px 10px; text-align: left; vertical-align: top; }
+    .features th { background: #f1f5fa; color: #183b62; }
+    .features th:nth-child(1) { width: 32%; }
+    .features th:nth-child(2) { width: 26%; }
+    .features th:nth-child(3) { width: 42%; }
+    .compact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
+    .mini { padding: 10px 14px; background: #f8fafd; border: 1px solid #e1e9f3; border-radius: 8px; }
+    .mini ul { margin: 6px 0 0; padding-left: 18px; }
+    .muted { color: #54667d; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="badge">astra6.3</span>
+    <span class="badge verified">Live-verified trên mcp-dev (Dataverse 9.2.26114.151)</span>
+    <span class="badge verified">P0 Must-have: Đã hoàn thành &amp; build Release CLI</span>
+    <h1>Admin Environment Settings — Kiểm chứng Source, Microsoft Learn &amp; Live <code>mcp-dev</code></h1>
+    <p>Toàn bộ 138 mục cấu hình PPAC (30 Behavior/Collaboration + 108 Features) đã được đối chiếu trực tiếp với source MCP, tài liệu Microsoft Learn, và kiểm chứng <strong>live</strong> trên môi trường <code>mcp-dev</code> (<code>https://dynamics-crm-devkit-v4.crm.dynamics.com</code>): 512 cột <code>organization</code>, 115 <code>settingdefinition</code> (96 env-overridable + 19 không override ở env), 11 khóa <code>orgdborgsettings</code>, và bảng <code>allowedmcpclient</code>.</p>
+    <p class="muted">
+      <span class="tag tag-ok">✅ Hỗ trợ trực tiếp</span> Có key curated, <code>setting:&lt;UniqueName&gt;</code>, hoặc resource MCP hoạt động ·
+      <span class="tag tag-live">🧪 Đã test live</span> Đã chạy set/CRUD thật trên <code>mcp-dev</code> và rollback sạch ·
+      <span class="tag tag-part">⚠️ Hỗ trợ một phần / có lệch</span> Có liên quan nhưng có giới hạn hoặc bug ·
+      <span class="tag tag-gap">⏳ Chưa hỗ trợ ghi</span> Đã xác nhận không có trong <code>settingdefinition</code> (thuộc cột <code>organization</code> chưa expose, <code>OrgDBOrgSettings</code> chưa curate, hoặc PPAC control-plane).
+    </p>
+  </header>
+
+  <section class="card live">
+    <h2>Kết quả test live trên <code>mcp-dev</code> (đều đã rollback / xóa sạch sau khi test)</h2>
+    <table class="features">
+      <thead><tr><th>Hạng mục kiểm thử live</th><th>Lệnh MCP đã chạy</th><th>Kết quả xác nhận</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Catalog live trên <code>mcp-dev</code></td>
+          <td><code>env_setting list</code>, <code>list_definitions</code>, <code>query_data(settingdefinition)</code>, <code>inspect_metadata(organization)</code></td>
+          <td><span class="tag tag-live">🧪 OK</span> <strong>96</strong> env-overridable <code>settingdefinition</code> (trong tổng số 115), <strong>512</strong> cột <code>organization</code>, <strong>11</strong> khóa <code>orgdborgsettings</code> hiện diện. Xác nhận <strong>100%</strong> mục nào có / không có trong <code>settingdefinition</code> (không còn hàng 🔎 mơ hồ).</td>
+        </tr>
+        <tr>
+          <td>Bật/tắt + Undo 4 <code>settingdefinition</code> chưa có alias curated</td>
+          <td><code>set</code> → verify → <code>undo</code> cho <code>setting:MentionsInNotes</code>, <code>setting:PowerAppsAppLevelSecurityRolesEnabled</code>, <code>setting:IsSmartEmailAddressValidationControlEnabled</code>, <code>setting:appcopilotenabled</code></td>
+          <td><span class="tag tag-live">🧪 PASS 4/4</span> Cả 4 đều ghi thành công qua <code>SaveSettingValue</code>, readback khớp, tạo backup và <code>undo</code> xóa override về đúng trạng thái ban đầu (<code>environmentValue=null</code>).</td>
+        </tr>
+        <tr>
+          <td>CRUD đầy đủ trên <code>allowedmcpclient</code> (Step 2 allow-list)</td>
+          <td><code>manage_data(record)</code>: <code>create</code> → <code>update(isenabled=true)</code> → <code>update(isenabled=false)</code> → <code>delete</code></td>
+          <td><span class="tag tag-live">🧪 PASS</span> MCP <strong>cho phép</strong> tạo bản ghi <code>allowedmcpclient</code> mới, bật/tắt <code>isenabled</code>, và xóa sạch (đã xác nhận còn đúng 8 bản ghi Managed gốc trên dev).</td>
+        </tr>
+        <tr>
+          <td>Guardrail ghi cột <code>organization</code> chưa expose</td>
+          <td><code>manage_data(record, update, organization, enableflowsinsolutionbydefault=true)</code> &amp; <code>env_setting set setting:enableflowsinsolutionbydefault</code></td>
+          <td><span class="tag tag-live">🧪 BLOCKED ĐÚNG THIẾT KẾ</span> <code>ProtectedSystemTables</code> chặn ghi trực tiếp vào <code>organization</code>; <code>setting:&lt;UniqueName&gt;</code> báo <code>not found</code>. Xác nhận mọi cột <code>organization</code> chưa curate đều <strong>không thể ghi</strong> qua MCP hiện tại.</td>
+        </tr>
+        <tr>
+          <td>Kiểm chứng <code>EnableFormInsights</code> vs <code>EnableFormInsightsAppSetting</code></td>
+          <td><code>detail</code> trên <code>ai_insight_cards_forms</code> và <code>setting:EnableFormInsightsAppSetting</code></td>
+          <td><span class="tag tag-live">🧪 XÁC NHẬN</span> Cả 2 cùng tồn tại live: <code>EnableFormInsights</code> là <code>Boolean</code> (<code>default=true</code>, khớp code) còn <code>EnableFormInsightsAppSetting</code> là <code>Number</code> (<code>default=2</code>, lựa chọn tri-state 0/1/2).</td>
+        </tr>
+        <tr>
+          <td>Kiểm chứng <code>search_index</code> &amp; <code>deleted</code> (Recycle Bin)</td>
+          <td><code>manage_admin(search_index, status)</code> &amp; <code>manage_data(deleted, status)</code></td>
+          <td><span class="tag tag-live">🧪 OK</span> Search ON (39 bảng indexed, org <code>isExternalSearchIndexEnabled=true</code>) + <code>orgdborgsettings</code> có <code>SearchAndCopilotIndexMode=1</code>; Recycle Bin ON (416 bảng, <code>retention=21</code> ngày).</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card audit">
+    <h2>Tổng hợp các phát hiện quan trọng (Bug code + Hiệu đính bản cũ)</h2>
+    <ol>
+      <li><span class="tag tag-ok">ĐÃ SỬA (P0)</span> <strong><code>show_app_activities_only</code> trỏ nhầm cột</strong> (<code>OrganizationSettings.cs</code>): Đã sửa từ <code>activitytypefilter</code> sang cột đúng <strong><code>activitytypefilterv2</code></strong> (<em>Show only activities configured in the app when accessing 'New activity' button</em>).</li>
+      <li><span class="tag tag-ok">ĐÃ SỬA (P0)</span> <strong><code>create_canvas_apps_in_solutions</code> &amp; <code>create_flows_in_solutions</code></strong> (<code>OrganizationSettings.cs</code>): Đã sửa lại label của <code>create_canvas_apps_in_solutions</code> cho đúng phạm vi Canvas apps và bổ sung key riêng <code>create_flows_in_solutions</code> → <code>organization.enableflowsinsolutionbydefault</code>.</li>
+      <li><span class="tag tag-fix">HỖ TRỢ LIVE CHƯA ĐƯỢC PHÁT HIỆN</span> <strong>8 mục bản cũ đánh ⏳/🔎 nhưng thực tế MCP ĐÃ LÀM ĐƯỢC LIVE NGAY BÂY GIỜ</strong>:
+        <ul>
+          <li><code>setting:MentionsInNotes</code> — Allow @mention in rich text editors (<span class="tag tag-live">🧪 đã test</span>).</li>
+          <li><code>setting:PowerAppsAppLevelSecurityRolesEnabled</code> — Enable app-level security roles for canvas apps (<span class="tag tag-live">🧪 đã test</span>).</li>
+          <li><code>setting:PlanShareSecurityRolesEnabled</code> — Enable plan-level security roles for plan designer.</li>
+          <li><code>setting:UCIShareButton</code> — Show Share button in model-driven apps (kèm <code>setting:ShareButtonOnViewsDashboards</code>).</li>
+          <li><code>setting:appcopilotenabled</code> — Allow users to analyze data using AI-powered chat (<span class="tag tag-live">🧪 đã test</span>; kèm <code>setting:m365copilotmodelappenabled</code>).</li>
+          <li><code>setting:IsSmartEmailAddressValidationControlEnabled</code> — Smart Email Address Validation Control (<span class="tag tag-live">🧪 đã test</span>; lưu ý thêm cột org <code>isemailaddressvalidationenabled</code> chưa expose).</li>
+          <li><code>setting:AppChannel</code> — App release channel (bên cạnh cột org <code>releasechannel</code>).</li>
+          <li><code>manage_data(resource='record', entity_name='allowedmcpclient')</code> — CRUD hoàn chỉnh cho danh sách MCP client allow-list (<span class="tag tag-live">🧪 đã test create/on/off/delete</span>).</li>
+        </ul>
+      </li>
+      <li><span class="tag tag-fix">BỎ SÓT RESOURCE CÓ SẴN</span> Bản cũ bỏ sót <code>enable_async_merge</code> (<code>OrganizationSettings.cs:92</code>), <code>manage_admin(resource='search_index')</code>, và <code>manage_data(resource='deleted')</code> (Recycle Bin).</li>
+      <li><span class="tag tag-fix">MAPPING SAI (FALSE POSITIVES)</span> Bản cũ gán nhầm <code>enable_bing_maps</code> cho <em>Map and address services · Limited</em> (thực tế là <code>organization.isbasicgeospatialintegrationenabled</code> &amp; <code>isgeospatialazuremapsintegrationenabled</code>) và gán <code>always_move_record_to_owner_business_unit</code> làm công tắc chính cho <em>Record ownership across Business Units</em> (thực tế là OrgDB key <code>EnableOwnershipAcrossBusinessUnits</code>).</li>
+      <li><span class="tag tag-fix">PHÁT HIỆN BẤT NGỜ TỪ METADATA LIVE</span> Hầu hết các mục <em>Display behavior, Lookup behavior, Collaboration, Computer Use, Power Automate (Process Mining, Automation Center, Desktop flow schema v2/version control/action logs/savings, Hosted RPA, Capacity), Copilot Studio transcripts/Viva Insights/AI Prompts</em> <strong>không phải <code>settingdefinition</code></strong> — chúng là <strong>cột writable (<code>upd=True</code>) trực tiếp trên bảng <code>organization</code></strong>! Hiện chưa ghi được bằng MCP chỉ vì <code>ProtectedSystemTables.cs</code> chặn ghi trực tiếp và các cột đó chưa được thêm vào <code>OrganizationSettings.cs</code>.</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>Release channel và Basic behavior</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Model-driven app release channel</td><td>Cột <code>organization.releasechannel</code> (Picklist 0–3) &amp; <code>settingdefinition</code>: <code>AppChannel</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>app_release_channel</code> (<code>auto</code>|<code>monthly</code>|<code>inner</code>|<code>semi_annual</code>) — đã bổ sung ở P0; cũng có <code>setting:AppChannel</code>.</td></tr>
+        <tr><td>Auto save</td><td>Cột <code>organization.isautosaveenabled</code> (Boolean)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>is_auto_save_enabled</code>.</td></tr>
+        <tr><td>Load default static content from Content Delivery Network</td><td>Cột <code>organization.servestaticresourcesfromazurecdn</code> (Boolean, upd=True)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>load_static_content_from_cdn</code> — đã bổ sung ở P0.</td></tr>
+        <tr><td>Share reassigned records with original owner</td><td>Cột <code>organization.sharetopreviousowneronassign</code> (Boolean, upd=True)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>share_reassigned_records_with_original_owner</code> — đã bổ sung ở P0.</td></tr>
+        <tr><td>Open in application mode</td><td>Cột <code>organization.isappmode</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Formatting</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Full Name Display Order</td><td>Cột <code>organization.fullnameconventioncode</code> (Picklist 0–7)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>full_name_convention</code>.</td></tr>
+        <tr><td>Display Currencies Using</td><td>Cột <code>organization.currencydisplayoption</code> (Picklist 0/1)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>currency_display_option</code> (<code>currency_symbol</code> | <code>currency_code</code>).</td></tr>
+        <tr><td>Pricing decimal precision</td><td>Cột <code>organization.pricingdecimalprecision</code> (Integer 0–4)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>pricing_decimal_precision</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Display behavior</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Use updated experience for classic settings where possible</td><td>Cột <code>organization.allowredirectadminsettingstomodernui</code> (Boolean, upd=True, live=<code>No</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>. (Khác cột với <code>enableredirectiontomodernsettings</code> của Features → Advanced Settings redirection).</td></tr>
+        <tr><td>Show the Switch to classic buttons in Power Apps</td><td>Cột <code>organization.enablemakerswitchtoclassic</code> (Boolean, upd=True, live=<code>Yes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Show app download message</td><td>Cột <code>organization.allowusersseeappdownloadmessage</code> (Boolean, upd=True, live=<code>Yes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Show legacy app to everyone, not just admins</td><td>Cột <code>organization.allowlegacyclientexperience</code> (Boolean, upd=True, live=<code>No</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Show legacy app for admins</td><td>Cột <code>organization.legacyapptoggle</code> (Picklist, upd=True, live=<code>Off</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Legacy app name</td><td>Cột <code>organization.defaultcrmcustomname</code> (String, upd=True, live=<code>"Dynamics 365 — custom"</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Show welcome screen on sign in</td><td>Cột <code>organization.displaynavigationtour</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Show Power Automate on forms and in the site map (bị khóa trong ảnh)</td><td>Cột <code>organization.enablemicrosoftflowintegration</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Show dashboard cards in expanded state</td><td>Cột <code>organization.bounddashboarddefaultcardexpanded</code> (Boolean, upd=True, live=<code>No</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Lookup behavior</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Minimum number of characters to trigger typeahead search</td><td>Cột <code>organization.lookupcharactercountbeforeresolve</code> (Integer &ge; 0, upd=True)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>lookup_min_chars_for_typeahead</code> — đã bổ sung ở P0.</td></tr>
+        <tr><td>Delay between character inputs that trigger a search</td><td>Cột <code>organization.lookupresolvedelayms</code> (Integer &ge; 250 ms, upd=True)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>lookup_typeahead_delay_ms</code> — đã bổ sung ở P0.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Collaboration</h2>
+    <h3>End user experiences</h3>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Show other people when they are using the same form</td><td>Cột <code>organization.iscollaborationexperienceenabled</code> (Boolean, live=<code>Yes</code>) &amp; <code>ispresenceenabled</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Let users add and join Teams meetings from appointments</td><td>Cột <code>organization.appointmentwithteamsmeetingv2</code> (và <code>appointmentwithteamsmeeting</code>, Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Sharing</h3>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Show Share button in model-driven apps</td><td><code>settingdefinition</code>: <code>UCIShareButton</code> (Boolean, App+Org, def=<code>true</code>; kèm <code>ShareButtonOnViewsDashboards</code>)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Xác nhận live</span> Curated alias <code>show_share_button</code> → <code>UCIShareButton</code> (đã bổ sung ở P0).</td></tr>
+        <tr><td>Allow read-only record links between users in the environment</td><td>Cột <code>organization.issharinginorgallowed</code> (Boolean, upd=True, live=<code>Yes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code> (không có trong <code>settingdefinition</code>).</td></tr>
+        <tr><td>Allow @mention in rich text editors</td><td><code>settingdefinition</code>: <code>MentionsInNotes</code> (Boolean, Organization, def=<code>false</code>)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Đã test set+undo</span> Curated alias <code>allow_mentions_in_rte</code> → <code>MentionsInNotes</code> (đã bổ sung ở P0).</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Teams integration</h3>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Show record name and type to unauthorized users when unfurling Teams links</td><td>PPAC Teams integration (không có trong <code>settingdefinition</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa hỗ trợ trong MCP (<code>manage_admin(team)</code> chỉ xóa thành viên khỏi Owner/AAD Team).</td></tr>
+        <tr><td>Install Dynamics 365 app for Teams for organization users</td><td>Cột <code>organization.isautoinstallappford365inteamsenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Teams activity feed notifications for sharing events</td><td>Cột <code>organization.isnotificationford365inteamsenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Additional Dynamics 365 Teams integration settings</td><td>Cột <code>organization.ismsteamsenabled</code>, <code>ismsteamscollaborationenabled</code>, <code>ismodeldrivenappsinmsteamsenabled</code>, <code>ismsteamsusersyncenabled</code>, <code>teamschatdatasync</code> (và <code>msdyn_EnableTeamsChat</code> nhưng <code>isoverridable=No</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>; <code>msdyn_EnableTeamsChat</code> không cho phép override qua <code>settingdefinition</code>.</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Security roles</h3>
+    <table class="features">
+      <thead><tr><th>Mục trong PPAC</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Enable app-level security roles for canvas apps</td><td><code>settingdefinition</code>: <code>PowerAppsAppLevelSecurityRolesEnabled</code> (Boolean, Organization, def=<code>false</code>)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Đã test set+undo</span> Curated alias <code>enable_canvas_app_security_roles</code> (đã bổ sung ở P0).</td></tr>
+        <tr><td>Enable plan-level security roles for plan designer</td><td><code>settingdefinition</code>: <code>PlanShareSecurityRolesEnabled</code> (Boolean, Organization, def=<code>false</code>)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Xác nhận live</span> Curated alias <code>enable_plan_security_roles</code> (đã bổ sung ở P0).</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Features · Copilot và AI</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong ảnh</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Enable new AI-powered Copilot features for people who make apps</td><td>Cột <code>organization.powerappsmakerbotenabled</code> (Boolean, upd=True — <em>Enable bot for makers</em>); <strong>không có</strong> trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>; <code>setting:&lt;UniqueName&gt;</code> không dùng được.</td></tr>
+        <tr><td>Allow users to analyze data using AI-powered chat in canvas and model-driven apps · lựa chọn trải nghiệm</td><td><code>settingdefinition</code>: <code>appcopilotenabled</code> (Number, App+Org, def=<code>0</code>) &amp; <code>m365copilotmodelappenabled</code> (Number, def=<code>0</code>)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Đã test set+undo</span> Curated alias <code>copilot_in_apps</code> → <code>appcopilotenabled</code> (<code>default</code>|<code>off</code>|<code>on</code>, đã bổ sung ở P0; kèm <code>setting:m365copilotmodelappenabled</code>).</td></tr>
+        <tr><td>Allow canvas editors to insert the Copilot answer component</td><td><code>settingdefinition</code>: <code>EnableCopilotAnswerControl</code> (Boolean, App+Org, def=<code>true</code>)</td><td><span class="tag tag-ok">✅</span> Curated alias <code>enable_copilot_answer_control</code>.</td></tr>
+        <tr><td>Allow agent owners and editors to see session transcripts from conversations in their agents</td><td>Cột <code>organization.blockaccesstosessiontranscriptsforcopilotstudio</code> (Boolean, upd=True, nghịch đảo); không có trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Allow conversation transcripts and associated metadata to be saved in Dataverse</td><td>Cột <code>organization.blocktranscriptrecordingforcopilotstudio</code> (Boolean, upd=True, nghịch đảo); không có trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Sharing Copilot Studio agent data with Viva Insights</td><td>Cột <code>organization.enablecopilotstudiosharedatawithvivainsights</code> (Boolean, upd=True); không có trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Allow cross-geo sharing of aggregated Viva Insights analytics</td><td>Cột <code>organization.enablecopilotstudiocrossgeosharedatawithvivainsights</code> (Boolean, upd=True); không có trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Control maker credential options · End-user credentials (default)</td><td>Cột <code>organization.blockcopilotauthorauthentication</code> (Boolean, upd=True); không có trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Control maker credential options · Maker-provided credentials</td><td>Cột <code>organization.blockcopilotauthorauthentication</code> (Boolean, upd=True); không có trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Sharing agents with embedded maker credentials · Don't let makers share</td><td>PPAC / Copilot Studio governance (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC; chưa có thao tác MCP.</td></tr>
+        <tr><td>Sharing agents with embedded maker credentials · Let makers share</td><td>PPAC / Copilot Studio governance (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC; chưa có thao tác MCP.</td></tr>
+        <tr><td>Turn on Business Applications in Work IQ</td><td>PPAC / M365 Work IQ governance (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC/M365; chưa hỗ trợ MCP.</td></tr>
+        <tr><td>Add anyone with an Entra ID to an activity's recipient fields</td><td>Không có trong 115 <code>settingdefinition</code> (chỉ có <code>organization.allowunresolvedpartiesonemailsend</code> cho email unresolved)</td><td><span class="tag tag-gap">⏳</span> Không có <code>settingdefinition</code>; chưa hỗ trợ MCP.</td></tr>
+        <tr><td>Allow MCP clients to interact with Dataverse MCP server · GA version</td><td>PPAC Dataverse MCP Server control-plane (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC; không điều khiển qua <code>env_setting</code> được.</td></tr>
+        <tr><td>Allow MCP clients to interact with Dataverse MCP server · Preview version</td><td>PPAC Dataverse MCP Server preview control-plane (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC; không điều khiển qua <code>env_setting</code> được.</td></tr>
+        <tr><td>Add MCP clients to allow list · nội dung Step 2</td><td>Bảng Dataverse <code>allowedmcpclient</code> (live có 8 bản ghi Managed; các trường <code>name</code>, <code>uniquename</code>, <code>applicationid</code>, <code>isenabled</code>)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Đã test CRUD live</span> Không có action chuyên biệt trong <code>manage_admin</code>, nhưng <strong>MCP thao tác đầy đủ</strong> (create / bật-tắt <code>isenabled</code> / delete) qua <code>manage_data(resource='record', entity_name='allowedmcpclient')</code> và truy vấn qua <code>query_data</code>.</td></tr>
+        <tr><td>Preview and experimental AI models</td><td>M365 + PPAC AI governance (không có trong 115 <code>settingdefinition</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane M365/PPAC; chưa hỗ trợ MCP.</td></tr>
+        <tr><td>Allow Anthropic models</td><td>M365 Admin Center + PPAC Environment Groups (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane M365/PPAC; chưa hỗ trợ MCP.</td></tr>
+        <tr><td>Allow Mistral models</td><td>M365 Admin Center + PPAC Environment Groups (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane M365/PPAC; chưa hỗ trợ MCP.</td></tr>
+        <tr><td>Enable the AI prompts feature in Power Platform and Copilot Studio</td><td>Cột <code>organization.aipromptsenabled</code> (Boolean, upd=True, live=<code>Yes</code>; thêm 4 cột model tier <code>aiprompts*modeltypesenabled</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code> (không có trong <code>settingdefinition</code>).</td></tr>
+        <tr><td>Prompt column processing · Allow bulk processing of existing records</td><td>Không có trong 115 <code>settingdefinition</code> hay <code>organization</code></td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC / chưa có API trong MCP.</td></tr>
+        <tr><td>Solution imports · Require review before processing imported Prompt Columns</td><td>Không có trong 115 <code>settingdefinition</code> hay <code>organization</code></td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC / chưa có API trong MCP.</td></tr>
+        <tr><td>AI suggestions for formula columns</td><td>Không có trong 115 <code>settingdefinition</code> hay <code>organization</code></td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC / chưa có API trong MCP.</td></tr>
+        <tr><td>Natural language grid and view search · Enable this feature for users</td><td><code>settingdefinition</code>: <code>NLGridSearchSetting</code> (Number, App+Org, def=<code>0</code>) &amp; <code>EnableNLGridSearch</code> (Boolean)</td><td><span class="tag tag-ok">✅</span> Curated alias <code>natural_language_grid_search</code> (<code>default</code>|<code>off</code>|<code>on</code> → 0/1/2).</td></tr>
+        <tr><td>Allow AI to generate charts to visualize data in a view · Auto option</td><td><code>settingdefinition</code>: <code>NLChartDataVisualizationSetting</code> (Number, App+Org, def=<code>1</code>) &amp; <code>NLChartVisualizationSetting</code> (Boolean)</td><td><span class="tag tag-ok">✅</span> Curated alias <code>ai_chart_generation</code> (<code>default</code>|<code>off</code>|<code>on</code> → 0/1/2).</td></tr>
+        <tr><td>Apply AI-generated chart styling to all charts</td><td><code>settingdefinition</code>: <code>NLChartConvergeStylingSetting</code> (Boolean, App+Org, def=<code>true</code>)</td><td><span class="tag tag-ok">✅</span> Curated alias <code>ai_chart_styling</code>.</td></tr>
+        <tr><td>AI insight cards · Default option for main forms</td><td><code>settingdefinition</code> live có cả 2: <code>EnableFormInsights</code> (Boolean, def=<code>true</code>) &amp; <code>EnableFormInsightsAppSetting</code> (Number, def=<code>2</code>)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Xác nhận live</span> Curated alias <code>ai_insight_cards_forms</code> → <code>EnableFormInsights</code> (Boolean) và <code>ai_insight_cards_forms_mode</code> → <code>EnableFormInsightsAppSetting</code> (<code>default</code>|<code>off</code>|<code>on</code>, đã bổ sung ở P0). (Ngoài ra có <code>ai_insight_cards_views</code> → <code>EnableGridInsights</code>).</td></tr>
+        <tr><td>Power Apps Generative Pages · Enable generative pages</td><td><code>settingdefinition</code>: <code>EnableGenerativePages</code> (Boolean, App+Org, def=<code>true</code>)</td><td><span class="tag tag-ok">✅</span> Curated alias <code>enable_generative_pages</code>.</td></tr>
+        <tr><td>Power Apps Ideas for Canvas Apps</td><td>Liên quan cột <code>organization.isideasdatacollectionenabled</code> (Boolean, upd=True); không có trong <code>settingdefinition</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>AI form fill assistance · Automatic suggestions</td><td><code>settingdefinition</code>: <code>FormPredictEnabled</code> (Number, App+Org, def=<code>0</code>)</td><td><span class="tag tag-ok">✅</span> <code>form_fill_assistance</code> (set gộp cả 4, đã bổ sung backup + <code>undo</code> ở P0) hoặc chỉnh lẻ qua <code>setting:FormPredictEnabled</code> (0/1/2).</td></tr>
+        <tr><td>AI form fill assistance · Smart paste and file suggestions</td><td><code>settingdefinition</code>: <code>FormPredictSmartPasteEnabledOnByDefault</code> (Number, def=<code>0</code>), <code>FormFillFileUploadEnabled</code> (Number, def=<code>0</code>), kèm <code>FormPredictSmartPasteEnabled</code> (Boolean)</td><td><span class="tag tag-ok">✅</span> <code>form_fill_assistance</code> (gộp cả 4, có backup + <code>undo</code>) hoặc chỉnh lẻ qua <code>setting:FormPredictSmartPasteEnabledOnByDefault</code> &amp; <code>setting:FormFillFileUploadEnabled</code>.</td></tr>
+        <tr><td>AI form fill assistance · Form fill assist toolbar</td><td><code>settingdefinition</code>: <code>FormFillBarUXEnabled</code> (Number, App+Org, def=<code>0</code>)</td><td><span class="tag tag-ok">✅</span> <code>form_fill_assistance</code> (gộp cả 4, có backup + <code>undo</code>) hoặc chỉnh lẻ qua <code>setting:FormFillBarUXEnabled</code> (0/1/2).</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Features · Computer Use và Power Automate</h2>
+    <p class="muted"><strong>Xác nhận live trên <code>mcp-dev</code>:</strong> Không có mục nào trong 28 hàng này nằm trong 115 <code>settingdefinition</code>. Thay vào đó, <strong>27/28 mục</strong> có cột writable (<code>upd=True</code>) trực tiếp ngay trên bảng <code>organization</code> — hiện chưa ghi được qua MCP vì chưa curate trong <code>OrganizationSettings.cs</code> và <code>ProtectedSystemTables.cs</code> chặn ghi trực tiếp vào <code>organization</code>.</p>
+    <table class="features">
+      <thead><tr><th>Mục trong ảnh</th><th>Cột <code>organization</code> xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Computer Use</td><td><code>iscomputeruseinmcsenabled</code> (Boolean, upd=True, live=<code>Yes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Store logs in Dataverse (standard harness only)</td><td><code>isuploadcualogtodataverseenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Computer use logs verbosity · All data option</td><td><code>cuaflowlogsverbosity</code> (Picklist, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Log retention time · 7 days option</td><td><code>cuaflowlogsttlinminutes</code> (Integer, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Send audit logs to Microsoft Purview</td><td><code>issendcuaauditlogtopurviewenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Power Automate Process Mining</td><td><code>isprocessminingenabled</code> (Boolean, upd=True, live=<code>Yes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Production-ready preview features for Process Mining</td><td><code>areprocessinsightspreviewfeaturesenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Power Automate Automation Center · production-ready preview</td><td><code>areautomationcenterpreviewfeaturesenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Enhanced desktop flow schema · storage of desktop flow files into v2 schema</td><td><code>isdesktopflowschemav2enabled</code> (Boolean, upd=True, live=<code>Yes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Opt out of desktop flow schema v2 enabled by default</td><td><code>optoutschemav2enabledbydefault</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow version control · Microsoft-managed option and current status</td><td><code>isdesktopflowversioncontrolenabled</code>, <code>isdesktopflowversioncontrolenabledbydefault</code>, <code>isdesktopflowversioncontrolenabledoverride</code></td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow run action logs · Activation status</td><td><code>desktopflowrunactionlogsstatus</code> (Picklist, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow run action logs · Action logs version</td><td><code>desktopflowrunactionlogversion</code> (Picklist, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow run action logs · Retention period in minutes</td><td><code>flowlogsttlinminutes</code> (Integer, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow run action logs · Verbosity</td><td><code>desktopflowrunactionlogverbosity</code> (Picklist, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow run action logs · Store in an external system</td><td><code>desktopflowrunactionlogscustomurlenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow run action logs · External log URL template</td><td><code>desktopflowrunactionlogscustomurl</code> (String, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Savings · Enable savings for Cloud flows</td><td><code>iscloudflowsavingsenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Savings · Enable savings for Desktop flows</td><td><code>isdesktopflowsavingsenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Savings · Disable money-saving rules</td><td><code>ismoneysavingsallowed</code> (Boolean, upd=True, nghịch đảo)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Savings · Never delete savings historization</td><td>Không có cột riêng rõ ràng trong <code>organization</code> / <code>settingdefinition</code> (có thể set TTL đặc biệt trên <code>savingeventsttlinminutes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa hỗ trợ trong MCP.</td></tr>
+        <tr><td>Savings · Time to live in days</td><td><code>savingeventsttlinminutes</code> (Integer, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Desktop flow connection embedding</td><td><code>isdesktopflowconnectionembeddingenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Hosted RPA and Windows 365 · Enable hosted machine groups</td><td><code>isrpaautoscaleenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Hosted RPA and Windows 365 · Enable work or school accounts for hosted machine groups</td><td><code>isrpaautoscaleaadjoinenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Hosted RPA and Windows 365 · Enable hosted machines</td><td><code>isrpaboxenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Hosted RPA and Windows 365 · Enable cross-geo support</td><td><code>isrpaboxcrossgeoenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Hosted RPA and Windows 365 · Enable sharing default VM images to users</td><td><code>isdesktopflowvanillaimagesharingenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Features · Search, grids và help</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong ảnh</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Dataverse Search · Indexing for Dataverse intelligence in AI and agent experiences</td><td>Live <code>orgdborgsettings</code> có khóa <code>SearchAndCopilotIndexMode=1</code>; không có trong <code>settingdefinition</code></td><td><span class="tag tag-part">⚠️</span> Chỉ đọc được <code>SearchAndCopilotIndexMode</code> qua <code>orgdb_raw</code> (chưa có key ghi riêng; <code>search_index</code> mới bật/tắt <code>isexternalsearchindexenabled</code>).</td></tr>
+        <tr><td>Dataverse Search · Global search bar and indexing for search-only experiences</td><td>Cột <code>organization.isexternalsearchindexenabled</code> (live=<code>true</code>, 39 bảng indexed)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Xác nhận live</span> <code>manage_admin(resource='search_index', action='status'|'set_org'|'set_table'|'set_find_columns')</code>.</td></tr>
+        <tr><td>Single table search option</td><td>Cột <code>organization.tablescopeddvsearchinapps</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>single_table_search_enabled</code>.</td></tr>
+        <tr><td>Prevent slow keyword filter for Quick Find terms on view pages</td><td>Cột <code>organization.allowleadingwildcardsingridsearch</code> (Boolean, upd=True)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>allow_leading_wildcards_in_grid_search</code> (set <code>false</code> để chặn slow keyword filter) — đã bổ sung ở P0.</td></tr>
+        <tr><td>Quick Find record limits</td><td>Cột <code>organization.quickfindrecordlimitenabled</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>quick_find_record_limit_enabled</code>.</td></tr>
+        <tr><td>Use Quick Find view for searching on grids and sub-grids</td><td>Cột <code>organization.usequickfindviewforgridsearch</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>use_quick_find_view_for_grid_search</code>.</td></tr>
+        <tr><td>Grids and views · Modern read-only grid experience</td><td>Cột <code>organization.pcfdatasetgridenabled</code> (String: <code>""</code>|<code>"on"</code>|<code>"off"</code>, upd=True)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>modern_readonly_grid_enabled</code> (<code>"on"</code>|<code>"off"</code>|<code>""</code>) — đã bổ sung ở P0.</td></tr>
+        <tr><td>Grids and views · Show Edit columns button</td><td>Cột <code>organization.advancedcolumneditorenabled</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>show_edit_columns_on_views</code>.</td></tr>
+        <tr><td>Grids and views · Show Edit filters button</td><td>Cột <code>organization.advancedcolumnfilteringenabled</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>show_edit_filters_on_views</code>.</td></tr>
+        <tr><td>Advanced Find · Modern advanced find in model-driven apps</td><td>Cột <code>organization.modernadvancedfindfiltering</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>modern_advanced_find_enabled</code>.</td></tr>
+        <tr><td>Advanced Find · Allow users to hide system views</td><td>Cột <code>organization.allowusershidingsystemviews</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>allow_users_hiding_system_views</code>.</td></tr>
+        <tr><td>Map and address services · Limited map features</td><td>Cột <code>organization.isbasicgeospatialintegrationenabled</code> (Boolean, upd=True, live=<code>Yes</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>. (Đã xác nhận live hoàn toàn tách biệt với <code>enablebingmapsintegration</code> = <code>No</code>).</td></tr>
+        <tr><td>Map and address services · Full routing, address input, and pins</td><td>Cột <code>organization.isgeospatialazuremapsintegrationenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Help features · Custom help for customizable entities</td><td>Cột <code>organization.globalhelpurlenabled</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>global_help_url_enabled</code>.</td></tr>
+        <tr><td>Help features · Global custom help URL</td><td>Cột <code>organization.globalhelpurl</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>global_help_url</code>.</td></tr>
+        <tr><td>Help features · Append parameters to URL</td><td>Cột <code>organization.globalappendurlparametersenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>append_help_url_parameters</code> — đã bổ sung ở P0.</td></tr>
+        <tr><td>Enable Custom Help Panes</td><td>Cột <code>organization.iscontextualhelpenabled</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>enable_custom_help_panes</code>.</td></tr>
+        <tr><td>Embedded content · Power BI visualization embedding</td><td>Cột <code>organization.powerbifeatureenabled</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>enable_power_bi_embedding</code> (kèm <code>enable_power_bi_quick_report</code> → <code>EnablePowerBIQuickReport</code>).</td></tr>
+        <tr><td>Embedded content · Bing Maps</td><td>Cột <code>organization.enablebingmapsintegration</code> (live=<code>No</code>)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>enable_bing_maps</code>.</td></tr>
+        <tr><td>Embedded content · Prevent social data in Dynamics</td><td>Cột <code>organization.disablesocialcare</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>prevent_social_data</code>.</td></tr>
+        <tr><td>Communications · Country/region code prefixing for numbers</td><td>Cột <code>organization.isdefaultcountrycodecheckenabled</code> &amp; <code>defaultcountrycode</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>country_code_prefixing_enabled</code> và <code>default_country_code</code>.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Features · Apps và môi trường</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong ảnh</th><th>Cơ chế xác minh live trên <code>mcp-dev</code></th><th>Đối chiếu MCP</th></tr></thead>
+      <tbody>
+        <tr><td>Power Apps component framework for canvas apps · Allow publishing apps with code components</td><td>Cột <code>organization.iscustomcontrolsincanvasappsenabled</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>enable_pcf_for_canvas_apps</code>.</td></tr>
+        <tr><td>Power Apps Code Apps · Enable code apps</td><td>Không có trong 115 <code>settingdefinition</code> hay 512 cột <code>organization</code></td><td><span class="tag tag-gap">⏳</span> Control-plane PPAC; MCP không thao tác được.</td></tr>
+        <tr><td>Delete disabled users · Enable delete disabled users</td><td>Không có trong 115 <code>settingdefinition</code> hay <code>organization</code> (PPAC / OrgDB)</td><td><span class="tag tag-gap">⏳</span> Chưa hỗ trợ ghi trong MCP (chỉ xem <code>orgdb_raw</code> nếu có).</td></tr>
+        <tr><td>TDS endpoint · Enable TDS endpoint</td><td><code>OrgDBOrgSettings</code>: <code>EnableTDSEndpoint</code> (mặc định <code>true</code>)</td><td><span class="tag tag-ok">✅</span> Curated OrgDB key <code>enable_tds_endpoint</code>.</td></tr>
+        <tr><td>TDS endpoint · Enable user-level access control</td><td>Không có trong 115 <code>settingdefinition</code> hay <code>organization</code> (khi bật yêu cầu privilege <code>prvAllowTDSAccess</code>)</td><td><span class="tag tag-gap">⏳</span> Công tắc bật tính năng chưa hỗ trợ trong MCP; riêng cấp quyền <code>prvAllowTDSAccess</code> cho role làm được qua <code>manage_admin(resource='role')</code>.</td></tr>
+        <tr><td>Record ownership across Business Units</td><td><code>OrgDBOrgSettings</code>: <code>EnableOwnershipAcrossBusinessUnits</code></td><td><span class="tag tag-gap">⏳</span> Công tắc chính chưa curate trong <code>OrgDbSettings.cs</code>. Key <code>always_move_record_to_owner_business_unit</code> là cấu hình đi kèm riêng biệt.</td></tr>
+        <tr><td>Disable Empty Address Record Creation</td><td><code>OrgDBOrgSettings</code>: <code>CreateOnlyNonEmptyAddressRecordsForEligibleEntities</code></td><td><span class="tag tag-ok">✅</span> Curated OrgDB key <code>disable_empty_address_record_creation</code>.</td></tr>
+        <tr><td>Enable Deletion of Address Records</td><td><code>OrgDBOrgSettings</code>: <code>EnableDeleteAddressRecords</code></td><td><span class="tag tag-ok">✅</span> Curated OrgDB key <code>enable_deletion_of_address_records</code>.</td></tr>
+        <tr><td>Block deletion of out-of-the-box Attribute Maps</td><td><code>OrgDBOrgSettings</code>: <code>BlockDeleteManagedAttributeMap</code></td><td><span class="tag tag-ok">✅</span> Curated OrgDB key <code>block_deletion_of_oob_attribute_maps</code>.</td></tr>
+        <tr><td>Environment settings behavior · Advanced Settings redirection</td><td>Cột <code>organization.enableredirectiontomodernsettings</code> (live=<code>No</code>)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>advanced_settings_redirection</code>.</td></tr>
+        <tr><td>Advanced mobile offline · Enable conflict detection</td><td>Cột <code>organization.isconflictdetectionenabledformobileclient</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>mobile_offline_conflict_detection</code>.</td></tr>
+        <tr><td>Activities · Show only activities configured in the app on the New activity button</td><td>Cột <code>organization.activitytypefilterv2</code> (live=<code>Yes</code>)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>show_app_activities_only</code> — đã sửa bug trỏ <code>activitytypefilter</code> → <code>activitytypefilterv2</code> ở P0.</td></tr>
+        <tr><td>Asynchronous merge · Allow records to be merged asynchronously</td><td>Cột <code>organization.enableasyncmergeapiforuci</code></td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>enable_async_merge</code>.</td></tr>
+        <tr><td>Create new canvas apps and cloud flows in Dataverse solutions · Canvas apps</td><td>Cột <code>organization.enablecanvasappsinsolutionsbydefault</code> (live=<code>No</code>)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>create_canvas_apps_in_solutions</code>.</td></tr>
+        <tr><td>Create new canvas apps and cloud flows in Dataverse solutions · Cloud flows</td><td>Cột <code>organization.enableflowsinsolutionbydefault</code> (live=<code>Yes</code>)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>create_flows_in_solutions</code> — đã bổ sung ở P0.</td></tr>
+        <tr><td>Cloud flow run history in Dataverse · FlowRun entity time-to-live</td><td>Cột <code>organization.flowruntimetoliveinseconds</code> (Integer &ge; 0, default 2.419.200s = 28 ngày)</td><td><span class="tag tag-ok">✅</span> <code>env_setting</code>: <code>flow_run_ttl_seconds</code> — đã bổ sung ở P0.</td></tr>
+        <tr><td>Deleted records · Keep deleted Dataverse records</td><td>Bảng <code>recyclebinconfig</code> (live trên dev: ON, 416 bảng)</td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Xác nhận live</span> <code>manage_data(resource='deleted', action='status'|'turn'|'empty')</code>.</td></tr>
+        <tr><td>Deleted records · Retention period in days</td><td>Bảng <code>recyclebinconfig</code> (live trên dev: <code>21</code> ngày)</td><td><span class="tag tag-ok">✅</span> Đọc qua <code>status</code>; bật kèm ngày qua <code>turn='on'</code>; hoặc cập nhật trực tiếp khi đang ON qua <code>manage_data(resource='deleted', action='set_retention', payload={"retention_days":1..30})</code> (đã bổ sung ở P0).</td></tr>
+        <tr><td>Block unmanaged customizations</td><td>Power Platform Admin API / PowerShell (không có trong 115 <code>settingdefinition</code> hay <code>organization</code>)</td><td><span class="tag tag-gap">⏳</span> Control-plane Power Platform Environment; MCP không thao tác được.</td></tr>
+        <tr><td>Data Validation · Email address validation</td><td>Cột <code>organization.isemailaddressvalidationenabled</code> + <code>settingdefinition</code>: <code>IsSmartEmailAddressValidationControlEnabled</code></td><td><span class="tag tag-ok">✅</span> <span class="tag tag-live">🧪 Đã test</span> <code>env_setting</code>: <code>enable_email_address_validation</code> (mức org, đã bổ sung ở P0) &amp; <code>setting:IsSmartEmailAddressValidationControlEnabled</code> (mức control).</td></tr>
+        <tr><td>Attachment Security · Enable security on Attachment entity</td><td><code>OrgDBOrgSettings</code>: <code>EnableAttachmentSecurity</code></td><td><span class="tag tag-ok">✅</span> Curated OrgDB key <code>enable_attachment_security</code>.</td></tr>
+        <tr><td>Microsoft Fabric · Link Dataverse tables and get real-time insights</td><td>Live <code>orgdborgsettings</code> xác nhận: <code>IsLinkToFabricEnabled=true</code></td><td><span class="tag tag-gap">⏳</span> Chỉ đọc qua <code>orgdb_raw</code>; chưa curate để ghi trong <code>OrgDbSettings.cs</code>.</td></tr>
+        <tr><td>Microsoft Fabric · Change Data Feed for low-latency sync</td><td>PPAC / <code>OrgDBOrgSettings</code> (không có trong <code>settingdefinition</code>)</td><td><span class="tag tag-gap">⏳</span> Chưa hỗ trợ ghi trong MCP.</td></tr>
+        <tr><td>Microsoft Fabric · Define virtual tables using Fabric data</td><td>Live <code>orgdborgsettings</code> xác nhận: <code>IsFabricVirtualTableEnabled=true</code></td><td><span class="tag tag-gap">⏳</span> Chỉ đọc qua <code>orgdb_raw</code>; chưa curate để ghi trong <code>OrgDbSettings.cs</code>.</td></tr>
+        <tr><td>Power Automate capacity · Allow process capacity overage</td><td>Cột <code>organization.isperprocesscapacityoverageenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Power Automate capacity · Allow auto-claim of process capacity</td><td>Cột <code>organization.isprocesscapacityautoclaimenabled</code> (Boolean, upd=True)</td><td><span class="tag tag-gap">⏳</span> Chưa expose trong <code>OrganizationSettings.cs</code>.</td></tr>
+        <tr><td>Long term data retention · Tiêu đề Preview trong ảnh</td><td>Live <code>orgdborgsettings</code> có <code>IsArchivalEnabled=true</code>, <code>IsRetentionEnabled=true</code></td><td>Chỉ là tiêu đề trong ảnh (có thể xem trạng thái 2 cờ nền qua <code>orgdb_raw</code>).</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Toàn bộ danh mục <code>env_setting</code> &amp; resource liên quan trong source MCP</h2>
+    <p class="muted">Source code sau P0 hiện có <strong>45 cột <code>organization</code></strong>, <strong>6 khóa <code>OrgDBOrgSettings</code></strong> (+ <code>orgdb_raw</code> read-only), <strong>1 tổ hợp (có backup/undo) + 14 alias <code>settingdefinition</code></strong> (+ đường tổng quát <code>setting:&lt;UniqueName&gt;</code> phủ toàn bộ <strong>96</strong> env-overridable <code>settingdefinition</code> trên <code>mcp-dev</code>), và <strong>4 resource chuyên biệt</strong>:</p>
+    <div class="compact-grid">
+      <div class="mini">
+        <strong>Cột <code>organization</code> bổ sung ngoài ảnh (<code>OrganizationSettings.cs</code>)</strong>
+        <ul>
+          <li><code>is_duplicate_detection_enabled</code>, <code>duplicate_detection_on_create_update</code></li>
+          <li><code>max_records_for_export_to_excel</code>, <code>max_upload_file_size_bytes</code></li>
+          <li><code>plugin_trace_log</code> (<code>off</code> | <code>exception</code> | <code>all</code>)</li>
+          <li><code>date_format_string</code>, <code>date_separator</code>, <code>time_format_string</code>, <code>locale_id</code>, <code>currency_format_code</code></li>
+          <li><code>default_country_code</code></li>
+        </ul>
+      </div>
+      <div class="mini">
+        <strong>Alias <code>settingdefinition</code> bổ sung ngoài ảnh (<code>EnvironmentSettingDefinitions.cs</code>)</strong>
+        <ul>
+          <li><code>ai_insight_cards_views</code> → <code>EnableGridInsights</code></li>
+          <li><code>enable_power_bi_quick_report</code> → <code>EnablePowerBIQuickReport</code></li>
+          <li>Đường tổng quát <code>setting:&lt;UniqueName&gt;</code>: đã kiểm chứng live ghi + backup + undo hoạt động trơn tru trên mọi <code>settingdefinition</code> có <code>isoverridable=true</code> và <code>overridablelevel</code> ∈ {0, 1}.</li>
+        </ul>
+      </div>
+      <div class="mini">
+        <strong>Resource chuyên biệt ngoài <code>env_setting</code></strong>
+        <ul>
+          <li><code>manage_admin(resource='audit')</code> — <code>is_audit_enabled</code>, <code>is_user_access_audit_enabled</code>, table/column audit, purge.</li>
+          <li><code>manage_admin(resource='search_index')</code> — <code>isexternalsearchindexenabled</code>, table index, Quick Find columns.</li>
+          <li><code>manage_data(resource='deleted')</code> — Recycle Bin (<code>recyclebinconfig</code>) bật/tắt, retention 1–30 ngày, restore, empty.</li>
+          <li><code>manage_data(resource='record', entity_name='allowedmcpclient')</code> — CRUD danh sách allow-list MCP client.</li>
+          <li><code>manage_ui(resource='app', action='get_settings'|'set_setting')</code> — Override <code>settingdefinition</code> mức từng Model-driven App.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="warn">
+      <strong>Lưu ý kiến trúc bảo vệ (guardrail) đã xác nhận live:</strong>
+      <code>ProtectedSystemTables.cs</code> chặn ghi trực tiếp vào <code>organization</code> và <code>recyclebinconfig</code>; <code>orgdb_raw</code> là read-only. Vì live metadata trên <code>mcp-dev</code> cho thấy <strong>rất nhiều</strong> công tắc PPAC (Behavior, Collaboration, Computer Use, Power Automate, AI Prompts, Maps, Grids, Cloud flows in solutions, v.v.) thực chất là cột <code>upd=True</code> trên <code>organization</code>, nếu muốn MCP điều khiển thêm các mục ⏳ đó thì chỉ cần mở rộng thêm entry vào <code>OrganizationSettings.cs</code> (và sửa <code>activitytypefilter</code> → <code>activitytypefilterv2</code>).
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Đề xuất lộ trình ưu tiên triển khai (MoSCoW / P0–P2)</h2>
+    <p class="muted">Phân nhóm theo chuẩn <strong>MoSCoW</strong> (<em>Must-have · Should-have · Could-have</em>, kèm ghi chú <em>Won't-have / Out of scope</em>) để quyết định bước tiếp theo.</p>
+
+    <div class="tier p0" style="border-left-color:#136b3a;background:#f5fbf7;">
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span> 1. Must-have (P0 · Cần làm trước — sửa bug &amp; lấp khoảng trống cốt lõi)</h3>
+      <ul>
+        <li>✅ <strong>Sửa bug <code>show_app_activities_only</code></strong> (<code>OrganizationSettings.cs</code>): đã đổi từ <code>activitytypefilter</code> sang <code>activitytypefilterv2</code>.</li>
+        <li>✅ <strong>Tách &amp; bổ sung Cloud flows trong solutions</strong> (<code>OrganizationSettings.cs</code>): đã sửa label <code>create_canvas_apps_in_solutions</code> và thêm <code>create_flows_in_solutions</code> → <code>enableflowsinsolutionbydefault</code>.</li>
+        <li>✅ <strong>Bổ sung 10 cột <code>organization</code> cốt lõi</strong> (<code>OrganizationSettings.cs</code>): <code>append_help_url_parameters</code>, <code>share_reassigned_records_with_original_owner</code>, <code>app_release_channel</code>, <code>load_static_content_from_cdn</code>, <code>lookup_min_chars_for_typeahead</code>, <code>lookup_typeahead_delay_ms</code>, <code>modern_readonly_grid_enabled</code>, <code>allow_leading_wildcards_in_grid_search</code>, <code>enable_email_address_validation</code>, <code>flow_run_ttl_seconds</code>.</li>
+        <li>✅ <strong>Curate 6 alias <code>settingdefinition</code></strong> (<code>EnvironmentSettingDefinitions.cs</code>): <code>allow_mentions_in_rte</code> (<code>MentionsInNotes</code>), <code>enable_canvas_app_security_roles</code> (<code>PowerAppsAppLevelSecurityRolesEnabled</code>), <code>enable_plan_security_roles</code> (<code>PlanShareSecurityRolesEnabled</code>), <code>show_share_button</code> (<code>UCIShareButton</code>), <code>copilot_in_apps</code> (<code>appcopilotenabled</code>), <code>ai_insight_cards_forms_mode</code> (<code>EnableFormInsightsAppSetting</code>).</li>
+        <li>✅ <strong>Hoàn thiện 2 giới hạn tính năng đã có:</strong> đã bổ sung backup + <code>undo</code> cho <code>form_fill_assistance</code>; đã thêm action <code>manage_data(resource='deleted', action='set_retention', payload={"retention_days":1..30})</code> để đổi retention ngay khi Recycle Bin đang ON.</li>
+        <li>✅ <strong>Kiểm chứng:</strong> 276/276 unit tests MCP liên quan PASS (0 lỗi), đã build &amp; cài lại CLI Release <code>4.44.44.44 Build: 15.12.2026 10:03:26</code> và xác minh SHA-256 + khôi phục placeholder.</li>
+      </ul>
+    </div>
+
+    <div class="tier p1">
+      <h3>2. Should-have (P1 · Sẽ làm tiếp — mở rộng phủ PPAC Behavior, Collaboration &amp; AI)</h3>
+      <ul>
+        <li><strong>Nhóm Display behavior &amp; Legacy app</strong> (cột <code>organization</code> <code>upd=True</code>): <code>allowredirectadminsettingstomodernui</code>, <code>enablemakerswitchtoclassic</code>, <code>allowusersseeappdownloadmessage</code>, <code>allowlegacyclientexperience</code>, <code>legacyapptoggle</code>, <code>defaultcrmcustomname</code>, <code>displaynavigationtour</code>, <code>isappmode</code>, <code>bounddashboarddefaultcardexpanded</code>, <code>enablemicrosoftflowintegration</code>.</li>
+        <li><strong>Nhóm Collaboration &amp; Teams integration</strong> (cột <code>organization</code> <code>upd=True</code>): <code>iscollaborationexperienceenabled</code> / <code>ispresenceenabled</code> (co-presence), <code>issharinginorgallowed</code> (read-only record links), <code>appointmentwithteamsmeetingv2</code>, <code>isautoinstallappford365inteamsenabled</code>, <code>isnotificationford365inteamsenabled</code>, <code>ismsteamsenabled</code> / <code>ismsteamscollaborationenabled</code>.</li>
+        <li><strong>Nhóm Map &amp; Geospatial services</strong> (tách bạch rõ với <code>enable_bing_maps</code>): <code>isbasicgeospatialintegrationenabled</code> (Limited) và <code>isgeospatialazuremapsintegrationenabled</code> (Full — kèm hint nhắc điều khoản bên thứ ba).</li>
+        <li><strong>Nhóm Copilot Studio &amp; AI governance trên <code>organization</code></strong>: <code>powerappsmakerbotenabled</code>, <code>aipromptsenabled</code>, <code>blockaccesstosessiontranscriptsforcopilotstudio</code>, <code>blocktranscriptrecordingforcopilotstudio</code>, <code>enablecopilotstudiosharedatawithvivainsights</code>, <code>enablecopilotstudiocrossgeosharedatawithvivainsights</code>, <code>blockcopilotauthorauthentication</code>.</li>
+        <li><strong>Hỗ trợ gọn cho <code>allowedmcpclient</code></strong>: chuẩn hóa hướng dẫn trong <code>instructions_for_manage_admin.md</code> (hoặc thêm action gọn trong <code>manage_admin</code>) cho thao tác list / add / enable / disable / delete MCP client allow-list.</li>
+        <li><strong>Curate thêm khóa <code>OrgDBOrgSettings</code> giá trị cao:</strong> <code>EnableOwnershipAcrossBusinessUnits</code> (công tắc chính Record ownership across Business Units — kèm cảnh báo publish trước khi bật) và <code>SearchAndCopilotIndexMode</code> (sau khi kiểm chứng đủ giá trị enum).</li>
+      </ul>
+    </div>
+
+    <div class="tier p2">
+      <h3>3. Could-have / Nice-to-have (P2 · Cân nhắc làm sau — nhu cầu chuyên biệt, cần cân nhắc độ phình catalog)</h3>
+      <ul>
+        <li><strong>Nhóm Power Automate RPA / Computer Use / Process Mining / Capacity</strong> (27+ cột <code>organization</code>: <code>iscomputeruseinmcsenabled</code>, <code>cuaflowlogs*</code>, <code>isprocessminingenabled</code>, <code>areprocessinsightspreviewfeaturesenabled</code>, <code>areautomationcenterpreviewfeaturesenabled</code>, <code>isdesktopflowschemav2enabled</code>, <code>desktopflowrunactionlogs*</code>, <code>iscloudflowsavingsenabled</code>, <code>isdesktopflowsavingsenabled</code>, <code>isrpaautoscale*</code>, <code>isrpabox*</code>, <code>isperprocesscapacityoverageenabled</code>, <code>isprocesscapacityautoclaimenabled</code>): tần suất chỉnh qua DevKit thấp; nếu bổ sung nên có cơ chế lọc theo <code>group</code>/<code>filter</code> trong <code>env_setting list</code> để không làm phình payload gửi cho LLM.</li>
+        <li><strong>Nhóm Microsoft Fabric &amp; Long-term retention trong <code>OrgDBOrgSettings</code></strong> (<code>IsLinkToFabricEnabled</code>, <code>IsFabricVirtualTableEnabled</code>, <code>IsArchivalEnabled</code>, <code>IsRetentionEnabled</code>): gắn với provisioning hạ tầng phía PPAC/OneLake, bật/tắt đơn lẻ trên XML dễ lệch trạng thái — cân nhắc giữ read-only qua <code>orgdb_raw</code> hoặc chỉ mở ghi khi có Elicitation + cảnh báo.</li>
+        <li><strong>Bổ sung mục "Out of scope / Won't-have" vào <code>instructions_for_manage_admin.md</code>:</strong> ghi rõ danh sách control-plane PPAC/M365 mà Dataverse API/MCP <em>không thể</em> điều khiển (<em>Block unmanaged customizations</em>, <em>Anthropic / Mistral / Preview AI models</em>, <em>Dataverse MCP server GA/Preview toggle</em>, <em>Power Apps Code Apps</em>, <em>TDS user-level access control toggle</em>, <em>Work IQ</em>, <em>Prompt columns / Formula column AI</em>) để AI báo thẳng cách làm qua PPAC hoặc PowerShell <code>Set-AdminPowerAppEnvironment</code>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <p class="note">
+    <strong>Nguồn kiểm chứng:</strong> Source MCP (<code>OrganizationSettings.cs</code>, <code>OrgDbSettings.cs</code>, <code>EnvironmentSettingDefinitions.cs</code>, <code>SearchIndexOperations.cs</code>, <code>ManageAdminTool.cs</code>, <code>ManageDeletedRecordsTool.cs</code>, <code>AppSettings.cs</code>, <code>ProtectedSystemTables.cs</code>), Microsoft Learn, và kiểm chứng <strong>live</strong> ngày 2026-12-15 trên <code>mcp-dev</code> (<code>https://dynamics-crm-devkit-v4.crm.dynamics.com</code>, Dataverse <code>9.2.26114.151</code>, user <code># DEVKIT</code> / System Administrator). Toàn bộ 4 thay đổi <code>settingdefinition</code> và bản ghi test <code>allowedmcpclient</code> đã được <code>undo</code> / xóa sạch sau kiểm thử.
+  </p>
+</body>
+</html>

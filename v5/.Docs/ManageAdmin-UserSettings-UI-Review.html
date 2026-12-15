@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User Settings UI — MCP đã hỗ trợ đến đâu</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.6 "Segoe UI", Arial, sans-serif; color: #203047; background: #f4f7fb; }
+    body { max-width: 860px; margin: 36px auto; padding: 0 22px 48px; }
+    h1 { color: #125cac; line-height: 1.25; }
+    h2 { margin: 28px 0 8px; color: #183b62; font-size: 1.15rem; }
+    .card { padding: 6px 22px 18px; margin: 18px 0; background: white; border: 1px solid #d8e1ed; border-radius: 12px; box-shadow: 0 3px 14px #213b5a0c; }
+    ul { margin: 7px 0; padding-left: 24px; }
+    li { margin: 5px 0; }
+    .badge { display: inline-block; padding: 1px 9px; border-radius: 999px; background: #eee9ff; color: #583baa; font-size: .78rem; font-weight: 700; }
+    .note { padding: 12px 16px; border-left: 4px solid #4081c5; background: #eaf3fc; }
+    code { color: #364761; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="badge">astra6.3</span>
+    <h1>User Settings qua MCP</h1>
+    <p>Đối chiếu các mục trong 9 hình UI với field hiện có trong <code>manage_admin(resource='user_setting')</code>.</p>
+    <p>✅ Đã hỗ trợ &nbsp; ℹ️ Không thuộc cột ghi cá nhân (read-only / UI link / cấu hình XML theo bảng)</p>
+  </header>
+
+  <section class="card">
+    <h2>Hình 1 · Number</h2>
+    <ul>
+      <li>✅ Decimal Symbol — <code>decimal_symbol</code></li>
+      <li>✅ Digit Grouping Symbol — <code>number_separator</code></li>
+      <li>✅ Digit Group — <code>number_group_format</code></li>
+      <li>✅ Negative Number Format — <code>negative_format_code</code></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Hình 2 · Currency</h2>
+    <ul>
+      <li>✅ Currency Format — hỗ trợ vị trí và khoảng cách ký hiệu tiền tệ qua <code>currency_format_code</code>.</li>
+      <li>✅ Negative Currency Format — <code>negative_currency_format_code</code></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Hình 3 · Time</h2>
+    <ul>
+      <li>✅ Time Format — <code>time_format_string</code></li>
+      <li>✅ Time Separator — <code>time_separator</code></li>
+      <li>✅ AM Symbol — <code>am_symbol</code></li>
+      <li>✅ PM Symbol — <code>pm_symbol</code></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Hình 4 · Date</h2>
+    <ul>
+      <li>✅ Short Date Format — <code>date_format_string</code>, trong tập mẫu MCP cho phép</li>
+      <li>✅ Date Separator — <code>date_separator</code></li>
+      <li>✅ Show week numbers on Calendar views — <code>show_week_number</code></li>
+      <li>✅ Long Date Format — <code>long_date_format_code</code></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Hình 5 · Languages</h2>
+    <ul>
+      <li>✅ User Interface Language — <code>ui_language_id</code>, phải được provision trong môi trường. Có <code>list_languages</code>.</li>
+      <li>✅ Help Language — <code>help_language_id</code>, cũng phải được provision.</li>
+      <li>ℹ️ Base Language — chỉ là nhãn <strong>read-only</strong> hiển thị ngôn ngữ gốc của organization (<code>organization.languagecode</code>), không phải cột ghi trên <code>usersettings</code>.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Hình 6 · Privacy</h2>
+    <ul>
+      <li>✅ Error Reporting (Ask / Automatically send / Never send) — <code>report_script_errors</code> (Picklist <code>usersettings.reportscripterrors</code>: <code>1</code> = Ask, <code>2</code> = Automatically send, <code>3</code> = Never send).</li>
+      <li>ℹ️ View Privacy Statement — chỉ là liên kết UI mở trang chính sách quyền riêng tư của Microsoft (N/A cho MCP).</li>
+    </ul>
+    <p><code>is_send_as_allowed</code> trong MCP là quyền gửi email với danh tính người dùng. Nó không phải tùy chọn báo cáo lỗi này.</p>
+  </section>
+
+  <section class="card">
+    <h2>Hình 7 · General</h2>
+    <ul>
+      <li>✅ Default Pane — <code>default_pane</code> (<code>usersettings.homepagearea</code>)</li>
+      <li>✅ Default Tab — <code>default_tab</code> (<code>usersettings.homepagesubarea</code>)</li>
+      <li>✅ Records Per Page — <code>paging_limit</code></li>
+      <li>✅ Advanced Find Mode — <code>advanced_find_mode</code> (<code>1</code> = Simple, <code>2</code> = Detailed)</li>
+      <li>✅ Default Search Experience — <code>default_search_experience</code> (<code>0</code> = Relevance, <code>1</code> = Categorized, <code>2</code> = Use last search, <code>3</code> = Custom)</li>
+      <li>ℹ️ Facets and Filters configuration — cấu hình tối đa 4 cột facet theo từng bảng (lưu XML trong <code>personalizationsettings</code>, phụ thuộc Quick Find View), không phải scalar setting đơn lẻ.</li>
+      <li>✅ Time Zone — <code>time_zone</code></li>
+      <li>✅ Default Currency — <code>transaction_currency_id</code></li>
+      <li>✅ Enable high contrast — <code>enable_high_contrast</code> (ánh xạ đảo ngược với <code>usersettings.useimagestrips</code>)</li>
+      <li>✅ Enable country/region code prefixing và Country/Region Code Prefix (cá nhân) — <code>country_code_prefixing_enabled</code> và <code>default_country_code</code>.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Hình 8 · Activities</h2>
+    <ul>
+      <li>✅ Default Calendar — <code>default_calendar_view</code> (<code>0</code> = Day, <code>1</code> = Week, <code>2</code> = Month).</li>
+      <li>✅ Start Time và End Time — <code>workday_start_time</code> và <code>workday_stop_time</code>, nhập theo <code>HH:mm</code>. Ví dụ trong hình là <code>08:00</code> và <code>17:00</code>.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Hình 9 · Formats</h2>
+    <ul>
+      <li>✅ Current Format — <code>locale_id</code>; có thể tra cứu các locale bằng <code>list_locales</code>.</li>
+      <li>✅ Customize — MCP hỗ trợ đầy đủ toàn bộ 14 trường format ở Hình 1–4 và action <code>reset_regional</code> (tương ứng nút Reset theo locale, hỗ trợ self / single user / bulk / <code>prepare_batch</code>). Một số mẫu ngày/giờ được giới hạn theo validation của MCP.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Ghi chú các mục không triển khai &amp; đính chính</h2>
+    <ul>
+      <li><strong>Không triển khai — Base Language (Hình 5):</strong> Bản cũ đánh dấu ⏳ là chưa chính xác về bản chất — đây chỉ là nhãn <em>read-only</em> của organization (<code>organization.languagecode</code>), không phải cột ghi cá nhân trên <code>usersettings</code>.</li>
+      <li><strong>Không triển khai — View Privacy Statement (Hình 6):</strong> Bản cũ đánh dấu ⏳ như tính năng thiếu, nhưng thực tế chỉ là liên kết UI mở trang web chính sách quyền riêng tư của Microsoft (N/A cho MCP).</li>
+      <li><strong>Không triển khai — Facets and Filters configuration (Hình 7):</strong> Lưu dưới dạng XML trong <code>personalizationsettings</code> (tối đa 4 cột facet theo từng bảng, phụ thuộc Quick Find View / Dataverse Search), không phải scalar setting đơn lẻ.</li>
+      <li><strong>Đính chính — Error Reporting (Hình 6):</strong> 3 radio button thực chất là 1 cột Picklist duy nhất <code>usersettings.reportscripterrors</code> (<code>report_script_errors</code>), không phải 3 setting tách biệt.</li>
+      <li><strong>Bổ sung độ chính xác validation (Hình 1 &amp; 3):</strong> Ngoài <code>date_format_string</code> (9 mẫu), MCP cũng giới hạn allowlist cho <code>time_format_string</code> (6 mẫu), <code>time_separator</code> (<code>:</code>, <code>.</code>) và <code>number_separator</code>/<code>decimal_symbol</code> (<code>,</code>, <code>.</code>, khoảng trắng).</li>
+    </ul>
+  </section>
+
+  <p class="note">Trạng thái được xác định bằng khóa ghi, ánh xạ cột, lựa chọn nhóm và validation trong <code>UserSettingsInput.cs</code>, <code>UserSettingsValues.cs</code>, <code>UserSettingsSelection.cs</code> và <code>UserSettingsOperations.cs</code>. Ngoài 9 hình trên, MCP còn hỗ trợ <code>currency_decimal_precision</code> và <code>is_send_as_allowed</code> (tab Email). Live MCP chưa chạy.</p>
+</body>
+</html>

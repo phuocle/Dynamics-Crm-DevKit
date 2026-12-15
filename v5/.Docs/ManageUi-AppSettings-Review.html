@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model-Driven App Settings Review (Source &amp; Live Metadata Verified)</title>
+  <style>
+    :root { color-scheme: light; font: 15.5px/1.55 "Segoe UI", Arial, sans-serif; color: #203047; background: #f4f7fb; }
+    body { max-width: 1080px; margin: 32px auto; padding: 0 22px 56px; }
+    h1 { color: #125cac; line-height: 1.25; margin: 8px 0 10px; }
+    h2 { margin: 18px 0 10px; color: #183b62; font-size: 1.12rem; }
+    h3 { margin: 16px 0 8px; color: #244a75; font-size: 1rem; }
+    .card { padding: 14px 22px 20px; margin: 18px 0; background: #fff; border: 1px solid #d8e1ed; border-radius: 12px; box-shadow: 0 3px 14px #213b5a0c; }
+    .card.audit { border-left: 5px solid #c95b12; background: #fffbf6; }
+    .card.live { border-left: 5px solid #136b3a; background: #f5fbf7; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 14px 0 4px; }
+    .kpi { padding: 12px 14px; background: #f8fafd; border: 1px solid #dbe4f0; border-radius: 10px; }
+    .kpi .num { font-size: 1.45rem; font-weight: 700; color: #125cac; line-height: 1.15; }
+    .kpi .lbl { font-size: .84rem; color: #4f627a; margin-top: 3px; }
+    .kpi.ok .num { color: #136b3a; }
+    .kpi.part .num { color: #9a5b00; }
+    .kpi.gap .num { color: #9c2b23; }
+    .tier { padding: 12px 16px; margin: 12px 0; border-radius: 10px; border: 1px solid #d8e1ed; }
+    .tier.p0 { border-left: 5px solid #b91c1c; background: #fff7f7; }
+    .tier.p1 { border-left: 5px solid #1d4ed8; background: #f5f8ff; }
+    .tier.p2 { border-left: 5px solid #6b7280; background: #f8fafc; }
+    .tier h3 { margin: 0 0 8px; }
+    .tier ul { margin: 6px 0 0; padding-left: 20px; }
+    li { margin: 6px 0; }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #eee9ff; color: #583baa; font-size: .78rem; font-weight: 700; margin-right: 6px; }
+    .badge.verified { background: #e5f6ec; color: #136b3a; }
+    .badge.warn-b { background: #fff3db; color: #8c5200; }
+    .tag { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: .75rem; font-weight: 600; vertical-align: middle; margin-right: 4px; }
+    .tag-ok { background: #e5f6ec; color: #136b3a; }
+    .tag-part { background: #fff3db; color: #8c5200; }
+    .tag-gap { background: #fceae8; color: #9c2b23; }
+    .tag-info { background: #e8eef6; color: #364c66; }
+    .tag-live { background: #daf2ff; color: #0a5380; }
+    .tag-ux { background: #f4e8ff; color: #6723a8; }
+    .tag-prev { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; font-size: .7rem; padding: 0 6px; }
+    .note { padding: 12px 16px; border-left: 4px solid #4081c5; background: #eaf3fc; border-radius: 0 8px 8px 0; margin: 14px 0; }
+    .warn { padding: 12px 16px; border-left: 4px solid #d97706; background: #fff8eb; border-radius: 0 8px 8px 0; margin: 14px 0; }
+    code { color: #2b3c54; background: #f1f5fa; padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+    .features { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: .93rem; }
+    .features td, .features th { border-bottom: 1px solid #e4eaf2; padding: 8px 10px; text-align: left; vertical-align: top; }
+    .features th { background: #f1f5fa; color: #183b62; }
+    .features th:nth-child(1) { width: 31%; }
+    .features th:nth-child(2) { width: 29%; }
+    .features th:nth-child(3) { width: 40%; }
+    .compact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
+    .mini { padding: 10px 14px; background: #f8fafd; border: 1px solid #e1e9f3; border-radius: 8px; }
+    .mini ul { margin: 6px 0 0; padding-left: 18px; }
+    .muted { color: #54667d; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="badge">manage_ui · app</span>
+    <span class="badge verified">Đối chiếu Source + Metadata live trên mcp-dev (Dataverse 9.2.26114.151)</span>
+    <span class="badge warn-b">Phát hiện 5 điểm trống / hạn chế UX trong AppSettings.cs &amp; ManageAppTool.cs</span>
+    <h1>Model-Driven App Settings — Đối chiếu Real Maker Portal với MCP</h1>
+    <p>Đối chiếu toàn bộ <strong>41 mục cấu hình</strong> trong 9 hình chụp thực tế từ Modern App Designer (<em>About this app</em>, <em>Copilot and AI</em>, <em>App features</em> [Interface / Mobile / Performance / Reporting / Others / Deprecated], và <em>Navigation</em>) với source MCP (<code>ManageAppTool.cs</code>, <code>AppSettings.cs</code>, <code>AppNavigationOperationsHelper.cs</code>, <code>MobileOfflineProfileOperations.cs</code>, <code>ProtectedSystemTables.cs</code>) và metadata/catalog đọc thực tế trên môi trường <code>mcp-dev</code> (115 <code>settingdefinition</code>, 41 cột <code>appmodule</code>, 24 cột <code>sitemap</code>).</p>
+    <p class="muted">
+      <span class="tag tag-ok">✅ Hỗ trợ trực tiếp</span> Đã có action MCP đọc/ghi rõ ràng ·
+      <span class="tag tag-part">⚠️ Hỗ trợ một phần</span> Có một phần cơ chế nhưng thiếu khâu liên kết/hoàn thiện ·
+      <span class="tag tag-gap">⏳ Chưa hỗ trợ ghi</span> Có cột writable trên Dataverse nhưng chưa expose trong MCP và bị guardrail chặn ·
+      <span class="tag tag-info">ℹ️ Info / UI workflow</span> Chỉ hiển thị read-only hoặc luồng portal riêng ·
+      <span class="tag tag-ux">⚠️ Hạn chế UX/cắt cụt</span> Ghi được nhưng thiếu filter, bị truncate mặc định hoặc thiếu gợi ý enum.
+    </p>
+  </header>
+
+  <section class="card live">
+    <h2>Tổng quan độ phủ (41 mục trên 9 hình + 1 thao tác Reset xuyên suốt)</h2>
+    <div class="summary-grid">
+      <div class="kpi ok"><div class="num">33 / 41</div><div class="lbl">✅ Hỗ trợ trực tiếp (28 settingdefinition + 4 appmodule + 1 navigation)</div></div>
+      <div class="kpi part"><div class="num">1 / 41</div><div class="lbl">⚠️ Hỗ trợ một phần (Can be used offline)</div></div>
+      <div class="kpi gap"><div class="num">5 / 41</div><div class="lbl">⏳ Chưa hỗ trợ ghi (1 appmodule + 4 sitemap)</div></div>
+      <div class="kpi"><div class="num">2 / 41</div><div class="lbl">ℹ️ Read-only / UI workflow (Solution, Open Integrations)</div></div>
+      <div class="kpi gap"><div class="num">9 mục</div><div class="lbl">Nút "Reset to environment value" chưa có action <code>reset_setting</code></div></div>
+    </div>
+    <p class="muted" style="margin-top: 12px;">
+      <strong>Catalog live trên <code>mcp-dev</code> (chỉ đọc, không ghi dữ liệu):</strong>
+      Tổng <strong>115</strong> <code>settingdefinition</code>, trong đó <strong>91</strong> cho phép override mức App (84 <code>App And Organization</code> + 7 <code>App Only</code>; 37 <code>isHidden=No</code> + 54 <code>isHidden=Yes</code>) và <strong>24</strong> không override được mức App (12 <code>Organization Only</code> + 12 <code>isOverridable=No</code>). Toàn bộ <strong>28/28</strong> mục kiểu Setting trên 9 hình đều khớp 1-1 với các <code>settingdefinition</code> có <code>canOverrideForApp=true</code>.
+    </p>
+  </section>
+
+  <section class="card audit">
+    <h2>5 phát hiện quan trọng từ Source Code &amp; Metadata live</h2>
+    <ol>
+      <li><span class="tag tag-gap">THIẾU CỘT SITEMAP &amp; APPMODULE</span> <strong>5 mục cấu hình gốc bị khóa hoàn toàn (4 trên <code>sitemap</code> + 1 trên <code>appmodule</code>):</strong>
+        Live metadata xác nhận <code>sitemap</code> có 4 cột Boolean writable (<code>showhome</code>, <code>showrecents</code>, <code>showpinned</code>, <code>enablecollapsiblegroups</code>) và <code>appmodule</code> có cột <code>welcomepageid</code> (Uniqueidentifier, <code>create=True, upd=True</code>). Hiện <code>ManageAppTool.cs</code> <strong>không đọc trong <code>detail</code>, không lưu trong backup <code>delete</code>, không cho sửa trong <code>update</code>/<code>update_navigation</code></strong>, trong khi <code>ProtectedSystemTables.cs</code> &amp; <code>ExecuteWebApiTool.cs</code> chặn ghi trực tiếp vào cả <code>sitemap</code> và <code>appmodule</code>.
+      </li>
+      <li><span class="tag tag-gap">THIẾU RESET &amp; UNDO</span> <strong>Không có action <code>reset_setting</code> (tương ứng nút <em>"Reset to environment value"</em> ở Hình 3, 4, 7) và không có backup/<code>undo</code> cho <code>set_setting</code>:</strong>
+        Trong <code>AppSettings.cs:42–44</code>, <code>set_setting</code> từ chối giá trị <code>null</code> và không có action xóa override <code>appsetting</code> để trả về giá trị môi trường/mặc định; đồng thời không tạo file backup hay hỗ trợ <code>undo</code> (khác với <code>manage_admin(resource='env_setting')</code> đã có backup + <code>undo</code> xóa <code>organizationsetting</code>). <em>Workaround hiện tại:</em> vì bảng <code>appsetting</code> chưa nằm trong <code>ProtectedSystemTables.cs</code>, có thể xóa thủ công bản ghi unmanaged qua <code>manage_data(resource='record', action='delete', entity_name='appsetting', id=&lt;appSettingId&gt;)</code> rồi publish App — nhưng thiếu guardrail &amp; backup.
+      </li>
+      <li><span class="tag tag-ux">BỊ CẮT CỤT MẶC ĐỊNH</span> <strong><code>get_settings</code> mặc định (<code>max_records=100</code>) cắt mất 15 setting ở cuối bảng chữ cái (O–Z) — trong đó có 3 setting thuộc Hình 4:</strong>
+        <code>AppSettings.cs:29, 131–171</code> tải toàn bộ 115 <code>settingdefinition</code> (kể cả 24 setting có <code>canOverrideForApp=false</code> không dùng được ở mức App), sắp theo alphabet và cắt ở 100. Kết quả live khi gọi <code>get_settings(name='ALL-IN-ONE')</code> trả về <code>totalCount=115, truncated=true</code>, dừng ngay ở <code>OpenInNewWindowCommandBarButton</code> — làm <strong>ẩn mất</strong> <code>ServerMode</code>, <code>SyncFrequency</code>, <code>SyncOnWifi</code> (Hình 4), cũng như <code>UCIShareButton</code>, <code>ShowAppHeader</code>, <code>SitemapHomePage</code>. Hiện cũng chưa có tham số <code>filter</code> hay <code>overridable_only</code>.
+      </li>
+      <li><span class="tag tag-ux">THIẾU GỢI Ý ENUM</span> <strong>7 setting kiểu Dropdown (<code>Number</code> / <code>String</code>) không có chú thích giá trị trong <code>get_settings</code>:</strong>
+        Các mục <code>AppChannel</code>, <code>ChannelAvailability</code>, <code>m365copilotmodelappenabled</code>, <code>FormFillBarUXEnabled</code>, <code>HeaderAndNavigationRefresh</code>, <code>DisplayDensity</code>, <code>AppLandingPage</code> chỉ trả <code>dataType: "Number"</code> hoặc <code>"String"</code> (cùng <code>defaultValue</code>), không trả <code>description</code>, <code>releaseLevel</code> (GA/Preview), hay bảng ánh xạ giá trị (ví dụ <code>DisplayDensity</code> có <code>defaultValue=1</code> cho <em>Comfortable</em> chứ không phải 0; <code>AppChannel</code> dùng <code>0=Auto, 1=Monthly, 2=Semi-annual</code>).
+      </li>
+      <li><span class="tag tag-part">KHUYẾT CHI TIẾT UPDATE &amp; OFFLINE</span> <strong>Hạn chế nhỏ trong <code>ManageAppTool.cs</code> &amp; <code>MobileOfflineProfileOperations.cs</code>:</strong>
+        (a) <code>Can be used offline</code> chưa có luồng đầu-cuối: chưa tạo mới được <code>mobileofflineprofile</code> và <code>add_components</code> chưa hỗ trợ gắn <code>mobileofflineprofile</code> (component type <code>161</code>) vào App;
+        (b) <code>detail</code> không trả về <code>webResourceId</code>, <code>welcomePageId</code>, <code>navigationType</code>;
+        (c) <code>update</code> kiểm tra <code>!string.IsNullOrWhiteSpace(description)</code> nên chưa xóa trắng được <code>description</code> và chưa có từ khóa <code>"default"</code> để reset icon về icon mặc định <code>DefaultAppIconWebResourceId</code>.
+      </li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>Hình 1 · About this app</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong Real Maker UI</th><th>Cơ chế Dataverse xác minh live</th><th>Đối chiếu MCP (<code>manage_ui</code>)</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>App name</strong><br><span class="muted">Ví dụ: <code>Union Hub</code></span></td>
+          <td>Cột <code>appmodule.name</code> (String, <code>create=True, upd=True</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>app</code> → <code>create</code> / <code>update</code> với <code>payload.display_name</code>. Có backup <code>.app.json</code>, <code>undo</code> và auto-publish.</td>
+        </tr>
+        <tr>
+          <td><strong>Description</strong><br><span class="muted">Mô tả đa dòng của App</span></td>
+          <td>Cột <code>appmodule.description</code> (String, <code>create=True, upd=True</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>app</code> → <code>create</code> / <code>update</code> với <code>payload.description</code>. <span class="muted">(Lưu ý: <code>ManageAppTool.cs:596</code> bỏ qua chuỗi rỗng nên chưa xóa trắng được description đã có.)</span></td>
+        </tr>
+        <tr>
+          <td><strong>Icon</strong><br><span class="muted">Use web resource / Select icon (<code>abiz_/images/other/union_hub.svg</code>)</span></td>
+          <td>Cột <code>appmodule.webresourceid</code> (Uniqueidentifier, <code>create=True, upd=True</code>; mặc định <code>953b9fac-1e5e-e611-80d6-00155ded156f</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>app</code> → <code>create</code> / <code>update</code> với <code>payload.icon_webresource</code> (tên hoặc GUID; chấp nhận png/jpg/gif/svg/ico). <span class="muted">(Lưu ý: <code>detail</code> chưa trả về <code>webResourceId</code>; <code>update</code> chưa có tùy chọn reset về default icon.)</span></td>
+        </tr>
+        <tr>
+          <td><strong>Can be used offline</strong><br><span class="muted">Toggle (<code>No</code>/<code>Yes</code>) + chọn Mobile Offline Profile</span></td>
+          <td><code>settingdefinition</code>: <code>EnableRoleBasedOfflineProfileAccess</code> (Boolean, <code>App Only</code>, def=<code>false</code>, hid=<code>Yes</code>) + gắn <code>mobileofflineprofile</code> (component type <code>161</code>) với App</td>
+          <td><span class="tag tag-part">⚠️</span> Bật cờ <code>EnableRoleBasedOfflineProfileAccess</code> được qua <code>set_setting</code> và chỉnh bảng trong profile qua <code>manage_ui(resource='offline_profile')</code>, nhưng <strong>chưa có</strong> tạo <code>mobileofflineprofile</code> mới và <strong>chưa gắn/gỡ</strong> profile (type <code>161</code>) vào App (<code>add_components</code> chưa hỗ trợ; <code>appmodulecomponent</code> bị guardrail chặn).</td>
+        </tr>
+        <tr>
+          <td><strong>Solution</strong><br><span class="muted">Hiển thị: <code>Union-Hub</code></span></td>
+          <td>Ngữ cảnh solution chứa component <code>appmodule</code> (type <code>80</code>)</td>
+          <td><span class="tag tag-info">ℹ️</span> Chỉ hiển thị thông tin. Chọn solution khi <code>create</code> qua <code>solution_name</code>; xem/thêm/gỡ solution cho App đã có qua <code>inspect_metadata(solution_components)</code> hoặc <code>manage_data(record, list_solutions|add_to_solution|remove_from_solution)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Advanced · Unique name</strong><br><span class="muted">Disabled: <code>abiz_union_hub</code></span></td>
+          <td>Cột <code>appmodule.uniquename</code> (String, <code>create=True, upd=False</code> — bất biến sau khi tạo)</td>
+          <td><span class="tag tag-ok">✅</span> Đặt khi <code>create</code> qua <code>payload.unique_name</code> (tự gắn publisher prefix, tối đa 40 ký tự); sau khi tạo chỉ đọc qua <code>list</code> / <code>detail</code> (đúng hành vi nền tảng).</td>
+        </tr>
+        <tr>
+          <td><strong>Advanced · Welcome page</strong><br><span class="muted">Dropdown chọn HTML web resource</span></td>
+          <td>Cột <code>appmodule.welcomepageid</code> (Uniqueidentifier, <code>create=True, upd=True</code>)</td>
+          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> <code>ManageAppTool.cs</code> chưa đọc/ghi <code>welcomepageid</code> trong <code>detail</code>/<code>create</code>/<code>update</code>/<code>undo</code>; <code>ProtectedSystemTables.cs</code> chặn ghi trực tiếp vào <code>appmodule</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Advanced · Primary mobile player</strong><br><span class="muted">Dropdown: <code>Power Apps mobile</code></span></td>
+          <td><code>settingdefinition</code>: <code>ChannelAvailability</code> (String, <code>App+Org</code>, def=<code>"PowerAppsMobile"</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ UX</span> <code>set_setting(setting_name='ChannelAvailability', value='PowerAppsMobile')</code>. Chưa có danh sách/validation giá trị player hợp lệ (vd. <code>PowerAppsMobile</code>, <code>FieldServiceMobile</code>, <code>SalesMobile</code>).</td>
+        </tr>
+        <tr>
+          <td><strong>Advanced · App release channel</strong><br><span class="muted">Dropdown: <code>Monthly channel</code></span></td>
+          <td><code>settingdefinition</code>: <code>AppChannel</code> (Number, <code>App+Org</code>, def=<code>0</code>, hid=<code>Yes</code>; live <code>mcp-dev</code> có 13/14 <code>appsetting</code> mang <code>value="1"</code> = Monthly; <code>0</code>=Auto, <code>1</code>=Monthly, <code>2</code>=Semi-annual)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ UX</span> <code>set_setting(setting_name='AppChannel', value=0|1|2)</code>. <code>get_settings</code> chưa chú thích ý nghĩa enum <code>0/1/2</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Hình 2 · Copilot and AI</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong Real Maker UI</th><th>Cơ chế Dataverse xác minh live</th><th>Đối chiếu MCP (<code>manage_ui</code>)</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Auto trigger summarization on forms</strong> <span class="tag tag-prev">Preview</span><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>enablecopilotautotriggersummarize</code> (Boolean, <code>App+Org</code>, def=<code>true</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='enablecopilotautotriggersummarize', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Enable M365 Copilot in model-driven apps</strong><br><span class="muted">Dropdown (<code>Default</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>m365copilotmodelappenabled</code> (Number, <code>App+Org</code>, def=<code>0</code>, hid=<code>No</code>; live có bản ghi Managed <code>value="1"</code> trên <em>Power Pages Management</em>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ UX</span> <code>set_setting(setting_name='m365copilotmodelappenabled', value=0|1|2)</code>. Thiếu chú thích enum <code>Default / Off / On</code> trong <code>get_settings</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Enable Timeline Highlights</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>msdyn_TimelineCopilotForApps</code> (Boolean, <code>App+Org</code>, def=<code>true</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='msdyn_TimelineCopilotForApps', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Enable to record agent interactions and feedback on Timeline Highlights</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>msdyn_TimelineCopilotInteractions</code> (Boolean, <code>App+Org</code>, def=<code>true</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='msdyn_TimelineCopilotInteractions', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Form fill assist toolbar</strong><br><span class="muted">Dropdown (<code>Off</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>FormFillBarUXEnabled</code> (Number, <code>App+Org</code>, def=<code>0</code>, hid=<code>No</code>; <code>0</code>=Default, <code>1</code>=Off, <code>2</code>=On)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ UX</span> <code>set_setting(setting_name='FormFillBarUXEnabled', value=0|1|2)</code>. <span class="muted">(Mức môi trường có <code>manage_admin(env_setting)</code> với <code>setting:FormFillBarUXEnabled</code>.)</span></td>
+        </tr>
+        <tr>
+          <td><strong>Enable your app in Microsoft 365 Copilot</strong><br><span class="muted">Link: <code>Open Integrations</code></span></td>
+          <td>Luồng Declarative Agent &amp; tải gói ứng dụng M365 Copilot trong Maker Portal Integrations (có setting nội bộ <code>msdyn_DefaultAgentEnvVarSchemaName</code>, hid=<code>Yes</code>, <code>App Only</code>)</td>
+          <td><span class="tag tag-info">ℹ️</span> Luồng portal (quản lý Declarative Agent &amp; download app package), không phải cờ cấu hình đơn lẻ.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Hình 3 · App features → Interface</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong Real Maker UI</th><th>Cơ chế Dataverse xác minh live</th><th>Đối chiếu MCP (<code>manage_ui</code>)</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Enable a modern Timeline control experience</strong> <span class="tag tag-prev">Preview</span><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>msdyn_TimelineModernization</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='msdyn_TimelineModernization', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Enable Smart Email Address Validation Control</strong> <span class="tag tag-prev">Preview</span><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>IsSmartEmailAddressValidationControlEnabled</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='IsSmartEmailAddressValidationControlEnabled', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Header and navigation refresh</strong><br><span class="muted">Dropdown (<code>On</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>HeaderAndNavigationRefresh</code> (Number, <code>App+Org</code>, def=<code>0</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset/Enum</span> <code>set_setting(setting_name='HeaderAndNavigationRefresh', value=&lt;int&gt;)</code>. Chưa có action <code>reset_setting</code> và thiếu chú thích enum trong <code>get_settings</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Hide 'Show As' Command</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>HideShowAs</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='HideShowAs', value=true|false)</code>. Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>In-app notifications</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>AllowNotificationsEarlyAccess</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='AllowNotificationsEarlyAccess', value=true|false)</code> (đã được tài liệu hóa trong <code>docs://instructions_for_manage_app</code>). Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Hình 4 · App features → Mobile</h2>
+    <table class="features">
+      <thead><tr><th>Mục trong Real Maker UI</th><th>Cơ chế Dataverse xác minh live</th><th>Đối chiếu MCP (<code>manage_ui</code>)</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Allow users to adjust sync frequency</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>SyncFrequency</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Bị cắt ở default list</span> <code>set_setting(setting_name='SyncFrequency', value=true|false)</code>. Cần <code>max_records=500</code> hoặc chỉ định thẳng <code>setting_name</code> khi đọc.</td>
+        </tr>
+        <tr>
+          <td><strong>Allow users to sync on wifi only</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>SyncOnWifi</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Bị cắt ở default list</span> <code>set_setting(setting_name='SyncOnWifi', value=true|false)</code>. Cần <code>max_records=500</code> hoặc chỉ định thẳng <code>setting_name</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Allow users to work in online mode</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>OnlineMode</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='OnlineMode', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Enable offline classic</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>ServerMode</code> (Boolean, <code>App+Org</code>, def=<code>true</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Bị cắt ở default list</span> <code>set_setting(setting_name='ServerMode', value=true|false)</code>. Cần <code>max_records=500</code> hoặc chỉ định thẳng <code>setting_name</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Lock tabs at the top of forms on mobile and tablets</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>EnableLockTabsOnMobile2022</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='EnableLockTabsOnMobile2022', value=true|false)</code>. Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Mobile Commanding Improvements</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>MobileCommandingImprovements2022</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='MobileCommandingImprovements2022', value=true|false)</code>. Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Native Mobile Date Time</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>NativeMobileDateTime</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='NativeMobileDateTime', value=true|false)</code>. Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Native Mobile Inputs</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>NativeMobileInputs</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='NativeMobileInputs', value=true|false)</code>. Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Tablet Optimization for Command Bar</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>MobileCommandingImprovements2022Tablet</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='MobileCommandingImprovements2022Tablet', value=true|false)</code>. Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Hình 5–8 · App features → Performance, Reporting, Others &amp; Deprecated</h2>
+    <table class="features">
+      <thead><tr><th>Nhóm &amp; Mục trong Real Maker UI</th><th>Cơ chế Dataverse xác minh live</th><th>Đối chiếu MCP (<code>manage_ui</code>)</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>[Hình 5 · Performance] Async onload handler</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>AsyncOnLoad</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='AsyncOnLoad', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>[Hình 5 · Performance] Async save handler</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>AsyncOnSave</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='AsyncOnSave', value=true|false)</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>[Hình 6 · Reporting] Enable Power BI quick report visualization on a table</strong><br><span class="muted">Toggle (<code>Yes</code>; yêu cầu TDS endpoint)</span></td>
+          <td><code>settingdefinition</code>: <code>EnablePowerBIQuickReport</code> (Boolean, <code>App+Org</code>, def=<code>true</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='EnablePowerBIQuickReport', value=true|false)</code>. <span class="muted">(Mức môi trường có <code>manage_admin(env_setting)</code> → <code>enable_power_bi_quick_report</code> &amp; <code>enable_tds_endpoint</code>.)</span></td>
+        </tr>
+        <tr>
+          <td><strong>[Hình 7 · Others] (Preview) Display Density</strong> <span class="tag tag-prev">Preview</span><br><span class="muted">Dropdown (<code>Comfortable</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>DisplayDensity</code> (Number, <code>App+Org</code>, def=<code>1</code>, hid=<code>No</code>, release=<code>Preview</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Enum</span> <code>set_setting(setting_name='DisplayDensity', value=&lt;int&gt;)</code>. Lưu ý <code>defaultValue=1</code> (Comfortable), thiếu gợi ý ánh xạ số cho Cozy / Compact trong <code>get_settings</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>[Hình 7 · Others] App Landing Page</strong> <span class="tag tag-prev">Preview</span><br><span class="muted">Dropdown (<code>Default</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>AppLandingPage</code> (Number, <code>App+Org</code>, def=<code>0</code>, hid=<code>No</code>, release=<code>Preview</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Enum</span> <code>set_setting(setting_name='AppLandingPage', value=&lt;int&gt;)</code>. Thiếu chú thích enum trong <code>get_settings</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>[Hình 7 · Others] Hide Quick Create</strong><br><span class="muted">Toggle (<code>Yes</code>) + <em>Reset to environment value</em></span></td>
+          <td><code>settingdefinition</code>: <code>HideQuickCreate</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <span class="tag tag-ux">⚠️ Reset</span> <code>set_setting(setting_name='HideQuickCreate', value=true|false)</code>. Chưa có action <code>reset_setting</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>[Hình 8 · Deprecated] (Retired) Enable the "View hierarchy" capability</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td><code>settingdefinition</code>: <code>EnableViewHierarchy</code> (Boolean, <code>App+Org</code>, def=<code>false</code>, hid=<code>No</code>)</td>
+          <td><span class="tag tag-ok">✅</span> <code>set_setting(setting_name='EnableViewHierarchy', value=true|false)</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Hình 9 · Navigation</h2>
+    <p class="muted">Khác với các tab <em>Copilot and AI</em> / <em>App features</em> (dùng bảng <code>settingdefinition</code> + <code>appsetting</code>), 4 công tắc đầu tiên của tab <strong>Navigation</strong> là <strong>4 cột Boolean writable trực tiếp trên bảng <code>sitemap</code></strong> của App (xác minh live qua <code>inspect_metadata(sitemap)</code> và truy vấn 20 app-aware <code>sitemap</code> trên <code>mcp-dev</code>).</p>
+    <table class="features">
+      <thead><tr><th>Mục trong Real Maker UI</th><th>Cơ chế Dataverse xác minh live</th><th>Đối chiếu MCP (<code>manage_ui</code>)</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Show Home</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
+          <td>Cột <code>sitemap.showhome</code> (Boolean, <code>create=True, upd=True</code>)</td>
+          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> <code>ManageAppTool.cs</code> không đọc và không cập nhật cột này; <code>ProtectedSystemTables.cs</code> &amp; <code>ExecuteWebApiTool.cs</code> chặn ghi trực tiếp vào <code>sitemap</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Show Recent</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
+          <td>Cột <code>sitemap.showrecents</code> (Boolean, <code>create=True, upd=True</code>)</td>
+          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> Cùng lý do như <code>showhome</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Show Pinned</strong><br><span class="muted">Toggle (<code>Yes</code>)</span></td>
+          <td>Cột <code>sitemap.showpinned</code> (Boolean, <code>create=True, upd=True</code>)</td>
+          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> Cùng lý do như <code>showhome</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Enable collapsible groups</strong><br><span class="muted">Toggle (<code>No</code>)</span></td>
+          <td>Cột <code>sitemap.enablecollapsiblegroups</code> (Boolean, <code>create=True, upd=True</code>)</td>
+          <td><span class="tag tag-gap">⏳</span> <strong>Chưa hỗ trợ.</strong> Cùng lý do như <code>showhome</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Enable Areas</strong><br><span class="muted">Toggle (<code>No</code>) — <em>"Available only when this app has multiple areas configured"</em></span></td>
+          <td>Không phải cột riêng trên <code>sitemap</code> / <code>appmodule</code>; Area switcher tự xuất hiện ở runtime khi <code>&lt;SiteMap&gt;</code> XML có <strong>&gt; 1 thẻ <code>&lt;Area&gt;</code></strong> (toggle trong UI chỉ mở khóa thao tác thêm Area ở App Designer)</td>
+          <td><span class="tag tag-ok">✅</span> <code>manage_ui(resource='app', action='update_navigation')</code> hỗ trợ trực tiếp <code>add_area</code>, <code>order_area</code>, <code>remove_area</code> (cũng hỗ trợ thuộc tính <code>show_groups</code> trên từng Area).</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Các App Setting bổ sung ngoài 9 hình (xác minh live trong 91 app-overridable <code>settingdefinition</code>)</h2>
+    <p class="muted">Ngoài 28 <code>settingdefinition</code> xuất hiện trên 9 hình, <code>manage_ui(resource='app', action='set_setting')</code> còn thao tác được <strong>63</strong> setting mức App khác trên <code>mcp-dev</code> — tiêu biểu nhất gồm:</p>
+    <div class="compact-grid">
+      <div class="mini">
+        <strong>10 setting công khai (<code>isHidden=No</code>) bổ sung</strong>
+        <ul>
+          <li><code>HideNavbar</code> — Ẩn thanh điều hướng (Boolean, def=<code>false</code>)</li>
+          <li><code>HighDensityPageHeader</code> &amp; <code>HeroIconLengthInHighDensityPageHeaderInTeams</code></li>
+          <li><code>OpenInNewWindowCommandBarButton</code> — Nút mở trang ở cửa sổ mới (Boolean, def=<code>true</code>)</li>
+          <li><code>DisableWrapOnTextColumns</code> — Không wrap cột text khi xuất Excel</li>
+          <li><code>EnableAppSidePaneEarlyAccess</code> — Mở panel bên phải vào App Side Pane</li>
+          <li><code>EnableDesignLanguageThemeSystem</code> — Hệ thống theme Design Language</li>
+          <li><code>SharepointDefaultOverwriteSelection</code> &amp; <code>SharepointDisableFileOverwriteOption</code></li>
+          <li><code>UCIShareButton</code> — Hiện nút Modern Share (Boolean, def=<code>true</code>)</li>
+        </ul>
+      </div>
+      <div class="mini">
+        <strong>Setting ẩn nhưng hữu ích (<code>isHidden=Yes</code>, override mức App)</strong>
+        <ul>
+          <li><code>CustomThemeDefinition</code> / <code>OverrideAppHeaderColor</code> — Theme hiện đại (đã có tool riêng <code>manage_ui(resource='theme', action='apply_modern')</code>)</li>
+          <li><code>ShowAppHeader</code> — Ẩn/hiện thanh header trên cùng (Boolean, def=<code>true</code>)</li>
+          <li><code>SitemapHomePage</code> — Trang mặc định cho nút Home (Number, def=<code>0</code>)</li>
+          <li><code>appcopilotenabled</code> — Copilot sidecar chat (Number, def=<code>0</code>)</li>
+          <li><code>EnableFormInsights</code> / <code>EnableFormInsightsAppSetting</code> / <code>EnableGridInsights</code></li>
+          <li><code>NLGridSearchSetting</code> / <code>NLChartDataVisualizationSetting</code> / <code>NLChartConvergeStylingSetting</code></li>
+          <li><code>FuzzySearchSettings</code> / <code>SmartSpeechSettings</code> / <code>MobileModernExperience</code></li>
+          <li><code>NewLookAlwaysOn</code> / <code>NewLookOptOut</code> / <code>EnablePerAppLicenseBilling</code></li>
+        </ul>
+      </div>
+      <div class="mini">
+        <strong>Khả năng khác của App đã có trong <code>manage_ui</code></strong>
+        <ul>
+          <li><strong>Security Roles của App:</strong> <code>get_roles</code> / <code>set_roles</code> (bảo toàn System Administrator &amp; System Customizer).</li>
+          <li><strong>Components của App:</strong> <code>add_components</code> / <code>remove_components</code> cho Table, View, Form, Chart, Dashboard, Custom Page (300), BPF (29).</li>
+          <li><strong>SiteMap Navigation:</strong> <code>update_navigation</code> (Area / Group / SubArea cho Entity, Dashboard, WebResource, Custom Page, URL + SVG Icon).</li>
+          <li><strong>Validation &amp; Lifecycle:</strong> <code>validate</code>, <code>delete</code> (2FA Elicitation + full snapshot), <code>undo</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="warn">
+      <strong>Lưu ý kiến trúc guardrail &amp; ngoại lệ <code>appsetting</code>:</strong>
+      <code>ProtectedSystemTables.cs</code> đang bảo vệ <code>appmodule</code>, <code>appmodulecomponent</code>, <code>sitemap</code>, <code>mobileofflineprofile</code> và <code>mobileofflineprofileitem</code> — rất tốt về an toàn, nhưng đồng thời khiến mọi cột/tác vụ chưa được <code>ManageAppTool.cs</code> expose (như <code>sitemap.showhome/showrecents/showpinned/enablecollapsiblegroups</code>, <code>appmodule.welcomepageid</code>, gắn <code>mobileofflineprofile</code>) trở thành <strong>không thể thực hiện qua MCP</strong>. Riêng bảng <code>appsetting</code> hiện <em>chưa</em> nằm trong <code>ProtectedSystemTables.cs</code> (nên có thể xóa dòng override bằng <code>manage_data</code>), cần cân nhắc bổ sung action <code>reset_setting</code> chính thức vào <code>ManageAppTool</code> trước khi siết guardrail cho <code>appsetting</code>.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Đề xuất lộ trình ưu tiên triển khai (MoSCoW / P0–P2)</h2>
+
+    <div class="tier p0">
+      <h3>1. Must-have (P0 · Lấp trọn khoảng trống thực tế của 9 hình)</h3>
+      <ul>
+        <li><strong>Hỗ trợ 4 cờ Navigation trên <code>sitemap</code> (Hình 9):</strong> đọc và trả về <code>showHome</code>, <code>showRecents</code>, <code>showPinned</code>, <code>enableCollapsibleGroups</code> trong <code>detail</code> (và lưu trong backup <code>delete</code>/<code>undo</code>); cho phép cập nhật qua <code>manage_ui(resource='app', action='update')</code> hoặc operation <code>set_navigation_options</code> trong <code>update_navigation</code> (kèm snapshot + auto-publish SiteMap &amp; App).</li>
+        <li><strong>Bổ sung <code>welcome_page_webresource</code> (Hình 1 — <code>appmodule.welcomepageid</code>):</strong> cho phép đọc trong <code>detail</code> (GUID + tên HTML web resource) và gán/xóa trong <code>create</code> / <code>update</code> (validate web resource loại HTML = type <code>1</code>, hỗ trợ truyền <code>""</code> hoặc <code>"none"</code> để gỡ welcome page).</li>
+        <li><strong>Bổ sung action <code>reset_setting</code> + backup/<code>undo</code> cho <code>AppSettings.cs</code> (Hình 3, 4, 7):</strong> cho phép xóa bản ghi <code>appsetting</code> override của App (tương ứng nút <em>"Reset to environment value"</em> trong UI), kèm kiểm tra <code>ismanaged</code>, tạo backup envelope trước khi <code>set_setting</code> / <code>reset_setting</code>, và publish App.</li>
+        <li><strong>Sửa lỗi cắt cụt mặc định &amp; thêm bộ lọc cho <code>get_settings</code> (<code>AppSettings.cs</code>):</strong> mặc định chỉ trả các setting <code>canOverrideForApp == true</code> (91 bản ghi → nằm gọn trong <code>max_records=100</code>, không còn cắt mất <code>ServerMode</code> / <code>SyncFrequency</code> / <code>SyncOnWifi</code> / <code>UCIShareButton</code>!), bổ sung tham số tùy chọn <code>filter</code> (contains trên <code>uniqueName</code> / <code>displayName</code>), <code>overridden_only</code>, <code>include_hidden</code> và trả thêm <code>description</code> + <code>releaseLevel</code>.</li>
+      </ul>
+    </div>
+
+    <div class="tier p1">
+      <h3>2. Should-have (P1 · Nâng cao độ chính xác &amp; trải nghiệm hoàn chỉnh)</h3>
+      <ul>
+        <li><strong>Hoàn thiện luồng <em>Can be used offline</em> đầu-cuối (Hình 1):</strong> bổ sung <code>create</code> cho <code>manage_ui(resource='offline_profile')</code> và cho phép gắn/gỡ <code>mobileofflineprofile</code> (component type <code>161</code>) + bật/tắt <code>EnableRoleBasedOfflineProfileAccess</code> cho App trong <code>manage_ui(resource='app')</code>.</li>
+        <li><strong>Thêm gợi ý enum (curated hints) cho 7 setting Dropdown phổ biến:</strong> bổ sung metadata mô tả giá trị hợp lệ (hoặc nhận tên chuỗi thân thiện bên cạnh số) cho <code>AppChannel</code> (0/1/2), <code>ChannelAvailability</code> (<code>PowerAppsMobile</code>, ...), <code>m365copilotmodelappenabled</code>, <code>FormFillBarUXEnabled</code>, <code>HeaderAndNavigationRefresh</code>, <code>DisplayDensity</code>, <code>AppLandingPage</code> — giảm rủi ro LLM truyền nhầm mã số.</li>
+        <li><strong>Hoàn thiện <code>detail</code> và <code>update</code> của <code>ManageAppTool.cs</code>:</strong> trả về <code>webResourceId</code> (kèm tên icon), <code>welcomePageId</code>, <code>navigationType</code> trong <code>detail</code>; hỗ trợ xóa trắng <code>description</code> và reset <code>icon_webresource: "default"</code> về <code>DefaultAppIconWebResourceId</code>.</li>
+      </ul>
+    </div>
+
+    <div class="tier p2">
+      <h3>3. Could-have / Nice-to-have (P2 · Tối ưu vận hành &amp; tài liệu)</h3>
+      <ul>
+        <li><strong>Gom nhóm &amp; cập nhật <code>docs://instructions_for_manage_app</code>:</strong> bổ sung bảng tra cứu nhanh <code>setting_name</code> cho các mục hay dùng nhất (<em>AppChannel</em>, <em>ChannelAvailability</em>, <em>AsyncOnLoad/Save</em>, <em>HeaderAndNavigationRefresh</em>, <em>HideQuickCreate</em>, <em>HideShowAs</em>, <em>EnablePowerBIQuickReport</em>, <em>m365copilotmodelappenabled</em>, <em>FormFillBarUXEnabled</em>) và ghi rõ mục ngoài phạm vi MCP (<em>Open Integrations / Declarative Agent package</em>).</li>
+        <li><strong>Hỗ trợ batch <code>set_settings</code> (nhiều setting trong 1 lần publish):</strong> hiện mỗi lần gọi <code>set_setting</code> đều publish App riêng lẻ (trừ khi caller nhớ truyền <code>publish: false</code>); hỗ trợ thiết lập nhiều setting cùng lúc với 1 snapshot + 1 lần publish sẽ nhanh và gọn hơn khi cấu hình App mới.</li>
+        <li><strong>Đưa <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code> sau khi có <code>reset_setting</code>:</strong> đảm bảo mọi thay đổi <code>appsetting</code> đều đi qua <code>manage_ui(resource='app')</code> để có validate kiểu dữ liệu, backup và publish tự động.</li>
+      </ul>
+    </div>
+  </section>
+
+  <p class="note">
+    <strong>Nguồn kiểm chứng:</strong> Source MCP (<code>ManageUiTool.cs</code>, <code>ManageAppTool.cs</code>, <code>AppSettings.cs</code>, <code>AppNavigationOperationsHelper.cs</code>, <code>MobileOfflineProfileOperations.cs</code>, <code>EnvironmentSettingDefinitions.cs</code>, <code>ProtectedSystemTables.cs</code>, <code>ExecuteWebApiTool.cs</code>, <code>instructions_for_manage_app.md</code>), Microsoft Learn, và truy vấn <strong>chỉ đọc (read-only)</strong> live ngày 2026-12-15 trên <code>mcp-dev</code> (<code>https://dynamics-crm-devkit-v4.crm.dynamics.com</code>, Dataverse <code>9.2.26114.151</code>, user <code># DEVKIT</code>). Không thực hiện thao tác ghi nào lên môi trường.
+  </p>
+</body>
+</html>
