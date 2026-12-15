@@ -29,12 +29,36 @@ User and Team role assignments use `manage_admin(resource='role', action='assign
 ```
 
 ```json
+{"resource":"app","action":"set_settings","id":"11111111-1111-1111-1111-111111111111","payload":{"settings":{"AsyncOnSave":true,"AppChannel":1,"HideQuickCreate":false}}}
+```
+
+```json
 {"resource":"app","action":"reset_setting","id":"11111111-1111-1111-1111-111111111111","payload":{"setting_name":"AsyncOnSave"}}
 ```
 
-Use the App GUID in `id` or its display/unique name in `name`. Omit `setting_name` from `get_settings` to discover definitions (defaults to `overridable_only: true` so non-overridable environment-only definitions are excluded; pass `overridable_only: false` to list all, `overridden_only: true` to list only active app overrides, `include_hidden: false` to hide hidden definitions, or `filter` to match unique/display name). The response includes `defaultValue`, `environmentValue`, `appValue`, `effectiveValue`, `source` (app, environment, or default), `dataType`, `canOverrideForApp`, `description`, and `releaseLevel` (`GA`, `Preview`, or `Early Access`). Lists default to 100 entries, with a maximum of 500.
+Use the App GUID in `id` or its display/unique name in `name`. Omit `setting_name` from `get_settings` to discover definitions (defaults to `overridable_only: true` so non-overridable environment-only definitions are excluded; pass `overridable_only: false` to list all, `overridden_only: true` to list only active app overrides, `include_hidden: false` to hide hidden definitions, or `filter` to match unique/display name). The response includes `defaultValue`, `environmentValue`, `appValue`, `effectiveValue`, `source` (app, environment, or default), `dataType`, `canOverrideForApp`, `description`, `releaseLevel` (`GA`, `Preview`, or `Early Access`), and curated `allowedValues` hints for common dropdown settings. Lists default to 100 entries, with a maximum of 500.
 
-`set_setting` requires an exact definition unique name and a JSON value matching `dataType`. Use `true` or `false` for Boolean, a JSON 32-bit integer for Number, and a JSON string for String. Decimal numbers, quoted Boolean/Number values, null, arrays, and objects are rejected. Settings that prohibit App overrides are rejected. Optional `solution_name` must resolve to an unmanaged solution. Before mutating, `set_setting` saves an Envelope v2 `.app.json` backup (`backupPath`) that can be restored with `action='undo'`.
+`set_setting` requires an exact definition unique name and a JSON value matching `dataType`. `set_settings` updates 1–50 settings in one call (`payload.settings` map), validating every key and value type before any write, saving a single Envelope v2 `.app.json` backup (`backupPath` for `action='undo'`), and publishing the App once. Use `true` or `false` for Boolean, a JSON 32-bit integer for Number, and a JSON string for String. Decimal numbers, quoted Boolean/Number values, null, arrays, and objects are rejected. Settings that prohibit App overrides are rejected. Optional `solution_name` must resolve to an unmanaged solution.
+
+### Common App Settings Quick Reference
+
+| `setting_name` | Type | Common Values / Purpose |
+|---|---|---|
+| `AppChannel` | Number | `0` = Auto, `1` = Monthly channel, `2` = Semi-annual channel |
+| `ChannelAvailability` | String | `"PowerAppsMobile"`, `"FieldServiceMobile"`, `"SalesMobile"` |
+| `HeaderAndNavigationRefresh` | Number | `0` = Default, `1` = Off, `2` = On (New look / modern header & nav) |
+| `DisplayDensity` | Number | `0` = Compact, `1` = Comfortable |
+| `AppLandingPage` | Number | `0` = Default, `1` = Home, `2` = First navigation item |
+| `AsyncOnLoad` / `AsyncOnSave` | Boolean | Async form OnLoad / OnSave handlers |
+| `HideQuickCreate` | Boolean | Hide Quick Create (`+`) button |
+| `HideShowAs` | Boolean | Hide "Show As" control switcher |
+| `EnablePowerBIQuickReport` | Boolean | Enable "Visualize this view" Power BI quick report |
+| `AllowNotificationsEarlyAccess` | Boolean | Enable In-App Notifications |
+| `EnableRoleBasedOfflineProfileAccess` | Boolean | Enable "Can be used offline" (pair with `offline_profile_ids`) |
+| `m365copilotmodelappenabled` | Number | `0` = Default, `1` = Off, `2` = On (M365 Copilot in app) |
+| `FormFillBarUXEnabled` | Number | `0` = Default, `1` = Off, `2` = On (AI form fill assist toolbar) |
+
+> **Out of scope for MCP:** *Open Integrations / Declarative Agent package* for M365 Copilot is an App Portal workflow and is not exposed via Dataverse API. Manage solution membership via `manage_admin(resource='solution')` or `manage_data(resource='record', action='list_solutions'|'add_to_solution'|'remove_from_solution')`.
 
 `reset_setting` removes the unmanaged app-level `appsetting` override so the app falls back to the environment or default value. Managed overrides are blocked. Before deleting, `reset_setting` saves a `.app.json` backup (`backupPath`) for `action='undo'`, then publishes the app and verifies readback. Direct `appsetting` writes via `execute_webapi` are blocked; use `set_setting` / `reset_setting` instead.
 

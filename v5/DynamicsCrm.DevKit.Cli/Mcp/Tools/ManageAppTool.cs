@@ -149,7 +149,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool overridden_only = false,
             bool include_hidden = true,
             string[] offline_profile_ids = null,
-            bool clear_description = false)
+            bool clear_description = false,
+            JsonElement? settings = null)
         {
             try
             {
@@ -157,7 +158,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (string.IsNullOrWhiteSpace(_workspaceFolder) &&
                     (normalizedAction is "update" or "update_navigation" or "add_components" or "remove_components" or "undo" or "delete" ||
-                     (server != null && normalizedAction is "set_setting" or "reset_setting")))
+                     (server != null && normalizedAction is "set_setting" or "set_settings" or "reset_setting")))
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
 
                 return normalizedAction switch
@@ -166,6 +167,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(app),
                     "get_roles" or "set_roles" => HandleAppRoles(normalizedAction, app, role_ids),
                     "get_settings" or "set_setting" or "reset_setting" => HandleAppSettings(normalizedAction, app, setting_name, value, max_records, solution_name, setting_filter, overridable_only, overridden_only, include_hidden),
+                    "set_settings" => HandleAppSettingsBatch(app, settings, solution_name),
                     "create" => HandleCreateCore(solution_name, display_name, unique_name, description, icon_webresource, welcome_page_webresource),
                     "update" => HandleUpdateCore(app, display_name, description, icon_webresource, welcome_page_webresource, clear_description),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
@@ -174,7 +176,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, backup_path, solution_name),
                     "delete" => await HandleDeleteAsync(app, cancellationToken).ConfigureAwait(false),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'reset_setting', 'validate', 'undo', 'delete'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'update_navigation', 'add_components', 'remove_components', 'get_roles', 'set_roles', 'get_settings', 'set_setting', 'set_settings', 'reset_setting', 'validate', 'undo', 'delete'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -246,6 +248,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 settingName, value, maxRecords, solutionName,
                 settingFilter, overridableOnly, overriddenOnly, includeHidden,
                 _workspaceFolder, _envFolder, _environmentHost);
+        }
+
+        private CallToolResult HandleAppSettingsBatch(string app, JsonElement? settings, string solutionName)
+        {
+            if (string.IsNullOrWhiteSpace(app))
+                return Error("app is required for action='set_settings'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
+            var (appModule, resolveError) = ResolveApp(app.Trim());
+            return resolveError ?? AppSettings.ApplyBatch(_orgService, _options, _context, appModule,
+                settings, solutionName, _workspaceFolder, _envFolder, _environmentHost);
         }
 
         private async Task<CallToolResult> HandleDeleteAsync(string app, CancellationToken cancellationToken)
@@ -1400,8 +1411,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (resolveError != null)
                 return resolveError;
 
-            if (string.Equals(McpUndoPipeline.GetString(loaded.Envelope.Data, "kind"), AppSettings.SettingSnapshotKind, StringComparison.Ordinal))
+            var backupKind = McpUndoPipeline.GetString(loaded.Envelope.Data, "kind");
+            if (string.Equals(backupKind, AppSettings.SettingSnapshotKind, StringComparison.Ordinal))
                 return AppSettings.Undo(_orgService, _options, _context, appModule, loaded);
+            if (string.Equals(backupKind, AppSettings.SettingBatchSnapshotKind, StringComparison.Ordinal))
+                return AppSettings.UndoBatch(_orgService, _options, _context, appModule, loaded);
 
             var appModuleIdUnique = appModule.GetAttributeValue<Guid?>("appmoduleidunique");
             if (!appModuleIdUnique.HasValue)

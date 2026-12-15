@@ -15,6 +15,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
     internal static class AppSettings
     {
         internal const string SettingSnapshotKind = "manage_app.setting_snapshot";
+        internal const string SettingBatchSnapshotKind = "manage_app.settings_batch_snapshot";
 
         internal static CallToolResult Apply(IOrganizationService orgService, McpDryRunOptions options,
             McpExecutionContext context, string action, Entity app, string? settingName, JsonElement? value,
@@ -309,6 +310,288 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                     published,
                     backupPath = loaded.ResolvedPath
                 });
+        }
+
+        internal static CallToolResult ApplyBatch(
+            IOrganizationService orgService,
+            McpDryRunOptions options,
+            McpExecutionContext context,
+            Entity app,
+            JsonElement? settingsObj,
+            string? solutionName,
+            string? workspaceFolder = null,
+            string? envFolder = null,
+            string? environmentHost = null)
+        {
+            if (settingsObj is not { ValueKind: JsonValueKind.Object } obj)
+                return McpToolResults.Error("payload.settings is required for set_settings and must be a non-empty JSON object mapping setting_name to value.");
+
+            var requested = new List<(string Name, JsonElement Value)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in obj.EnumerateObject())
+            {
+                var key = prop.Name?.Trim() ?? "";
+                if (string.IsNullOrWhiteSpace(key))
+                    return McpToolResults.Error("payload.settings cannot contain empty setting names.");
+                if (!seen.Add(key))
+                    return McpToolResults.Error($"payload.settings contains duplicate setting name '{key}'.");
+                requested.Add((key, prop.Value));
+            }
+            if (requested.Count == 0)
+                return McpToolResults.Error("payload.settings must contain at least one setting.");
+            if (requested.Count > 50)
+                return McpToolResults.Error($"payload.settings supports at most 50 settings per batch (received {requested.Count}).");
+
+            var uniqueName = app.GetAttributeValue<string>("uniquename");
+            if (string.IsNullOrWhiteSpace(uniqueName))
+                return McpToolResults.Error("The selected App has no unique name. Cannot save App-scoped settings.");
+
+            var appName = app.GetAttributeValue<string>("name");
+            var allSettings = ReadSettings(orgService, app.Id, null);
+            var byName = allSettings.ToDictionary(s => s.settingName, StringComparer.OrdinalIgnoreCase);
+
+            var errors = new List<string>();
+            var planned = new List<(SettingEntry Before, string WireValue, object? RequestedValue, bool Changed)>();
+            foreach (var (name, val) in requested)
+            {
+                if (!byName.TryGetValue(name, out var before))
+                {
+                    errors.Add($"Setting '{name}' was not found.");
+                    continue;
+                }
+                if (!before.canOverrideForApp)
+                {
+                    errors.Add($"Setting '{before.settingName}' cannot be overridden at App level.");
+                    continue;
+                }
+                if (!MatchesType(val, before.dataType))
+                {
+                    errors.Add($"Value for '{before.settingName}' must be a JSON {before.dataType}.");
+                    continue;
+                }
+                var wireValue = val.ValueKind == JsonValueKind.String ? val.GetString()! : val.GetRawText();
+                var parsedValue = ParseStored(wireValue, before.dataType);
+                var changed = before.appSettingId == null || !Equals(before.appValue, parsedValue);
+                planned.Add((before, wireValue, parsedValue, changed));
+            }
+
+            if (errors.Count > 0)
+                return McpToolResults.Error(
+                    $"Batch set_settings validation failed ({errors.Count} error(s)) — no settings were written: {string.Join(" ", errors)}",
+                    "Fix the invalid setting name(s) or value type(s) and retry. Use get_settings to inspect definitions.");
+
+            var changedItems = planned.Where(p => p.Changed).ToList();
+            var unchangedCount = planned.Count - changedItems.Count;
+
+            string? solutionUniqueName = null;
+            if (changedItems.Count > 0 && !string.IsNullOrWhiteSpace(solutionName))
+            {
+                var solution = SolutionResolverHelper.Resolve(orgService, solutionName, requireUnmanaged: true);
+                if (!solution.IsSuccess)
+                    return McpToolResults.Error(solution.Error);
+                solutionUniqueName = solution.UniqueName;
+            }
+
+            if (changedItems.Count == 0)
+            {
+                return McpToolResults.Success(
+                    $"App '{appName}': no_changes — all {planned.Count} setting(s) already have the requested app override values.",
+                    new
+                    {
+                        action = "set_settings", appModuleId = app.Id, appName, status = "no_changes",
+                        updatedCount = 0, unchangedCount,
+                        settings = planned.Select(p => FormatPublicEntry(p.Before)).ToArray()
+                    });
+            }
+
+            if (options.DryRun || context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would update {changedItems.Count} app setting(s) on App '{appName}' ({unchangedCount} unchanged) and publish once.",
+                    new
+                    {
+                        action = "set_settings", appModuleId = app.Id, appName, status = "not_executed",
+                        updatedCount = changedItems.Count, unchangedCount,
+                        plannedChanges = changedItems.Select(p => new
+                        {
+                            settingName = p.Before.settingName,
+                            dataType = p.Before.dataType,
+                            previousValue = p.Before.effectiveValue,
+                            previousAppValue = p.Before.appValue,
+                            requestedValue = p.RequestedValue
+                        }).ToArray()
+                    });
+            }
+
+            string? backupPath = null;
+            if (!string.IsNullOrWhiteSpace(workspaceFolder))
+            {
+                backupPath = WriteBatchSettingBackup(workspaceFolder, envFolder,
+                    McpUndoPipeline.ResolveHost(orgService, environmentHost),
+                    app, changedItems);
+            }
+
+            foreach (var item in changedItems)
+            {
+                var request = new OrganizationRequest("SaveSettingValue")
+                {
+                    ["AppUniqueName"] = uniqueName,
+                    ["SettingName"] = item.Before.settingName,
+                    ["Value"] = item.WireValue
+                };
+                if (solutionUniqueName != null)
+                    request["SolutionUniqueName"] = solutionUniqueName;
+                DataverseMutationExecutor.Execute(context, orgService, request);
+            }
+
+            var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
+            if (!published)
+            {
+                return McpToolResults.Success(
+                    $"Saved {changedItems.Count} app setting(s) on App '{appName}', but publishing failed.",
+                    new
+                    {
+                        action = "set_settings", appModuleId = app.Id, appName, status = "updated_publish_failed",
+                        updatedCount = changedItems.Count, unchangedCount, published = false, backupPath,
+                        nextStep = $"App settings were saved. Publish the App with manage_admin(resource='publish', payload={{appmodules:'{app.Id:D}'}}), then call get_settings."
+                    });
+            }
+
+            var afterMap = ReadSettings(orgService, app.Id, null).ToDictionary(s => s.settingName, StringComparer.OrdinalIgnoreCase);
+            var updatedEntries = planned
+                .Select(p => afterMap.TryGetValue(p.Before.settingName, out var after) ? FormatPublicEntry(after) : FormatPublicEntry(p.Before))
+                .ToArray();
+
+            return McpToolResults.Success(
+                $"Updated {changedItems.Count} app setting(s) on App '{appName}' ({unchangedCount} unchanged) and published.",
+                new
+                {
+                    action = "set_settings", appModuleId = app.Id, appName, status = "updated",
+                    updatedCount = changedItems.Count, unchangedCount, published = true, backupPath,
+                    settings = updatedEntries
+                });
+        }
+
+        internal static CallToolResult UndoBatch(
+            IOrganizationService orgService,
+            McpDryRunOptions options,
+            McpExecutionContext context,
+            Entity app,
+            LoadedBackupEnvelope loaded)
+        {
+            var data = loaded.Envelope.Data;
+            var backupAppId = McpUndoPipeline.GetGuid(data, "appModuleId");
+            if (!backupAppId.HasValue || backupAppId.Value != app.Id)
+                return McpToolResults.Error(
+                    $"backup app ID does not match current app. BackupAppModuleId: {backupAppId}. CurrentAppModuleId: {app.Id}.");
+
+            if (!McpUndoPipeline.TryGetPropertyIgnoreCase(data, "entries", out var entriesEl) || entriesEl.ValueKind != JsonValueKind.Array)
+                return McpToolResults.Error("Batch app settings backup is missing 'entries' array.");
+
+            var items = new List<(string SettingName, string? PreviousAppRaw)>();
+            foreach (var entry in entriesEl.EnumerateArray())
+            {
+                var name = McpUndoPipeline.GetString(entry, "settingName");
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+                items.Add((name, McpUndoPipeline.GetString(entry, "previousAppRaw")));
+            }
+            if (items.Count == 0)
+                return McpToolResults.Error("Batch app settings backup contains no restorable entries.");
+
+            var appName = app.GetAttributeValue<string>("name");
+            var appUniqueName = app.GetAttributeValue<string>("uniquename");
+            if (string.IsNullOrWhiteSpace(appUniqueName))
+                return McpToolResults.Error("The selected App has no unique name. Cannot undo App-scoped settings.");
+
+            if (options.DryRun || context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would UNDO {items.Count} app setting(s) on App '{appName}' from '{loaded.ResolvedPath}'.",
+                    new
+                    {
+                        action = "undo", status = "not_executed", appModuleId = app.Id, appName,
+                        restoredCount = items.Count,
+                        restoredSettings = items.Select(i => new { settingName = i.SettingName, restoredAppRaw = i.PreviousAppRaw }).ToArray(),
+                        backupPath = loaded.ResolvedPath
+                    });
+            }
+
+            var currentByName = ReadSettings(orgService, app.Id, null)
+                .ToDictionary(s => s.settingName, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (settingName, previousAppRaw) in items)
+            {
+                if (previousAppRaw != null)
+                {
+                    var request = new OrganizationRequest("SaveSettingValue")
+                    {
+                        ["AppUniqueName"] = appUniqueName,
+                        ["SettingName"] = settingName,
+                        ["Value"] = previousAppRaw
+                    };
+                    DataverseMutationExecutor.Execute(context, orgService, request);
+                }
+                else if (currentByName.TryGetValue(settingName, out var current) && current.appSettingId != null)
+                {
+                    if (current.isManagedOverride == true)
+                        return McpToolResults.Error($"Cannot undo '{settingName}': current app override is managed.");
+                    DataverseMutationExecutor.Delete(context, orgService, "appsetting", current.appSettingId.Value);
+                }
+            }
+
+            var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
+            return McpToolResults.Success(
+                $"Undid {items.Count} app setting(s) on App '{appName}' from '{loaded.ResolvedPath}'{(published ? " and published." : ". Publishing failed.")}",
+                new
+                {
+                    action = "undo", status = published ? "undone" : "undone_publish_failed",
+                    appModuleId = app.Id, appName, restoredCount = items.Count,
+                    restoredSettings = items.Select(i => new { settingName = i.SettingName, restoredAppRaw = i.PreviousAppRaw }).ToArray(),
+                    published,
+                    backupPath = loaded.ResolvedPath
+                });
+        }
+
+        private static string WriteBatchSettingBackup(
+            string workspaceFolder,
+            string? envFolder,
+            string? environmentHost,
+            Entity app,
+            List<(SettingEntry Before, string WireValue, object? RequestedValue, bool Changed)> changedItems)
+        {
+            var uniqueName = app.GetAttributeValue<string>("uniquename");
+            var safeScope = SanitizeSegment(!string.IsNullOrWhiteSpace(uniqueName) ? uniqueName : app.Id.ToString("N"));
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder: workspaceFolder,
+                envFolder: envFolder ?? "default",
+                environmentHost: environmentHost,
+                tool: "manage_ui",
+                resource: "app",
+                action: "set_settings",
+                objectId: app.Id,
+                objectName: app.GetAttributeValue<string>("name"),
+                undoSupported: true,
+                suffixWithExt: "set_settings.app.json",
+                data: new
+                {
+                    kind = SettingBatchSnapshotKind,
+                    timestampUtc = DateTime.UtcNow.ToString("O"),
+                    appModuleId = app.Id.ToString(),
+                    appUniqueName = uniqueName,
+                    appName = app.GetAttributeValue<string>("name"),
+                    entries = changedItems.Select(item => new
+                    {
+                        settingName = item.Before.settingName,
+                        dataType = item.Before.dataType,
+                        previousAppSettingId = item.Before.appSettingId?.ToString(),
+                        previousAppRaw = item.Before.appRawValue,
+                        previousEffectiveValue = item.Before.effectiveValue,
+                        previousSource = item.Before.source,
+                        requestedRaw = item.WireValue
+                    }).ToArray()
+                },
+                subSegments: safeScope);
         }
 
         private static string WriteSettingBackup(

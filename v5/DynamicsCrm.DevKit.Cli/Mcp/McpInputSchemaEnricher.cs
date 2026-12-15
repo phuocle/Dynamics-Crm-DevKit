@@ -399,7 +399,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "copy", "delete", "create", "update", "rename", "undo", "set_default", "apply_modern",
                         "clone", "publish", "share", "unshare", "bind_control", "update_control",
                         "unbind_control", "update_navigation", "add_components", "remove_components",
-                        "get_settings", "set_setting", "reset_setting", "validate", "add_entity", "remove_entity"
+                        "get_settings", "set_setting", "set_settings", "reset_setting", "validate", "add_entity", "remove_entity"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -491,6 +491,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["offline_profile_ids"] = StrArray("app components. Mobile offline profile GUIDs or exact names (component type 161)."),
                     ["setting_name"] = Str("app settings. Setting unique name."),
                     ["value"] = SettingValue("app set_setting. JSON value matching the setting type."),
+                    ["settings"] = ObjectWith("app set_settings. Map of setting unique names to typed JSON values (1-50 entries, single backup + single publish).", new JsonObject
+                    {
+                        ["AsyncOnSave"] = SettingValue("Example key. Use exact setting_name keys from get_settings.")
+                    }),
                     ["overridable_only"] = Bool("app get_settings. Only return app-overridable settings (default: true).", true),
                     ["overridden_only"] = Bool("app get_settings. Only return settings with an app-level override.", false),
                     ["include_hidden"] = Bool("app get_settings. Include hidden setting definitions (default: true).", true),
