@@ -63,6 +63,7 @@
     <span class="badge ok">User UI: 100%</span>
     <span class="badge ok">Wave 0 (Token): Done</span>
     <span class="badge ok">Wave 1 (App P0): Done</span>
+    <span class="badge ok">Wave 2 (P1): Done</span>
     <h1>MCP Settings Master Plan — Tổng hợp <code>env_setting</code>, <code>user_setting</code>, <code>app_setting</code> &amp; Kiểm soát Token</h1>
     <p>Tài liệu tổng hợp duy nhất từ 3 bản đối chiếu chi tiết trong <code>.Docs/</code> (<code>ManageAdmin-Environment-Behavior-Review.html</code>, <code>ManageAdmin-UserSettings-UI-Review.html</code>, <code>ManageUi-AppSettings-Review.html</code>) kết hợp kết quả đo token thực tế của 14 MCP tools trong <code>tools/list</code>. Thiết kế để bất kỳ AI hay dev nào mở lên là nắm trọn: <strong>hiện trạng, quyết định kiến trúc, cách cắt &amp; chống bùng nổ token, và lộ trình thực thi chi tiết theo từng Wave</strong>.</p>
   </header>
@@ -199,9 +200,9 @@
           <td><strong>3. App Settings</strong><br><span class="muted">Modern App Designer (9 hình UI, 41 mục)</span></td>
           <td><code>manage_ui(app)</code> + <code>manage_ui(offline_profile)</code></td>
           <td><code>ManageUi-AppSettings-Review.html</code></td>
-          <td><span class="tag tag-ok">38 / 41 ✅</span> (28 <code>settingdefinition</code> + 5 <code>appmodule</code> + 5 navigation); 1 ⚠️ offline; <strong>0 ⏳</strong>; 2 ℹ️ portal.</td>
+          <td><span class="tag tag-ok">39 / 41 ✅</span> (28 <code>settingdefinition</code> + 5 <code>appmodule</code> + 5 navigation + 1 offline end-to-end); <strong>0 ⚠️</strong>; <strong>0 ⏳</strong>; 2 ℹ️ portal.</td>
           <td><span class="tag tag-ok">Đầy đủ</span> <code>set_setting</code> &amp; <code>reset_setting</code> đều có Envelope v2 backup + <code>undo</code>; <code>appsetting</code> đã khóa trong <code>ProtectedSystemTables.cs</code>.</td>
-          <td><strong>Wave 1 (P0) ✅ Đã xong.</strong> <strong>Wave 2 (P1 — chờ duyệt):</strong> offline end-to-end, enum hints, hoàn thiện <code>detail</code>/<code>update</code>.</td>
+          <td><strong>Wave 1 (P0) &amp; Wave 2 (P1) ✅ Đã xong.</strong> Chỉ còn Wave 3 (P2 Backlog: batch <code>set_settings</code>).</td>
         </tr>
       </tbody>
     </table>
@@ -239,26 +240,23 @@
       </ul>
     </div>
 
-    <div class="wave w2">
-      <h3><span class="tag tag-rec">ƯU TIÊN #3</span> Wave 2 — Mở rộng P1 cho cả <code>env_setting</code> &amp; <code>app_setting</code> (Should-have)</h3>
-      <p class="muted"><strong>Tác động token <code>tools/list</code>:</strong> <code>env_setting</code> = <strong>+0 token</strong>; <code>app_setting</code> = <strong>~+60–100 tokens</strong>.</p>
+    <div class="wave done">
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span> Wave 2 — Mở rộng P1 cho cả <code>env_setting</code> &amp; <code>app_setting</code> (Should-have)</h3>
+      <p class="muted"><strong>Tác động token <code>tools/list</code>:</strong> <code>env_setting</code> = <strong>+0 token</strong>; <code>app_setting</code> = <strong>+1 payload key</strong> (<code>offline_profile_ids</code>, ~25 tokens). · <strong>Kiểm chứng:</strong> <strong>898/898</strong> MCP unit tests PASS (7s) · CLI Release <code>4.44.44.44 Build: 15.12.2026 11:50:05</code> (0 warnings, 0 errors, SHA-256 &amp; placeholders đã xác minh).</p>
       <ul>
-        <li><strong>A. <code>env_setting</code> P1 (<code>OrganizationSettings.cs</code>, <code>OrgDbSettings.cs</code>, <code>instructions_for_manage_admin.md</code>):</strong>
+        <li><strong>A. <code>env_setting</code> P1 (<code>OrganizationSettings.cs</code>, <code>OrgDbSettings.cs</code>, <code>EnvironmentSettingDefinitions.cs</code>, <code>ManageAdminTool.cs</code>, <code>instructions_for_manage_admin.md</code>):</strong>
           <ul>
-            <li>Thêm <code>payload.filter</code> (hoặc <code>group</code>) cho <code>env_setting action='list'</code> để response runtime gọn gàng khi mở rộng danh mục.</li>
-            <li>Nhóm <strong>Display behavior &amp; Legacy app</strong> (10 cột <code>organization</code> <code>upd=True</code>): <code>allowredirectadminsettingstomodernui</code>, <code>enablemakerswitchtoclassic</code>, <code>allowusersseeappdownloadmessage</code>, <code>allowlegacyclientexperience</code>, <code>legacyapptoggle</code>, <code>defaultcrmcustomname</code>, <code>displaynavigationtour</code>, <code>isappmode</code>, <code>bounddashboarddefaultcardexpanded</code>, <code>enablemicrosoftflowintegration</code>.</li>
-            <li>Nhóm <strong>Collaboration &amp; Teams</strong>: <code>iscollaborationexperienceenabled</code> / <code>ispresenceenabled</code>, <code>issharinginorgallowed</code>, <code>appointmentwithteamsmeetingv2</code>, <code>isautoinstallappford365inteamsenabled</code>, <code>isnotificationford365inteamsenabled</code>, <code>ismsteamsenabled</code> / <code>ismsteamscollaborationenabled</code>.</li>
-            <li>Nhóm <strong>Map &amp; Geospatial services</strong>: <code>isbasicgeospatialintegrationenabled</code> (Limited) &amp; <code>isgeospatialazuremapsintegrationenabled</code> (Full — kèm hint nhắc điều khoản bên thứ ba).</li>
-            <li>Nhóm <strong>Copilot Studio &amp; AI governance trên <code>organization</code></strong>: <code>powerappsmakerbotenabled</code>, <code>aipromptsenabled</code>, <code>blockaccesstosessiontranscriptsforcopilotstudio</code>, <code>blocktranscriptrecordingforcopilotstudio</code>, <code>enablecopilotstudiosharedatawithvivainsights</code>, <code>enablecopilotstudiocrossgeosharedatawithvivainsights</code>, <code>blockcopilotauthorauthentication</code>.</li>
-            <li>Chuẩn hóa recipe trong <code>instructions_for_manage_admin.md</code> cho <code>allowedmcpclient</code> (CRUD qua <code>manage_data(record)</code>).</li>
-            <li>Curate thêm 2 khóa <code>OrgDBOrgSettings</code>: <code>EnableOwnershipAcrossBusinessUnits</code> (kèm hint nhắc publish) và <code>SearchAndCopilotIndexMode</code> (sau khi xác minh đủ giá trị enum).</li>
+            <li>✅ Thêm <code>payload.filter</code> cho <code>env_setting action='list'</code> (lọc substring xuyên suốt <code>organization</code>, <code>OrgDBOrgSettings</code>, và catalog <code>settingdefinition</code>).</li>
+            <li>✅ Bổ sung <strong>27 cột <code>organization</code></strong> đã xác minh live: Display/Legacy (10 cột), Collaboration &amp; Teams (8 cột), Map &amp; Geospatial (2 cột), Copilot Studio &amp; AI governance (7 cột) — tổng 73 cột <code>organization</code> + <code>orgdborgsettings</code>.</li>
+            <li>✅ Curate thêm 2 khóa <code>OrgDBOrgSettings</code>: <code>enable_ownership_across_business_units</code> (Boolean, kèm hint publish) và <code>search_and_copilot_index_mode</code> (Integer 0..2, kèm validation &amp; undo).</li>
+            <li>✅ Chuẩn hóa recipe CRUD cho <code>allowedmcpclient</code> và danh sách Out-of-scope PPAC/M365 trong <code>instructions_for_manage_admin.md</code>.</li>
           </ul>
         </li>
-        <li><strong>B. <code>app_setting</code> P1 (<code>ManageAppTool.cs</code>, <code>AppSettings.cs</code>, <code>MobileOfflineProfileOperations.cs</code>):</strong>
+        <li><strong>B. <code>app_setting</code> P1 (<code>ManageAppTool.cs</code>, <code>AppSettings.cs</code>, <code>MobileOfflineProfileOperations.cs</code>, <code>ManageUiTool.cs</code>, <code>McpInputSchemaEnricher.cs</code>, <code>instructions_for_manage_app.md</code>):</strong>
           <ul>
-            <li>Hoàn thiện luồng <em>Can be used offline</em> đầu-cuối: thêm <code>create</code> cho <code>offline_profile</code> và cho phép gắn/gỡ <code>mobileofflineprofile</code> (component type <code>161</code>) trong <code>manage_ui(app)</code>.</li>
-            <li>Thêm curated enum hints ở runtime response <code>get_settings</code> (không nhồi vào <code>tools/list</code>!) cho 7 dropdown hay dùng: <code>AppChannel</code>, <code>ChannelAvailability</code>, <code>m365copilotmodelappenabled</code>, <code>FormFillBarUXEnabled</code>, <code>HeaderAndNavigationRefresh</code>, <code>DisplayDensity</code>, <code>AppLandingPage</code>.</li>
-            <li>Hoàn thiện <code>detail</code> &amp; <code>update</code> của <code>ManageAppTool.cs</code>: trả <code>webResourceId</code>, <code>welcomePageId</code>, <code>navigationType</code>; cho phép xóa trắng <code>description</code> và reset <code>icon_webresource: "default"</code>.</li>
+            <li>✅ Hoàn thiện luồng <em>Can be used offline</em> đầu-cuối: thêm <code>action='create'</code> cho <code>manage_ui(resource='offline_profile')</code> và thêm <code>payload.offline_profile_ids</code> (component type <code>161</code>) vào <code>manage_ui(resource='app', action='add_components'|'remove_components')</code>.</li>
+            <li>✅ Thêm curated <code>allowedValues</code> hints ở runtime response <code>get_settings</code> (+0 token <code>tools/list</code>) cho 7 dropdown: <code>AppChannel</code>, <code>ChannelAvailability</code>, <code>m365copilotmodelappenabled</code>, <code>FormFillBarUXEnabled</code>, <code>HeaderAndNavigationRefresh</code>, <code>DisplayDensity</code>, <code>AppLandingPage</code>.</li>
+            <li>✅ Hoàn thiện <code>detail</code> &amp; <code>update</code> của <code>ManageAppTool.cs</code>: trả <code>iconWebResourceId</code>, <code>iconWebResourceName</code>, <code>navigationType</code>; cho phép xóa trắng <code>description</code> (<code>""</code>) và reset <code>icon_webresource: "default"</code>.</li>
           </ul>
         </li>
       </ul>

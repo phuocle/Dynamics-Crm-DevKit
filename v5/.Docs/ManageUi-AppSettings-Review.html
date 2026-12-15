@@ -57,7 +57,7 @@
   <header>
     <span class="badge">manage_ui · app</span>
     <span class="badge verified">Đối chiếu Source + Metadata live trên mcp-dev (Dataverse 9.2.26114.151)</span>
-    <span class="badge verified">P0 (Wave 1): ✅ Đã hoàn thành · 38/41 mục hỗ trợ trực tiếp · 0 khoảng trống</span>
+    <span class="badge verified">P0 + P1 (Wave 1 + Wave 2B): ✅ Đã hoàn thành · 39/41 mục hỗ trợ trực tiếp · 0 khoảng trống</span>
     <h1>Model-Driven App Settings — Đối chiếu Real Maker Portal với MCP</h1>
     <p>Đối chiếu toàn bộ <strong>41 mục cấu hình</strong> trong 9 hình chụp thực tế từ Modern App Designer (<em>About this app</em>, <em>Copilot and AI</em>, <em>App features</em> [Interface / Mobile / Performance / Reporting / Others / Deprecated], và <em>Navigation</em>) với source MCP (<code>ManageAppTool.cs</code>, <code>AppSettings.cs</code>, <code>AppNavigationOperationsHelper.cs</code>, <code>MobileOfflineProfileOperations.cs</code>, <code>ProtectedSystemTables.cs</code>) và metadata/catalog đọc thực tế trên môi trường <code>mcp-dev</code> (115 <code>settingdefinition</code>, 41 cột <code>appmodule</code>, 24 cột <code>sitemap</code>).</p>
     <p class="muted">
@@ -72,8 +72,8 @@
   <section class="card live">
     <h2>Tổng quan độ phủ (41 mục trên 9 hình + 1 thao tác Reset xuyên suốt)</h2>
     <div class="summary-grid">
-      <div class="kpi ok"><div class="num">38 / 41</div><div class="lbl">✅ Hỗ trợ trực tiếp (28 settingdefinition + 5 appmodule + 5 navigation)</div></div>
-      <div class="kpi part"><div class="num">1 / 41</div><div class="lbl">⚠️ Hỗ trợ một phần (Can be used offline)</div></div>
+      <div class="kpi ok"><div class="num">39 / 41</div><div class="lbl">✅ Hỗ trợ trực tiếp (28 settingdefinition + 5 appmodule + 5 navigation + 1 offline)</div></div>
+      <div class="kpi ok"><div class="num">0 / 41</div><div class="lbl">⚠️ Hỗ trợ một phần (Offline đã hoàn thiện đầu-cuối ở Wave 2B)</div></div>
       <div class="kpi ok"><div class="num">0 / 41</div><div class="lbl">⏳ Chưa hỗ trợ ghi (Đã lấp toàn bộ 5 mục ở Wave 1)</div></div>
       <div class="kpi"><div class="num">2 / 41</div><div class="lbl">ℹ️ Read-only / UI workflow (Solution, Open Integrations)</div></div>
       <div class="kpi ok"><div class="num">9 / 9 ✅</div><div class="lbl">Nút "Reset to environment value" đã hỗ trợ qua <code>reset_setting</code> + <code>undo</code></div></div>
@@ -130,7 +130,7 @@
         <tr>
           <td><strong>Can be used offline</strong><br><span class="muted">Toggle (<code>No</code>/<code>Yes</code>) + chọn Mobile Offline Profile</span></td>
           <td><code>settingdefinition</code>: <code>EnableRoleBasedOfflineProfileAccess</code> (Boolean, <code>App Only</code>, def=<code>false</code>, hid=<code>Yes</code>) + gắn <code>mobileofflineprofile</code> (component type <code>161</code>) với App</td>
-          <td><span class="tag tag-part">⚠️</span> Bật cờ <code>EnableRoleBasedOfflineProfileAccess</code> được qua <code>set_setting</code> và chỉnh bảng trong profile qua <code>manage_ui(resource='offline_profile')</code>, nhưng <strong>chưa có</strong> tạo <code>mobileofflineprofile</code> mới và <strong>chưa gắn/gỡ</strong> profile (type <code>161</code>) vào App (<code>add_components</code> chưa hỗ trợ; <code>appmodulecomponent</code> bị guardrail chặn).</td>
+          <td><span class="tag tag-ok">✅</span> <strong>Đã hỗ trợ đầu-cuối (Wave 2B):</strong> tạo profile bằng <code>manage_ui(resource='offline_profile', action='create')</code>, cấu hình bảng bằng <code>add_entity</code>/<code>publish</code>, gắn/gỡ vào App qua <code>manage_ui(resource='app', action='add_components'|'remove_components', payload={"offline_profile_ids":[...]})</code>, và bật/tắt cờ <code>EnableRoleBasedOfflineProfileAccess</code> qua <code>set_setting</code>.</td>
         </tr>
         <tr>
           <td><strong>Solution</strong><br><span class="muted">Hiển thị: <code>Union-Hub</code></span></td>
@@ -428,12 +428,13 @@
       </ul>
     </div>
 
-    <div class="tier p1">
-      <h3>2. Should-have (P1 · Nâng cao độ chính xác &amp; trải nghiệm hoàn chỉnh)</h3>
+    <div class="tier p1" style="border-left-color:#136b3a;background:#f5fbf7;">
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH (Wave 2B)</span> 2. Should-have (P1 · Nâng cao độ chính xác &amp; trải nghiệm hoàn chỉnh)</h3>
+      <p class="muted">Đã triển khai &amp; kiểm chứng ngày 2026-12-15: <strong>898/898</strong> MCP unit tests PASS, CLI Release <code>4.44.44.44 Build: 15.12.2026 11:50:05</code>.</p>
       <ul>
-        <li><strong>Hoàn thiện luồng <em>Can be used offline</em> đầu-cuối (Hình 1):</strong> bổ sung <code>create</code> cho <code>manage_ui(resource='offline_profile')</code> và cho phép gắn/gỡ <code>mobileofflineprofile</code> (component type <code>161</code>) + bật/tắt <code>EnableRoleBasedOfflineProfileAccess</code> cho App trong <code>manage_ui(resource='app')</code>.</li>
-        <li><strong>Thêm gợi ý enum (curated hints) cho 7 setting Dropdown phổ biến:</strong> bổ sung metadata mô tả giá trị hợp lệ (hoặc nhận tên chuỗi thân thiện bên cạnh số) cho <code>AppChannel</code> (0/1/2), <code>ChannelAvailability</code> (<code>PowerAppsMobile</code>, ...), <code>m365copilotmodelappenabled</code>, <code>FormFillBarUXEnabled</code>, <code>HeaderAndNavigationRefresh</code>, <code>DisplayDensity</code>, <code>AppLandingPage</code> — giảm rủi ro LLM truyền nhầm mã số.</li>
-        <li><strong>Hoàn thiện <code>detail</code> và <code>update</code> của <code>ManageAppTool.cs</code>:</strong> trả về <code>webResourceId</code> (kèm tên icon), <code>welcomePageId</code>, <code>navigationType</code> trong <code>detail</code>; hỗ trợ xóa trắng <code>description</code> và reset <code>icon_webresource: "default"</code> về <code>DefaultAppIconWebResourceId</code>.</li>
+        <li>✅ <strong>Hoàn thiện luồng <em>Can be used offline</em> đầu-cuối (Hình 1):</strong> đã bổ sung <code>action='create'</code> cho <code>manage_ui(resource='offline_profile')</code> và <code>payload.offline_profile_ids</code> (component type <code>161</code>) vào <code>manage_ui(resource='app', action='add_components'|'remove_components')</code>.</li>
+        <li>✅ <strong>Thêm gợi ý enum (curated <code>allowedValues</code> hints) ở runtime <code>get_settings</code> (+0 token <code>tools/list</code>):</strong> cho 7 dropdown <code>AppChannel</code>, <code>ChannelAvailability</code>, <code>m365copilotmodelappenabled</code>, <code>FormFillBarUXEnabled</code>, <code>HeaderAndNavigationRefresh</code>, <code>DisplayDensity</code>, <code>AppLandingPage</code>.</li>
+        <li>✅ <strong>Hoàn thiện <code>detail</code> và <code>update</code> của <code>ManageAppTool.cs</code>:</strong> trả về <code>iconWebResourceId</code>, <code>iconWebResourceName</code>, <code>navigationType</code>; hỗ trợ xóa trắng <code>description</code> (<code>""</code>) và reset <code>icon_webresource: "default"</code>.</li>
       </ul>
     </div>
 
