@@ -320,7 +320,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var association = SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService, componentId,
-                componentType, solution.UniqueName, addRequiredComponents: false, doNotIncludeSubcomponents: true);
+                componentType, solution.UniqueName, addRequiredComponents: false, doNotIncludeSubcomponents: componentType == 1);
             if (!association.IsAddToSolution)
                 return Error($"Failed to add {target}: {association.AddToSolutionWarning}",
                     "Verify that the component is supported and that you have permission to customize the target solution.");
@@ -332,7 +332,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private Entity FindComponentSource(Guid componentId, int componentType, string primaryEntityName)
         {
             QueryExpression query;
-            if (primaryEntityName is "workflow" or "role" or "connectionreference")
+            if (primaryEntityName is "workflow" or "role" or "connectionreference" or "maskingrule" or "attributemaskingrule")
             {
                 query = new QueryExpression(primaryEntityName);
                 query.Criteria.AddCondition(primaryEntityName + "id", ConditionOperator.Equal, componentId);

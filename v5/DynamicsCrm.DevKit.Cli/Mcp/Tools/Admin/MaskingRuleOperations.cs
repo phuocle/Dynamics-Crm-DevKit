@@ -297,7 +297,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ["maskedcharacter"] = maskedChar
             };
 
-            var ruleId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, entity);
+            var ruleId = CreateEntity(conn, entity, resolvedSolution);
             var solutionNote = TryAddToSolution(conn, RuleEntity, ruleId, resolvedSolution);
 
             return McpToolResults.Success(
@@ -679,7 +679,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ["maskingruleid"] = new EntityReference(RuleEntity, rule.Id)
             };
 
-            var bindingId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, binding);
+            var bindingId = CreateEntity(conn, binding, resolvedSolution);
             var solutionNote = TryAddToSolution(conn, BindingEntity, bindingId, resolvedSolution);
             var published = publish && PublishHelper.PublishEntity(conn.Context, conn.OrgService, entityLogical);
 
@@ -938,7 +938,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     ["attributelogicalname"] = bAttr,
                     ["maskingruleid"] = new EntityReference(RuleEntity, bRuleId)
                 };
-                var restoredId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, restored);
+                var restoredId = CreateEntity(conn, restored, resolvedSolution);
                 TryAddToSolution(conn, BindingEntity, restoredId, resolvedSolution);
                 var published = publish && PublishHelper.PublishEntity(conn.Context, conn.OrgService, bEntity);
 
@@ -979,7 +979,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ["regularexpression"] = rRegex,
                 ["maskedcharacter"] = rMaskChar
             };
-            var newRuleId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, recreate);
+            var newRuleId = CreateEntity(conn, recreate, resolvedSolution);
             TryAddToSolution(conn, RuleEntity, newRuleId, resolvedSolution);
             return McpToolResults.Success(
                 $"Re-created secured masking rule '{rUniqueName}' ({newRuleId:D}).",
@@ -1045,13 +1045,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             return orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
         }
 
+        private static Guid CreateEntity(ConnectionBundle conn, Entity entity, string? solutionUniqueName)
+        {
+            if (string.IsNullOrWhiteSpace(solutionUniqueName))
+                return DataverseMutationExecutor.Create(conn.Context, conn.OrgService, entity);
+
+            var request = new CreateRequest { Target = entity };
+            SolutionComponentCreateHelper.ApplySolutionUniqueName(request, solutionUniqueName);
+            return ((CreateResponse)DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, request)).id;
+        }
+
         private static string? TryAddToSolution(ConnectionBundle conn, string entityLogicalName, Guid objectId, string? solutionUniqueName)
         {
             if (string.IsNullOrWhiteSpace(solutionUniqueName)) return null;
             var compType = McpDeletePipeline.TryResolveDynamicComponentType(conn.OrgService, entityLogicalName);
             if (!compType.HasValue)
                 return $"Could not resolve dynamic solution component type for '{entityLogicalName}'; add to solution '{solutionUniqueName}' manually if needed.";
-            var assoc = SolutionComponentCreateHelper.AddExistingComponent(conn.Context, conn.OrgService, objectId, compType.Value, solutionUniqueName);
+            var assoc = SolutionComponentCreateHelper.AddExistingComponent(
+                conn.Context,
+                conn.OrgService,
+                objectId,
+                compType.Value,
+                solutionUniqueName,
+                addRequiredComponents: false,
+                doNotIncludeSubcomponents: false);
             return assoc.AddToSolutionWarning != null ? $"Solution warning: {assoc.AddToSolutionWarning}" : null;
         }
 

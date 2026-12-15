@@ -109,8 +109,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             if (int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out var typeId))
             {
+                if (typeId <= 0)
+                    return default;
                 if (typeId < FirstDynamicComponentType)
-                    return typeId > 0 ? (typeId, FixedRecordEntity(typeId)) : default;
+                {
+                    if (FixedTypeNames.ContainsKey(typeId))
+                        return (typeId, FixedRecordEntity(typeId));
+                    return Get(orgService).TryGetValue(typeId, out var nonFixedDefinition)
+                        ? (typeId, nonFixedDefinition.PrimaryEntityName)
+                        : (typeId, FixedRecordEntity(typeId));
+                }
                 return Get(orgService).TryGetValue(typeId, out var definition)
                     ? (typeId, definition.PrimaryEntityName)
                     : default;
@@ -136,9 +144,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (fixedIds.Length > 1)
                 return default;
 
-            var matches = Get(orgService).Where(pair => NormalizeTypeName(pair.Value.Label) == normalized ||
-                NormalizeTypeName(pair.Value.PrimaryEntityName) == normalized).Take(2).ToArray();
-            return matches.Length == 1 ? (matches[0].Key, matches[0].Value.PrimaryEntityName) : default;
+            var definitions = Get(orgService);
+            var primaryMatches = definitions
+                .Where(pair => NormalizeTypeName(pair.Value.PrimaryEntityName) == normalized)
+                .Take(2).ToArray();
+            if (primaryMatches.Length == 1)
+                return (primaryMatches[0].Key, primaryMatches[0].Value.PrimaryEntityName);
+            if (primaryMatches.Length > 1)
+                return default;
+
+            var nameMatches = definitions
+                .Where(pair => NormalizeTypeName(pair.Value.Label) == normalized)
+                .Take(2).ToArray();
+            return nameMatches.Length == 1 ? (nameMatches[0].Key, nameMatches[0].Value.PrimaryEntityName) : default;
         }
 
         private static string FixedRecordEntity(int typeId) => typeId switch
@@ -179,7 +197,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 foreach (var row in page.Entities)
                 {
                     var typeId = row.GetAttributeValue<int>("solutioncomponenttype");
-                    if (typeId >= FirstDynamicComponentType)
+                    if (typeId > 0 && !FixedTypeNames.ContainsKey(typeId))
                     {
                         definitions.TryAdd(typeId, new ComponentDefinition(row.GetAttributeValue<string>("name")?.Trim(),
                             row.GetAttributeValue<string>("primaryentityname")?.Trim().ToLowerInvariant()));

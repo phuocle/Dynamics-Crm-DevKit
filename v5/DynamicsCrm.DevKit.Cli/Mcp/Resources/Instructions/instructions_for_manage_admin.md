@@ -257,11 +257,11 @@ Manage Dataverse Secured Masking Rules (`maskingrule`) and bind them to secured 
 - `undo`: restore a deleted/updated masking rule or unbound column binding from `payload.backup_path` (`.maskingrule.json`).
 
 ```json
-{"resource":"masking_rule","action":"test","payload":{"regular_expression":"(?<=^.{4}).","masked_character":"*","sample_input":"Abcd123456"}}
+{"resource":"masking_rule","action":"test","payload":{"regular_expression":"(?<=^.{4}).+","masked_character":"*","sample_input":"Abcd123456"}}
 ```
 
 ```json
-{"resource":"masking_rule","action":"create","solution_name":"abiz_union_hub","payload":{"unique_name":"abiz_show_first_4","display_name":"Show First 4 Chars","regular_expression":"(?<=^.{4}).","masked_character":"*"}}
+{"resource":"masking_rule","action":"create","solution_name":"abiz_union_hub","payload":{"unique_name":"abiz_show_first_4","display_name":"Show First 4 Chars","regular_expression":"(?<=^.{4}).+","masked_character":"*"}}
 ```
 
 ```json

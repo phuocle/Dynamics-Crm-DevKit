@@ -847,7 +847,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             ["can_update"] = Bool("Allow update."),
                             ["can_read_unmasked"] = TypedValue("Optional unmasked read permission: 'NotAllowed' (0), 'OneRecord' (1), or 'AllRecords' (3). Omit to preserve existing value.")
                         })),
-                    ["regular_expression"] = Str("masking_rule create/update/test. Valid .NET regular expression (e.g. '(?<=^.{4}).')."),
+                    ["regular_expression"] = Str("masking_rule create/update/test. Valid .NET regular expression (e.g. '(?<=^.{4}).+')."),
                     ["masked_character"] = Str("masking_rule create/update/test. Single replacement character (default '*')."),
                     ["rule"] = Str("masking_rule detail/update/delete/test/bind/list_bindings. Masking rule GUID or uniquename (fallback for target)."),
                     ["entity_name"] = Str("masking_rule bind/unbind/list_bindings. Target table logical or display name (fallback for top-level entity_name)."),

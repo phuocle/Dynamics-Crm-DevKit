@@ -220,6 +220,10 @@ public sealed class ManageRecordExtraCoverageTests
     [DataRow("connectionreference", "\"connectionreference\"", 10426)]
     [DataRow("connectionreference", "\"Connection Reference\"", 10169)]
     [DataRow("connectionreference", "10169", 10169)]
+    [DataRow("maskingrule", "\"maskingrule\"", 74)]
+    [DataRow("maskingrule", "74", 74)]
+    [DataRow("attributemaskingrule", "\"attributemaskingrule\"", 9820)]
+    [DataRow("attributemaskingrule", "9820", 9820)]
     public void AddSolutionComponent_ResolvesNameOrTypeIdAndDisablesDependencies(string entity, string typeJson, int typeId)
     {
         var record = new Entity(entity, Guid.NewGuid()) { ["ismanaged"] = false };
@@ -234,7 +238,7 @@ public sealed class ManageRecordExtraCoverageTests
         Assert.AreEqual(typeId, request.ComponentType);
         Assert.AreEqual("solution_components", request.SolutionUniqueName);
         Assert.IsFalse(request.AddRequiredComponents);
-        Assert.IsTrue(request.DoNotIncludeSubcomponents);
+        Assert.AreEqual(typeId == 1, request.DoNotIncludeSubcomponents);
         var payload = result.StructuredContent!.Value;
         Assert.AreEqual("added_to_solution", payload.GetProperty("status").GetString());
         Assert.AreEqual(typeId, payload.GetProperty("componentType").GetInt32());
@@ -322,6 +326,31 @@ public sealed class ManageRecordExtraCoverageTests
         Assert.IsFalse(_requests.OfType<AddSolutionComponentRequest>().Any());
     }
 
+    [TestMethod]
+    [DataRow("Entity", 1, true)]
+    [DataRow("Global Option Set", 9, false)]
+    public void AddSolutionComponent_SetsDoNotIncludeSubcomponentsTrueOnlyForEntity(string typeName, int expectedTypeId, bool expectedDoNotIncludeSubcomponents)
+    {
+        var metadataId = Guid.NewGuid();
+        SeedSolution();
+        var resolveTarget = _fake.OnRetrieveMultiple;
+        _fake.OnRetrieveMultiple = query =>
+        {
+            if (query is QueryExpression { EntityName: "solution", LinkEntities.Count: > 0 })
+                return new EntityCollection([new Entity("solution") { ["ismanaged"] = false }]);
+            return resolveTarget!(query);
+        };
+
+        var result = CreateTool().manage_record(action: "add_solution_component", record_id: metadataId.ToString(),
+            solution_name: "solution_components", component_type: JsonSerializer.SerializeToElement(typeName));
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        var request = _requests.OfType<AddSolutionComponentRequest>().Single();
+        Assert.AreEqual(expectedTypeId, request.ComponentType);
+        Assert.IsFalse(request.AddRequiredComponents);
+        Assert.AreEqual(expectedDoNotIncludeSubcomponents, request.DoNotIncludeSubcomponents);
+    }
+
     private void SeedComponentForAddition(Entity record, int typeId, bool recordExists = true)
     {
         SeedSolution();
@@ -335,13 +364,21 @@ public sealed class ManageRecordExtraCoverageTests
                 Assert.AreEqual(record.Id, condition.Values.Single());
                 return recordExists ? new EntityCollection([record]) : new EntityCollection();
             }
-            if (typeId >= 10000 && query is QueryExpression { EntityName: "solutioncomponentdefinition" })
+            if ((typeId >= 10000 || typeId is 74 or 9820) && query is QueryExpression { EntityName: "solutioncomponentdefinition" })
+            {
+                var defName = record.LogicalName switch
+                {
+                    "maskingrule" => "MaskingRule",
+                    "attributemaskingrule" => "AttributeMaskingRule",
+                    _ => "Connection Reference"
+                };
                 return new EntityCollection([new Entity("solutioncomponentdefinition")
                 {
                     ["solutioncomponenttype"] = typeId,
                     ["primaryentityname"] = record.LogicalName,
-                    ["name"] = "Connection Reference"
+                    ["name"] = defName
                 }]);
+            }
             return resolveTarget!(query);
         };
     }

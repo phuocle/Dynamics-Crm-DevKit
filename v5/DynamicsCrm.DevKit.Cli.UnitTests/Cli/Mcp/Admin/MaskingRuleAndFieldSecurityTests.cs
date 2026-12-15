@@ -30,7 +30,12 @@ public sealed class MaskingRuleAndFieldSecurityTests
     private readonly List<Entity> _rules = new();
     private readonly List<Entity> _bindings = new();
     private readonly List<Entity> _fieldPermissions = new();
+    private readonly List<Entity> _componentDefinitions = new();
+    private readonly List<CreateRequest> _createRequests = new();
+    private readonly List<AddSolutionComponentRequest> _addSolutionRequests = new();
     private Entity _profile = null!;
+    private Entity? _solution;
+    private Entity? _publisher;
     private bool _columnIsSecured = true;
     private int _publishCount;
 
@@ -43,6 +48,11 @@ public sealed class MaskingRuleAndFieldSecurityTests
         _rules.Clear();
         _bindings.Clear();
         _fieldPermissions.Clear();
+        _componentDefinitions.Clear();
+        _createRequests.Clear();
+        _addSolutionRequests.Clear();
+        _solution = null;
+        _publisher = null;
         _columnIsSecured = true;
         _publishCount = 0;
 
@@ -64,6 +74,8 @@ public sealed class MaskingRuleAndFieldSecurityTests
                 return _profile;
             if (entity == "fieldpermission")
                 return _fieldPermissions.FirstOrDefault(p => p.Id == id) ?? new Entity(entity, id);
+            if (entity == "publisher" && _publisher != null && id == _publisher.Id)
+                return _publisher;
             return new Entity(entity, id);
         };
 
@@ -160,6 +172,12 @@ public sealed class MaskingRuleAndFieldSecurityTests
 
             if (qe.EntityName == "organization")
                 return new EntityCollection([new Entity("organization", Guid.NewGuid()) { ["name"] = "TestOrg" }]);
+
+            if (qe.EntityName == "solution" && _solution != null)
+                return new EntityCollection([Clone(_solution)]);
+
+            if (qe.EntityName == "solutioncomponentdefinition")
+                return new EntityCollection(_componentDefinitions.Select(Clone).ToList());
         }
 
         return new EntityCollection();
@@ -197,6 +215,12 @@ public sealed class MaskingRuleAndFieldSecurityTests
                 typeof(AttributeMetadata).GetProperty("CanBeSecuredForUpdate")!.SetValue(attr, true);
                 return new RetrieveAttributeResponse { Results = { ["AttributeMetadata"] = attr } };
             }
+            case CreateRequest cr:
+                _createRequests.Add(cr);
+                return new CreateResponse { Results = { ["id"] = _fake.OnCreate!(cr.Target) } };
+            case AddSolutionComponentRequest addSol:
+                _addSolutionRequests.Add(addSol);
+                return new AddSolutionComponentResponse();
             case PublishXmlRequest:
                 _publishCount++;
                 return new OrganizationResponse();
@@ -367,6 +391,124 @@ public sealed class MaskingRuleAndFieldSecurityTests
 
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(result.GetText(), "IsSecured=false");
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_CreateAndBind_WithSolutionName_ResolvesDynamicComponentTypesAndAddsToSolution()
+    {
+        var pubId = Guid.NewGuid();
+        _publisher = new Entity("publisher", pubId) { ["customizationprefix"] = "abiz" };
+        _solution = new Entity("solution", Guid.NewGuid())
+        {
+            ["uniquename"] = "abiz_union_hub",
+            ["friendlyname"] = "Union Hub",
+            ["ismanaged"] = false,
+            ["publisherid"] = new EntityReference("publisher", pubId)
+        };
+        _componentDefinitions.Add(new Entity("solutioncomponentdefinition", Guid.NewGuid())
+        {
+            ["solutioncomponenttype"] = 74,
+            ["primaryentityname"] = "maskingrule",
+            ["name"] = "MaskingRule"
+        });
+        _componentDefinitions.Add(new Entity("solutioncomponentdefinition", Guid.NewGuid())
+        {
+            ["solutioncomponenttype"] = 9820,
+            ["primaryentityname"] = "attributemaskingrule",
+            ["name"] = "AttributeMaskingRule"
+        });
+
+        var tool = NewAdminTool();
+
+        var create = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "create",
+            solution_name: "abiz_union_hub",
+            payload: JsonNode.Parse("""{"unique_name":"abiz_show_first_4","display_name":"Show First 4","regular_expression":"(?<=^.{4}).+","masked_character":"*"}""")!.AsObject());
+        Assert.IsFalse(create.IsError == true, create.GetText());
+        Assert.IsFalse(create.GetText().Contains("Could not resolve", StringComparison.OrdinalIgnoreCase), create.GetText());
+        Assert.AreEqual(1, _createRequests.Count);
+        Assert.AreEqual("abiz_union_hub", _createRequests[0]["SolutionUniqueName"]);
+        Assert.AreEqual(1, _addSolutionRequests.Count);
+        Assert.AreEqual(74, _addSolutionRequests[0].ComponentType);
+        Assert.AreEqual(_rules[0].Id, _addSolutionRequests[0].ComponentId);
+        Assert.AreEqual("abiz_union_hub", _addSolutionRequests[0].SolutionUniqueName);
+        Assert.IsFalse(_addSolutionRequests[0].AddRequiredComponents);
+        Assert.IsFalse(_addSolutionRequests[0].DoNotIncludeSubcomponents);
+
+        var bind = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "bind",
+            target: "abiz_show_first_4",
+            entity_name: "contact",
+            solution_name: "abiz_union_hub",
+            payload: JsonNode.Parse("""{"attribute_name":"abiz_client_secret"}""")!.AsObject());
+        Assert.IsFalse(bind.IsError == true, bind.GetText());
+        Assert.IsFalse(bind.GetText().Contains("Could not resolve", StringComparison.OrdinalIgnoreCase), bind.GetText());
+        Assert.AreEqual(2, _createRequests.Count);
+        Assert.AreEqual("abiz_union_hub", _createRequests[1]["SolutionUniqueName"]);
+        Assert.AreEqual(2, _addSolutionRequests.Count);
+        Assert.AreEqual(9820, _addSolutionRequests[1].ComponentType);
+        Assert.AreEqual(_bindings[0].Id, _addSolutionRequests[1].ComponentId);
+        Assert.AreEqual("abiz_union_hub", _addSolutionRequests[1].SolutionUniqueName);
+        Assert.IsFalse(_addSolutionRequests[1].AddRequiredComponents);
+        Assert.IsFalse(_addSolutionRequests[1].DoNotIncludeSubcomponents);
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_Create_WithSolutionName_FallsBackToDefinitionNameWhenPrimaryEntityMissing()
+    {
+        var pubId = Guid.NewGuid();
+        _publisher = new Entity("publisher", pubId) { ["customizationprefix"] = "abiz" };
+        _solution = new Entity("solution", Guid.NewGuid())
+        {
+            ["uniquename"] = "abiz_union_hub",
+            ["friendlyname"] = "Union Hub",
+            ["ismanaged"] = false,
+            ["publisherid"] = new EntityReference("publisher", pubId)
+        };
+        _componentDefinitions.Add(new Entity("solutioncomponentdefinition", Guid.NewGuid())
+        {
+            ["solutioncomponenttype"] = 74,
+            ["name"] = "MaskingRule"
+        });
+
+        var create = await NewAdminTool().InvokeAsync(
+            resource: "masking_rule",
+            action: "create",
+            solution_name: "abiz_union_hub",
+            payload: JsonNode.Parse("""{"unique_name":"abiz_show_first_4","display_name":"Show First 4","regular_expression":"(?<=^.{4}).+","masked_character":"*"}""")!.AsObject());
+
+        Assert.IsFalse(create.IsError == true, create.GetText());
+        Assert.AreEqual(1, _addSolutionRequests.Count);
+        Assert.AreEqual(74, _addSolutionRequests[0].ComponentType);
+        Assert.IsFalse(_addSolutionRequests[0].DoNotIncludeSubcomponents);
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_Test_ReplacesMultiCharacterMatchSpansCharacterByCharacter()
+    {
+        var tool = NewAdminTool();
+
+        var multiSample = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "test",
+            payload: JsonNode.Parse("""{"regular_expression":"(?<=^.{4}).+","masked_character":"#","sample_inputs":["Abcd123456","1234","SecretToken99"]}""")!.AsObject());
+
+        Assert.IsFalse(multiSample.IsError == true, multiSample.GetText());
+        var results = multiSample.StructuredContent!.Value.GetProperty("results");
+        Assert.AreEqual(3, results.GetArrayLength());
+        Assert.AreEqual("Abcd######", results[0].GetProperty("masked").GetString());
+        Assert.AreEqual("1234", results[1].GetProperty("masked").GetString());
+        Assert.AreEqual("Secr#########", results[2].GetProperty("masked").GetString());
+
+        var multiSpan = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "test",
+            payload: JsonNode.Parse("""{"regular_expression":"\\d{4}","masked_character":"*","sample_input":"4111-2222-3333-4444"}""")!.AsObject());
+
+        Assert.IsFalse(multiSpan.IsError == true, multiSpan.GetText());
+        Assert.AreEqual("****-****-****-****", multiSpan.StructuredContent!.Value.GetProperty("results")[0].GetProperty("masked").GetString());
     }
 
     [TestMethod]
