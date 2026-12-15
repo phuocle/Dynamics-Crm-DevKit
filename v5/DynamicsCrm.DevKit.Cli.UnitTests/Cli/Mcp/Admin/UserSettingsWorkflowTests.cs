@@ -183,7 +183,7 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("bulk_copy", """{"source_user":"a","targets":["b"],"groups":["email"]}""")]
     [DataRow("bulk_copy", """{"source_user":"a","targets":["b"],"setting_names":["is_send_as_allowed"]}""")]
     [DataRow("apply_preset", """{"preset":"vi-VN","overrides":{"is_send_as_allowed":true} }""")]
-    [DataRow("apply_preset", """{"preset":"vi-VN","overrides":{"date_format_code":1} }""")]
+    [DataRow("apply_preset", """{"preset":"vi-VN","overrides":{"date_format_code":-1} }""")]
     [DataRow("apply_preset", """{"preset":"vi-VN","overrides":null}""")]
     [DataRow("save_preset", """{"preset":"staff","source_user":"a","settings":{"paging_limit":100} }""")]
     [DataRow("save_preset", """{"preset":"staff","settings":{"is_send_as_allowed":false} }""")]
@@ -197,7 +197,7 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("import", """{"file_path":"x.json","profile":"a","user_mapping":[{"profile":"a","target":"a"}]}""")]
     [DataRow("export", """{"include_identity":"yes"}""")]
     [DataRow("export", """{"groups":["unknown"]}""")]
-    [DataRow("export", """{"setting_names":["date_format_code"]}""")]
+    [DataRow("export", """{"setting_names":["unknown_setting"]}""")]
     [DataRow("preview", """{"operation":"export"}""")]
     [DataRow("preview", """{"operation":"preview"}""")]
     [DataRow("preview", """{"operation":"delete_preset"}""")]
@@ -468,7 +468,7 @@ public sealed partial class UserSettingsOperationsTests
             case "kind": json["kind"] = "user_settings_preset"; break;
             case "unknown": settings["unknown"] = true; break;
             case "send_as": settings["is_send_as_allowed"] = true; break;
-            case "legacy": settings["date_format_code"] = 1; break;
+            case "legacy": settings["timezonebias"] = 0; break;
             case "bad_number": settings["paging_limit"] = 99; break;
             case "currency_guid": settings["transaction_currency_id"] = p.Usd; break;
             case "currency_missing": settings["transaction_currency_id"] = "ZZZ"; break;

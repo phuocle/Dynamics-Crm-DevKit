@@ -15,11 +15,57 @@ internal static class RegionalSettingValidation
     internal static readonly string[] TimeSeparators = [":", "."];
     internal static readonly string[] RegionalResetKeys =
     [
-        "date_format_string", "date_separator", "long_date_format_code", "show_week_number",
+        "date_format_string", "date_format_code", "date_separator", "long_date_format_code", "show_week_number",
         "time_format_string", "time_separator", "am_symbol", "pm_symbol",
         "number_separator", "decimal_symbol", "number_group_format", "negative_format_code",
         "currency_format_code", "negative_currency_format_code"
     ];
+
+    // Dataverse usersettings.dateformatcode order: 0 = YMD, 1 = DMY, 2 = MDY.
+    internal static int DateFormatCodeForPattern(string pattern)
+    {
+        var text = pattern ?? "";
+        var y = text.IndexOf('y');
+        var m = text.IndexOf('M');
+        var d = text.IndexOf('d');
+        if (y >= 0 && (m < 0 || y < m) && (d < 0 || y < d))
+            return 0;
+        if (m >= 0 && d >= 0 && m < d)
+            return 2;
+        return 1;
+    }
+
+    internal static bool IsDateFormatCompatibleWithLocale(string dateFormat, int lcid)
+    {
+        if (string.IsNullOrWhiteSpace(dateFormat) || !TryValidateLocaleId(lcid, out var culture) || culture == null)
+            return true;
+
+        var patterns = culture.DateTimeFormat.GetAllDateTimePatterns('d');
+        if (patterns.Any(p => string.Equals(p, dateFormat, StringComparison.Ordinal)))
+            return true;
+
+        var targetCode = DateFormatCodeForPattern(dateFormat);
+        var targetSep = DateSeparators.FirstOrDefault(dateFormat.Contains);
+        if (targetSep == null)
+            return false;
+
+        foreach (var candidate in patterns)
+        {
+            if (!candidate.Contains("yyyy", StringComparison.Ordinal) || candidate.Contains("MMM", StringComparison.Ordinal))
+                continue;
+            var candidateSep = DateSeparators.FirstOrDefault(candidate.Contains);
+            if (candidateSep == targetSep && DateFormatCodeForPattern(candidate) == targetCode)
+                return true;
+        }
+        return false;
+    }
+
+    internal static string SuggestedLocalesForDateFormat(string dateFormat) => DateFormatCodeForPattern(dateFormat) switch
+    {
+        0 => "ja-JP (1041), ko-KR (1042), or zh-CN (2052)",
+        2 => "en-US (1033)",
+        _ => dateFormat.Contains('.') ? "de-DE (1031)" : "en-GB (2057), en-AU (3081), en-SG (18441), or vi-VN (1066)"
+    };
 
     internal static bool TryValidateLocaleId(int lcid, out CultureInfo? culture)
     {
@@ -80,6 +126,7 @@ internal static class RegionalSettingValidation
         var values = new Dictionary<string, object?>
         {
             ["date_format_string"] = dateFormat,
+            ["date_format_code"] = DateFormatCodeForPattern(dateFormat),
             ["date_separator"] = dateSeparator,
             ["long_date_format_code"] = 0,
             ["show_week_number"] = false,

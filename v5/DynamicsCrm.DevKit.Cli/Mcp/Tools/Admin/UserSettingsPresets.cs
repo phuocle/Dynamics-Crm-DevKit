@@ -88,8 +88,13 @@ internal sealed partial class UserSettingsWorkflow
         if (request.Payload.HasKey("overrides"))
         {
             var overrides = UserSettingsFiles.Values(request.Payload.GetJsonElement("overrides"), false);
-            if (overrides.TryGetValue("date_format_string", out var date) && !overrides.ContainsKey("date_separator"))
-                overrides["date_separator"] = RegionalSettingValidation.DateSeparators.Single(((string)date!).Contains);
+            if (overrides.TryGetValue("date_format_string", out var date))
+            {
+                if (!overrides.ContainsKey("date_separator"))
+                    overrides["date_separator"] = RegionalSettingValidation.DateSeparators.Single(((string)date!).Contains);
+                if (!overrides.ContainsKey("date_format_code"))
+                    overrides["date_format_code"] = RegionalSettingValidation.DateFormatCodeForPattern((string)date!);
+            }
             foreach (var pair in overrides) values[pair.Key] = pair.Value;
         }
         if (values.Count == 0) throw new InvalidDataException("No settings match the preset selection.");

@@ -387,12 +387,19 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("US014", "identity")]
     [DataRow("US015", "email")]
     [DataRow("US016", "effective")]
+    [DataRow("US017", "regional")]
+    [DataRow("US018", "regional")]
     public async Task ValidateRule(string id, string check)
     {
         using var p = new Probe();
         p.Missing = id == "US001";
         p.Values["timezonecode"] = id == "US002" ? 999 : 205;
-        p.Values["localeid"] = -1;
+        p.Values["localeid"] = id == "US018" ? 1033 : -1;
+        if (id == "US018")
+        {
+            p.Values["dateformatstring"] = "dd/MM/yyyy";
+            p.Values["dateformatcode"] = 1;
+        }
         p.Values["uilanguageid"] = 12345;
         p.Values["helplanguageid"] = 12345;
         p.Values["timeseparator"] = "-";

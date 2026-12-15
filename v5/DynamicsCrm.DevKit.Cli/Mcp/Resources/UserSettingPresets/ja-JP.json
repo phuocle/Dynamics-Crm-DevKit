@@ -7,6 +7,7 @@
     "locale_id": 1041,
     "time_zone": "Tokyo Standard Time",
     "date_format_string": "yyyy/MM/dd",
+    "date_format_code": 0,
     "date_separator": "/",
     "time_format_string": "HH:mm",
     "time_separator": ":",

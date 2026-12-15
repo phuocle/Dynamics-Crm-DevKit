@@ -15,7 +15,7 @@ internal static class UserSettingsValues
     {
         "time_zone" or "locale_id" or "ui_language_id" or "help_language_id" or "paging_limit"
             or "currency_format_code" or "currency_decimal_precision"
-            or "negative_format_code" or "negative_currency_format_code" or "long_date_format_code"
+            or "negative_format_code" or "negative_currency_format_code" or "date_format_code" or "long_date_format_code"
             or "advanced_find_mode" or "default_calendar_view" => AttributeTypeCode.Integer,
         "report_script_errors" or "default_search_experience" => AttributeTypeCode.Picklist,
         "show_week_number" or "is_send_as_allowed" or "enable_high_contrast"
@@ -75,6 +75,28 @@ internal static class UserSettingsValues
         }
         IncludePair("numberseparator", "decimalsymbol");
         IncludePair("workdaystarttime", "workdaystoptime");
+        if (columns.Columns.Contains("dateformatstring") || columns.Columns.Contains("dateformatcode") || columns.Columns.Contains("localeid"))
+        {
+            if (!columns.Columns.Contains("dateformatstring")) columns.AddColumn("dateformatstring");
+            if (!columns.Columns.Contains("dateformatcode")) columns.AddColumn("dateformatcode");
+            if (!columns.Columns.Contains("localeid")) columns.AddColumn("localeid");
+        }
+    }
+
+    internal static string? DateFormatLocaleWarning(Entity before, Dictionary<string, object?> desired, bool undo)
+    {
+        if (undo || (!desired.ContainsKey("date_format_string") && !desired.ContainsKey("locale_id")))
+            return null;
+        var dateFormat = (desired.TryGetValue("date_format_string", out var d) ? d : Read(before, "date_format_string")) as string;
+        var lcidObj = desired.TryGetValue("locale_id", out var l) ? l : Read(before, "locale_id");
+        if (string.IsNullOrWhiteSpace(dateFormat) || lcidObj is not int lcid ||
+            !RegionalSettingValidation.TryValidateLocaleId(lcid, out var culture) || culture == null ||
+            RegionalSettingValidation.IsDateFormatCompatibleWithLocale(dateFormat, lcid))
+            return null;
+        var suggested = RegionalSettingValidation.SuggestedLocalesForDateFormat(dateFormat);
+        return $"Warning: date_format_string '{dateFormat}' is not a native short-date format for locale_id {lcid} ({culture.Name}); " +
+            $"Dataverse UI may ignore it and keep '{culture.DateTimeFormat.ShortDatePattern}'. " +
+            $"Set a compatible locale_id (e.g. {suggested}) or use apply_preset alongside date_format_string.";
     }
 
     internal static CallToolResult? ValidatePairs(Entity before, Dictionary<string, object?> desired, bool undo)

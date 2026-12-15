@@ -16,6 +16,7 @@ internal sealed class UserSettingsInput(string action)
     {
         ["time_zone"] = "timezonecode",
         ["date_format_string"] = "dateformatstring",
+        ["date_format_code"] = "dateformatcode",
         ["date_separator"] = "dateseparator",
         ["long_date_format_code"] = "longdateformatcode",
         ["time_format_string"] = "timeformatstring",
@@ -62,6 +63,7 @@ internal sealed class UserSettingsInput(string action)
     internal int MaxRecords { get; private set; } = 50;
     internal Dictionary<string, object?> Values { get; } = new();
     internal bool AutoSynced { get; private set; }
+    internal bool AutoSyncedDateFormatCode { get; private set; }
 
     internal static CallToolResult? Parse(string action, string? target, McpPayload payload, out UserSettingsInput input)
     {
@@ -122,12 +124,20 @@ internal sealed class UserSettingsInput(string action)
         if (payload.HasKey("sync_date_separator") &&
             (sync is not { ValueKind: JsonValueKind.True or JsonValueKind.False } || !input.Values.ContainsKey("date_format_string")))
             return McpToolResults.Error("sync_date_separator requires a Boolean and date_format_string.");
-        if (input.Values.TryGetValue("date_format_string", out var pattern) && sync?.ValueKind != JsonValueKind.False)
+        if (input.Values.TryGetValue("date_format_string", out var pattern))
         {
-            var separator = RegionalSettingValidation.DateSeparators.Single(((string)pattern!).Contains);
-            input.AutoSynced = input.Values.TryAdd("date_separator", separator);
-            if (!Equals(input.Values["date_separator"], separator))
-                return McpToolResults.Error("date_separator conflicts with date_format_string.", "Use a matching separator or explicitly disable sync_date_separator.");
+            var expectedCode = RegionalSettingValidation.DateFormatCodeForPattern((string)pattern!);
+            input.AutoSyncedDateFormatCode = input.Values.TryAdd("date_format_code", expectedCode);
+            if (!Equals(input.Values["date_format_code"], expectedCode))
+                return McpToolResults.Error("date_format_code conflicts with date_format_string.",
+                    $"Omit date_format_code to auto-sync it, or pass {expectedCode} (0=YMD, 1=DMY, 2=MDY).");
+            if (sync?.ValueKind != JsonValueKind.False)
+            {
+                var separator = RegionalSettingValidation.DateSeparators.Single(((string)pattern!).Contains);
+                input.AutoSynced = input.Values.TryAdd("date_separator", separator);
+                if (!Equals(input.Values["date_separator"], separator))
+                    return McpToolResults.Error("date_separator conflicts with date_format_string.", "Use a matching separator or explicitly disable sync_date_separator.");
+            }
         }
         return null;
     }
@@ -160,6 +170,7 @@ internal sealed class UserSettingsInput(string action)
                 "currency_decimal_precision" when number is >= 0 and <= 4 => number,
                 "negative_format_code" when number is >= 0 and <= 4 => number,
                 "negative_currency_format_code" when number is >= 0 and <= 15 => number,
+                "date_format_code" when number >= 0 => number,
                 "long_date_format_code" when number >= 0 => number,
                 "locale_id" when RegionalSettingValidation.TryValidateLocaleId(number, out _) => number,
                 "ui_language_id" or "help_language_id" when number > 0 => number,

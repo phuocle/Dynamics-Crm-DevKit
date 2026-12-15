@@ -89,11 +89,10 @@ internal static class UserSettingsOperations
             }
             if (input.Action == "detail")
             {
-                var detail = orgService.Retrieve("usersettings", user.Id, new ColumnSet([.. Columns.Values, "dateformatcode", "timezonebias"]));
+                var detail = orgService.Retrieve("usersettings", user.Id, new ColumnSet([.. Columns.Values, "timezonebias"]));
                 if (detail == null || detail.Id != user.Id)
                     return McpToolResults.Error($"No usersettings record was returned for user '{user.Id}'.");
                 var settings = Columns.Keys.ToDictionary(key => key, key => UserSettingsValues.Read(detail, key));
-                settings["date_format_code"] = detail.GetAttributeValue<object>("dateformatcode");
                 return McpToolResults.Success($"Read personal settings for '{user.Id}'.", new
                 {
                     action = "detail", targetUser, impersonatedUser, warning, settings,
@@ -112,6 +111,9 @@ internal static class UserSettingsOperations
             if (UserSettingsChangePlan.Prepare(orgService, metadata, zones, user.Id, desired, cancellationToken, out var plan) is { } planError)
                 return planError;
             var before = plan.Before;
+            var localeWarning = UserSettingsValues.DateFormatLocaleWarning(before, desired, backup != null);
+            if (localeWarning != null)
+                warning = warning == null ? localeWarning : $"{warning} {localeWarning}";
             var changed = plan.Requested.Keys.ToArray();
             var previousValues = plan.Previous;
             var requestedValues = plan.Requested;
@@ -128,7 +130,8 @@ internal static class UserSettingsOperations
                 {
                     name = key, previousValue = previousValues[key], requestedValue = desired[key],
                     currentValue = UserSettingsValues.Read(readback, key),
-                    autoSynced = key == "date_separator" && input.AutoSynced,
+                    autoSynced = (key == "date_separator" && input.AutoSynced) ||
+                        (key == "date_format_code" && input.AutoSyncedDateFormatCode),
                     previousLabel = Label(key, previousValues[key]),
                     currentLabel = Label(key, UserSettingsValues.Read(readback, key)),
                     verifiedBiasMinutes = key == "time_zone" ? readback?.GetAttributeValue<int?>("timezonebias") : null

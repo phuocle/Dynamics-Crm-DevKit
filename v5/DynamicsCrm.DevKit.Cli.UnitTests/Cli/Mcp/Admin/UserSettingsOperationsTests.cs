@@ -61,7 +61,8 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("list_timezones", "{\"user_id\":\"x\"}")]
     [DataRow("list_timezones", "{\"max_records\":0}")]
     [DataRow("set", "{\"settings\":{}}")]
-    [DataRow("set", "{\"settings\":{\"date_format_code\":1}}")]
+    [DataRow("set", "{\"settings\":{\"date_format_code\":-1}}")]
+    [DataRow("set", "{\"settings\":{\"date_format_string\":\"dd/MM/yyyy\",\"date_format_code\":2}}")]
     [DataRow("set", "{\"settings\":{\"paging_limit\":99}}")]
     [DataRow("set", "{\"settings\":{\"currency_decimal_precision\":5}}")]
     [DataRow("set", "{\"settings\":{\"currency_format_code\":4}}")]
@@ -197,6 +198,50 @@ public sealed partial class UserSettingsOperationsTests
         Assert.AreEqual("no_changes", Status(Ok(await p.Call("set", """{"setting":"date_format_string","value":"dd/MM/yyyy","sync_date_separator":false}"""))));
         Assert.AreEqual(1, p.Writes.Count);
         Assert.AreEqual(1, p.Backups.Length);
+    }
+
+    [TestMethod]
+    public async Task SetDateFormatStringAutoSyncsDateFormatCodeWarnsOnIncompatibleLocaleAndUndoesCleanly()
+    {
+        using var p = new Probe { Admin = true };
+        p.Values["localeid"] = 1033;
+        p.Values["dateformatcode"] = 2;
+        p.Values["dateformatstring"] = "M/d/yyyy";
+        p.Values["dateseparator"] = "/";
+
+        // 1. Setting dd/MM/yyyy on en-US (1033) auto-syncs date_format_code=1 and emits locale compatibility warning.
+        var incompatible = Ok(await p.Call("set", """{"setting":"date_format_string","value":"dd/MM/yyyy","sync_date_separator":true}"""));
+        Assert.AreEqual("updated", Status(incompatible));
+        Assert.AreEqual("dd/MM/yyyy", p.Values["dateformatstring"]);
+        Assert.AreEqual(1, p.Values["dateformatcode"]);
+        var changes = incompatible.GetProperty("changes").EnumerateArray().ToArray();
+        var codeChange = changes.Single(c => c.GetProperty("name").GetString() == "date_format_code");
+        Assert.AreEqual(2, codeChange.GetProperty("previousValue").GetInt32());
+        Assert.AreEqual(1, codeChange.GetProperty("currentValue").GetInt32());
+        Assert.IsTrue(codeChange.GetProperty("autoSynced").GetBoolean());
+        StringAssert.Contains(incompatible.GetProperty("warning").GetString()!, "en-US");
+        StringAssert.Contains(incompatible.GetProperty("warning").GetString()!, "locale_id");
+
+        // 2. Undo restores both date_format_string and date_format_code.
+        var backupPath = incompatible.GetProperty("backupPath").GetString()!;
+        Assert.AreEqual("restored", Status(Ok(await p.Undo(backupPath))));
+        Assert.AreEqual("M/d/yyyy", p.Values["dateformatstring"]);
+        Assert.AreEqual(2, p.Values["dateformatcode"]);
+
+        // 3. Setting dd/MM/yyyy with a compatible locale (1066 vi-VN) auto-syncs date_format_code=1 with NO locale warning.
+        var compatible = Ok(await p.Call("set", """{"settings":{"locale_id":1066,"date_format_string":"dd/MM/yyyy"}}"""));
+        Assert.AreEqual("updated", Status(compatible));
+        Assert.AreEqual(1066, p.Values["localeid"]);
+        Assert.AreEqual(1, p.Values["dateformatcode"]);
+        var compatibleWarning = compatible.GetProperty("warning").ValueKind == JsonValueKind.String
+            ? compatible.GetProperty("warning").GetString()!
+            : "";
+        Assert.IsFalse(compatibleWarning.Contains("date_format_string", StringComparison.OrdinalIgnoreCase), compatibleWarning);
+
+        // 4. Setting date_format_code directly is supported.
+        var direct = Ok(await p.Call("set", """{"setting":"date_format_code","value":0}"""));
+        Assert.AreEqual("updated", Status(direct));
+        Assert.AreEqual(0, p.Values["dateformatcode"]);
     }
 
     [TestMethod]
@@ -631,7 +676,7 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("copy", """{"source_user":"abc","groups":"number"}""")]
     [DataRow("copy", """{"source_user":"abc","groups":["email"]}""")]
     [DataRow("copy", """{"source_user":"abc","groups":["timezone"],"setting_names":["is_send_as_allowed"]}""")]
-    [DataRow("copy", """{"source_user":"abc","setting_names":["date_format_code"]}""")]
+    [DataRow("copy", """{"source_user":"abc","setting_names":["unknown_setting"]}""")]
     [DataRow("compare", """{"source_user":"abc","setting_names":[]}""")]
     [DataRow("copy", """{"source_user":"abc","groups":[null]}""")]
     [DataRow("copy", """{"source_user":"abc","settings":{"paging_limit":50} }""")]
@@ -704,7 +749,7 @@ public sealed partial class UserSettingsOperationsTests
         Assert.AreEqual(p.Vnd, currency.GetProperty("sourceValue").GetGuid());
         Assert.AreEqual(p.Usd, currency.GetProperty("targetValue").GetGuid());
         var all = Ok(await p.Call("compare", """{"source_user":"abc@gmail.com","only_differences":false}""", self));
-        Assert.AreEqual(15, all.GetProperty("settings").GetArrayLength());
+        Assert.AreEqual(16, all.GetProperty("settings").GetArrayLength());
         p.AssertUntouched();
         var copied = Ok(await p.Call("copy", json, self));
         Assert.AreEqual("currency_decimal_precision", copied.GetProperty("skipped")[0].GetString());

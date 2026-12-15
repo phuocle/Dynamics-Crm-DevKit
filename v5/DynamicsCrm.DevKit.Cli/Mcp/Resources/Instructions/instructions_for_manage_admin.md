@@ -4,7 +4,7 @@
 
 Use `resource='user_setting'` for personal settings, bulk changes and portable profiles. For detail and set, omit both `target` and `payload.user_id` for the current Dataverse caller (WhoAmI, including startup impersonation). This can be an application user. Otherwise supply an exact GUID, email or domain name. Both selectors must resolve to the same user. Omit `entity_name` and `solution_name`. Select the connection with top-level `env`.
 
-- `detail` (default, alias `list`) reads the current settings and identifies the target. Disabled users are read-only. `date_format_code` is read-only. In `effectiveValues`, a value read from the user row has source `user`. Missing values have source `unknown` and null `effectiveValue`. Organization defaults are not assumed.
+- `detail` (default, alias `list`) reads the current settings and identifies the target. Disabled users are read-only. In `effectiveValues`, a value read from the user row has source `user`. Missing values have source `unknown` and null `effectiveValue`. Organization defaults are not assumed.
 - `set` accepts either a nonempty `payload.settings` object or `payload.setting` with a typed `payload.value`. One update writes all changed columns. Dataverse checks permissions. Writing for another user also requires a directly assigned System Administrator role.
 - `list_timezones` accepts optional `payload.filter` and positive integer `payload.max_records` (default 50). Omit user selectors. If an offset or name matches several active zones, ask the user to choose from the candidates before retrying with a code. A UTC offset matches the base bias and does not indicate daylight saving rules.
 - `undo` takes `payload.backup_path` from set, copy, import, apply_preset or a bulk operation. Only a bulk manifest also accepts optional `payload.targets`. The backup selects the target. The environment host and organization must match. Review current settings if another change prevents undo.
@@ -17,7 +17,7 @@ Use `resource='user_setting'` for personal settings, bulk changes and portable p
 | Group | Included by default | Setting names |
 |---|---|---|
 | `timezone` | Yes | `time_zone` |
-| `regional` | Yes | `locale_id`, `date_format_string`, `date_separator`, `long_date_format_code`, `time_format_string`, `time_separator`, `am_symbol`, `pm_symbol` |
+| `regional` | Yes | `locale_id`, `date_format_string`, `date_format_code`, `date_separator`, `long_date_format_code`, `time_format_string`, `time_separator`, `am_symbol`, `pm_symbol` |
 | `language` | Yes | `ui_language_id`, `help_language_id` |
 | `number` | Yes | `number_separator`, `decimal_symbol`, `number_group_format`, `negative_format_code` |
 | `currency` | No | `transaction_currency_id`, `currency_format_code`, `currency_decimal_precision`, `negative_currency_format_code` |
@@ -27,7 +27,8 @@ Use `resource='user_setting'` for personal settings, bulk changes and portable p
 | Setting | Accepted input |
 |---|---|
 | `time_zone` | Active integer code, standard name, city or offset string such as `"+7 GMT"` or `"UTC+07:00"`. |
-| `date_format_string` | `dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd`, `d/M/yyyy`, `M/d/yyyy`, `dd-MM-yyyy`, `MM-dd-yyyy`, `dd.MM.yyyy`, `yyyy/MM/dd` (case-sensitive). |
+| `date_format_string` | `dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd`, `d/M/yyyy`, `M/d/yyyy`, `dd-MM-yyyy`, `MM-dd-yyyy`, `dd.MM.yyyy`, `yyyy/MM/dd` (case-sensitive). Automatically syncs `date_format_code` (`0`=YMD, `1`=DMY, `2`=MDY) and `date_separator` (unless `sync_date_separator=false`). Must be compatible with the user's `locale_id` for Dataverse UI to honor it (e.g., `dd/MM/yyyy` requires a DMY locale such as `en-GB` `2057`, `en-AU` `3081`, `en-SG` `18441`, or `vi-VN` `1066`, not `en-US` `1033`); incompatible combinations emit a warning and are flagged by `validate` (`US018`). |
+| `date_format_code` | Non-negative integer (`0`=YMD, `1`=DMY, `2`=MDY). Writable directly or auto-synced when setting `date_format_string`. Mismatches with `date_format_string` are flagged by `validate` (`US017`). |
 | `date_separator` | `/`, `-` or `.`. A date pattern sets its separator by default. A conflicting separator requires explicit `payload.sync_date_separator=false` with the pattern. |
 | `long_date_format_code` | Non-negative integer (`0` = locale default). |
 | `time_format_string` | `HH:mm`, `H:mm`, `h:mm tt`, `hh:mm tt`, `HH:mm:ss` or `h:mm:ss tt`. |
