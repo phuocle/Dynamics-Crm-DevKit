@@ -648,10 +648,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(_envId) ? "default" : _envId;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete web resource '{existingName}' ({id:D}) in '{envName}'?\n" +
-                "Dependencies checked (for_delete): 0 blockers found. A backup of the web resource content and metadata will be saved before deletion.",
+                $"Delete web resource \"{existingName}\" in {envName}?\n" +
+                "Backup saved automatically.",
                 "confirmDeleteWebResource",
-                $"Confirm permanent deletion of web resource '{existingName}'",
+                "Yes, delete web resource",
                 $"Deleting web resource '{existingName}' ({id:D})",
                 cancelledResult: new ManageWebResourceResult { Action = "delete", Status = "not_confirmed", TotalCount = 1, Published = false },
                 treatFalseAsDeclined: true,

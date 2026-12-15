@@ -413,10 +413,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
                 connection.Context.BypassElicitation,
-                $"Permanently delete publisher '{displayName}' (uniqueName: '{uniqueName}', prefix: '{prefix}', id: {publisher.Id:D}) in '{envName}'?\n" +
-                $"Dependent solutions verified: 0. A JSON backup will be saved before deletion. This action is irreversible.",
+                $"Delete publisher \"{displayName}\" (prefix: {prefix}) in {envName}?\n" +
+                "Backup saved automatically. Cannot be undone.",
                 "confirmDeletePublisher",
-                $"Confirm permanent deletion of publisher '{uniqueName}'",
+                "Yes, delete publisher",
                 $"Deleting publisher '{uniqueName}'",
                 cancelledResult: new
                 {

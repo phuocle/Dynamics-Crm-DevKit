@@ -189,9 +189,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 var confirmError = await RequireDisableConfirmationAsync(
                     askUser,
-                    $"Confirm DISABLING organization-level Dataverse auditing on '{conn.EnvFolderName}'? Audit history will stop being recorded.",
+                    $"Disable organization auditing in {conn.EnvFolderName}?\nNew audit history will stop being recorded.",
                     "confirm_disable_org_audit",
-                    "Disable organization auditing",
+                    "Yes, disable auditing",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
@@ -261,11 +261,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             if (isDisabling)
             {
+                var tableLabel = meta.DisplayName?.UserLocalizedLabel?.Label;
+                var tableTitle = !string.IsNullOrWhiteSpace(tableLabel) ? $"{tableLabel} ({meta.LogicalName})" : meta.LogicalName;
                 var confirmError = await RequireDisableConfirmationAsync(
                     askUser,
-                    $"Confirm DISABLING auditing on table '{meta.LogicalName}' in '{conn.EnvFolderName}'?",
+                    $"Disable auditing on table {tableTitle} in {conn.EnvFolderName}?",
                     "confirm_disable_table_audit",
-                    $"Disable auditing on {meta.LogicalName}",
+                    "Yes, disable table auditing",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
@@ -354,11 +356,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             if (isDisabling)
             {
+                var colPreview = colNames.Length <= 5
+                    ? string.Join(", ", colNames)
+                    : $"{string.Join(", ", colNames.Take(5))} (+{colNames.Length - 5} more)";
+                var colTableLabel = meta.DisplayName?.UserLocalizedLabel?.Label;
+                var colTableTitle = !string.IsNullOrWhiteSpace(colTableLabel) ? colTableLabel : meta.LogicalName;
                 var confirmError = await RequireDisableConfirmationAsync(
                     askUser,
-                    $"Confirm DISABLING auditing on {colNames.Length} column(s) of '{meta.LogicalName}' ({string.Join(", ", colNames)}) in '{conn.EnvFolderName}'?",
+                    $"Disable auditing on {colNames.Length} column(s) of {colTableTitle} in {conn.EnvFolderName}?\n• Columns: {colPreview}",
                     "confirm_disable_column_audit",
-                    $"Disable column auditing on {meta.LogicalName}",
+                    "Yes, disable column auditing",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
@@ -440,19 +447,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var gateError = CheckLiveMutationGate(conn, "manage_admin(audit, delete_record_history)");
             if (gateError != null) return gateError;
 
+            var auditTableDisplay = resolved.Value.DisplayName?.UserLocalizedLabel?.Label;
+            var auditTableLabel = !string.IsNullOrWhiteSpace(auditTableDisplay) ? auditTableDisplay : logicalName;
             var confirmMessage =
-                $"PERMANENTLY delete ALL Dataverse audit change history for '{logicalName}' record {recordId:D} in '{envName}'?\n" +
-                "This GDPR purge (DeleteRecordChangeHistoryRequest) cannot be undone and does not enter the Recycle Bin.\n" +
-                $"Type '{logicalName}' to confirm permanent audit history deletion.";
+                $"Permanently delete all audit history for {auditTableLabel} ({recordId:D}) in {envName}?\n" +
+                "This cannot be undone and does not go to the Recycle Bin.";
             var confirm = await InteractiveConfirmation.RequestAsync(
                 askUser,
                 confirmMessage,
                 "confirmDeleteRecordAudit",
-                $"Confirm permanent audit history deletion for {logicalName}",
+                "Yes, purge audit history",
                 cancellationToken,
                 conn.Context.BypassElicitation,
                 requiredTextField: "confirmTableName",
-                requiredTextTitle: $"Type '{logicalName}' to confirm deleting record audit history",
+                requiredTextTitle: $"Type '{logicalName}' to confirm",
                 expectedTextValue: logicalName).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -611,22 +619,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             const string confirmToken = "PURGE_AUDIT_LOGS";
             var confirmMessage = mode == "partitions"
-                ? $"Execute DeleteAuditDataRequest to PERMANENTLY PURGE closed audit partitions ending before {cutoffIso} in '{envName}' (~{countLabel} older audit row(s) detected)?\n" +
-                  "Requires prvDeleteAuditPartitions privilege. The current active partition cannot be deleted. Purged audit partitions cannot be recovered.\n" +
-                  $"Type '{confirmToken}' to confirm permanent audit partition purge."
-                : $"Submit an asynchronous Dataverse BulkDelete job to PERMANENTLY PURGE {countLabel} audit log row(s) created before {cutoffIso} in '{envName}'?\n" +
-                  $"Job name: {jobName}\n" +
-                  "Purged audit logs cannot be recovered.\n" +
-                  $"Type '{confirmToken}' to confirm submitting this audit purge job.";
+                ? $"Permanently purge closed audit partitions before {cutoffIso} (~{countLabel} rows) in {envName}?\n" +
+                  "Purged audit logs cannot be recovered. The active partition is kept."
+                : $"Start background job to permanently purge {countLabel} audit log row(s) before {cutoffIso} in {envName}?\n" +
+                  "Purged audit logs cannot be recovered.";
             var confirm = await InteractiveConfirmation.RequestAsync(
                 askUser,
                 confirmMessage,
                 "confirmPurgeAuditLogs",
-                mode == "partitions" ? "Confirm permanent audit partition purge" : "Confirm permanent audit log purge job",
+                "Yes, purge audit logs",
                 cancellationToken,
                 conn.Context.BypassElicitation,
                 requiredTextField: "confirmPhrase",
-                requiredTextTitle: $"Type '{confirmToken}' to confirm audit log purge",
+                requiredTextTitle: $"Type '{confirmToken}' to confirm",
                 expectedTextValue: confirmToken).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(

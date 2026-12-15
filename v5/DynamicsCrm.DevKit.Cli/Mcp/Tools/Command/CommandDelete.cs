@@ -117,10 +117,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete command '{commandDisplay}' ({command.Id:D}) along with {commands.Count - 1} child command(s) and {ruleCount} exclusive rule(s) in '{envName}'?\n" +
-                "A JSON backup of the command tree and exclusive rules will be saved before deletion.",
+                $"Delete command \"{commandDisplay}\" ({commands.Count - 1} child item(s), {ruleCount} rule(s)) in {envName}?\n" +
+                "Backup saved automatically.",
                 "confirmDeleteCommand",
-                $"Confirm permanent deletion of command '{commandDisplay}'",
+                "Yes, delete command",
                 $"Deleting command '{commandDisplay}' ({command.Id:D})",
                 cancelledResult: new ManageCommandResult { Action = "delete", Status = "not_confirmed", CommandId = command.Id.ToString(), Message = "Deletion was not confirmed." },
                 treatFalseAsDeclined: true,

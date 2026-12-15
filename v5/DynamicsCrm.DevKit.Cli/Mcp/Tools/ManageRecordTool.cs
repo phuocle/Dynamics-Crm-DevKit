@@ -559,10 +559,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             cancellationToken.ThrowIfCancellationRequested();
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             string primaryName = null;
+            string entityDisplayName = null;
             string rowVersion = null;
             bool optimisticConcurrency = false;
             bool isElastic = false;
-            string[] cascadeRelationships = [];
+            int cascadeCount = 0;
+            int removeLinkCount = 0;
+            int restrictCount = 0;
             try
             {
                 var entityMeta = ((RetrieveEntityResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, new RetrieveEntityRequest
@@ -571,6 +574,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     EntityFilters = Microsoft.Xrm.Sdk.Metadata.EntityFilters.Entity | Microsoft.Xrm.Sdk.Metadata.EntityFilters.Relationships,
                     RetrieveAsIfPublished = false
                 }))?.EntityMetadata;
+                entityDisplayName = entityMeta?.DisplayName?.UserLocalizedLabel?.Label;
                 isElastic = string.Equals(entityMeta?.TableType, "Elastic", StringComparison.OrdinalIgnoreCase);
                 if (effectivePartitionId != null && entityMeta != null && !isElastic)
                 {
@@ -579,15 +583,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Omit payload.partition_id when deleting from standard SQL Dataverse tables.");
                 }
                 optimisticConcurrency = entityMeta?.IsOptimisticConcurrencyEnabled == true;
-                cascadeRelationships = (entityMeta?.OneToManyRelationships ?? [])
-                    .Where(rel => rel.CascadeConfiguration?.Delete is
-                        Microsoft.Xrm.Sdk.Metadata.CascadeType.Cascade or
-                        Microsoft.Xrm.Sdk.Metadata.CascadeType.RemoveLink or
-                        Microsoft.Xrm.Sdk.Metadata.CascadeType.Restrict)
-                    .Select(rel => $"{rel.SchemaName} ({rel.CascadeConfiguration?.Delete})")
-                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
-                    .Take(10)
-                    .ToArray();
+                var oneToMany = entityMeta?.OneToManyRelationships ?? [];
+                cascadeCount = oneToMany.Count(rel => rel.CascadeConfiguration?.Delete == Microsoft.Xrm.Sdk.Metadata.CascadeType.Cascade);
+                removeLinkCount = oneToMany.Count(rel => rel.CascadeConfiguration?.Delete == Microsoft.Xrm.Sdk.Metadata.CascadeType.RemoveLink);
+                restrictCount = oneToMany.Count(rel => rel.CascadeConfiguration?.Delete == Microsoft.Xrm.Sdk.Metadata.CascadeType.Restrict);
                 var primaryAttr = entityMeta?.PrimaryNameAttribute;
                 var cols = !string.IsNullOrWhiteSpace(primaryAttr) ? new ColumnSet(primaryAttr) : new ColumnSet(false);
                 Entity existing;
@@ -627,16 +626,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var displayLabel = !string.IsNullOrWhiteSpace(primaryName)
                 ? $"'{primaryName}' ({id:D})"
                 : $"{id:D}";
-            var cascadeNote = cascadeRelationships.Length > 0
-                ? $"\nCascade/Restrict delete relationships ({cascadeRelationships.Length}): {string.Join(", ", cascadeRelationships)}."
-                : "";
-            var confirmMessage = $"Permanently delete '{entityName}' record {displayLabel}{partitionText} in '{envName}'?{bypassText}{cascadeNote}\n" +
-                "Dataverse cascade rules and delete plug-ins may affect related records. Recoverability depends on Recycle Bin configuration.";
+            var tableLabel = !string.IsNullOrWhiteSpace(entityDisplayName) ? entityDisplayName : entityName;
+            var recordLabel = !string.IsNullOrWhiteSpace(primaryName) ? $"\"{primaryName}\"" : id.ToString("D");
+            var impactParts = new List<string>();
+            if (cascadeCount > 0) impactParts.Add($"{cascadeCount} related table(s) will cascade-delete child records");
+            if (removeLinkCount > 0) impactParts.Add($"{removeLinkCount} lookup link(s) will be cleared");
+            if (restrictCount > 0) impactParts.Add($"{restrictCount} restricted relationship(s) may block delete");
+            if (bypassCustomLogic) impactParts.Add("custom plug-ins/workflows bypassed");
+            var impactLine = impactParts.Count > 0 ? $"\n• {string.Join("; ", impactParts)}." : "";
+            var confirmMessage = $"Delete {tableLabel} {recordLabel}{partitionText} in {envName}?{impactLine}\n" +
+                "Cannot be undone unless Recycle Bin is enabled.";
             var confirm = await InteractiveConfirmation.RequestAsync(
                 AskUser,
                 confirmMessage,
                 "confirmDeleteRecord",
-                $"Confirm permanent deletion of {entityName} record",
+                "Yes, delete this record",
                 cancellationToken,
                 _context.BypassElicitation).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)

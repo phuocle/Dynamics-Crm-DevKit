@@ -497,14 +497,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "Assign System Administrator before cloning a solution or creating a patch.");
 
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
+            var actionTitle = isPatch ? "Create patch for" : "Clone";
             var warning = isPatch
-                ? $"CloneAsPatch permanently locks base solution '{uniqueName}' (v{currentVersion}) as read-only and creates patch '{displayName}' (v{targetVersion}). This cannot be undone."
-                : $"CloneAsSolution rolls up '{uniqueName}' (v{currentVersion}) and permanently deletes all its existing patches into '{displayName}' (v{targetVersion}). This cannot be undone.";
+                ? $"Locks base solution \"{uniqueName}\" read-only and creates patch v{targetVersion}. Cannot be undone."
+                : $"Rolls up \"{uniqueName}\" into v{targetVersion} and deletes all existing patches. Cannot be undone.";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, connection.Context.BypassElicitation,
-                $"Execute '{actionName}' on solution '{uniqueName}' in '{envName}'?\n{warning}",
+                $"{actionTitle} solution \"{uniqueName}\" (v{currentVersion} -> v{targetVersion}) in {envName}?\n{warning}",
                 isPatch ? "confirmClonePatch" : "confirmCloneSolution",
-                $"Confirm irreversible {actionName} on '{uniqueName}'",
+                isPatch ? "Yes, create patch" : "Yes, clone solution",
                 $"Solution {actionName} on '{uniqueName}'",
                 cancelledResult: new { action = actionName, status = "not_confirmed", parentUniqueName = uniqueName, targetVersion },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -661,13 +662,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return roleError;
 
             var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
-                $"Delete unmanaged solution container '{displayName}' ({uniqueName}, {compCount} component reference(s)) in '{environment}' ({environmentHost})?\n" +
-                "A JSON component manifest backup will be saved first. This removes the unmanaged solution wrapper; underlying components stay in the Default solution.\n" +
-                $"Type '{uniqueName}' in the confirmation form to confirm.",
-                "confirmDeleteSolution", "Confirm deletion of the unmanaged solution container", cancellationToken,
+                $"Delete unmanaged solution \"{displayName}\" ({uniqueName}, {compCount} component(s)) in {environment}?\n" +
+                "Underlying components stay in the Default solution. Backup saved automatically.",
+                "confirmDeleteSolution", "Yes, delete solution", cancellationToken,
                 connection.Context.BypassElicitation,
                 requiredTextField: "confirmSolutionName",
-                requiredTextTitle: $"Type '{uniqueName}' to confirm deleting solution container",
+                requiredTextTitle: $"Type '{uniqueName}' to confirm",
                 expectedTextValue: uniqueName).ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)

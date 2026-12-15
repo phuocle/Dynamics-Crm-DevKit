@@ -109,14 +109,16 @@ internal sealed partial class UserSettingsWorkflow
             var expected = ids.Length.ToString(CultureInfo.InvariantCulture) +
                 (plan.OrganizationWide || plan.Changes > 100 ? $" {connection.EnvFolderName}" : "") +
                 (plan.Changes > 1000 ? $" {id}" : "");
-            var message = $"{operation} {plan.Operation} in {connection.EnvFolderName} ({host}). Batch {id}, " +
-                $"segment {segment.Number + 1}, up to {ids.Length} of {plan.Changes} users. " +
-                $"Settings: {string.Join(", ", fields)}. Users: {string.Join(", ", ids.Take(20))}. " +
-                (undo ? "Restore verified backups." : "Recheck targets and back up before writing.") +
-                (typed ? $" Type '{expected}' to confirm." : "");
+            var settingsPreview = fields.Length <= 5
+                ? string.Join(", ", fields)
+                : $"{string.Join(", ", fields.Take(5))} (+{fields.Length - 5} more)";
+            var actionTitle = undo ? "Undo user settings batch" : "Apply user settings batch";
+            var message = $"{actionTitle} ({plan.Operation}) for {ids.Length} of {plan.Changes} user(s) (segment {segment.Number + 1}) in {connection.EnvFolderName}?\n" +
+                $"• Settings: {settingsPreview}\n" +
+                (undo ? "Restores verified backups." : "Backups are saved automatically before writing.");
             if (await InteractiveConfirmation.ConfirmAsync(askUser, false, message, "confirmUserSettings",
-                "Confirm user settings batch", operation, cancellationToken: token, treatFalseAsDeclined: true,
-                requiredTextField: typed ? "confirmCount" : null, requiredTextTitle: typed ? $"Enter {expected}" : null,
+                undo ? "Yes, undo batch" : "Yes, apply batch", operation, cancellationToken: token, treatFalseAsDeclined: true,
+                requiredTextField: typed ? "confirmCount" : null, requiredTextTitle: typed ? $"Type '{expected}' to confirm" : null,
                 expectedTextValue: typed ? expected : null).ConfigureAwait(false) is { } declined) return declined;
             Require(RoleGateHelper.EnsureSystemAdministrator(orgService));
             if (journal == null && Expired(plan)) return McpToolResults.Error("Plan expired during confirmation.");

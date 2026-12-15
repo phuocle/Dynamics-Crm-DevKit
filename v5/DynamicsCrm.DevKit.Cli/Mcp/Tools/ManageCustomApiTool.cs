@@ -606,10 +606,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (respPlan.ToRemove.Count > 0) removedSummary.Add($"response property(ies): {string.Join(", ", respPlan.ToRemove.Select(p => p.Name))}");
                 var updBlocked = await InteractiveConfirmation.ConfirmAsync(
                     AskUser, _context.BypassElicitation,
-                    $"Update Custom API '{uniqueName}' in '{envNameUpd}' and permanently delete {string.Join("; ", removedSummary)}?\n" +
-                    "A JSON backup of the removed parameters/properties will be saved first. Callers (plugins, flows, clients) referencing deleted parameters/properties will fail.",
+                    $"Remove {string.Join("; ", removedSummary)} from Custom API \"{uniqueName}\" in {envNameUpd}?\n" +
+                    "Callers using removed members will fail. Backup saved automatically.",
                     "confirmDeleteCustomApiMembers",
-                    $"Confirm deleting members on Custom API '{uniqueName}'",
+                    "Yes, update and remove",
                     $"Updating Custom API '{uniqueName}' with member deletion",
                     cancelledResult: new ManageCustomApiResult { Action = "update", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = finalDisplayName },
                     cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -770,10 +770,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var delBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete unmanaged Custom API '{uniqueName}' ({existing.Id:D}) in '{envNameDel}'?\n" +
-                "A JSON backup of the Custom API definition and its request parameters/response properties will be saved before deletion.",
+                $"Delete Custom API \"{uniqueName}\" in {envNameDel}?\n" +
+                "Backup saved automatically.",
                 "confirmDeleteCustomApi",
-                $"Confirm permanent deletion of Custom API '{uniqueName}'",
+                "Yes, delete Custom API",
                 $"Deleting Custom API '{uniqueName}' ({existing.Id:D})",
                 cancelledResult: new ManageCustomApiResult { Action = "delete", Status = "not_confirmed", CustomApiId = existing.Id.ToString(), UniqueName = uniqueName, DisplayName = existingDisplayName },
                 cancellationToken: cancellationToken).ConfigureAwait(false);

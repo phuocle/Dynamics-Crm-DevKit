@@ -99,20 +99,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
                 var requireTwoFactor = totalAssigned > 0;
                 var message = requireTwoFactor
-                    ? $"Permanently delete Field Security Profile '{name}' ({profileId:D}) in '{envName}'?\n" +
-                      $"WARNING: {users.Length} user(s) and {teams.Length} team(s) are directly assigned to this profile and will immediately lose its {permissions.Length} column-level permission(s)!\n" +
-                      $"Deletion dependencies verified: 0 blocker(s). A full JSON backup (profile, permissions, and assigned members) will be saved first.\n" +
-                      $"To confirm, check the box and type '{name}' exactly."
-                    : $"Permanently delete Field Security Profile '{name}' ({profileId:D}) in '{envName}'?\n" +
-                      $"Permissions: {permissions.Length}. Assigned users/teams: 0. Deletion dependencies verified: 0 blocker(s).\n" +
-                      $"A full JSON backup will be saved before deletion. This action is irreversible.";
+                    ? $"Delete Field Security Profile \"{name}\" in {envName}?\n" +
+                      $"• {users.Length} user(s) and {teams.Length} team(s) will lose {permissions.Length} column permission(s).\n" +
+                      "Backup saved automatically."
+                    : $"Delete Field Security Profile \"{name}\" ({permissions.Length} permission(s)) in {envName}?\n" +
+                      "Backup saved automatically. Cannot be undone.";
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
                     connection.Context.BypassElicitation,
                     message,
                     "confirmDeleteFieldSecurityProfile",
-                    $"Confirm permanent deletion of Field Security Profile '{name}'",
+                    "Yes, delete profile",
                     $"Deleting Field Security Profile '{name}'",
                     cancelledResult: new
                     {

@@ -129,9 +129,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
                 var confirmation = await InteractiveConfirmation.RequestAsync(
                     askUser,
-                    $"IRREVERSIBLE ACTION on '{environment}' ({environmentHost}):\nEnable the following one-way capabilities on table '{metadata.LogicalName ?? logicalName}':\n- {string.Join("\n- ", toEnable.Select(c => c.Label))}\n\nOnce enabled in Dataverse, these capabilities cannot be turned off.",
+                    $"Enable one-way capabilities on table \"{metadata.LogicalName ?? logicalName}\" in {environment}?\n• {capListText}\nOnce enabled, these cannot be turned off.",
                     "confirmEnableTableCapabilities",
-                    "Confirm enabling these irreversible table capabilities",
+                    "Yes, enable capabilities",
                     cancellationToken,
                     connection.Context.BypassElicitation).ConfigureAwait(false);
 

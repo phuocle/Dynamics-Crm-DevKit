@@ -64,8 +64,8 @@ public sealed class ActiveLayerRemovalTests
             confirmations++;
             Assert.AreEqual(0, probe.Writes.Count);
             CollectionAssert.AreEqual(new[] { "confirmRemoveActiveLayer" }, form.RequestedSchema!.Required!.ToArray());
-            StringAssert.Contains(form.Message, "layer-probe.example.invalid");
-            StringAssert.Contains(form.Message, probe.ObjectId.ToString("D"));
+            StringAssert.Contains(form.Message, "default");
+            StringAssert.Contains(form.Message, "WebResource");
             StringAssert.Contains(form.Message, "ManagedBase");
             StringAssert.Contains(form.Message, "Active");
             return Respond("accept", "true");

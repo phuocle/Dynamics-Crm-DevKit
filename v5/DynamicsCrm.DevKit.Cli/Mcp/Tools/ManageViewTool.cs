@@ -1103,10 +1103,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             result.Status = "not_confirmed";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, _context.BypassElicitation,
-                $"Permanently delete {label} on table '{entityName}' in '{envName}'?\n" +
-                "This affects ALL users in the environment. A backup will be saved before deletion.",
+                $"Delete Public View \"{result.ViewName ?? result.ViewId}\" on \"{entityName}\" in {envName}?\n" +
+                "Affects all users. Backup saved automatically.",
                 "confirmDeleteSystemView",
-                $"Confirm permanent deletion of Public View '{result.ViewName ?? result.ViewId}'",
+                "Yes, delete Public View",
                 $"Deleting {label}",
                 cancelledResult: result).ConfigureAwait(false);
             if (blocked != null) return blocked;

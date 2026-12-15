@@ -520,10 +520,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envNameClear = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var clearBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Clear current environment value for '{variableName}' ({existingDisplayName}) in '{envNameClear}'?\n" +
-                "A backup (secret values masked) will be saved first. The override value will be deleted and the variable will revert to its default value (may affect apps and flows).",
+                $"Clear current value of environment variable \"{existingDisplayName}\" ({variableName}) in {envNameClear}?\n" +
+                "Reverts to its default value (may affect apps/flows). Backup saved automatically.",
                 "confirmClearEnvVar",
-                $"Confirm clearing current value of '{variableName}'",
+                "Yes, clear value",
                 $"Clearing environment variable '{variableName}'",
                 cancelledResult: new ManageEnvironmentVariableResult { Action = "clear", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -627,10 +627,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var deleteBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete environment variable '{variableName}' ({existingDisplayName}) in '{envNameDel}'?\n" +
-                "Dependencies checked (for_delete): 0 blockers found. A JSON backup (secret values masked) will be saved before deletion. This deletes both the current value and the definition.",
+                $"Delete environment variable \"{existingDisplayName}\" ({variableName}) in {envNameDel}?\n" +
+                "Deletes both definition and current value. Backup saved automatically.",
                 "confirmDeleteEnvVar",
-                $"Confirm permanent deletion of environment variable '{variableName}'",
+                "Yes, delete variable",
                 $"Deleting environment variable '{variableName}'",
                 cancelledResult: new ManageEnvironmentVariableResult { Action = "delete", Status = "not_confirmed", VariableName = variableName, DisplayName = existingDisplayName, Type = existingType },
                 cancellationToken: cancellationToken).ConfigureAwait(false);

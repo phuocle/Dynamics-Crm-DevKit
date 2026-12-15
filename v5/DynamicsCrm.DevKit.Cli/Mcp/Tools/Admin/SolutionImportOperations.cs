@@ -88,9 +88,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var confirm = await InteractiveConfirmation.RequestAsync(
                 askUser,
-                $"Confirm importing {(zipInfo.IsManaged ? "MANAGED" : "UNMANAGED")} solution '{zipInfo.UniqueName}' v{zipInfo.Version} into '{connection.EnvFolderName}'?",
+                $"Import {(zipInfo.IsManaged ? "managed" : "unmanaged")} solution \"{zipInfo.UniqueName}\" v{zipInfo.Version} into {connection.EnvFolderName}?",
                 "confirm_solution_import",
-                $"Import solution {zipInfo.UniqueName}",
+                "Yes, import solution",
                 cancellationToken,
                 connection.Context.BypassElicitation).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)

@@ -231,16 +231,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var boundNote = isBound
-                ? $"Currently bound to connection_id='{connectionId}' (the underlying Power Platform connection is NOT deleted, only this Dataverse reference)."
-                : "Currently unbound.";
+                ? "The underlying Power Platform connection will not be deleted. "
+                : "";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
                 conn.Context.BypassElicitation,
-                $"Permanently delete connection reference '{logicalName}' (displayName: '{displayName ?? logicalName}', id: {entity.Id:D}) in '{envName}'?\n" +
-                $"{boundNote}\n" +
-                $"Deletion dependencies verified: 0 blocker(s). A JSON backup will be saved before deletion. This action is irreversible.",
+                $"Delete connection reference \"{displayName ?? logicalName}\" ({logicalName}) in {envName}?\n" +
+                $"{boundNote}Backup saved automatically.",
                 "confirmDeleteConnectionReference",
-                $"Confirm permanent deletion of connection reference '{logicalName}'",
+                "Yes, delete connection reference",
                 $"Deleting connection reference '{logicalName}'",
                 cancelledResult: new
                 {

@@ -165,9 +165,9 @@ internal static class UserSettingsOperations
                 var effect = sendAs is true ? "Allow" : "Disallow";
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser, connection.Context.BypassElicitation,
-                    $"{effect} sending email as '{targetUser.fullName}' ({user.Id}) in '{connection.EnvFolderName}'? " +
-                    $"This {input.Action} changes {string.Join(", ", changed)} in one update.",
-                    "confirmUserSendAs", $"Confirm Send As change for {user.Id}", "Changing the Send As personal option",
+                    $"{effect} sending email on behalf of \"{targetUser.fullName}\" in {connection.EnvFolderName}?\n" +
+                    $"Updates {changed.Length} personal setting(s). Backup saved automatically.",
+                    "confirmUserSendAs", "Yes, update Send As", "Changing the Send As personal option",
                     unavailableDetails: Details("not_executed", before), cancelledResult: Details("not_executed", before),
                     cancellationToken: cancellationToken, treatFalseAsDeclined: true).ConfigureAwait(false);
                 if (blocked != null) return blocked;

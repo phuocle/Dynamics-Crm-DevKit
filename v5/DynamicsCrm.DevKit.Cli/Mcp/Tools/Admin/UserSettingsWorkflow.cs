@@ -54,10 +54,9 @@ internal sealed partial class UserSettingsWorkflow(
     {
         var large = count > 20;
         return InteractiveConfirmation.ConfirmAsync(askUser, !large && connection.Context.BypassElicitation,
-            $"Confirm {operation} in '{connection.EnvFolderName}'. {description}" +
-            (large ? $" Type {count} to confirm." : ""), "confirmUserSettings", "Confirm user settings operation",
+            $"Update user settings ({operation}) in {connection.EnvFolderName}?\n• {description}", "confirmUserSettings", "Yes, apply settings",
             operation, cancellationToken: token, treatFalseAsDeclined: true,
-            requiredTextField: large ? "confirmCount" : null, requiredTextTitle: large ? "Enter the user count" : null,
+            requiredTextField: large ? "confirmCount" : null, requiredTextTitle: large ? $"Type '{count}' to confirm" : null,
             expectedTextValue: large ? count.ToString(CultureInfo.InvariantCulture) : null);
     }
 

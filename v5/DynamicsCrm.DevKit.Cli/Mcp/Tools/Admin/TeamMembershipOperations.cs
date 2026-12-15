@@ -108,15 +108,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         });
                 }
 
+                var previewUsers = memberIdStrings.Length <= 5
+                    ? string.Join(", ", memberIdStrings)
+                    : $"{string.Join(", ", memberIdStrings.Take(5))} (+{memberIdStrings.Length - 5} more)";
                 var confirmMessage =
-                    $"Remove {userIds.Count} user(s) from team '{teamName}' ({teamId:D}) in '{envName}'?\n" +
-                    "Removed users will lose any team-owned record access and security roles inherited from this team.\n" +
-                    $"User IDs: {string.Join(", ", memberIdStrings)}";
+                    $"Remove {userIds.Count} user(s) from team \"{teamName}\" in {envName}?\n" +
+                    $"• Users: {previewUsers}\n" +
+                    "They will lose roles and record access inherited from this team.";
                 var confirm = await InteractiveConfirmation.RequestAsync(
                     askUser,
                     confirmMessage,
                     "confirmRemoveTeamMembers",
-                    $"Confirm removing {userIds.Count} member(s) from team '{teamName}'",
+                    "Yes, remove members",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)

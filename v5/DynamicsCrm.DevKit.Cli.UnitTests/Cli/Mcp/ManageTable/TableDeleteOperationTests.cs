@@ -447,11 +447,9 @@ public sealed class TableDeleteOperationTests
         Assert.IsNotNull(capturedPrompt);
         StringAssert.Contains(capturedPrompt.Message, "dev_legacyticket");
         StringAssert.Contains(capturedPrompt.Message, "uat");
-        StringAssert.Contains(capturedPrompt.Message, "tbl-delete-test.crm.dynamics.com");
         StringAssert.Contains(capturedPrompt.Message, "Legacy Ticket");
         StringAssert.Contains(capturedPrompt.Message, "7");
-        StringAssert.Contains(capturedPrompt.Message, "0 blockers found");
-        StringAssert.Contains(capturedPrompt.Message, "IRREVERSIBLE");
+        StringAssert.Contains(capturedPrompt.Message, "Cannot be undone");
         Assert.IsTrue(capturedPrompt.RequestedSchema!.Properties.ContainsKey("confirmDeleteTable"));
         Assert.IsTrue(capturedPrompt.RequestedSchema!.Properties.ContainsKey("confirmTableName"));
 

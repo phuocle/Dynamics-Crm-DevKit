@@ -168,15 +168,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     return McpToolResults.Error("System Administrator role is required for manage_admin(diagnostics, cleanup).");
 
                 var confirmMessage =
-                    $"Submit an asynchronous Dataverse BulkDelete job to permanently delete {countLabel} '{tableName}' row(s) in '{envName}'?\n" +
-                    $"Filter: {filterDesc}\n" +
-                    $"Job name: {jobName}\n" +
-                    (supportsCompletedStatus ? "Only Completed jobs are targeted; active/waiting/in-progress jobs are preserved." : "Deleted log rows cannot be recovered.");
+                    $"Delete ~{countLabel} {tableName} log row(s) ({filterDesc}) in {envName}?\n" +
+                    (supportsCompletedStatus
+                        ? "Runs in background. Only Completed jobs are deleted; active jobs are kept."
+                        : "Runs in background. Deleted logs cannot be recovered.");
                 var confirm = await InteractiveConfirmation.RequestAsync(
                     askUser,
                     confirmMessage,
                     "confirmDiagnosticsCleanup",
-                    $"Confirm cleanup of {tableName} logs",
+                    "Yes, clean up logs",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)

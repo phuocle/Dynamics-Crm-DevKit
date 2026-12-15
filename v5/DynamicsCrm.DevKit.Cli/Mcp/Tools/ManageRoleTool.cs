@@ -965,23 +965,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var (assignedUsers, assignedTeams) = GetRoleAssignmentsForBackup(id);
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
             var hasAssignments = assignedUsers.Count + assignedTeams.Count > 0;
+            var assignLine = hasAssignments
+                ? $"\n• Assigned to {assignedUsers.Count} user(s) and {assignedTeams.Count} team(s) (assignments must be restored manually)."
+                : "";
             var confirmMessage =
-                $"Permanently delete security role '{roleName}' ({id:D}) in '{envName}'?\n" +
-                $"Dependencies checked (for_delete): 0 blockers found. Currently assigned to {assignedUsers.Count} user(s) and {assignedTeams.Count} team(s). A backup will be saved before deletion, but user/team assignments must be restored manually." +
-                (hasAssignments && !string.IsNullOrWhiteSpace(roleName)
-                    ? $"\nType '{roleName}' in the confirmation form to confirm deleting an assigned role."
-                    : "");
+                $"Delete security role \"{roleName}\" in {envName}?{assignLine}\n" +
+                "Backup saved automatically.";
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
                 confirmMessage,
                 "confirmDeleteRole",
-                $"Confirm permanent deletion of security role '{roleName}'",
+                "Yes, delete security role",
                 $"Deleting security role '{roleName}' ({id:D})",
                 cancelledResult: new ManageRoleResult { Action = "delete", RoleId = id.ToString(), RoleName = roleName, Status = "not_confirmed" },
                 cancellationToken: cancellationToken,
                 requiredTextField: hasAssignments && !string.IsNullOrWhiteSpace(roleName) ? "confirmRoleName" : null,
-                requiredTextTitle: hasAssignments && !string.IsNullOrWhiteSpace(roleName) ? $"Type '{roleName}' to confirm deleting assigned security role" : null,
+                requiredTextTitle: hasAssignments && !string.IsNullOrWhiteSpace(roleName) ? $"Type '{roleName}' to confirm" : null,
                 expectedTextValue: hasAssignments && !string.IsNullOrWhiteSpace(roleName) ? roleName : null).ConfigureAwait(false);
             if (blocked != null) return blocked;
 

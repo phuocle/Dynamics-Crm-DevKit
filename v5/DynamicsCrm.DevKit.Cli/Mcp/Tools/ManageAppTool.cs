@@ -322,15 +322,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             await McpDeletePipeline.ReportStageAsync(progress, 50, $"Requesting 2FA confirmation to delete app '{confirmToken}'...", cancellationToken).ConfigureAwait(false);
 
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            var shortSiteMapNote = siteMapId.HasValue ? "\n• Associated SiteMap will not be deleted." : "";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete model-driven app '{appName}' (uniqueName: '{confirmToken}', id: {appModule.Id:D}) in '{envName}'?\n" +
-                $"Components linked: {appComponents.Count}. Deletion dependencies verified: 0 blocker(s).\n" +
-                $"{siteMapNote}\n" +
-                $"A full JSON backup (app metadata, components, and SiteMap XML) will be saved before deletion. This action is irreversible.\n" +
-                $"To confirm, check the box and type '{confirmToken}' exactly.",
+                $"Delete model-driven app \"{appName}\" ({confirmToken}, {appComponents.Count} component(s)) in {envName}?{shortSiteMapNote}\n" +
+                "Backup saved automatically.",
                 "confirmDeleteApp",
-                $"Confirm permanent deletion of app '{confirmToken}'",
+                "Yes, delete app",
                 $"Deleting model-driven app '{confirmToken}'",
                 cancelledResult: new ManageAppResult
                 {

@@ -273,11 +273,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser,
                 _context.BypassElicitation,
-                $"Permanently delete SSRS report '{reportName}' (id: {id:D}, file: '{entry.FileName ?? "(none)"}', language: {entry.LanguageCode?.ToString() ?? "unknown"}) in '{envName}'?\n" +
-                $"Deletion dependencies verified: 0 blocker(s). Child sub-reports: 0.\n" +
-                $"A full backup (.rdl + .meta.json) will be saved before deletion. This action is irreversible.",
+                $"Delete report \"{reportName}\" in {envName}?\n" +
+                "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteReport",
-                $"Confirm permanent deletion of report '{reportName}'",
+                "Yes, delete report",
                 $"Deleting SSRS report '{reportName}'",
                 cancelledResult: new ManageReportResult
                 {

@@ -311,10 +311,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, conn.Context.BypassElicitation,
-                $"Remove table '{meta.LogicalName}' from Mobile Offline Profile '{profileName}' in '{envName}'?\n" +
-                "A JSON backup of the profile item filter will be saved before removal.",
+                $"Remove table \"{meta.LogicalName}\" from offline profile \"{profileName}\" in {envName}?\n" +
+                "Backup saved automatically.",
                 "confirmRemoveOfflineProfileEntity",
-                $"Confirm removing '{meta.LogicalName}' from offline profile '{profileName}'",
+                "Yes, remove table",
                 $"Removing '{meta.LogicalName}' from Mobile Offline Profile '{profileName}'",
                 cancelledResult: new { action = "remove_entity", status = "not_confirmed", profileId = profile.Id, itemId = existing.Id, entity = meta.LogicalName },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -453,11 +453,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
                 conn.Context.BypassElicitation,
-                $"Permanently delete Mobile Offline Profile '{profileName}' ({profile.Id:D}) in '{envName}'?\n" +
-                $"Table items included: {formattedItems.Length}. Deletion dependencies verified: 0 blocker(s).\n" +
-                $"A full JSON backup (profile metadata and all item filters) will be saved before deletion. This action is irreversible.",
+                $"Delete Mobile Offline Profile \"{profileName}\" ({formattedItems.Length} table(s)) in {envName}?\n" +
+                "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteOfflineProfile",
-                $"Confirm permanent deletion of Mobile Offline Profile '{profileName}'",
+                "Yes, delete offline profile",
                 $"Deleting Mobile Offline Profile '{profileName}'",
                 cancelledResult: new
                 {

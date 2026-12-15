@@ -122,35 +122,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
 
                 var resolvedJobName = ResolveJobName(logicalName, jobName);
                 var isFullTable = string.IsNullOrWhiteSpace(fetchXml) || !HasFilterConditions(fetchXml);
-                var filterSummary = isFullTable
-                    ? "ALL RECORDS IN TABLE (no filter conditions)"
-                    : "the supplied FetchXML filter";
+                var tableDisplay = metadata.DisplayName?.UserLocalizedLabel?.Label;
+                var displayTable = !string.IsNullOrWhiteSpace(tableDisplay) ? tableDisplay : logicalName;
                 SampleRecord[] confirmSamples = [];
                 try { confirmSamples = ReadSamples(orgService, logicalName, metadata, fetchXml); }
                 catch { /* best-effort samples */ }
-                var sampleLines = confirmSamples.Length == 0
+                var sampleSummary = confirmSamples.Length == 0
                     ? ""
-                    : "\nSample matching records:\n" + string.Join("\n", confirmSamples.Select(s =>
-                        string.IsNullOrWhiteSpace(s.Name) ? $"- {s.Id:D}" : $"- {s.Name} ({s.Id:D})"));
+                    : "\n• Sample: " + string.Join(", ", confirmSamples.Take(3).Select(s =>
+                        string.IsNullOrWhiteSpace(s.Name) ? s.Id.ToString("D") : $"\"{s.Name}\""));
                 var requires2fa = isFullTable || bypassRecycleBin;
-                var fullTableWarning = isFullTable
-                    ? $"\nWARNING: This job targets ALL RECORDS in table '{logicalName}'."
-                    : "";
-                var bypassWarning = bypassRecycleBin
-                    ? "\nPERMANENT DELETE: Recycle Bin will be BYPASSED (BulkDeleteOptions.CanRecoverDeletedRecords=false). Deleted records CANNOT be restored."
-                    : "";
-                var twoFactorPrompt = requires2fa
-                    ? $"\nType '{logicalName}' in the confirmation form to confirm."
-                    : "";
-                var message = $"Submit asynchronous bulk deletion?\nEnvironment: {environment}\nHost: {environmentHost}\nTable: {logicalName}\n" +
-                    $"Filter: {filterSummary}\nEstimated matches: {FormatCount(estimate, exceeded5000)}\nJob: {resolvedJobName}\n" +
-                    $"Cascade relationships: {(cascadeRelationships.Length == 0 ? "none identified" : string.Join(", ", cascadeRelationships))}." +
-                    sampleLines + fullTableWarning + bypassWarning + twoFactorPrompt +
-                    "\nDataverse cascade rules and delete plug-ins may affect related records outside the table. This starts a server-side job; confirm only if you intend this deletion.";
+                var scopeNote = isFullTable ? "ALL records in table (no filter)" : "filtered records";
+                var riskParts = new List<string>();
+                if (cascadeRelationships.Length > 0) riskParts.Add($"{cascadeRelationships.Length} cascade relationship(s) may delete related records");
+                if (bypassRecycleBin) riskParts.Add("Recycle Bin bypassed — cannot be restored");
+                var riskLine = riskParts.Count > 0 ? $"\n• {string.Join("; ", riskParts)}." : "";
+                var message = $"Start background bulk delete of ~{FormatCount(estimate, exceeded5000)} {displayTable} record(s) in {environment}?\n" +
+                    $"• Scope: {scopeNote}{sampleSummary}{riskLine}\n" +
+                    "Runs as a server-side job and may affect related records.";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, "confirmDeleteJob",
-                    "Submit asynchronous bulk delete job", cancellationToken, connection.Context.BypassElicitation,
+                    "Yes, start bulk delete job", cancellationToken, connection.Context.BypassElicitation,
                     requiredTextField: requires2fa ? "confirmTableName" : null,
-                    requiredTextTitle: requires2fa ? $"Type '{logicalName}' to confirm bulk deletion" : null,
+                    requiredTextTitle: requires2fa ? $"Type '{logicalName}' to confirm" : null,
                     expectedTextValue: requires2fa ? logicalName : null).ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(

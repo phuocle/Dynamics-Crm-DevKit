@@ -879,10 +879,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             result.Status = "not_confirmed";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, _context.BypassElicitation,
-                $"Permanently delete {label} on table '{entityName}' in '{envName}'?\n" +
-                "This affects ALL users in the environment. A backup will be saved before deletion.",
+                $"Delete System Chart \"{result.ChartName ?? result.ChartId}\" on \"{entityName}\" in {envName}?\n" +
+                "Affects all users. Backup saved automatically.",
                 "confirmDeleteSystemChart",
-                $"Confirm permanent deletion of System Chart '{result.ChartName ?? result.ChartId}'",
+                "Yes, delete System Chart",
                 $"Deleting {label}",
                 cancelledResult: result).ConfigureAwait(false);
             if (blocked != null) return blocked;

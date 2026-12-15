@@ -343,10 +343,9 @@ public sealed class ColumnDeleteOperationTests
         Assert.IsTrue(depCalls.Contains((10, relAccountId)));
         Assert.IsTrue(depCalls.Contains((10, relContactId)));
 
-        // Elicitation prompt discloses both associated relationships
+        // Elicitation prompt summarizes the associated 1:N relationships count
         Assert.IsNotNull(capturedPrompt);
-        StringAssert.Contains(capturedPrompt.Message, "dev_ticket_account_customer");
-        StringAssert.Contains(capturedPrompt.Message, "dev_ticket_contact_customer");
+        StringAssert.Contains(capturedPrompt.Message, "2 related 1:N link(s)");
 
         var delReq = mutations.OfType<DeleteAttributeRequest>().Single();
         Assert.AreEqual("dev_ticket", delReq.EntityLogicalName);
@@ -635,9 +634,7 @@ public sealed class ColumnDeleteOperationTests
         Assert.IsNotNull(capturedPrompt);
         StringAssert.Contains(capturedPrompt.Message, "account.dev_legacycode");
         StringAssert.Contains(capturedPrompt.Message, "uat");
-        StringAssert.Contains(capturedPrompt.Message, "col-delete-test.crm.dynamics.com");
-        StringAssert.Contains(capturedPrompt.Message, "0 blockers found");
-        StringAssert.Contains(capturedPrompt.Message, "IRREVERSIBLE");
+        StringAssert.Contains(capturedPrompt.Message, "permanently lost");
         Assert.IsTrue(capturedPrompt.RequestedSchema!.Properties.ContainsKey("confirmDeleteColumn"));
 
         var delReq = mutations.OfType<DeleteAttributeRequest>().Single();

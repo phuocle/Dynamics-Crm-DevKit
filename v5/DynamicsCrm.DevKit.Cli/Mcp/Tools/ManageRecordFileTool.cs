@@ -425,11 +425,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return DryRun($"Would delete file '{result.FileName}' (FileId {fileId.Value}) from {entityLogical}.{columnLogical} on record {recordId}. The record itself is kept.", result);
                 }
                 result.Status = "not_confirmed";
+                var fileLabel = result.FileName ?? fileId.Value.ToString();
+                var colLabel = fileAttr.DisplayName?.UserLocalizedLabel?.Label ?? columnLogical;
+                var recLabel = !string.IsNullOrWhiteSpace(primaryName) ? $"\"{primaryName}\"" : recordId.ToString("D");
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser, _context.BypassElicitation,
-                    $"Permanently delete file '{result.FileName ?? fileId.Value.ToString()}' from {entityLogical}.{columnLogical} on record {recordId:D} in '{envName}'? The record itself is kept.",
+                    $"Delete file \"{fileLabel}\" from \"{colLabel}\" on {entityLogical} {recLabel} in {envName}?\nThe record itself will be kept.",
                     "confirmDeleteFile",
-                    $"Confirm permanent deletion of file in {entityLogical}.{columnLogical}",
+                    "Yes, delete file",
                     $"Deleting file from {entityLogical}.{columnLogical} on {recordId:D}",
                     cancelledResult: result,
                     cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -446,11 +449,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return DryRun($"Would clear image column {entityLogical}.{columnLogical} on record {recordId}. The record itself is kept.", result);
                 }
                 result.Status = "not_confirmed";
+                var imgColLabel = imageAttr?.DisplayName?.UserLocalizedLabel?.Label ?? columnLogical;
+                var imgRecLabel = !string.IsNullOrWhiteSpace(primaryName) ? $"\"{primaryName}\"" : recordId.ToString("D");
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser, _context.BypassElicitation,
-                    $"Permanently clear image column {entityLogical}.{columnLogical} on record {recordId:D} in '{envName}'? The record itself is kept.",
+                    $"Clear image \"{imgColLabel}\" on {entityLogical} {imgRecLabel} in {envName}?\nThe record itself will be kept.",
                     "confirmDeleteImage",
-                    $"Confirm permanent clearing of image in {entityLogical}.{columnLogical}",
+                    "Yes, clear image",
                     $"Clearing image from {entityLogical}.{columnLogical} on {recordId:D}",
                     cancelledResult: result,
                     cancellationToken: cancellationToken).ConfigureAwait(false);

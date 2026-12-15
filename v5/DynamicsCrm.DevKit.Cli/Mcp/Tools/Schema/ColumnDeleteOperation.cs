@@ -280,36 +280,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         Details("not_executed", dependencyCheck: dependencyCheck));
                 }
 
-                var hostSuffix = string.IsNullOrWhiteSpace(envHost) ? "" : $" ({envHost})";
-                var displayLine = string.IsNullOrWhiteSpace(displayName) ? "" : $"\nDisplay Name: {displayName}";
-                var schemaLine = string.IsNullOrWhiteSpace(schemaName) ? "" : $"\nSchema Name: {schemaName}";
-                var relLine = backingRelNames.Length > 0
-                    ? $"\nAssociated 1:N relationship(s) also deleted: {string.Join(", ", backingRelNames)}"
-                    : "";
-                var targetLine = lookupTargets.Length > 0
-                    ? $"\nLookup Target(s) ({lookupTargets.Length}): {string.Join(", ", lookupTargets)}"
-                    : "";
+                var colTitle = !string.IsNullOrWhiteSpace(displayName) ? $"\"{displayName}\" ({columnLabel}, {attributeType})" : $"\"{columnLabel}\" ({attributeType})";
+                var relNote = backingRelNames.Length > 0 ? $" and {backingRelNames.Length} related 1:N link(s)" : "";
                 var confirmMessage =
-                    $"Permanently delete custom column '{columnLabel}' in '{envName}'{hostSuffix}?" +
-                    $"{displayLine}{schemaLine}\n" +
-                    $"Type: {attributeType}{targetLine}{relLine}\n" +
-                    $"Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n\n" +
-                    $"IRREVERSIBLE: Deleting this column permanently removes the column definition{(backingRelNames.Length > 0 ? ", its associated 1:N relationship(s)," : "")} and ALL data stored in this column across all records in the table. Affected {publishTargetLabel} will be published afterward.\n" +
-                    $"To confirm, check the box and type '{attributeLogical}' exactly.";
+                    $"Permanently delete column {colTitle} in {envName}?\n" +
+                    $"• All data in this column{relNote} will be permanently lost. Schema backup saved automatically.";
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
                     connection.Context.BypassElicitation,
                     confirmMessage,
                     "confirmDeleteColumn",
-                    $"Confirm permanent deletion of column '{columnLabel}'",
+                    "Yes, delete this column",
                     $"Deleting column '{columnLabel}'",
                     unavailableDetails: Details("confirmation_unavailable", dependencyCheck: dependencyCheck),
                     cancelledResult: Details("not_confirmed", dependencyCheck: dependencyCheck),
                     cancellationToken: cancellationToken,
                     treatFalseAsDeclined: true,
                     requiredTextField: "confirmColumnName",
-                    requiredTextTitle: $"Type '{attributeLogical}' to confirm permanent column deletion",
+                    requiredTextTitle: $"Type '{attributeLogical}' to confirm",
                     expectedTextValue: attributeLogical).ConfigureAwait(false);
                 if (blocked != null)
                     return blocked;

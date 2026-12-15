@@ -188,10 +188,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(envHost))
                     return InteractiveConfirmation.BuildUnavailableResult($"Deleting Personal View '{viewName}'", Details("confirmation_unavailable"));
 
+                var shortShare = sharedCount > 0 ? $"Shared with {sharedCount} user(s)/team(s). " : "";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
-                    $"Permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}' in '{connection.EnvFolderName}' ({envHost})?{shareWarning}\n" +
-                    "A JSON backup (FetchXML + LayoutXML) will be saved before deletion.",
-                    "confirmDeletePersonalView", "Confirm permanent deletion of the Personal View", cancellationToken,
+                    $"Delete Personal View \"{viewName}\" on \"{entity}\" in {connection.EnvFolderName}?\n" +
+                    $"{shortShare}Backup saved automatically.",
+                    "confirmDeletePersonalView", "Yes, delete Personal View", cancellationToken,
                     connection.Context.BypassElicitation).ConfigureAwait(false);
 
                 if (confirmation.Decision != ConfirmationDecision.Accepted)

@@ -58,8 +58,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                     return roleError;
 
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
-                    $"Permanently {removal}\nUnmanaged customizations will be discarded. Dataverse may merge layers for some component types.",
-                    "confirmRemoveActiveLayer", "Confirm removal of the displayed unmanaged Active layer", cancellationToken,
+                    $"Remove unmanaged Active layer from {layerComponentName} \"{componentName ?? objectId.ToString("D")}\" in {environment}?\n" +
+                    $"• Reverts to layer \"{nextLayer.solutionName}\". Unmanaged changes will be discarded. Backup saved automatically.",
+                    "confirmRemoveActiveLayer", "Yes, remove Active layer", cancellationToken,
                     connection.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Removing Active layer from {component}", Details("confirmation_unavailable"));

@@ -332,10 +332,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, connection.Context.BypassElicitation,
-                $"Permanently delete system dashboard '{existingName}' ({dashboardId:D}) in '{envName}'?\n" +
-                "Dependencies checked (for_delete): 0 blockers found. A backup will be saved first, and the deletion will be published.",
+                $"Delete system dashboard \"{existingName}\" in {envName}?\n" +
+                "Backup saved automatically and change will be published.",
                 "confirmDeleteDashboard",
-                $"Confirm permanent deletion of dashboard '{existingName}'",
+                "Yes, delete dashboard",
                 $"Deleting dashboard '{existingName}' ({dashboardId:D})",
                 cancelledResult: new { action = "delete", status = "not_confirmed", dashboardId, name = existingName },
                 cancellationToken: cancellationToken).ConfigureAwait(false);

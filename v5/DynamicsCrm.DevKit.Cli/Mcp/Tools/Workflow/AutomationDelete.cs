@@ -125,21 +125,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
                 var isBpf = resource == "bpf";
                 var confirmToken = !string.IsNullOrWhiteSpace(uniqueName) ? uniqueName : name;
+                var entityPart = !string.IsNullOrWhiteSpace(primaryEntity) ? $" (table: {primaryEntity})" : "";
                 var promptMessage = isBpf
-                    ? $"Permanently delete Business Process Flow '{name}' (uniqueName: '{confirmToken}', id: {id:D}, primaryEntity: '{primaryEntity ?? "none"}') in '{envName}'?\n" +
-                      $"WARNING: Deleting a BPF also permanently destroys its BPF stage tracking entity/table and all existing process instance history!\n" +
-                      $"Deletion dependencies verified: 0 blocker(s). A full JSON backup (including XAML definition) will be saved first.\n" +
-                      $"To confirm, check the box and type '{confirmToken}' exactly."
-                    : $"Permanently delete {resource} '{name}' (id: {id:D}, primaryEntity: '{primaryEntity ?? "none"}') in '{envName}'?\n" +
-                      $"State verified: draft. Deletion dependencies verified: 0 blocker(s).\n" +
-                      $"A full JSON backup (including definition payload) will be saved before deletion. This action is irreversible.";
+                    ? $"Delete Business Process Flow \"{name}\"{entityPart} in {envName}?\n" +
+                      "• Destroys the BPF stage table and all process instance history. Backup saved automatically."
+                    : $"Delete {resource} \"{name}\"{entityPart} in {envName}?\n" +
+                      "Backup saved automatically. Cannot be undone.";
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
                     connection.Context.BypassElicitation,
                     promptMessage,
                     isBpf ? "confirmDeleteBpf" : "confirmDeleteAutomation",
-                    $"Confirm permanent deletion of {resource} '{name}'",
+                    isBpf ? "Yes, delete BPF" : "Yes, delete process",
                     $"Deleting {target}",
                     cancelledResult: new
                     {

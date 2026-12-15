@@ -187,28 +187,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         Details("not_executed", estimatedRecordCount, dependencyCheck));
                 }
 
-                var hostSuffix = string.IsNullOrWhiteSpace(envHost) ? "" : $" ({envHost})";
-                var displayLine = string.IsNullOrWhiteSpace(displayName) ? "" : $"\nDisplay Name: {displayName}";
-                var schemaLine = string.IsNullOrWhiteSpace(schemaName) ? "" : $"\nSchema Name: {schemaName}";
-                var recordCountLine = estimatedRecordCount.HasValue
-                    ? $"\nEstimated records to be permanently destroyed: {estimatedRecordCount.Value}"
-                    : "";
+                var tableTitle = !string.IsNullOrWhiteSpace(displayName) ? $"\"{displayName}\" ({entityLogical})" : $"\"{entityLogical}\"";
+                var recordPart = estimatedRecordCount.HasValue ? $" and ~{estimatedRecordCount.Value} record(s)" : " and all stored records";
                 var confirmMessage =
-                    $"Permanently delete unmanaged custom table '{entityLogical}' in '{envName}'{hostSuffix}?" +
-                    $"{displayLine}{schemaLine}{recordCountLine}\n" +
-                    "Dependencies checked (for_delete): 0 blockers found.\n\n" +
-                    $"IRREVERSIBLE: Deleting this table permanently destroys the entire table schema, all columns, forms, views, charts, and ALL records stored in '{entityLogical}' (not recoverable from Recycle Bin).\n" +
-                    $"Type '{entityLogical}' in the confirmation form to confirm.";
+                    $"Permanently delete custom table {tableTitle} in {envName}?\n" +
+                    $"• Destroys the table schema, forms, views{recordPart}. Cannot be undone.";
 
                 var confirmation = await InteractiveConfirmation.RequestAsync(
                     askUser,
                     confirmMessage,
                     "confirmDeleteTable",
-                    $"Confirm permanent deletion of table '{entityLogical}'",
+                    "Yes, delete this table",
                     cancellationToken,
                     connection.Context.BypassElicitation,
                     requiredTextField: "confirmTableName",
-                    requiredTextTitle: $"Type '{entityLogical}' to confirm permanent table deletion",
+                    requiredTextTitle: $"Type '{entityLogical}' to confirm",
                     expectedTextValue: entityLogical).ConfigureAwait(false);
 
                 if (confirmation.Decision != ConfirmationDecision.Accepted)

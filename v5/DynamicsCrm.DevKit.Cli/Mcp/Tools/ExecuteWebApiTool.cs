@@ -186,9 +186,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
                     var confirm = await InteractiveConfirmation.RequestAsync(
                         AskUser,
-                        $"Permanently execute HTTP DELETE '{trimmedUrl}' in '{envName}'{(string.IsNullOrWhiteSpace(envHost) ? "" : $" ({envHost})")}?",
+                        $"Send HTTP DELETE to \"{trimmedUrl}\" in {envName}?\nThis action cannot be undone.",
                         "confirmWebApiDelete",
-                        "Confirm permanent Web API DELETE request",
+                        "Yes, send DELETE",
                         cancellationToken,
                         _context.BypassElicitation).ConfigureAwait(false);
                     if (confirm.Decision != ConfirmationDecision.Accepted)

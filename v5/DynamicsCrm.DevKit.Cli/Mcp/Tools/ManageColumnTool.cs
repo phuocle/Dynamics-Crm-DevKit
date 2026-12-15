@@ -3613,10 +3613,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
                     var optBlocked = await InteractiveConfirmation.ConfirmAsync(
                         AskUser, _context.BypassElicitation,
-                        $"Permanently delete option value(s) ({deleteOptions.Trim()}) from column '{entityName}.{attributeName}' in '{envName}'?\n" +
-                        "A JSON backup of the removed options will be saved first. Deleting option/status values is irreversible and existing records referencing those values will lose their labels.",
+                        $"Delete option value(s) ({deleteOptions.Trim()}) from \"{entityName}.{attributeName}\" in {envName}?\n" +
+                        "Existing records using these values will lose their labels. Backup saved automatically.",
                         "confirmDeleteColumnOptions",
-                        $"Confirm permanent deletion of option values on '{entityName}.{attributeName}'",
+                        "Yes, delete options",
                         $"Deleting option values on '{entityName}.{attributeName}'",
                         cancelledResult: new ManageColumnResult
                         {

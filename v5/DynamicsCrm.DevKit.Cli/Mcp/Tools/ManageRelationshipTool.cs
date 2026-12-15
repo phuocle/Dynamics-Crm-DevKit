@@ -709,23 +709,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var impactWarning = otmMeta != null
-                ? $"IRREVERSIBLE: Deleting this 1:N relationship also deletes lookup column '{otmMeta.ReferencingEntity}.{otmMeta.ReferencingAttribute}' and ALL lookup data stored in it."
+                ? $"Also deletes lookup column \"{otmMeta.ReferencingEntity}.{otmMeta.ReferencingAttribute}\" and its data."
                 : mtmMeta != null
-                    ? $"IRREVERSIBLE: Deleting this N:N relationship also destroys intersect table '{mtmMeta.IntersectEntityName}' and ALL record associations."
-                    : "IRREVERSIBLE: Deleting this relationship permanently destroys the schema and associated data.";
+                    ? $"Also destroys intersect table \"{mtmMeta.IntersectEntityName}\" and all record links."
+                    : "Permanently destroys the relationship schema and associated data.";
             var delBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete relationship '{relationshipName}' ({typeLabel}) in '{envNameDel}'?\n" +
-                $"Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n\n" +
-                $"{impactWarning}\n" +
-                $"Type '{relationshipName}' in the confirmation form to confirm.",
+                $"Delete relationship \"{relationshipName}\" ({typeLabel}) in {envNameDel}?\n" +
+                $"• {impactWarning} Schema backup saved automatically.",
                 "confirmDeleteRelationship",
-                $"Confirm permanent deletion of relationship '{relationshipName}'",
+                "Yes, delete relationship",
                 $"Deleting relationship '{relationshipName}'",
                 cancelledResult: new ManageRelationshipResult { Action = "delete", RelationshipName = relationshipName, Status = "not_confirmed", Published = false },
                 cancellationToken: cancellationToken,
                 requiredTextField: "confirmRelationshipName",
-                requiredTextTitle: $"Type '{relationshipName}' to confirm permanent relationship deletion",
+                requiredTextTitle: $"Type '{relationshipName}' to confirm",
                 expectedTextValue: relationshipName).ConfigureAwait(false);
             if (delBlocked != null) return delBlocked;
 
@@ -1047,22 +1045,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 : "";
             var rmBlocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently remove target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' in '{envNameRm}'?\n" +
-                $"Source Table: {entityName}\n" +
-                $"Lookup Column: {attributeName}\n" +
-                $"Target To Remove: {referencedEntity}\n" +
-                $"Relationship: {relName}{remainingLine}\n" +
-                "Dependencies checked (for_delete): 0 blockers found. A schema snapshot backup will be saved first.\n" +
-                $"Note: Dataverse deletes the 1:N target relationship metadata and prevents new assignments to '{referencedEntity}', but does NOT automatically clear existing '{entityName}' records that already reference '{referencedEntity}' (orphaned references remain until cleared/updated explicitly).\n" +
-                $"To confirm, check the box and type '{referencedEntity}' exactly.",
+                $"Remove target \"{referencedEntity}\" from lookup \"{entityName}.{attributeName}\" in {envNameRm}?\n" +
+                $"• Existing references to \"{referencedEntity}\" are not auto-cleared. Schema backup saved automatically.",
                 "confirmRemoveLookupTarget",
-                $"Confirm removing lookup target '{referencedEntity}' from '{entityName}.{attributeName}'",
+                "Yes, remove target",
                 $"Removing lookup target '{referencedEntity}' from '{entityName}.{attributeName}'",
                 unavailableDetails: new ManageRelationshipResult { Action = "remove_target", RelationshipName = relName, ReferencedEntity = referencedEntity, ReferencingEntity = entityName, LookupAttributeName = attributeName, Status = "confirmation_unavailable", Published = false },
                 cancelledResult: new ManageRelationshipResult { Action = "remove_target", RelationshipName = relName, ReferencedEntity = referencedEntity, ReferencingEntity = entityName, LookupAttributeName = attributeName, Status = "not_confirmed", Published = false },
                 treatFalseAsDeclined: true,
                 requiredTextField: "confirmTargetEntityName",
-                requiredTextTitle: $"Type '{referencedEntity}' to confirm removing target",
+                requiredTextTitle: $"Type '{referencedEntity}' to confirm",
                 expectedTextValue: referencedEntity,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             if (rmBlocked != null) return rmBlocked;

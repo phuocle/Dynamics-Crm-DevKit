@@ -1064,7 +1064,7 @@ public sealed partial class UserSettingsOperationsTests
             return await McpToolInvocation.InvokeAsync(this, null, connection => UserSettingsOperations.RunAsync(
                 connection, input, () => Task.FromResult(_workspace), CancellationToken.None, (request, _) =>
                 {
-                    StringAssert.Contains(request.Message, Caller.ToString());
+                    StringAssert.Contains(request.Message, "sending email on behalf of");
                     return Task.FromResult(new ElicitResult
                     {
                         Action = accept ? "accept" : "decline",

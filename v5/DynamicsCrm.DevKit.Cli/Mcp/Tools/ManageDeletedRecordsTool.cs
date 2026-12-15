@@ -632,10 +632,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     AskUser, _context.BypassElicitation,
-                    $"Turn OFF Dataverse Recycle Bin (soft-delete) for environment '{envName}'?\n" +
-                    "This cascades per-table recyclebinconfig rows and turns all future Delete operations into permanent hard-deletes.",
+                    $"Turn off Recycle Bin in {envName}?\n" +
+                    "Future deletions will be permanent and cannot be restored.",
                     "confirmDisableRecycleBin",
-                    "Confirm disabling org-wide Recycle Bin (soft-delete)",
+                    "Yes, turn off Recycle Bin",
                     $"Disabling org-wide Recycle Bin in '{envName}'",
                     cancelledResult: new ManageDeletedRecordsResult { Action = "turn", PreviousValue = previousOn, NewValue = previousOn },
                     treatFalseAsDeclined: true,
@@ -816,19 +816,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             const string confirmToken = "EMPTY_RECYCLE_BIN";
             var confirmMessage =
-                $"PERMANENTLY EMPTY the entire Dataverse Recycle Bin in '{envName}' ({enabledTableCount} enabled table(s))?\n" +
-                "ALL soft-deleted records and file attachments across every table in this environment will be permanently purged and CANNOT be restored.\n" +
-                $"Type '{confirmToken}' to confirm this irreversible org-wide purge.";
+                $"Permanently empty the Recycle Bin in {envName} ({enabledTableCount} table(s))?\n" +
+                "All soft-deleted records and files will be permanently lost and cannot be restored.";
 
             var confirm = await InteractiveConfirmation.RequestAsync(
                 AskUser,
                 confirmMessage,
                 "confirmEmptyRecycleBin",
-                "Confirm permanent org-wide Recycle Bin purge",
+                "Yes, empty Recycle Bin",
                 cancellationToken,
                 _context.BypassElicitation,
                 requiredTextField: "confirmPhrase",
-                requiredTextTitle: $"Type '{confirmToken}' to confirm emptying Recycle Bin",
+                requiredTextTitle: $"Type '{confirmToken}' to confirm",
                 expectedTextValue: confirmToken,
                 actionDescription: $"Emptying Dataverse Recycle Bin in '{envName}'").ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)

@@ -200,26 +200,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 if (string.IsNullOrWhiteSpace(environmentHost))
                     return InteractiveConfirmation.BuildUnavailableResult($"Bulk deleting records in '{logicalName}'");
 
-                var filter = sequence is int batch ? $" Import sequence: {batch}." : "";
-                var partitionNote = partitionIdValue != null ? $" Partition ID: '{partitionIdValue}'." : "";
-                var bypassNote = bypass
-                    ? " Custom sync+async plugins/workflows will be bypassed (BypassBusinessLogicExecution=CustomSync,CustomAsync)."
-                    : "";
+                var tableLabel = table.DisplayName?.UserLocalizedLabel?.Label;
+                var displayTable = !string.IsNullOrWhiteSpace(tableLabel) ? tableLabel : logicalName;
+                var sampleItems = rows.Take(3)
+                    .Select(r => !string.IsNullOrWhiteSpace(r.Name) ? $"\"{r.Name}\"" : r.Id.ToString("D"))
+                    .ToArray();
+                var moreSuffix = rows.Length > sampleItems.Length ? $" (+{rows.Length - sampleItems.Length} more)" : "";
+                var sampleLine = sampleItems.Length > 0 ? $"\n• Records: {string.Join(", ", sampleItems)}{moreSuffix}" : "";
+                var detailParts = new List<string>();
+                if (sequence is int batch) detailParts.Add($"import sequence {batch}");
+                if (partitionIdValue != null) detailParts.Add($"partition '{partitionIdValue}'");
+                if (cascadeRelationships.Length > 0) detailParts.Add($"{cascadeRelationships.Length} cascade relationship(s) may delete related records");
+                if (bypass) detailParts.Add("custom plug-ins/workflows bypassed");
+                var detailLine = detailParts.Count > 0 ? $"\n• {string.Join("; ", detailParts)}." : "";
                 var requires2fa = rows.Length >= 20 || cascadeRelationships.Length > 0;
-                var twoFactorNote = requires2fa
-                    ? $"\nType '{logicalName}' in the confirmation form to confirm ({(rows.Length >= 20 ? $"{rows.Length} records" : "")}{(rows.Length >= 20 && cascadeRelationships.Length > 0 ? ", " : "")}{(cascadeRelationships.Length > 0 ? $"cascade relationships: {string.Join(", ", cascadeRelationships)}" : "")})."
-                    : "";
-                var executionModeLine = isElastic
-                    ? $"Execution uses Elastic Table DeleteMultiple in {batches.Length} batch(es), up to {parallelism} concurrently."
-                    : $"Execution uses {batches.Length} transaction batch(es), up to {parallelism} concurrently. A failed batch cannot roll back other batches.";
-                var message = $"Permanently delete {rows.Length} record(s) from '{logicalName}' in '{environment}' ({environmentHost})?{filter}{partitionNote}\n" +
-                    $"{executionModeLine}\n" +
-                    $"Dataverse cascade rules and delete plugins can delete or change related records outside this list.{bypassNote} Confirm only if you intend this deletion.{twoFactorNote}\n" +
-                    $"Record IDs:\n{string.Join("\n", rows.Select(row => row.Id.ToString("D")))}";
+                var message = $"Delete {rows.Length} {displayTable} record(s) in {environment}?{sampleLine}{detailLine}\n" +
+                    "Cannot be undone unless Recycle Bin is enabled.";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
-                    "Confirm deletion of the listed records", cancellationToken, connection.Context.BypassElicitation,
+                    "Yes, delete these records", cancellationToken, connection.Context.BypassElicitation,
                     requiredTextField: requires2fa ? "confirmTableName" : null,
-                    requiredTextTitle: requires2fa ? $"Type '{logicalName}' to confirm bulk deletion" : null,
+                    requiredTextTitle: requires2fa ? $"Type '{logicalName}' to confirm" : null,
                     expectedTextValue: requires2fa ? logicalName : null).ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(

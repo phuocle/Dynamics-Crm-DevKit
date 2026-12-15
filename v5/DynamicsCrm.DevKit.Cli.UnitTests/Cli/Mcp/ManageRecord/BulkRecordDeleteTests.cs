@@ -54,11 +54,10 @@ public sealed class BulkRecordDeleteTests
             ask: (request, _) =>
             {
                 calls++;
-                StringAssert.Contains(request.Message, "example.crm.dynamics.com");
+                StringAssert.Contains(request.Message, "default");
                 StringAssert.Contains(request.Message, "999990");
                 StringAssert.Contains(request.Message, "related records");
-                foreach (var row in initial)
-                    StringAssert.Contains(request.Message, row.Id.ToString("D"));
+                StringAssert.Contains(request.Message, "Sample");
                 Assert.IsNull(probe.Transaction);
                 Assert.IsTrue(request.RequestedSchema!.Required!.Contains("confirmDelete"));
                 // A late matching record cannot enter the approved transaction.
@@ -109,7 +108,8 @@ public sealed class BulkRecordDeleteTests
                     {
                         received++;
                         Assert.IsNull(probe.Transaction);
-                        StringAssert.Contains(request!.Message, probe.Rows[0].Id.ToString("D"));
+                        StringAssert.Contains(request!.Message, "2 account record(s)");
+                        StringAssert.Contains(request.Message, "999990");
                         return await Respond("accept", "true");
                     }
                 }
@@ -302,7 +302,7 @@ public sealed class BulkRecordDeleteTests
             {
                 confirmationCount++;
                 Assert.HasCount(0, probe.Transactions);
-                StringAssert.Contains(request.Message, "2 transaction batch(es), up to 2 concurrently");
+                StringAssert.Contains(request.Message, "Delete 4 account record(s)");
                 return Respond("accept", "true");
             });
 
@@ -334,7 +334,7 @@ public sealed class BulkRecordDeleteTests
         var result = await adminProbe.Invoke(sequence: "1", preview: "false", bypassCustomLogic: "true",
             ask: (request, _) =>
             {
-                StringAssert.Contains(request.Message, "BypassBusinessLogicExecution=CustomSync,CustomAsync");
+                StringAssert.Contains(request.Message, "custom plug-ins/workflows bypassed");
                 return Respond("accept", "true");
             });
         var data = Success(result, "deleted");

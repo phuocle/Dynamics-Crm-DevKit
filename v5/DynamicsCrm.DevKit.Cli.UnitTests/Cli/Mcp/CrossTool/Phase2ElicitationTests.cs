@@ -161,7 +161,7 @@ public sealed class Phase2ElicitationTests
             }, CancellationToken.None);
         Assert.IsFalse(rightName.IsError == true, Text(rightName));
         Assert.IsTrue(submitted);
-        StringAssert.Contains(seenMessage!, "ALL RECORDS IN TABLE");
+        StringAssert.Contains(seenMessage!, "ALL records in table");
         StringAssert.Contains(seenMessage!, "Alpha Corp");
     }
 

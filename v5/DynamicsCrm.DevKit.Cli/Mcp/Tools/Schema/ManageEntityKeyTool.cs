@@ -383,10 +383,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, connection.Context.BypassElicitation,
-                $"Permanently delete alternate key '{match.LogicalName}' ({string.Join(" + ", match.KeyAttributes ?? Array.Empty<string>())}) on table '{entityLogical}' in '{envName}'?\n" +
-                "A schema snapshot backup will be saved first. Integrations relying on this alternate key for upsert/lookup will fail.",
+                $"Delete alternate key \"{match.LogicalName}\" ({string.Join(" + ", match.KeyAttributes ?? Array.Empty<string>())}) on \"{entityLogical}\" in {envName}?\n" +
+                "Integrations using this key for upsert/lookup will fail. Backup saved automatically.",
                 "confirmDeleteAlternateKey",
-                $"Confirm permanent deletion of alternate key '{match.LogicalName}'",
+                "Yes, delete alternate key",
                 $"Deleting alternate key '{match.LogicalName}' on '{entityLogical}'",
                 cancelledResult: new { action = "delete", status = "not_confirmed", entityName = entityLogical, logicalName = match.LogicalName },
                 treatFalseAsDeclined: true,

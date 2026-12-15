@@ -171,12 +171,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
                 conn.Context.BypassElicitation,
-                $"Permanently delete unmanaged, unreferenced SiteMap '{displayLabel}' (uniqueName: '{uniqueName}', id: {siteMapId:D}) in '{envName}'?\n" +
-                $"Live apps referencing it: 0. Deletion dependencies verified: 0 blocker(s).\n" +
-                $"A full JSON backup (including SiteMap XML) will be saved before deletion. This action is irreversible.\n" +
-                $"To confirm, check the box and type '{uniqueName}' exactly.",
+                $"Delete SiteMap \"{displayLabel}\" ({uniqueName}) in {envName}?\n" +
+                "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteSiteMap",
-                $"Confirm permanent deletion of SiteMap '{uniqueName}'",
+                "Yes, delete SiteMap",
                 $"Deleting SiteMap '{uniqueName}'",
                 cancelledResult: new
                 {

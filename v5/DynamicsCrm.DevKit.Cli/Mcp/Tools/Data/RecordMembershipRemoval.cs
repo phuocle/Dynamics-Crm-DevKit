@@ -89,14 +89,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         });
                 }
 
+                var tableDisplay = resolved.Value.DisplayName?.UserLocalizedLabel?.Label;
+                var tableLabel = !string.IsNullOrWhiteSpace(tableDisplay) ? tableDisplay : logicalName;
                 var confirmMessage =
-                    $"Remove user {userId:D} from Access Team '{templateName}' ({templateId:D}) on '{logicalName}' record {targetId:D} in '{envName}'?\n" +
-                    "The user will lose record-level access granted by this Access Team.";
+                    $"Remove user {userId:D} from Access Team \"{templateName}\" on {tableLabel} ({targetId:D}) in {envName}?\n" +
+                    "This user will lose access granted by this team.";
                 var confirm = await InteractiveConfirmation.RequestAsync(
                     askUser,
                     confirmMessage,
                     "confirmRemoveFromAccessTeam",
-                    $"Confirm removing user from Access Team '{templateName}'",
+                    "Yes, remove user",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -200,14 +202,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                         });
                 }
 
+                var shortItem = !string.IsNullOrWhiteSpace(title) ? $"\"{title}\"" : queueItemId.ToString("D");
+                var shortQueue = queueRef != null ? (string.IsNullOrWhiteSpace(queueRef.Name) ? queueRef.Id.ToString("D") : $"\"{queueRef.Name}\"") : "queue";
                 var confirmMessage =
-                    $"Remove queue item {itemLabel} from queue {queueLabel} in '{envName}'?\n" +
-                    "This removes the item from the queue (the underlying record itself is preserved).";
+                    $"Remove {shortItem} from queue {shortQueue} in {envName}?\n" +
+                    "The underlying record will not be deleted.";
                 var confirm = await InteractiveConfirmation.RequestAsync(
                     askUser,
                     confirmMessage,
                     "confirmRemoveFromQueue",
-                    "Confirm removing item from queue",
+                    "Yes, remove from queue",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)

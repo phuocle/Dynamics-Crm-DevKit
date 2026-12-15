@@ -337,10 +337,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
                 var removeBlocked = await InteractiveConfirmation.ConfirmAsync(
                     AskUser, _context.BypassElicitation,
-                    $"Permanently remove {parsedRemove.Count} option value(s) ({string.Join(", ", parsedRemove)}) from global choice '{name}' in '{envName}'?\n" +
-                    "A JSON backup of the removed options will be saved first. Removing global option set values is irreversible and affects all tables referencing this choice.",
+                    $"Remove {parsedRemove.Count} option(s) ({string.Join(", ", parsedRemove)}) from global choice \"{name}\" in {envName}?\n" +
+                    "Affects all tables using this choice. Backup saved automatically.",
                     "confirmRemoveChoiceOptions",
-                    $"Confirm permanent removal of option values from '{name}'",
+                    "Yes, remove options",
                     $"Removing option values from global choice '{name}'",
                     cancelledResult: new ManageChoiceResult { Action = "update", OptionSetName = name, Status = "not_confirmed", Published = false },
                     treatFalseAsDeclined: true,
@@ -581,12 +581,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser, _context.BypassElicitation,
-                $"Permanently delete global choice '{name}' (display name: '{displayName ?? name}', {optionCount} option(s)) in '{envName}'?\n" +
-                $"Deletion dependencies verified: 0 blocker(s).\n" +
-                $"A full JSON backup of the global choice definition and its options will be saved before deletion. This action is irreversible.\n" +
-                $"To confirm, check the box and type '{name}' exactly.",
+                $"Delete global choice \"{displayName ?? name}\" ({name}, {optionCount} option(s)) in {envName}?\n" +
+                "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteChoice",
-                $"Confirm permanent deletion of global choice '{name}'",
+                "Yes, delete global choice",
                 $"Deleting global choice '{name}'",
                 cancelledResult: new ManageChoiceResult
                 {

@@ -169,9 +169,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 var outcome = await InteractiveConfirmation.RequestAsync(
                     askUser,
-                    $"Disable Dataverse Search (Relevance Search) for the entire organization '{conn.EnvFolderName}'? This removes the external search index until re-enabled.",
+                    $"Disable Dataverse Search in {conn.EnvFolderName}?\nThe external search index will be removed until re-enabled.",
                     "confirm_disable_org_search",
-                    "Disable organization Dataverse Search",
+                    "Yes, disable Dataverse Search",
                     cancellationToken,
                     conn.Context.BypassElicitation).ConfigureAwait(false);
                 if (outcome.Decision != ConfirmationDecision.Accepted)

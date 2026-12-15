@@ -446,9 +446,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 return gate;
 
             var confirmation = await InteractiveConfirmation.RequestAsync(askUser,
-                $"Permanently delete custom theme '{themeName}' ({theme.Id:D}) in '{connection.EnvFolderName}' ({envHost})?\n" +
-                "A JSON backup of theme colors and logo settings will be saved before deletion.",
-                "confirmDeleteTheme", "Confirm deletion of the custom theme", cancellationToken,
+                $"Delete custom theme \"{themeName}\" in {connection.EnvFolderName}?\n" +
+                "Backup saved automatically.",
+                "confirmDeleteTheme", "Yes, delete theme", cancellationToken,
                 connection.Context.BypassElicitation).ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
