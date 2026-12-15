@@ -64,53 +64,197 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
         internal static (string error, string hint) UpdateHandlers(XElement root, string commandId, string enableRuleId,
             JsonElement operation, IRibbonValidation validation, List<string> updatedFields)
         {
-            var actions = root?.Element("CommandDefinitions")?.Elements("CommandDefinition")
-                .FirstOrDefault(e => string.Equals((string)e.Attribute("Id"), commandId, StringComparison.OrdinalIgnoreCase))
-                ?.Element("Actions");
+            var commandDef = root?.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                .FirstOrDefault(e => string.Equals((string)e.Attribute("Id"), commandId, StringComparison.OrdinalIgnoreCase));
+            var actions = commandDef?.Element("Actions");
             var enableRule = root?.Element("RuleDefinitions")?.Element("EnableRules")?.Elements("EnableRule")
                 .FirstOrDefault(e => string.Equals((string)e.Attribute("Id"), enableRuleId, StringComparison.OrdinalIgnoreCase));
             var clickHandler = actions?.Elements("JavaScriptFunction").FirstOrDefault(e => !IsDependency(e));
             var enableHandler = enableRule?.Elements("CustomRule").FirstOrDefault(e => !IsDependency(e));
 
-            foreach (var (handler, libraryField, functionField) in new[]
-            {
-                (clickHandler, "library", "function"),
-                (enableHandler, "enable_library", "enable_function")
-            })
-            {
-                var library = RibbonXmlHelpers.GetJsonString(operation, libraryField);
-                if (!string.IsNullOrWhiteSpace(library))
-                {
-                    var error = validation.ValidateWebResourceExists(library);
-                    if (error != null) return (error, WebResourceHint);
-                    handler?.SetAttributeValue("Library", WebResourcePrefix + library);
-                    updatedFields.Add(libraryField);
-                }
+            var library = RibbonXmlHelpers.GetJsonString(operation, "library");
+            var function = RibbonXmlHelpers.GetJsonString(operation, "function");
+            var enableLibrary = RibbonXmlHelpers.GetJsonString(operation, "enable_library");
+            var enableFunction = RibbonXmlHelpers.GetJsonString(operation, "enable_function");
+            var hasLibrary = !string.IsNullOrWhiteSpace(library);
+            var hasFunction = !string.IsNullOrWhiteSpace(function);
+            var hasEnableLib = !string.IsNullOrWhiteSpace(enableLibrary);
+            var hasEnableFn = !string.IsNullOrWhiteSpace(enableFunction);
 
-                var function = RibbonXmlHelpers.GetJsonString(operation, functionField);
-                if (!string.IsNullOrWhiteSpace(function))
-                {
-                    handler?.SetAttributeValue("FunctionName", function);
-                    updatedFields.Add(functionField);
-                }
+            // Validate all inputs before mutating the XML document.
+            if (hasLibrary)
+            {
+                var error = validation.ValidateWebResourceExists(library);
+                if (error != null) return (error, WebResourceHint);
             }
 
-            var (paramErr, paramHint) = UpdateHandlerParameters(clickHandler, enableHandler, operation, updatedFields);
-            if (paramErr != null) return (paramErr, paramHint);
+            if (enableHandler == null && (hasEnableLib || hasEnableFn))
+            {
+                if (!hasEnableLib || !hasEnableFn)
+                    return ($"Cannot add a custom enable rule for command '{commandId}' without both 'enable_library' and 'enable_function'.",
+                        "Provide both 'enable_library' and 'enable_function' when adding a custom enable rule to a command that does not have one.");
+                if (commandDef == null)
+                    return ($"CommandDefinition '{commandId}' not found in existing RibbonDiffXml.",
+                        "Use manage_commanding(resource='ribbon', action='detail') to check the existing RibbonDiffXml.");
+            }
+
+            if (hasEnableLib)
+            {
+                var error = validation.ValidateWebResourceExists(enableLibrary);
+                if (error != null) return (error, WebResourceHint);
+            }
+
+            List<CommandParameterSpec> parsedClickParams = null;
+            if (operation.TryGetProperty("parameters", out var clickProp))
+            {
+                var (parsed, err) = CommandParameterBuilder.Parse(clickProp);
+                if (err != null || parsed == null)
+                    return (err ?? "Invalid parameters.", "Pass parameters as a JSON array of CrmParameter strings or typed static objects.");
+                parsedClickParams = parsed;
+            }
+
+            List<CommandParameterSpec> parsedEnableParams = null;
+            if (operation.TryGetProperty("enable_parameters", out var enableProp))
+            {
+                var (parsed, err) = CommandParameterBuilder.Parse(enableProp);
+                if (err != null || parsed == null)
+                    return (err ?? "Invalid enable_parameters.", "Pass enable_parameters as a JSON array of CrmParameter strings or typed static objects.");
+                parsedEnableParams = parsed;
+            }
 
             var (libraries, dependencyError, hint) = ReadDependencies(operation, validation);
             if (dependencyError != null) return (dependencyError, hint);
-            if (libraries == null) return (null, null);
-            if (clickHandler == null || enableHandler == null)
-                return ($"Cannot set 'dependency_libraries' for command '{commandId}' without a click handler and a custom enable rule.",
+            if (libraries != null && clickHandler == null)
+                return ($"Cannot set 'dependency_libraries' for command '{commandId}' without a click handler.",
                     "Use manage_commanding(resource='ribbon', action='detail') to check the existing RibbonDiffXml.");
 
+            // Apply click handler updates.
+            if (hasLibrary)
+            {
+                clickHandler?.SetAttributeValue("Library", WebResourcePrefix + library);
+                updatedFields.Add("library");
+            }
+            if (hasFunction)
+            {
+                clickHandler?.SetAttributeValue("FunctionName", function);
+                updatedFields.Add("function");
+            }
+            if (parsedClickParams != null && clickHandler != null)
+            {
+                CommandParameterBuilder.ReplaceRibbonParameters(clickHandler, parsedClickParams);
+                updatedFields.Add("parameters");
+            }
+
+            // Apply custom enable rule creation/updates before dependency_libraries.
+            if (enableHandler == null && hasEnableLib && hasEnableFn)
+            {
+                enableRule = EnsureEnableRule(root, commandDef, enableRule, enableRuleId);
+                enableHandler = new XElement("CustomRule",
+                    new XAttribute("FunctionName", enableFunction),
+                    new XAttribute("Library", WebResourcePrefix + enableLibrary));
+                if (parsedEnableParams != null)
+                {
+                    CommandParameterBuilder.ReplaceRibbonParameters(enableHandler, parsedEnableParams);
+                    updatedFields.Add("enable_parameters");
+                }
+                else if (clickHandler != null)
+                {
+                    foreach (var p in clickHandler.Elements())
+                        enableHandler.Add(new XElement(p));
+                }
+                enableRule.Add(enableHandler);
+                updatedFields.Add("enable_library");
+                updatedFields.Add("enable_function");
+            }
+            else
+            {
+                if (hasEnableLib)
+                {
+                    enableHandler?.SetAttributeValue("Library", WebResourcePrefix + enableLibrary);
+                    updatedFields.Add("enable_library");
+                }
+                if (hasEnableFn)
+                {
+                    enableHandler?.SetAttributeValue("FunctionName", enableFunction);
+                    updatedFields.Add("enable_function");
+                }
+                if (parsedEnableParams != null && enableHandler != null)
+                {
+                    CommandParameterBuilder.ReplaceRibbonParameters(enableHandler, parsedEnableParams);
+                    updatedFields.Add("enable_parameters");
+                }
+            }
+
+            // Apply dependency_libraries updates (works both with and without a custom enable rule).
+            if (libraries == null) return (null, null);
+
             actions.Elements("JavaScriptFunction").Where(IsDependency).Remove();
-            enableRule.Elements("CustomRule").Where(IsDependency).Remove();
-            actions.AddFirst(DependencyActions(libraries));
-            enableRule.AddFirst(DependencyRules(libraries));
+            if (libraries.Count > 0)
+            {
+                actions.AddFirst(DependencyActions(libraries));
+                enableRule = EnsureEnableRule(root, commandDef, enableRule, enableRuleId);
+                enableRule.Elements("CustomRule").Where(IsDependency).Remove();
+                enableRule.AddFirst(DependencyRules(libraries));
+            }
+            else if (enableRule != null)
+            {
+                enableRule.Elements("CustomRule").Where(IsDependency).Remove();
+                if (!enableRule.HasElements)
+                {
+                    enableRule.Remove();
+                    RemoveEnableRuleReference(commandDef, enableRuleId);
+                }
+            }
+
             updatedFields.Add(DependencyLibrariesField);
             return (null, null);
+        }
+
+        private static XElement EnsureEnableRule(XElement root, XElement commandDef, XElement existingEnableRule, string enableRuleId)
+        {
+            var enableRule = existingEnableRule;
+            if (enableRule == null)
+            {
+                var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(root, "RuleDefinitions");
+                var enableRulesEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
+                enableRule = new XElement("EnableRule", new XAttribute("Id", enableRuleId));
+                enableRulesEl.Add(enableRule);
+            }
+
+            if (commandDef != null)
+            {
+                var enableRulesInCmd = RibbonXmlHelpers.GetOrCreateElement(commandDef, "EnableRules");
+                if (!enableRulesInCmd.Elements("EnableRule").Any(e =>
+                    string.Equals((string)e.Attribute("Id"), enableRuleId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    enableRulesInCmd.AddFirst(new XElement("EnableRule", new XAttribute("Id", enableRuleId)));
+                    NormalizeEnableRuleOrders(enableRulesInCmd);
+                }
+            }
+
+            return enableRule;
+        }
+
+        private static void RemoveEnableRuleReference(XElement commandDef, string enableRuleId)
+        {
+            var enableRulesInCmd = commandDef?.Element("EnableRules");
+            if (enableRulesInCmd == null) return;
+            enableRulesInCmd.Elements("EnableRule")
+                .Where(e => string.Equals((string)e.Attribute("Id"), enableRuleId, StringComparison.OrdinalIgnoreCase))
+                .Remove();
+            NormalizeEnableRuleOrders(enableRulesInCmd);
+        }
+
+        private static void NormalizeEnableRuleOrders(XElement enableRulesInCommand)
+        {
+            var refs = enableRulesInCommand.Elements("EnableRule").ToList();
+            if (refs.Count <= 1)
+            {
+                foreach (var r in refs) r.Attribute("Order")?.Remove();
+                return;
+            }
+            for (var i = 0; i < refs.Count; i++)
+                refs[i].SetAttributeValue("Order", (i + 1).ToString());
         }
 
         internal static (List<CommandParameterSpec> clickParams, List<CommandParameterSpec> enableParams, string error, string hint) ReadClickAndEnableParameters(
@@ -143,36 +287,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             }
 
             return (clickParams, enableParams, null, null);
-        }
-
-        internal static (string error, string hint) UpdateHandlerParameters(
-            XElement clickHandler, XElement enableHandler, JsonElement operation, List<string> updatedFields)
-        {
-            if (operation.TryGetProperty("parameters", out var clickProp))
-            {
-                var (parsed, err) = CommandParameterBuilder.Parse(clickProp);
-                if (err != null || parsed == null)
-                    return (err ?? "Invalid parameters.", "Pass parameters as a JSON array of CrmParameter strings or typed static objects.");
-                if (clickHandler != null)
-                {
-                    CommandParameterBuilder.ReplaceRibbonParameters(clickHandler, parsed);
-                    updatedFields.Add("parameters");
-                }
-            }
-
-            if (operation.TryGetProperty("enable_parameters", out var enableProp))
-            {
-                var (parsed, err) = CommandParameterBuilder.Parse(enableProp);
-                if (err != null || parsed == null)
-                    return (err ?? "Invalid enable_parameters.", "Pass enable_parameters as a JSON array of CrmParameter strings or typed static objects.");
-                if (enableHandler != null)
-                {
-                    CommandParameterBuilder.ReplaceRibbonParameters(enableHandler, parsed);
-                    updatedFields.Add("enable_parameters");
-                }
-            }
-
-            return (null, null);
         }
     }
 }

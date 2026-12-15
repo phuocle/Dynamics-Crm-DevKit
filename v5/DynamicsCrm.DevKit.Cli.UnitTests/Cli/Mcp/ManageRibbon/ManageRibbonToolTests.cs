@@ -426,6 +426,257 @@ public class ManageRibbonOperationsTests
     }
 
     [TestMethod]
+    public void ExecuteUpdateFlyoutStatic_DisplayRulesOnlyItem_AddsCustomEnableRuleAndDependenciesInSingleOp()
+    {
+        var doc = EmptyRibbon();
+        var ops = new RibbonFlyoutOperations(_validation, 1033);
+        var add = Json("""
+{
+  "surface": "form",
+  "label": "Action",
+  "items": [
+    {
+      "label": "Ready for Posting",
+      "library": "abiz_/entities/abiz_document.js",
+      "function": "formDocument_Ribbon.Click_ReadyForPosting",
+      "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+    },
+    {
+      "label": "Post",
+      "library": "abiz_/entities/abiz_document.js",
+      "function": "formDocument_Ribbon.Click_Post",
+      "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+    }
+  ]
+}
+""");
+        var addResult = ops.ExecuteAddFlyoutStatic(doc, "abiz_document", add);
+        Assert.IsNull(addResult.error, addResult.error);
+
+        const string flyoutPrefix = "devkit.abiz_document.Action.Form";
+        const string itemPrefix = $"{flyoutPrefix}.ReadyForPosting";
+        var itemCmdBefore = GetElement(doc, "CommandDefinition", $"{itemPrefix}.Command");
+        Assert.IsFalse(itemCmdBefore.Element("EnableRules")!.HasElements, "Item should start with empty <EnableRules />.");
+
+        var update = Json($$"""
+{
+  "flyout_id": "{{flyoutPrefix}}.FlyoutAnchor",
+  "items": [{
+    "item_label": "Ready for Posting",
+    "library": "abiz_/entities/abiz_document.js",
+    "function": "formDocument_Ribbon.Click_ReadyForPosting",
+    "parameters": ["PrimaryControl", "PrimaryEntityTypeName", "PrimaryItemIds"],
+    "enable_library": "abiz_/entities/abiz_document.js",
+    "enable_function": "formDocument_Ribbon.Can_ReadyForPosting",
+    "enable_parameters": ["PrimaryControl", "PrimaryEntityTypeName", "PrimaryItemIds"],
+    "dependency_libraries": [
+      "abiz_/lib/shared.js",
+      "abiz_/lib/devkit.js"
+    ]
+  }]
+}
+""");
+        var updateResult = ops.ExecuteUpdateFlyoutStatic(doc, "abiz_document", update);
+        Assert.IsNull(updateResult.error, updateResult.error);
+
+        var itemCmdAfter = GetElement(doc, "CommandDefinition", $"{itemPrefix}.Command");
+        CollectionAssert.Contains(
+            itemCmdAfter.Element("EnableRules")!.Elements("EnableRule").Select(e => (string)e.Attribute("Id")!).ToList(),
+            $"{itemPrefix}.EnableRule");
+
+        AssertDependencies(doc, itemPrefix,
+            "formDocument_Ribbon.Click_ReadyForPosting",
+            "formDocument_Ribbon.Can_ReadyForPosting",
+            "abiz_/lib/shared.js", "abiz_/lib/devkit.js");
+
+        var enableCustomRule = doc.Root!.Element("RuleDefinitions")!.Element("EnableRules")!.Elements("EnableRule")
+            .Single(e => (string?)e.Attribute("Id") == $"{itemPrefix}.EnableRule")
+            .Elements("CustomRule").Last();
+        CollectionAssert.AreEqual(
+            new[] { "PrimaryControl", "PrimaryEntityTypeName", "PrimaryItemIds" },
+            enableCustomRule.Elements("CrmParameter").Select(e => (string)e.Attribute("Value")!).ToList());
+
+        var xml = doc.ToString(System.Xml.Linq.SaveOptions.None);
+        var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(xml);
+        Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+        var (semErrors, _) = RibbonValidation.ValidateRibbonSemantics(xml);
+        Assert.AreEqual(0, semErrors.Count, string.Join("\n", semErrors));
+    }
+
+    [TestMethod]
+    public void ExecuteUpdateButton_DisplayRulesOnly_AddsCustomEnableRuleAndDependenciesInSingleOp()
+    {
+        var doc = EmptyRibbon();
+        var ops = new RibbonButtonOperations(_validation, 1033);
+        var addResult = ops.ExecuteAddButton(doc, "account", Json("""
+{
+  "surface": "form",
+  "label": "Approve",
+  "library": "devkit_/account.js",
+  "function": "Account.approve",
+  "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+}
+"""));
+        Assert.IsNull(addResult.error, addResult.error);
+
+        const string prefix = "devkit.account.Approve.Form";
+        Assert.IsFalse(GetElement(doc, "CommandDefinition", $"{prefix}.Command").Element("EnableRules")!.HasElements);
+
+        var updateResult = ops.ExecuteUpdateButton(doc, "account", Json($$"""
+{
+  "button_id": "{{prefix}}.Button",
+  "enable_library": "devkit_/account.js",
+  "enable_function": "Account.canApprove",
+  "enable_parameters": ["PrimaryControl"],
+  "dependency_libraries": ["devkit_/shared.js"]
+}
+"""));
+        Assert.IsNull(updateResult.error, updateResult.error);
+
+        AssertDependencies(doc, prefix, "Account.approve", "Account.canApprove", "devkit_/shared.js");
+        CollectionAssert.Contains(
+            GetElement(doc, "CommandDefinition", $"{prefix}.Command").Element("EnableRules")!.Elements("EnableRule").Select(e => (string)e.Attribute("Id")!).ToList(),
+            $"{prefix}.EnableRule");
+
+        var xml = doc.ToString(System.Xml.Linq.SaveOptions.None);
+        var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(xml);
+        Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+        var (semErrors, _) = RibbonValidation.ValidateRibbonSemantics(xml);
+        Assert.AreEqual(0, semErrors.Count, string.Join("\n", semErrors));
+    }
+
+    [TestMethod]
+    public void ExecuteUpdateSplitButton_DisplayRulesOnly_AddsCustomEnableRuleAndDependenciesOnMainAndItem()
+    {
+        var doc = EmptyRibbon();
+        var ops = new RibbonFlyoutOperations(_validation, 1033);
+        var addResult = ops.ExecuteAddSplitButton(doc, "account", Json("""
+{
+  "surface": "form",
+  "label": "Process",
+  "library": "devkit_/process.js",
+  "function": "Process.main",
+  "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }],
+  "items": [
+    {
+      "label": "Submit",
+      "library": "devkit_/process.js",
+      "function": "Process.submit",
+      "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+    }
+  ]
+}
+"""));
+        Assert.IsNull(addResult.error, addResult.error);
+
+        const string prefix = "devkit.account.Process.Form";
+        var updateResult = ops.ExecuteUpdateSplitButton(doc, "account", Json($$"""
+{
+  "split_button_id": "{{prefix}}.SplitButton",
+  "enable_library": "devkit_/process.js",
+  "enable_function": "Process.canMain",
+  "dependency_libraries": ["devkit_/main.js"],
+  "items": [{
+    "item_label": "Submit",
+    "enable_library": "devkit_/process.js",
+    "enable_function": "Process.canSubmit",
+    "dependency_libraries": ["devkit_/shared.js"]
+  }]
+}
+"""));
+        Assert.IsNull(updateResult.error, updateResult.error);
+
+        AssertDependencies(doc, prefix, "Process.main", "Process.canMain", "devkit_/main.js");
+        AssertDependencies(doc, $"{prefix}.Submit", "Process.submit", "Process.canSubmit", "devkit_/shared.js");
+
+        var xml = doc.ToString(System.Xml.Linq.SaveOptions.None);
+        var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(xml);
+        Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+        var (semErrors, _) = RibbonValidation.ValidateRibbonSemantics(xml);
+        Assert.AreEqual(0, semErrors.Count, string.Join("\n", semErrors));
+    }
+
+    [TestMethod]
+    public void ExecuteUpdateButton_DisplayRulesOnly_AddsAndClearsDependenciesWithoutCustomEnableRule()
+    {
+        var doc = EmptyRibbon();
+        var ops = new RibbonButtonOperations(_validation, 1033);
+        Assert.IsNull(ops.ExecuteAddButton(doc, "account", Json("""
+{
+  "surface": "form",
+  "label": "Post",
+  "library": "devkit_/account.js",
+  "function": "Account.post",
+  "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+}
+""")).error);
+
+        const string prefix = "devkit.account.Post.Form";
+        Assert.IsNull(ops.ExecuteUpdateButton(doc, "account", Json($$"""
+{
+  "button_id": "{{prefix}}.Button",
+  "dependency_libraries": ["devkit_/shared.js"]
+}
+""")).error);
+
+        var actions = GetElement(doc, "CommandDefinition", $"{prefix}.Command").Element("Actions")!.Elements("JavaScriptFunction").ToList();
+        Assert.AreEqual(2, actions.Count);
+        Assert.AreEqual("isNaN", (string)actions[0].Attribute("FunctionName")!);
+        Assert.AreEqual("$webresource:devkit_/shared.js", (string)actions[0].Attribute("Library")!);
+        Assert.AreEqual("Account.post", (string)actions[1].Attribute("FunctionName")!);
+
+        var enableRule = doc.Root!.Element("RuleDefinitions")!.Element("EnableRules")!.Elements("EnableRule")
+            .Single(e => (string?)e.Attribute("Id") == $"{prefix}.EnableRule");
+        var customRules = enableRule.Elements("CustomRule").ToList();
+        Assert.AreEqual(1, customRules.Count);
+        Assert.AreEqual("isNaN", (string)customRules[0].Attribute("FunctionName")!);
+
+        var xmlWithDeps = doc.ToString(System.Xml.Linq.SaveOptions.None);
+        Assert.AreEqual(0, RibbonValidation.ValidateRibbonXml(xmlWithDeps).Errors.Count);
+        Assert.AreEqual(0, RibbonValidation.ValidateRibbonSemantics(xmlWithDeps).Errors.Count);
+
+        // Clearing dependencies on a dependency-only EnableRule should remove the empty EnableRule and its command reference.
+        Assert.IsNull(ops.ExecuteUpdateButton(doc, "account", Json($$"""
+{
+  "button_id": "{{prefix}}.Button",
+  "dependency_libraries": []
+}
+""")).error);
+
+        Assert.IsFalse(doc.Descendants("EnableRule").Any(e => (string?)e.Attribute("Id") == $"{prefix}.EnableRule"));
+        var xmlCleared = doc.ToString(System.Xml.Linq.SaveOptions.None);
+        Assert.AreEqual(0, RibbonValidation.ValidateRibbonXml(xmlCleared).Errors.Count);
+        Assert.AreEqual(0, RibbonValidation.ValidateRibbonSemantics(xmlCleared).Errors.Count);
+    }
+
+    [TestMethod]
+    public void ExecuteUpdateButton_DisplayRulesOnly_PartialEnableRuleReturnsErrorWithoutMutating()
+    {
+        var doc = EmptyRibbon();
+        var ops = new RibbonButtonOperations(_validation, 1033);
+        Assert.IsNull(ops.ExecuteAddButton(doc, "account", Json("""
+{
+  "surface": "form",
+  "label": "Post",
+  "library": "devkit_/account.js",
+  "function": "Account.post",
+  "display_rules": [{ "kind": "FormStateRule", "state": "Existing" }]
+}
+""")).error);
+        var before = doc.ToString();
+
+        var result = ops.ExecuteUpdateButton(doc, "account", Json("""
+{
+  "button_id": "devkit.account.Post.Form.Button",
+  "enable_library": "devkit_/account.js"
+}
+"""));
+        Assert.IsNotNull(result.error);
+        StringAssert.Contains(result.error!, "without both 'enable_library' and 'enable_function'");
+        Assert.AreEqual(before, doc.ToString());
+    }
+
+    [TestMethod]
     public void ExecuteHideShowFlyoutItem_TogglesAlwaysDisabledRule()
     {
         var doc = EmptyRibbon();
