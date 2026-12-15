@@ -79,6 +79,14 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("set", "{\"settings\":{\"long_date_format_code\":-1}}")]
     [DataRow("set", "{\"settings\":{\"am_symbol\":\"A\\nM\"}}")]
     [DataRow("set", "{\"settings\":{\"pm_symbol\":123}}")]
+    [DataRow("set", "{\"settings\":{\"advanced_find_mode\":3}}")]
+    [DataRow("set", "{\"settings\":{\"default_search_experience\":4}}")]
+    [DataRow("set", "{\"settings\":{\"report_script_errors\":0}}")]
+    [DataRow("set", "{\"settings\":{\"default_calendar_view\":3}}")]
+    [DataRow("set", "{\"settings\":{\"enable_high_contrast\":\"true\"}}")]
+    [DataRow("set", "{\"settings\":{\"country_code_prefixing_enabled\":1}}")]
+    [DataRow("set", "{\"settings\":{\"default_country_code\":\"+12345678901\"}}")]
+    [DataRow("set", "{\"settings\":{\"default_pane\":\"Sales\\n\"}}")]
     [DataRow("reset_regional", "{\"locale_id\":-1}")]
     [DataRow("reset_regional", "{\"locale_id\":\"1066\"}")]
     [DataRow("reset_regional", "{\"groups\":[\"display\"]}")]
@@ -340,7 +348,7 @@ public sealed partial class UserSettingsOperationsTests
         using var p = new Probe();
         var original = Ok(await p.Call()).GetProperty("settings");
         Assert.AreEqual(p.Usd, original.GetProperty("transaction_currency_id").GetGuid());
-        Assert.AreEqual(25, original.EnumerateObject().Count());
+        Assert.AreEqual(34, original.EnumerateObject().Count());
         const string request = """
             {"settings":{"paging_limit":250,"currency_format_code":3,"currency_decimal_precision":0,
              "number_separator":".","decimal_symbol":",","transaction_currency_id":"vnd",
@@ -457,7 +465,7 @@ public sealed partial class UserSettingsOperationsTests
         p.Values.Remove("currencydecimalprecision");
         var detail = Ok(await p.Call());
         var values = detail.GetProperty("effectiveValues").EnumerateArray().ToDictionary(v => v.GetProperty("setting").GetString()!);
-        Assert.AreEqual(25, values.Count);
+        Assert.AreEqual(34, values.Count);
         Assert.AreEqual("unknown", values["currency_decimal_precision"].GetProperty("source").GetString());
         Assert.AreEqual(JsonValueKind.Null, values["currency_decimal_precision"].GetProperty("effectiveValue").ValueKind);
         Assert.AreEqual("user", values["currency_format_code"].GetProperty("source").GetString());
@@ -576,6 +584,44 @@ public sealed partial class UserSettingsOperationsTests
     }
 
     [TestMethod]
+    public async Task GeneralPrivacyAndCalendarOptionsRoundTripAndUndo()
+    {
+        using var p = new Probe();
+        var original = Ok(await p.Call()).GetProperty("settings");
+        Assert.IsFalse(original.GetProperty("enable_high_contrast").GetBoolean());
+        const string request = """
+            {"settings":{"default_pane":"Service","default_tab":"Cases","advanced_find_mode":2,
+             "default_search_experience":0,"enable_high_contrast":true,"country_code_prefixing_enabled":true,
+             "default_country_code":"+84","report_script_errors":3,"default_calendar_view":2}}
+            """;
+        var changed = Ok(await p.Call("set", request));
+        Assert.AreEqual("updated", Status(changed));
+        var write = p.Writes.Single();
+        Assert.AreEqual(9, write.Attributes.Count);
+        Assert.AreEqual("Service", write["homepagearea"]);
+        Assert.AreEqual("Cases", write["homepagesubarea"]);
+        Assert.AreEqual(2, write["advancedfindstartupmode"]);
+        Assert.AreEqual(0, ((OptionSetValue)write["defaultsearchexperience"]).Value);
+        Assert.AreEqual(false, write["useimagestrips"]);
+        Assert.AreEqual(true, write["isdefaultcountrycodecheckenabled"]);
+        Assert.AreEqual("+84", write["defaultcountrycode"]);
+        Assert.AreEqual(3, ((OptionSetValue)write["reportscripterrors"]).Value);
+        Assert.AreEqual(2, write["defaultcalendarview"]);
+
+        var after = Ok(await p.Call()).GetProperty("settings");
+        Assert.IsTrue(after.GetProperty("enable_high_contrast").GetBoolean());
+        Assert.AreEqual(0, after.GetProperty("default_search_experience").GetInt32());
+        Assert.AreEqual(3, after.GetProperty("report_script_errors").GetInt32());
+        Assert.AreEqual(2, after.GetProperty("default_calendar_view").GetInt32());
+        Assert.AreEqual("+84", after.GetProperty("default_country_code").GetString());
+
+        var path = changed.GetProperty("backupPath").GetString()!;
+        Assert.AreEqual("restored", Status(Ok(await p.Undo(path))));
+        Assert.IsTrue(JsonElement.DeepEquals(original, Ok(await p.Call()).GetProperty("settings")));
+        Assert.AreEqual(true, p.Values["useimagestrips"]);
+    }
+
+    [TestMethod]
     [DataRow("copy", "{}")]
     [DataRow("copy", """{"source_user":null}""")]
     [DataRow("copy", """{"source_user":" "}""")]
@@ -640,12 +686,16 @@ public sealed partial class UserSettingsOperationsTests
         p.Source = new()
         {
             ["transactioncurrencyid"] = new EntityReference("transactioncurrency", p.Vnd),
-            ["currencyformatcode"] = 0, ["negativecurrencyformatcode"] = 0, ["paginglimit"] = 100, ["showweeknumber"] = true
+            ["currencyformatcode"] = 0, ["negativecurrencyformatcode"] = 0, ["paginglimit"] = 100,
+            ["homepagearea"] = "Sales", ["homepagesubarea"] = "Dashboards", ["advancedfindstartupmode"] = 1,
+            ["defaultsearchexperience"] = new OptionSetValue(2), ["useimagestrips"] = true,
+            ["isdefaultcountrycodecheckenabled"] = false, ["defaultcountrycode"] = "+1",
+            ["reportscripterrors"] = new OptionSetValue(1), ["showweeknumber"] = true
         };
         const string json = """{"source_user":"abc@gmail.com","groups":["currency","display"],"setting_names":["paging_limit","show_week_number"]}""";
         var self = p.Caller.ToString();
         var diff = Ok(await p.Call("compare", json, self));
-        Assert.AreEqual(6, diff.GetProperty("total").GetInt32());
+        Assert.AreEqual(14, diff.GetProperty("total").GetInt32());
         Assert.AreEqual(4, diff.GetProperty("differences").GetInt32());
         var rows = diff.GetProperty("settings").EnumerateArray().ToArray();
         Assert.AreEqual(4, rows.Length);
@@ -822,9 +872,12 @@ public sealed partial class UserSettingsOperationsTests
             ["amdesignator"] = "AM", ["pmdesignator"] = "PM", ["localeid"] = 1033,
             ["timezonecode"] = 85, ["timezonebias"] = 0, ["uilanguageid"] = 1033, ["helplanguageid"] = 1066,
             ["currencyformatcode"] = 0, ["currencydecimalprecision"] = 2, ["negativecurrencyformatcode"] = 0,
-            ["paginglimit"] = 25, ["numberseparator"] = ",", ["decimalsymbol"] = ".",
+            ["paginglimit"] = 25, ["homepagearea"] = "Sales", ["homepagesubarea"] = "Dashboards",
+            ["advancedfindstartupmode"] = 1, ["defaultsearchexperience"] = new OptionSetValue(2),
+            ["useimagestrips"] = true, ["isdefaultcountrycodecheckenabled"] = false, ["defaultcountrycode"] = "+1",
+            ["reportscripterrors"] = new OptionSetValue(1), ["numberseparator"] = ",", ["decimalsymbol"] = ".",
             ["numbergroupformat"] = "3", ["negativeformatcode"] = 1, ["workdaystarttime"] = "08:00",
-            ["workdaystoptime"] = "17:00", ["showweeknumber"] = false, ["issendasallowed"] = false
+            ["workdaystoptime"] = "17:00", ["showweeknumber"] = false, ["defaultcalendarview"] = 0, ["issendasallowed"] = false
         };
 
         public Probe(bool interactive = false)
@@ -853,6 +906,7 @@ public sealed partial class UserSettingsOperationsTests
                                 : pair.Value switch
                                 {
                                     int => new IntegerAttributeMetadata(),
+                                    OptionSetValue => new PicklistAttributeMetadata(),
                                     bool => new BooleanAttributeMetadata(),
                                     _ => new StringAttributeMetadata()
                                 };

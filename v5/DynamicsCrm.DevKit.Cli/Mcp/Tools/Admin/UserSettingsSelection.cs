@@ -20,8 +20,12 @@ internal sealed record UserSettingsSelection(string Source, string[] Names, bool
         ["language"] = ["ui_language_id", "help_language_id"],
         ["number"] = ["number_separator", "decimal_symbol", "number_group_format", "negative_format_code"],
         ["currency"] = ["transaction_currency_id", "currency_format_code", "currency_decimal_precision", "negative_currency_format_code"],
-        ["calendar"] = ["workday_start_time", "workday_stop_time", "show_week_number"],
-        ["display"] = ["paging_limit"]
+        ["calendar"] = ["workday_start_time", "workday_stop_time", "show_week_number", "default_calendar_view"],
+        ["display"] =
+        [
+            "paging_limit", "default_pane", "default_tab", "advanced_find_mode", "default_search_experience",
+            "enable_high_contrast", "country_code_prefixing_enabled", "default_country_code", "report_script_errors"
+        ]
     };
     internal static readonly string[] GroupNames = Groups.Keys.ToArray();
     internal static readonly string[] Keys = Groups.Values.SelectMany(group => group).ToArray();

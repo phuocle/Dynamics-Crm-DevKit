@@ -26,6 +26,14 @@ internal sealed class UserSettingsInput(string action)
         ["ui_language_id"] = "uilanguageid",
         ["help_language_id"] = "helplanguageid",
         ["paging_limit"] = "paginglimit",
+        ["default_pane"] = "homepagearea",
+        ["default_tab"] = "homepagesubarea",
+        ["advanced_find_mode"] = "advancedfindstartupmode",
+        ["default_search_experience"] = "defaultsearchexperience",
+        ["enable_high_contrast"] = "useimagestrips",
+        ["country_code_prefixing_enabled"] = "isdefaultcountrycodecheckenabled",
+        ["default_country_code"] = "defaultcountrycode",
+        ["report_script_errors"] = "reportscripterrors",
         ["currency_format_code"] = "currencyformatcode",
         ["currency_decimal_precision"] = "currencydecimalprecision",
         ["negative_currency_format_code"] = "negativecurrencyformatcode",
@@ -37,6 +45,7 @@ internal sealed class UserSettingsInput(string action)
         ["workday_start_time"] = "workdaystarttime",
         ["workday_stop_time"] = "workdaystoptime",
         ["show_week_number"] = "showweeknumber",
+        ["default_calendar_view"] = "defaultcalendarview",
         ["is_send_as_allowed"] = "issendasallowed"
     };
     internal static readonly int[] PageSizes = [25, 50, 75, 100, 250];
@@ -135,13 +144,18 @@ internal sealed class UserSettingsInput(string action)
 
     internal static object? ReadValue(string key, JsonElement value)
     {
-        if (key is "show_week_number" or "is_send_as_allowed" && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        if (key is "show_week_number" or "is_send_as_allowed" or "enable_high_contrast" or "country_code_prefixing_enabled"
+            && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
             return value.GetBoolean();
         if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number))
             return key switch
             {
                 "time_zone" => number,
                 "paging_limit" when PageSizes.Contains(number) => number,
+                "advanced_find_mode" when number is 1 or 2 => number,
+                "default_search_experience" when number is >= 0 and <= 3 => number,
+                "report_script_errors" when number is >= 1 and <= 3 => number,
+                "default_calendar_view" when number is >= 0 and <= 2 => number,
                 "currency_format_code" when number is >= 0 and <= 3 => number,
                 "currency_decimal_precision" when number is >= 0 and <= 4 => number,
                 "negative_format_code" when number is >= 0 and <= 4 => number,
@@ -163,7 +177,8 @@ internal sealed class UserSettingsInput(string action)
         {
             "number_separator" or "decimal_symbol" when NumberSeparators.Contains(text) => text,
             "number_group_format" when RegionalSettingValidation.TryValidateNumberGroupFormat(text) => text,
-            "am_symbol" or "pm_symbol" when !text.Any(char.IsControl) => text,
+            "am_symbol" or "pm_symbol" or "default_pane" or "default_tab" when !text.Any(char.IsControl) => text,
+            "default_country_code" when !text.Any(char.IsControl) && text.Trim().Length <= 10 => text.Trim(),
             "workday_start_time" or "workday_stop_time" when TryWorkdayTime(text, out _) => text,
             "time_zone" when !string.IsNullOrWhiteSpace(text) => text.Trim(),
             "date_format_string" when RegionalSettingValidation.DateFormats.Contains(text) => text,

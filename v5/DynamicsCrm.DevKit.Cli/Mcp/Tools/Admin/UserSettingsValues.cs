@@ -15,8 +15,11 @@ internal static class UserSettingsValues
     {
         "time_zone" or "locale_id" or "ui_language_id" or "help_language_id" or "paging_limit"
             or "currency_format_code" or "currency_decimal_precision"
-            or "negative_format_code" or "negative_currency_format_code" or "long_date_format_code" => AttributeTypeCode.Integer,
-        "show_week_number" or "is_send_as_allowed" => AttributeTypeCode.Boolean,
+            or "negative_format_code" or "negative_currency_format_code" or "long_date_format_code"
+            or "advanced_find_mode" or "default_calendar_view" => AttributeTypeCode.Integer,
+        "report_script_errors" or "default_search_experience" => AttributeTypeCode.Picklist,
+        "show_week_number" or "is_send_as_allowed" or "enable_high_contrast"
+            or "country_code_prefixing_enabled" => AttributeTypeCode.Boolean,
         "transaction_currency_id" => AttributeTypeCode.Lookup,
         _ => AttributeTypeCode.String
     };
@@ -25,14 +28,24 @@ internal static class UserSettingsValues
     internal static object? Read(Entity? row, string key)
     {
         var value = row?.GetAttributeValue<object>(UserSettingsInput.Columns[key]);
-        if (key != "transaction_currency_id" || value == null) return value;
+        if (value == null) return null;
+        if (key == "enable_high_contrast" && value is bool useImageStrips)
+            return !useImageStrips;
+        if (value is OptionSetValue option)
+            return option.Value;
+        if (key != "transaction_currency_id") return value;
         if (value is EntityReference currency && currency.LogicalName == "transactioncurrency" && currency.Id != Guid.Empty)
             return currency.Id;
         throw new InvalidOperationException("Unexpected transactioncurrencyid lookup on usersettings.");
     }
 
-    internal static object? ToDataverse(string key, object? value) =>
-        key == "transaction_currency_id" && value is Guid id ? new EntityReference("transactioncurrency", id) : value;
+    internal static object? ToDataverse(string key, object? value) => (key, value) switch
+    {
+        ("transaction_currency_id", Guid id) => new EntityReference("transactioncurrency", id),
+        ("report_script_errors" or "default_search_experience", int code) => new OptionSetValue(code),
+        ("enable_high_contrast", bool highContrast) => !highContrast,
+        _ => value
+    };
 
     internal static CallToolResult? ResolveCurrency(IOrganizationService orgService, Dictionary<string, object?> desired)
     {
