@@ -25,7 +25,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_onenote_integration_enabled", "is_mail_merge_enabled", "is_custom_help_enabled",
             "custom_help_url", "is_mobile_offline_enabled", "is_available_offline",
             "is_visible_in_mobile", "is_visible_in_mobile_client", "is_read_only_in_mobile_client",
-            "is_retention_enabled", "enforce_state_transitions", "status_transitions", "publish"
+            "is_retention_enabled", "enforce_state_transitions", "status_transitions",
+            "data_provider_id", "data_source_id", "external_name", "external_collection_name",
+            "primary_id_external_name", "primary_attribute_external_name", "publish"
         ];
 
         private static readonly string[] ColumnKeys =
@@ -40,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "clear_auto_number", "auto_number_seed", "formula_expression",
             "raw_formula_definition", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent",
-            "cascade_share", "cascade_unshare", "enforce_state_transitions", "publish"
+            "cascade_share", "cascade_unshare", "enforce_state_transitions", "external_name", "publish"
         ];
 
         private static readonly string[] RelationshipKeys =
@@ -217,7 +219,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             }
 
                             var logicalName = !string.IsNullOrWhiteSpace(name) ? name : (entity_name ?? "");
-                            return new ManageTableTool(conn.OrgService, conn.Options, conn.Context) { RequestedAction = normalizedAction }.manage_table(
+                            return new ManageTableTool(conn.OrgService, conn.Options, conn.Context)
+                            {
+                                RequestedAction = normalizedAction,
+                                DataProviderId = p.GetString("data_provider_id"),
+                                DataSourceId = p.GetString("data_source_id"),
+                                ExternalName = p.GetString("external_name"),
+                                ExternalCollectionName = p.GetString("external_collection_name"),
+                                PrimaryIdExternalName = p.GetString("primary_id_external_name"),
+                                PrimaryAttributeExternalName = p.GetString("primary_attribute_external_name")
+                            }.manage_table(
                                 p.GetString("display_name"),
                                 p.GetString("display_collection_name"),
                                 solution_name ?? "",
@@ -267,7 +278,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 CascadeReparent = p.GetString("cascade_reparent"),
                                 CascadeShare = p.GetString("cascade_share"),
                                 CascadeUnshare = p.GetString("cascade_unshare"),
-                                EnforceStateTransitions = p.GetNullableBool("enforce_state_transitions")
+                                EnforceStateTransitions = p.GetNullableBool("enforce_state_transitions"),
+                                ExternalName = p.GetString("external_name")
                             };
                             return await worker.manage_column_async(
                                 entity_name ?? "",

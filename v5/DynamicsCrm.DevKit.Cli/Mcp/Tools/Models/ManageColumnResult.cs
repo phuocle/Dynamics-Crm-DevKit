@@ -19,6 +19,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string SchemaName { get; set; }
 
+        [JsonPropertyName("externalName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExternalName { get; set; }
+
         [JsonPropertyName("attributeType")]
         public string AttributeType { get; set; }
 

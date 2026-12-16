@@ -49,14 +49,30 @@ For `table` and `column`, `create` and `update` use the same automatic detection
 ### Create-Only Properties (Immutable After Creation)
 | Property | Default | Notes |
 |----------|---------|-------|
-| ownership_type | 'User' | 'User' (supports sharing/assigning) or 'Organization' (no row-level security) |
-| table_type | 'Standard' | 'Standard', 'Elastic' (Cosmos DB, limited charting), or 'Activity' (custom activity table) |
+| ownership_type | 'User' | 'User' (supports sharing/assigning) or 'Organization' (no row-level security; required/default for Virtual tables) |
+| table_type | 'Standard' | 'Standard', 'Elastic' (Cosmos DB, limited charting), 'Activity' (custom activity table), or 'Virtual' (external data provider table) |
+| data_provider_id | none | Virtual tables: required EntityDataProvider GUID (`EntityMetadata.DataProviderId`). Mutable on update. |
+| data_source_id | none | Virtual tables: optional EntityDataSource GUID (`EntityMetadata.DataSourceId`). Mutable on update. |
+| external_name | none | Virtual tables: required external entity/type name (`EntityMetadata.ExternalName`). Mutable on update. |
+| external_collection_name | none | Virtual tables: required external collection/set name (`EntityMetadata.ExternalCollectionName`). Mutable on update. |
+| primary_id_external_name | none | Virtual tables (create only): sets `ExternalName` on the auto-created primary key `<logicalname>id` column. |
+| primary_attribute_external_name | none | Virtual tables (create only): sets `ExternalName` on the primary name column. |
 | primary_attribute_name | auto-derived | From display_name |
 | primary_attribute_display_name | 'Name' | Display name of primary field |
 | primary_attribute_schema_name | auto-derived | String with the solution publisher prefix. |
 | primary_attribute_max_length | 100 | Integer, 1–850. |
 
 Use `table_type="Activity"` to create a custom activity table. It uses `User` ownership and the `Subject` primary column. Dataverse requires offline availability and a Notes relationship for a new activity table. Creation leaves the separate Activities relationship disabled and keeps mail merge disabled.
+
+Use `table_type="Virtual"` to create a Virtual Table backed by an external data provider. Virtual tables enforce `Organization` ownership (rejecting `User`), require `data_provider_id`, `external_name`, and `external_collection_name` (with optional `data_source_id`, `primary_id_external_name`, and `primary_attribute_external_name`), and disable unsupported flags (`HasActivities=false`, `HasNotes=false`, `IsAuditEnabled=false`, `IsDuplicateDetectionEnabled=false`). On `update`, `external_name`, `external_collection_name`, `data_provider_id`, and `data_source_id` can be updated on existing Virtual tables:
+
+```json
+{"resource":"table","action":"create","solution_name":"MySolution",
+ "payload":{"display_name":"External Order","display_collection_name":"External Orders","table_type":"Virtual",
+  "data_provider_id":"11111111-1111-1111-1111-111111111111","data_source_id":"22222222-2222-2222-2222-222222222222",
+  "external_name":"Order","external_collection_name":"Orders",
+  "primary_id_external_name":"OrderId","primary_attribute_external_name":"OrderNumber"}}
+```
 
 ### Update Mode
 ```json
@@ -190,7 +206,7 @@ For `table` and `column`, `create` and `update` use the same automatic detection
 - Publisher prefix comes from solution_name (required for CREATE); the column is added to that solution.
 - There is NO attribute_name parameter. The column's technical names come ONLY from logical_name / schema_name (or are auto-derived from display_name).
 
-Optional column payload fields include string `description` and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). For image columns, use `max_length` (1–30720 KB, default 10240), boolean `can_store_full_image`, and boolean `is_primary_image` (create: omit/null = Dataverse default, true = promote to primary, false = keep non-primary when a primary image already exists — Dataverse still designates the first image column on a table as primary and `create` reports the actual saved value with a warning; update: true = promote to primary). For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
+Optional column payload fields include string `description`, `external_name` (Virtual tables only — required on create, mutable on update including Primary Key / Primary Name columns; virtual columns default `is_audit_enabled=false` and reject `is_audit_enabled=true` or `is_secured=true`), and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, and `is_sortable` (where supported). For image columns, use `max_length` (1–30720 KB, default 10240), boolean `can_store_full_image`, and boolean `is_primary_image` (create: omit/null = Dataverse default, true = promote to primary, false = keep non-primary when a primary image already exists — Dataverse still designates the first image column on a table as primary and `create` reports the actual saved value with a warning; update: true = promote to primary). For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
 
 ### Attribute Type Matrix
 

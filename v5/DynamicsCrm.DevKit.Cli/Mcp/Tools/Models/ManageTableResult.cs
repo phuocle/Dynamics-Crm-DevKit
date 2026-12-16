@@ -25,6 +25,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string TableType { get; set; }
 
+        [JsonPropertyName("dataProviderId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string DataProviderId { get; set; }
+
+        [JsonPropertyName("dataSourceId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string DataSourceId { get; set; }
+
+        [JsonPropertyName("externalName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExternalName { get; set; }
+
+        [JsonPropertyName("externalCollectionName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExternalCollectionName { get; set; }
+
+        [JsonPropertyName("primaryIdExternalName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string PrimaryIdExternalName { get; set; }
+
+        [JsonPropertyName("primaryAttributeExternalName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string PrimaryAttributeExternalName { get; set; }
+
         [JsonPropertyName("primaryAttributeName")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string PrimaryAttributeName { get; set; }

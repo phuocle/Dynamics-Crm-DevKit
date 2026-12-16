@@ -23,6 +23,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         internal string RequestedAction { get; init; } = "";
+        internal string DataProviderId { get; init; } = "";
+        internal string DataSourceId { get; init; } = "";
+        internal string ExternalName { get; init; } = "";
+        internal string ExternalCollectionName { get; init; } = "";
+        internal string PrimaryIdExternalName { get; init; } = "";
+        internal string PrimaryAttributeExternalName { get; init; } = "";
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -285,9 +291,59 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var isActivity = table_type.Equals("Activity", StringComparison.OrdinalIgnoreCase);
             var isElastic = table_type.Equals("Elastic", StringComparison.OrdinalIgnoreCase);
-            if (!isActivity && !isElastic && table_type.Length > 0 && !table_type.Equals("Standard", StringComparison.OrdinalIgnoreCase))
-                return Error($"Invalid table_type '{table_type}'.", "Valid values: 'Standard', 'Elastic', or 'Activity'.");
-            var tableKind = isActivity ? "Activity" : isElastic ? "Elastic" : "Standard";
+            var isVirtual = table_type.Equals("Virtual", StringComparison.OrdinalIgnoreCase);
+            if (!isActivity && !isElastic && !isVirtual && table_type.Length > 0 && !table_type.Equals("Standard", StringComparison.OrdinalIgnoreCase))
+                return Error($"Invalid table_type '{table_type}'.", "Valid values: 'Standard', 'Elastic', 'Activity', or 'Virtual'.");
+            var tableKind = isActivity ? "Activity" : isElastic ? "Elastic" : isVirtual ? "Virtual" : "Standard";
+
+            var dataProviderIdRaw = DataProviderId?.Trim() ?? "";
+            var dataSourceIdRaw = DataSourceId?.Trim() ?? "";
+            var externalName = ExternalName?.Trim() ?? "";
+            var externalCollectionName = ExternalCollectionName?.Trim() ?? "";
+            var primaryIdExternalName = PrimaryIdExternalName?.Trim() ?? "";
+            var primaryAttributeExternalName = PrimaryAttributeExternalName?.Trim() ?? "";
+
+            var hasAnyVirtualProperty = dataProviderIdRaw.Length > 0 || dataSourceIdRaw.Length > 0 ||
+                externalName.Length > 0 || externalCollectionName.Length > 0 ||
+                primaryIdExternalName.Length > 0 || primaryAttributeExternalName.Length > 0;
+            if (!isVirtual && hasAnyVirtualProperty)
+                return Error(
+                    "Virtual table properties (data_provider_id, data_source_id, external_name, external_collection_name, primary_id_external_name, primary_attribute_external_name) are only supported when table_type='Virtual'.",
+                    "Set payload.table_type='Virtual' or remove the virtual table properties.");
+
+            Guid? parsedDataProviderId = null;
+            if (dataProviderIdRaw.Length > 0)
+            {
+                if (!Guid.TryParse(dataProviderIdRaw, out var dpGuid) || dpGuid == Guid.Empty)
+                    return Error($"Invalid data_provider_id '{dataProviderIdRaw}'.", "Provide a valid non-empty GUID for data_provider_id.");
+                parsedDataProviderId = dpGuid;
+            }
+            Guid? parsedDataSourceId = null;
+            if (dataSourceIdRaw.Length > 0)
+            {
+                if (!Guid.TryParse(dataSourceIdRaw, out var dsGuid) || dsGuid == Guid.Empty)
+                    return Error($"Invalid data_source_id '{dataSourceIdRaw}'.", "Provide a valid non-empty GUID for data_source_id.");
+                parsedDataSourceId = dsGuid;
+            }
+
+            if (isVirtual)
+            {
+                if (!parsedDataProviderId.HasValue)
+                    return Error("data_provider_id is required when creating a Virtual table.",
+                        "Provide the GUID of an existing EntityDataProvider in payload.data_provider_id.");
+                if (externalName.Length == 0)
+                    return Error("external_name is required when creating a Virtual table.",
+                        "Provide the external entity/type name in payload.external_name.");
+                if (externalCollectionName.Length == 0)
+                    return Error("external_collection_name is required when creating a Virtual table.",
+                        "Provide the external entity set / collection name in payload.external_collection_name.");
+                if (is_audit_enabled == true)
+                    return Error("Virtual tables do not support auditing (is_audit_enabled=true).",
+                        "Omit is_audit_enabled or pass false when creating a Virtual table.");
+                if (is_duplicate_detection_enabled == true)
+                    return Error("Virtual tables do not support duplicate detection (is_duplicate_detection_enabled=true).",
+                        "Omit is_duplicate_detection_enabled or pass false when creating a Virtual table.");
+            }
 
             var settingsError = ValidateTableOptions(tableOptions, isActivity);
             if (settingsError != null)
@@ -386,8 +442,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
-            var ownershipTypeValue = OwnershipTypes.UserOwned;
-            if (string.IsNullOrWhiteSpace(ownership_type) || ownership_type.Equals("User", StringComparison.OrdinalIgnoreCase))
+            var ownershipTypeValue = isVirtual ? OwnershipTypes.OrganizationOwned : OwnershipTypes.UserOwned;
+            if (string.IsNullOrWhiteSpace(ownership_type))
+                ownershipTypeValue = isVirtual ? OwnershipTypes.OrganizationOwned : OwnershipTypes.UserOwned;
+            else if (ownership_type.Equals("User", StringComparison.OrdinalIgnoreCase))
                 ownershipTypeValue = OwnershipTypes.UserOwned;
             else if (ownership_type.Equals("Organization", StringComparison.OrdinalIgnoreCase))
                 ownershipTypeValue = OwnershipTypes.OrganizationOwned;
@@ -398,6 +456,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (isActivity && ownershipTypeValue != OwnershipTypes.UserOwned)
                 return Error("Custom activity tables require User ownership.", "Omit ownership_type or pass 'User'.");
+            if (isVirtual && ownershipTypeValue != OwnershipTypes.OrganizationOwned)
+                return Error("Virtual tables require Organization ownership.", "Omit ownership_type or pass 'Organization'.");
 
             if (string.IsNullOrWhiteSpace(primary_attribute_display_name))
                 primary_attribute_display_name = isActivity ? "Subject" : "Name";
@@ -418,6 +478,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         LogicalName = entityName,
                         OwnershipType = ownershipTypeValue.ToString(),
                         TableType = tableKind == "Standard" ? null : tableKind,
+                        DataProviderId = parsedDataProviderId?.ToString(),
+                        DataSourceId = parsedDataSourceId?.ToString(),
+                        ExternalName = externalName.Length > 0 ? externalName : null,
+                        ExternalCollectionName = externalCollectionName.Length > 0 ? externalCollectionName : null,
+                        PrimaryIdExternalName = primaryIdExternalName.Length > 0 ? primaryIdExternalName : null,
+                        PrimaryAttributeExternalName = primaryAttributeExternalName.Length > 0 ? primaryAttributeExternalName : null,
                         PrimaryAttributeName = primary_attribute_name,
                         PrimaryAttributeDisplayName = primary_attribute_display_name,
                         PrimaryAttributeMaxLength = primary_attribute_max_length,
@@ -427,7 +493,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         AddToSolutionMethod = "SolutionUniqueName",
                         Status = "not_executed",
                         Published = false,
-                        IsAuditEnabled = is_audit_enabled,
+                        IsAuditEnabled = isVirtual ? false : is_audit_enabled,
                         IsQuickCreateEnabled = effectiveIsQuickCreateEnabled,
                         IsSearchEnabled = is_search_enabled,
                         Changes = optionChanges.Count > 0 ? optionChanges : null
@@ -440,8 +506,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entityMetadata.OwnershipType = ownershipTypeValue;
             entityMetadata.IsActivity = isActivity;
             entityMetadata.ChangeTrackingEnabled = false;
-            entityMetadata.IsAuditEnabled = new BooleanManagedProperty(is_audit_enabled ?? true);
-            entityMetadata.IsDuplicateDetectionEnabled = new BooleanManagedProperty(is_duplicate_detection_enabled ?? false);
+            entityMetadata.IsAuditEnabled = new BooleanManagedProperty(isVirtual ? false : (is_audit_enabled ?? true));
+            entityMetadata.IsDuplicateDetectionEnabled = new BooleanManagedProperty(isVirtual ? false : (is_duplicate_detection_enabled ?? false));
             entityMetadata.IsQuickCreateEnabled = effectiveIsQuickCreateEnabled;
             entityMetadata.SyncToExternalSearchIndex = false;
             if (isActivity)
@@ -459,6 +525,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 entityMetadata.CanCreateCharts = new BooleanManagedProperty(false);
             }
 
+            if (isVirtual)
+            {
+                entityMetadata.DataProviderId = parsedDataProviderId.Value;
+                if (parsedDataSourceId.HasValue)
+                    entityMetadata.DataSourceId = parsedDataSourceId.Value;
+                entityMetadata.ExternalName = externalName;
+                entityMetadata.ExternalCollectionName = externalCollectionName;
+            }
+
             var primaryAttribute = new StringAttributeMetadata
             {
                 SchemaName = primarySchemaName,
@@ -467,6 +542,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 MaxLength = primary_attribute_max_length,
                 RequiredLevel = new AttributeRequiredLevelManagedProperty(AttributeRequiredLevel.None)
             };
+            if (isVirtual)
+            {
+                primaryAttribute.IsAuditEnabled = new BooleanManagedProperty(false);
+                if (primaryAttributeExternalName.Length > 0)
+                    primaryAttribute.ExternalName = primaryAttributeExternalName;
+            }
 
             var request = new CreateEntityRequest
             {
@@ -504,7 +585,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     MetadataId = createdPrimaryAttr.MetadataId,
                     LogicalName = createdPrimaryAttr.LogicalName,
                     SchemaName = createdPrimaryAttr.SchemaName,
-                    MaxLength = primary_attribute_max_length
+                    MaxLength = primary_attribute_max_length,
+                    ExternalName = isVirtual && primaryAttributeExternalName.Length > 0
+                        ? primaryAttributeExternalName
+                        : createdPrimaryAttr.ExternalName
                 };
                 var updatePrimaryReq = new UpdateAttributeRequest
                 {
@@ -513,6 +597,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     MergeLabels = true
                 };
                 DataverseMutationExecutor.Execute(_context, _orgService, updatePrimaryReq);
+            }
+
+            if (isVirtual && primaryIdExternalName.Length > 0)
+            {
+                var primaryIdAttrName = createdMetadata?.PrimaryIdAttribute ?? $"{entityName}id";
+                var retrievePrimaryIdReq = new RetrieveAttributeRequest
+                {
+                    EntityLogicalName = entityName,
+                    LogicalName = primaryIdAttrName,
+                    RetrieveAsIfPublished = true
+                };
+                var createdPrimaryIdAttr = ((RetrieveAttributeResponse)_orgService.Execute(retrievePrimaryIdReq)).AttributeMetadata;
+                if (createdPrimaryIdAttr != null && !string.Equals(createdPrimaryIdAttr.ExternalName, primaryIdExternalName, StringComparison.Ordinal))
+                {
+                    createdPrimaryIdAttr.ExternalName = primaryIdExternalName;
+                    DataverseMutationExecutor.Execute(_context, _orgService, new UpdateAttributeRequest
+                    {
+                        EntityName = entityName,
+                        Attribute = createdPrimaryIdAttr,
+                        MergeLabels = true
+                    });
+                }
             }
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
@@ -528,6 +634,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 LogicalName = entityName,
                 OwnershipType = ownershipTypeValue.ToString(),
                 TableType = tableKind == "Standard" ? null : tableKind,
+                DataProviderId = parsedDataProviderId?.ToString(),
+                DataSourceId = parsedDataSourceId?.ToString(),
+                ExternalName = externalName.Length > 0 ? externalName : null,
+                ExternalCollectionName = externalCollectionName.Length > 0 ? externalCollectionName : null,
+                PrimaryIdExternalName = primaryIdExternalName.Length > 0 ? primaryIdExternalName : null,
+                PrimaryAttributeExternalName = primaryAttributeExternalName.Length > 0 ? primaryAttributeExternalName : null,
                 PrimaryAttributeName = primary_attribute_name,
                 PrimaryAttributeDisplayName = primary_attribute_display_name,
                 PrimaryAttributeMaxLength = isActivity ? createdPrimaryAttr?.MaxLength ?? primary_attribute_max_length : primary_attribute_max_length,
@@ -538,7 +650,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsAddToSolution = true,
                 AddToSolutionMethod = "SolutionUniqueName",
                 Published = published,
-                IsAuditEnabled = is_audit_enabled,
+                IsAuditEnabled = isVirtual ? false : is_audit_enabled,
                 IsQuickCreateEnabled = effectiveIsQuickCreateEnabled,
                 IsSearchEnabled = false,
                 SyncToExternalSearchIndex = createdMetadata?.SyncToExternalSearchIndex ?? false,
@@ -566,6 +678,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Call manage_admin(resource='audit', action='set_table', target='" + entityName + "', payload={\"is_audit_enabled\": " + (isAuditEnabled.Value ? "true" : "false") + "}).");
 
             var isActivity = existingMetadata.IsActivity == true;
+            var isVirtual = (existingMetadata.DataProviderId.HasValue && existingMetadata.DataProviderId.Value != Guid.Empty) ||
+                            (existingMetadata.DataSourceId.HasValue && existingMetadata.DataSourceId.Value != Guid.Empty) ||
+                            string.Equals(existingMetadata.TableType, "Virtual", StringComparison.OrdinalIgnoreCase);
+
+            var dataProviderIdRaw = DataProviderId?.Trim() ?? "";
+            var dataSourceIdRaw = DataSourceId?.Trim() ?? "";
+            var externalName = ExternalName?.Trim() ?? "";
+            var externalCollectionName = ExternalCollectionName?.Trim() ?? "";
+            var primaryIdExternalName = PrimaryIdExternalName?.Trim() ?? "";
+            var primaryAttributeExternalName = PrimaryAttributeExternalName?.Trim() ?? "";
+            var hasVirtualTableUpdate = dataProviderIdRaw.Length > 0 || dataSourceIdRaw.Length > 0 ||
+                externalName.Length > 0 || externalCollectionName.Length > 0;
+            if (!isVirtual && (hasVirtualTableUpdate || primaryIdExternalName.Length > 0 || primaryAttributeExternalName.Length > 0))
+                return Error(
+                    $"Virtual table properties can only be updated on Virtual tables, but '{entityName}' is not a Virtual table.",
+                    "Remove external_name, external_collection_name, data_provider_id, data_source_id, primary_id_external_name, and primary_attribute_external_name.");
+
+            Guid? parsedDataProviderId = null;
+            if (dataProviderIdRaw.Length > 0)
+            {
+                if (!Guid.TryParse(dataProviderIdRaw, out var dpGuid) || dpGuid == Guid.Empty)
+                    return Error($"Invalid data_provider_id '{dataProviderIdRaw}'.", "Provide a valid non-empty GUID for data_provider_id.");
+                parsedDataProviderId = dpGuid;
+            }
+            Guid? parsedDataSourceId = null;
+            if (dataSourceIdRaw.Length > 0)
+            {
+                if (!Guid.TryParse(dataSourceIdRaw, out var dsGuid) || dsGuid == Guid.Empty)
+                    return Error($"Invalid data_source_id '{dataSourceIdRaw}'.", "Provide a valid non-empty GUID for data_source_id.");
+                parsedDataSourceId = dsGuid;
+            }
+
             var settingsError = ValidateTableOptions(tableOptions, isActivity, existingMetadata);
             if (settingsError != null)
                 return settingsError;
@@ -689,12 +833,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
+            if (externalName.Length > 0)
+            {
+                var oldVal = existingMetadata.ExternalName ?? "";
+                if (!string.Equals(oldVal, externalName, StringComparison.Ordinal))
+                {
+                    updatedMetadata.ExternalName = externalName;
+                    changes.Add($"ExternalName: \"{oldVal}\" -> \"{externalName}\"");
+                    structuredChanges["externalName"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = externalName };
+                }
+            }
+            if (externalCollectionName.Length > 0)
+            {
+                var oldVal = existingMetadata.ExternalCollectionName ?? "";
+                if (!string.Equals(oldVal, externalCollectionName, StringComparison.Ordinal))
+                {
+                    updatedMetadata.ExternalCollectionName = externalCollectionName;
+                    changes.Add($"ExternalCollectionName: \"{oldVal}\" -> \"{externalCollectionName}\"");
+                    structuredChanges["externalCollectionName"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = externalCollectionName };
+                }
+            }
+            if (parsedDataProviderId.HasValue && existingMetadata.DataProviderId != parsedDataProviderId.Value)
+            {
+                var oldVal = existingMetadata.DataProviderId?.ToString() ?? "";
+                var newVal = parsedDataProviderId.Value.ToString();
+                updatedMetadata.DataProviderId = parsedDataProviderId.Value;
+                changes.Add($"DataProviderId: \"{oldVal}\" -> \"{newVal}\"");
+                structuredChanges["dataProviderId"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+            }
+            if (parsedDataSourceId.HasValue && existingMetadata.DataSourceId != parsedDataSourceId.Value)
+            {
+                var oldVal = existingMetadata.DataSourceId?.ToString() ?? "";
+                var newVal = parsedDataSourceId.Value.ToString();
+                updatedMetadata.DataSourceId = parsedDataSourceId.Value;
+                changes.Add($"DataSourceId: \"{oldVal}\" -> \"{newVal}\"");
+                structuredChanges["dataSourceId"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+            }
+            if (primaryIdExternalName.Length > 0)
+                warnings.Add("primary_id_external_name is create-only on table; use manage_schema(resource='column', action='update') on the primary key column to update its external_name.");
+            if (primaryAttributeExternalName.Length > 0)
+                warnings.Add("primary_attribute_external_name is create-only on table; use manage_schema(resource='column', action='update') on the primary name column to update its external_name.");
+
             if (!string.IsNullOrWhiteSpace(ownershipType) &&
                 !ownershipType.Equals(existingMetadata.OwnershipType?.ToString(), StringComparison.OrdinalIgnoreCase))
             {
                 warnings.Add($"ownership_type is immutable after create and was ignored (current: {existingMetadata.OwnershipType}).");
             }
-            var existingTableType = isActivity ? "Activity" : existingMetadata.TableType ?? "Standard";
+            var existingTableType = isActivity ? "Activity" : isVirtual ? "Virtual" : existingMetadata.TableType ?? "Standard";
             if (!string.IsNullOrWhiteSpace(tableType) &&
                 !tableType.Equals(existingTableType, StringComparison.OrdinalIgnoreCase))
             {

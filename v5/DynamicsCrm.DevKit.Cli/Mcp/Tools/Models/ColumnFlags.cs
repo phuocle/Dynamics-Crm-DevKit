@@ -44,6 +44,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public bool? IsValidForAdvancedFind { get; }
         public bool? IsSecured { get; }
         public bool? IsSortable { get; }
+        public string ExternalName { get; }
 
         /// <summary>
         /// Required level for the column (None / Recommended / Required). Always
@@ -69,7 +70,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
             bool? isValidForAdvancedFind,
             bool? isSecured,
             bool? isSortable,
-            bool requiredLevelExplicit = true)
+            bool requiredLevelExplicit = true,
+            string externalName = null)
         {
             RequiredLevel = requiredLevel;
             RequiredLevelExplicit = requiredLevelExplicit;
@@ -77,6 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
             IsValidForAdvancedFind = isValidForAdvancedFind;
             IsSecured = isSecured;
             IsSortable = isSortable;
+            ExternalName = string.IsNullOrWhiteSpace(externalName) ? null : externalName.Trim();
         }
 
         /// <summary>
@@ -105,6 +108,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
                 attribute.IsSecured = IsSecured.Value;
             if (IsSortable.HasValue)
                 attribute.IsSortableEnabled = new BooleanManagedProperty(IsSortable.Value);
+            if (!string.IsNullOrWhiteSpace(ExternalName))
+                attribute.ExternalName = ExternalName;
         }
 
         /// <summary>
@@ -199,6 +204,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
                     attribute.IsSortableEnabled = new BooleanManagedProperty(IsSortable.Value);
                     changes.Add($"IsSortable: {oldVal} -> {newVal}");
                     structuredChanges["isSortable"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+                    applied++;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(ExternalName))
+            {
+                var oldVal = attribute.ExternalName ?? "";
+                if (!string.Equals(oldVal, ExternalName, StringComparison.Ordinal))
+                {
+                    attribute.ExternalName = ExternalName;
+                    changes.Add($"ExternalName: \"{oldVal}\" -> \"{ExternalName}\"");
+                    structuredChanges["externalName"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = ExternalName };
                     applied++;
                 }
             }

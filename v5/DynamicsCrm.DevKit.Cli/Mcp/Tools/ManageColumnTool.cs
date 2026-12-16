@@ -46,6 +46,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal string CascadeShare { get; init; } = "";
         internal string CascadeUnshare { get; init; } = "";
         internal bool? EnforceStateTransitions { get; init; }
+        internal string ExternalName { get; init; } = "";
+        private bool _isVirtualEntity;
 
         private bool HasCascadeOptions() =>
             !string.IsNullOrWhiteSpace(CascadePreset) ||
@@ -466,10 +468,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             // --- Resolve entity_name: Display Name first, then logical/schema contains ---
-            var (resolvedEntity, entityError) = ResolveEntityName(_orgService, entity_name);
+            var (resolvedEntity, resolvedEntityMetadata, entityError) = ResolveEntity(_orgService, entity_name);
             if (entityError != null)
                 return Error(entityError.Split("\r\n")[0], "Use inspect_metadata(resource='tables') to list entities.");
             entity_name = resolvedEntity;
+            _isVirtualEntity = IsVirtualEntity(resolvedEntityMetadata);
+
+            var externalName = ExternalName?.Trim() ?? "";
+            if (!_isVirtualEntity && externalName.Length > 0)
+                return Error(
+                    $"external_name is only supported on Virtual tables, but '{entity_name}' is not a Virtual table.",
+                    "Remove payload.external_name when creating or updating columns on non-Virtual tables.");
 
             // ===== Resolve publisher prefix from solution (needed when schema_name/logical_name lack one) =====
             string resolvedPrefix = null;
@@ -748,7 +757,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // omitted required_level) and calls TryApplyForUpdate, which writes
                 // only the supplied flags whose new value differs from the current one
                 // and tracks each real change into the result's changes list.
-                var createFlags = new ColumnFlags(reqLevel.Value, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable);
+                if (_isVirtualEntity)
+                {
+                    if (string.IsNullOrWhiteSpace(externalName))
+                        return Error(
+                            $"external_name is required when creating a column on Virtual table '{entity_name}'.",
+                            "Provide payload.external_name matching the column name in the external data source.");
+                    if (is_audit_enabled == true)
+                        return Error(
+                            $"Virtual table columns do not support auditing (is_audit_enabled=true) on '{entity_name}'.",
+                            "Omit is_audit_enabled or pass false when creating a column on a Virtual table.");
+                    if (is_secured == true)
+                        return Error(
+                            $"Virtual table columns do not support field-level security (is_secured=true) on '{entity_name}'.",
+                            "Omit is_secured or pass false when creating a column on a Virtual table.");
+                }
+                var effectiveCreateAudit = _isVirtualEntity ? false : is_audit_enabled;
+                var createFlags = new ColumnFlags(reqLevel.Value, effectiveCreateAudit, is_valid_for_advanced_find, is_secured, is_sortable, externalName: externalName);
 
                 if (HasCascadeOptions() && attribute_type != "lookup" && attribute_type != "customer")
                 {
@@ -2274,6 +2299,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AttributeName = actualLogicalName,
                 LogicalName = actualLogicalName,
                 SchemaName = schemaName,
+                ExternalName = string.IsNullOrWhiteSpace(ExternalName) ? null : ExternalName.Trim(),
                 AttributeType = typeName,
                 DisplayName = displayName.Trim(),
                 Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
@@ -3443,6 +3469,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Changing is_audit_enabled on an existing column is no longer supported via manage_schema(resource='column'). Use manage_admin(resource='audit', action='set_column') instead.",
                         $"Call manage_admin(resource='audit', action='set_column', entity_name='{entityName}', payload={{\"is_audit_enabled\": {(isAuditEnabled.Value ? "true" : "false")}, \"columns\": [\"{attributeName}\"]}}).");
 
+                if (_isVirtualEntity && isSecured == true)
+                    return Error(
+                        $"Virtual table columns do not support field-level security (is_secured=true) on '{entityName}'.",
+                        "Omit is_secured or pass false when updating a column on a Virtual table.");
+
                 // Use None as the placeholder when the caller omitted required_level;
                 // RequiredLevelExplicit=false ensures TryApplyForUpdate skips writing it.
                 var updateFlags = new ColumnFlags(
@@ -3451,7 +3482,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     isValidForAdvancedFind,
                     isSecured,
                     isSortable,
-                    requiredLevelExplicit: parsedRequiredLevel.HasValue);
+                    requiredLevelExplicit: parsedRequiredLevel.HasValue,
+                    externalName: ExternalName);
                 updateFlags.TryApplyForUpdate(metadata, changes, structuredChanges);
 
                 // --- Autonumber update validation (needs the existing metadata) ---
@@ -4908,15 +4940,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             catch (JsonException ex) { return (null, $"Invalid JSON: {ex.Message}"); }
         }
 
-        private static (string ResolvedName, string Error) ResolveEntityName(IOrganizationService orgService, string entityName)
+        private static (string ResolvedName, EntityMetadata Metadata, string Error) ResolveEntity(IOrganizationService orgService, string entityName)
         {
             var resolved = DisplayNameFirstResolver.ResolveEntity(orgService, entityName, "manage_schema(resource='column')");
             if (resolved.IsSuccess)
-                return (resolved.Value.LogicalName, null);
+                return (resolved.Value.LogicalName, resolved.Value, null);
 
-            return (null, resolved.Error);
-
+            return (null, null, resolved.Error);
         }
+
+        private static bool IsVirtualEntity(EntityMetadata entity) =>
+            entity != null &&
+            ((entity.DataProviderId.HasValue && entity.DataProviderId.Value != Guid.Empty) ||
+             (entity.DataSourceId.HasValue && entity.DataSourceId.Value != Guid.Empty) ||
+             string.Equals(entity.TableType, "Virtual", StringComparison.OrdinalIgnoreCase));
 
         private CallToolResult DryRunCreatePreview(string entityName, string logicalName, string schemaName,
             AttributeMetadata attribute, string displayName, AttributeRequiredLevel reqLevel, string solutionName,
@@ -4952,6 +4989,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AttributeName = logicalName,
                 LogicalName = logicalName,
                 SchemaName = schemaName,
+                ExternalName = string.IsNullOrWhiteSpace(ExternalName) ? null : ExternalName.Trim(),
                 AttributeType = typeName,
                 DisplayName = displayName,
                 RequiredLevel = reqLevel.ToString(),
