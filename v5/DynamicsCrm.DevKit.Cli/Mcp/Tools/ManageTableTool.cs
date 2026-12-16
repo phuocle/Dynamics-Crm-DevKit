@@ -532,6 +532,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     entityMetadata.DataSourceId = parsedDataSourceId.Value;
                 entityMetadata.ExternalName = externalName;
                 entityMetadata.ExternalCollectionName = externalCollectionName;
+                entityMetadata.CanChangeTrackingBeEnabled = new BooleanManagedProperty(false);
+                entityMetadata.ChangeTrackingEnabled = false;
+                entityMetadata.IsAuditEnabled = new BooleanManagedProperty(false);
+                entityMetadata.IsDuplicateDetectionEnabled = new BooleanManagedProperty(false);
+                entityMetadata.IsOfflineInMobileClient = new BooleanManagedProperty(false);
+                entityMetadata.IsAvailableOffline = false;
+                entityMetadata.IsConnectionsEnabled = new BooleanManagedProperty(false);
+                entityMetadata.IsValidForQueue = new BooleanManagedProperty(false);
+                entityMetadata.IsMailMergeEnabled = new BooleanManagedProperty(false);
             }
 
             var primaryAttribute = new StringAttributeMetadata

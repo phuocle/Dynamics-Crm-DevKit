@@ -195,8 +195,15 @@ public sealed class VirtualTableSchemaTests
         Assert.AreEqual("Orders", _capturedCreateEntity.Entity.ExternalCollectionName);
         Assert.IsFalse(_capturedCreateEntity.HasActivities);
         Assert.IsFalse(_capturedCreateEntity.HasNotes);
+        Assert.IsFalse(_capturedCreateEntity.Entity.CanChangeTrackingBeEnabled?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.ChangeTrackingEnabled);
         Assert.IsFalse(_capturedCreateEntity.Entity.IsAuditEnabled?.Value);
         Assert.IsFalse(_capturedCreateEntity.Entity.IsDuplicateDetectionEnabled?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.IsOfflineInMobileClient?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.IsAvailableOffline);
+        Assert.IsFalse(_capturedCreateEntity.Entity.IsConnectionsEnabled?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.IsValidForQueue?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.IsMailMergeEnabled?.Value);
         Assert.AreEqual("OrderNumber", _capturedCreateEntity.PrimaryAttribute.ExternalName);
         Assert.IsFalse(_capturedCreateEntity.PrimaryAttribute.IsAuditEnabled?.Value);
 
