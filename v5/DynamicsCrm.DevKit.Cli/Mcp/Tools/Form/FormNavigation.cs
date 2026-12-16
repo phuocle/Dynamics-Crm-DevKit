@@ -58,7 +58,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
 
             _relationships = _defaults.Values.ToDictionary(item => item.RelationshipName, Names);
-            AddSystem("navAudit", "Audit History", "Info", 9600, metadata.IsAuditEnabled?.Value == true);
+            // UCI renders Audit History on auditable tables even when table-level auditing is currently toggled off.
+            var supportsAudit = metadata.IsAuditEnabled?.Value == true || metadata.IsAuditEnabled?.CanBeChanged == true;
+            AddSystem("navAudit", "Audit History", "Info", 9600, supportsAudit);
             AddSystem("navAsyncOperations", "Background Processes", "ProcessCenter", 9500, HasProcessRelationship("asyncoperation"));
             AddSystem("navProcessSessions", "Dialog Sessions", "ProcessCenter", 9700, HasProcessRelationship("processsession"));
             AddSystem("navSPDocuments", "Documents", "Info", null, metadata.IsDocumentManagementEnabled == true);
@@ -73,8 +75,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     return;
 
                 var isConnections = Names.Equals(schemaName, $"{entityName}_connection1");
-                var id = isConnections ? "navConnections" : $"nav_{schemaName}";
-                var visible = menu != null && menu.Behavior != AssociatedMenuBehavior.DoNotDisplay;
+                var isSystemUserTeams = Names.Equals(entityName, "systemuser") && Names.Equals(schemaName, "teammembership_association");
+                var id = isConnections ? "navConnections" : isSystemUserTeams ? "navTeams" : $"nav_{schemaName}";
+                var visible = isSystemUserTeams || (menu != null && menu.Behavior != AssociatedMenuBehavior.DoNotDisplay);
                 // A self-referential N:N may expose both menu configurations for the same item.
                 if (_defaults.TryGetValue(id, out var previous) && (previous.Visible || !visible))
                     return;
@@ -86,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     : menuLabel ?? collectionLabel;
                 var area = menu?.Group is null or AssociatedMenuGroup.Details ? "Info" : menu.Group.ToString();
                 _defaults[id] = new FormNavigationItem(id, RelationshipType, schemaName,
-                    label ?? (isConnections ? "Connections" : schemaName), area, menu?.Order, visible);
+                    label ?? (isConnections ? "Connections" : isSystemUserTeams ? "Teams" : schemaName), area, menu?.Order, visible);
             }
         }
 
@@ -121,7 +124,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             if (relationshipName == null && navId == null)
                 throw new InvalidOperationException("manage_navigation requires relationship_name or nav_id for each item.");
 
-            var matches = GetEntries(formDoc).Where(entry =>
+            var matches = GetEntries(formDoc, includeHiddenDefaults: true).Where(entry =>
                 (relationshipName == null || Names.Equals(entry.Item.RelationshipName, relationshipName)) &&
                 (navId == null || Names.Equals(entry.Item.Id, navId))).ToList();
             var selector = string.Join(" / ", new[] { relationshipName, navId }.Where(value => value != null));
@@ -181,7 +184,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return $"Applied {action} to navigation item '{item.Id}'";
         }
 
-        private IEnumerable<(FormNavigationItem Item, XElement Element)> GetEntries(XDocument formDoc)
+        private IEnumerable<(FormNavigationItem Item, XElement Element)> GetEntries(XDocument formDoc, bool includeHiddenDefaults = false)
         {
             var root = formDoc.Root;
             if (root?.Name != "form")
@@ -218,7 +221,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     !Names.Equals(show, "false") && show != "0"), element);
             }
 
-            foreach (var item in _defaults.Values.Where(item => item.Visible && !overridden.Contains(item.Id)))
+            foreach (var item in _defaults.Values.Where(item => (includeHiddenDefaults || item.Visible) && !overridden.Contains(item.Id)))
                 yield return (item, null);
         }
 

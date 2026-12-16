@@ -1237,9 +1237,88 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         Assert.AreEqual(0, _service.Updates);
     }
 
-    private async Task<Dictionary<string, JsonElement>> ReadNavigation(Guid id)
+    [TestMethod]
+    public async Task Navigation_SystemUser_IncludesNavTeamsAndNavAuditWhenAuditDisabled()
     {
-        var result = await NewTool().manage_form(null!, "navigation_list", "account", form_id: id.ToString());
+        var systemUser = new EntityMetadata
+        {
+            LogicalName = "systemuser",
+            DisplayName = MakeLabel("User"),
+            DisplayCollectionName = MakeLabel("Users"),
+            IsAuditEnabled = new BooleanManagedProperty(false)
+        };
+        var team = new EntityMetadata
+        {
+            LogicalName = "team",
+            DisplayName = MakeLabel("Team"),
+            DisplayCollectionName = MakeLabel("Teams")
+        };
+        Set(systemUser, nameof(EntityMetadata.ManyToManyRelationships), new[]
+        {
+            new ManyToManyRelationshipMetadata
+            {
+                SchemaName = "teammembership_association",
+                Entity1LogicalName = "team",
+                Entity2LogicalName = "systemuser",
+                Entity1AssociatedMenuConfiguration = new AssociatedMenuConfiguration { Behavior = AssociatedMenuBehavior.DoNotDisplay },
+                Entity2AssociatedMenuConfiguration = new AssociatedMenuConfiguration { Behavior = AssociatedMenuBehavior.DoNotDisplay }
+            }
+        });
+        _service.Entities.Add(systemUser);
+        _service.Entities.Add(team);
+
+        var id = SeedForm("User Main", entity: "systemuser");
+        var entries = await ReadNavigation(id, "systemuser");
+        AssertNavigation(entries["navTeams"], "relationship", "teammembership_association", "Teams", "Info", null, true);
+        AssertNavigation(entries["navAudit"], "system", null, "Audit History", "Info", 9600, true);
+
+        await ApplyNavigation(id, """
+            [
+              {"action":"manage_navigation","manage_action":"hide","relationship_name":"teammembership_association"},
+              {"action":"manage_navigation","manage_action":"hide","nav_id":"navAudit"}
+            ]
+            """, "systemuser");
+
+        var items = ReadNavBar(id).Elements().ToDictionary(element => (string)element.Attribute("Id")!);
+        Assert.AreEqual("teammembership_association", (string?)items["navTeams"].Attribute("RelationshipName"));
+        Assert.AreEqual("false", (string?)items["navTeams"].Attribute("Show"));
+        Assert.AreEqual("hardcoded_{B7196B13-6B9D-42CD-BD58-B19A3953126F}navAudit", (string?)items["navAudit"].Attribute("RelationshipName"));
+        Assert.AreEqual("false", (string?)items["navAudit"].Attribute("Show"));
+
+        var hidden = await ReadNavigation(id, "systemuser");
+        AssertNavigation(hidden["navTeams"], "relationship", "teammembership_association", "Teams", "Info", null, false);
+        AssertNavigation(hidden["navAudit"], "system", null, "Audit History", "Info", 9600, false);
+
+        await ApplyNavigation(id, """
+            [{"action":"manage_navigation","manage_action":"show","nav_id":"navTeams"}]
+            """, "systemuser");
+        Assert.IsTrue((await ReadNavigation(id, "systemuser"))["navTeams"].GetProperty("visible").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task Navigation_NonAuditableEntityOmitsNavAuditAndManageResolvesHiddenDefaults()
+    {
+        SeedNavigationMetadata();
+        var account = _service.Entities.Single(entity => entity.LogicalName == "account");
+        account.IsAuditEnabled = new BooleanManagedProperty(false) { CanBeChanged = false };
+
+        var id = SeedForm("Related");
+        var entries = await ReadNavigation(id);
+        Assert.IsFalse(entries.ContainsKey("navAudit"));
+        Assert.IsFalse(entries.ContainsKey("nav_account_hidden"));
+
+        await ApplyNavigation(id, """
+            [{"action":"manage_navigation","manage_action":"show","relationship_name":"account_hidden"}]
+            """);
+        var navItem = ReadNavBar(id).Elements().Single(element => (string?)element.Attribute("Id") == "nav_account_hidden");
+        Assert.AreEqual("account_hidden", (string?)navItem.Attribute("RelationshipName"));
+        Assert.AreEqual("true", (string?)navItem.Attribute("Show"));
+        Assert.IsTrue((await ReadNavigation(id))["nav_account_hidden"].GetProperty("visible").GetBoolean());
+    }
+
+    private async Task<Dictionary<string, JsonElement>> ReadNavigation(Guid id, string entity = "account")
+    {
+        var result = await NewTool().manage_form(null!, "navigation_list", entity, form_id: id.ToString());
         Assert.IsFalse(result.IsError == true, Text(result));
         var data = Structured(result);
         Assert.AreEqual("navigation_list", data.GetProperty("action").GetString());
@@ -1248,9 +1327,9 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         return items.EnumerateArray().ToDictionary(item => item.GetProperty("id").GetString()!);
     }
 
-    private async Task ApplyNavigation(Guid id, string operations)
+    private async Task ApplyNavigation(Guid id, string operations, string entity = "account")
     {
-        var result = await NewTool().manage_form(null!, "update", "account", form_id: id.ToString(), operations: operations);
+        var result = await NewTool().manage_form(null!, "update", entity, form_id: id.ToString(), operations: operations);
         Assert.IsFalse(result.IsError == true, Text(result));
         var data = Structured(result);
         Assert.IsTrue(data.GetProperty("validated").GetBoolean());
