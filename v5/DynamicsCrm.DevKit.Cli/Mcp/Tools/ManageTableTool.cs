@@ -1152,6 +1152,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 status = batchResult.IsSuccess ? "updated" : (batchResult.IsVerificationFailure ? "verification_failed" : "failed"),
                 tempSolution = StatusTransitionSolutionHelper.TempSolutionUniqueName,
                 tempSolutionDeleted = batchResult.TempSolutionDeleted,
+                rolledBackEnforceStateTransitions = batchResult.RolledBackEnforceStateTransitions ? (bool?)true : null,
                 solutionName = string.IsNullOrWhiteSpace(solutionUniqueName) ? null : solutionUniqueName,
                 published = batchResult.Published,
                 count = specs.Count,

@@ -64,6 +64,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         public bool Published { get; init; }
         public bool TempSolutionDeleted { get; init; }
         public string? CleanupWarning { get; init; }
+        public bool RolledBackEnforceStateTransitions { get; init; }
         public List<StatusTransitionBatchEntityOutcome> Entities { get; init; } = new();
     }
 
@@ -436,17 +437,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         }
                         statusEl.Add(descriptionsEl);
 
-                        // Update or preserve TransitionData
+                        // Update or preserve TransitionData as an XML attribute on <status> (Dataverse CustomizationsSolution.xsd)
                         if (spec.TransitionUpdates != null && spec.TransitionUpdates.TryGetValue(statusValue, out var updatedTargets))
                         {
-                            var allowedEl = StatusTransitionHelper.BuildAllowedTransitionsElement(statusValue, updatedTargets);
-                            statusEl.Add(new XElement("TransitionData", allowedEl));
+                            var transitionXml = StatusTransitionHelper.BuildTransitionDataXml(statusValue, updatedTargets);
+                            statusEl.SetAttributeValue("TransitionData", transitionXml);
                         }
                         else if (!string.IsNullOrWhiteSpace(opt.TransitionData))
                         {
-                            var existingTransitionEl = TryBuildExistingTransitionDataElement(opt.TransitionData);
-                            if (existingTransitionEl != null)
-                                statusEl.Add(existingTransitionEl);
+                            var normalizedExisting = TryNormalizeExistingTransitionDataXml(opt.TransitionData);
+                            if (normalizedExisting != null)
+                                statusEl.SetAttributeValue("TransitionData", normalizedExisting);
                         }
 
                         statusesEl.Add(statusEl);
@@ -455,15 +456,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     var optionSetEl = new XElement("optionset",
                         new XAttribute("Name", optionSetName),
                         new XElement("OptionSetType", "status"),
+                        new XElement("IntroducedVersion", "1.0"),
                         new XElement("IsCustomizable", "1"),
                         statusesEl);
+
+                    var attrDisplayNamesEl = new XElement("displaynames");
+                    foreach (var (lcid, text) in CollectLocalizedLabels(statusAttribute.DisplayName, defaultLanguageCode))
+                    {
+                        languageCodes.Add(lcid);
+                        attrDisplayNamesEl.Add(new XElement("displayname",
+                            new XAttribute("description", text),
+                            new XAttribute("languagecode", lcid.ToString(CultureInfo.InvariantCulture))));
+                    }
+
+                    var attrDescriptionsEl = new XElement("Descriptions");
+                    foreach (var (lcid, text) in CollectLocalizedLabels(statusAttribute.Description, defaultLanguageCode))
+                    {
+                        languageCodes.Add(lcid);
+                        attrDescriptionsEl.Add(new XElement("Description",
+                            new XAttribute("description", text),
+                            new XAttribute("languagecode", lcid.ToString(CultureInfo.InvariantCulture))));
+                    }
 
                     var attributeEl = new XElement("attribute",
                         new XAttribute("PhysicalName", physicalName),
                         new XElement("Type", "status"),
                         new XElement("Name", "statuscode"),
                         new XElement("LogicalName", "statuscode"),
-                        optionSetEl);
+                        optionSetEl,
+                        attrDisplayNamesEl,
+                        attrDescriptionsEl);
 
                     attributesEl.Add(attributeEl);
                 }
@@ -648,6 +670,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 }
             }
 
+            var previousEnforceStates = specs.Select(s => s.EntityMetadata.EnforceStateTransitions).ToList();
             var baseLcid = TryGetBaseLanguageCode(orgService);
             var publisher = ResolvePublisher(orgService);
             var solutionZip = BuildMinimalSolutionZip(specs, baseLcid, publisher);
@@ -672,8 +695,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             var outcomes = new List<StatusTransitionBatchEntityOutcome>();
             var allFailures = new List<string>();
-            foreach (var spec in specs)
+            for (int i = 0; i < specs.Count; i++)
             {
+                var spec = specs[i];
                 var verify = VerifyReadback(
                     orgService,
                     spec.EntityMetadata.LogicalName,
@@ -684,7 +708,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 var outcome = new StatusTransitionBatchEntityOutcome
                 {
                     LogicalName = spec.EntityMetadata.LogicalName,
-                    PreviousEnforceStateTransitions = spec.EntityMetadata.EnforceStateTransitions,
+                    PreviousEnforceStateTransitions = previousEnforceStates[i],
                     VerifiedEnforceStateTransitions = verify.VerifiedEnforceStateTransitions,
                     VerifiedTransitions = verify.VerifiedTransitions
                 };
@@ -698,6 +722,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             if (allFailures.Count > 0)
             {
+                // Safety rollback: if EnforceStateTransitions was just flipped from false -> true on any
+                // entity whose allowed_transitions failed to persist, revert EnforceStateTransitions back
+                // to false so the table is not left locked with empty transitions.
+                var rollbackSpecs = new List<StatusTransitionEntitySpec>();
+                for (int i = 0; i < specs.Count; i++)
+                {
+                    var spec = specs[i];
+                    var outcome = outcomes[i];
+                    if (outcome.Failures.Count > 0 &&
+                        previousEnforceStates[i] != true &&
+                        outcome.VerifiedEnforceStateTransitions == true)
+                    {
+                        rollbackSpecs.Add(new StatusTransitionEntitySpec
+                        {
+                            EntityMetadata = spec.EntityMetadata,
+                            StatusAttribute = spec.StatusAttribute,
+                            EnforceStateTransitions = false,
+                            RequestedEnforceStateTransitions = false,
+                            TransitionUpdates = null
+                        });
+                    }
+                }
+
+                var rolledBack = false;
+                string? rollbackNote = null;
+                if (rollbackSpecs.Count > 0)
+                {
+                    try
+                    {
+                        var rollbackZip = BuildMinimalSolutionZip(rollbackSpecs, baseLcid, publisher);
+                        SolutionImportHelper.Import(context, orgService, rollbackZip, overwriteUnmanagedCustomizations: true, publishWorkflows: false);
+                        if (deleteTempSolution)
+                            TryDeleteTempSolution(context, orgService);
+                        var rollbackNames = rollbackSpecs.Select(s => s.EntityMetadata.LogicalName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                        if (publishAfterImport)
+                            PublishHelper.PublishEntities(context, orgService, rollbackNames);
+                        foreach (var name in rollbackNames)
+                            EntityParserHelper.InvalidateAttributeMetadata(orgService, name);
+                        rolledBack = true;
+                        rollbackNote = $" Rolled back EnforceStateTransitions to false on {string.Join(", ", rollbackNames)} so the table(s) are not left locked with empty transitions.";
+                    }
+                    catch (Exception ex)
+                    {
+                        rollbackNote = $" WARNING: EnforceStateTransitions remains true on affected table(s) with unverified transitions (automatic rollback failed: {ex.Message}).";
+                    }
+                }
+
                 return new StatusTransitionBatchResult
                 {
                     IsSuccess = false,
@@ -705,8 +776,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     Published = published,
                     TempSolutionDeleted = tempDeleted,
                     CleanupWarning = cleanupWarning,
+                    RolledBackEnforceStateTransitions = rolledBack,
                     Entities = outcomes,
-                    ErrorMessage = string.Join(" ", allFailures),
+                    ErrorMessage = string.Join(" ", allFailures) + (rollbackNote ?? ""),
                     ErrorHint = "Verify that each entity is customizable and unmanaged, that all statuscode values exist, and that every Active (state=0) status has a transition path to an Inactive (state=1) status when EnforceStateTransitions is enabled."
                 };
             }
@@ -901,15 +973,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             return result;
         }
 
-        private static XElement? TryBuildExistingTransitionDataElement(string transitionData)
+        private static string? TryNormalizeExistingTransitionDataXml(string transitionData)
         {
             try
             {
                 var parsed = XElement.Parse(transitionData);
                 if (parsed.Name.LocalName.Equals("TransitionData", StringComparison.OrdinalIgnoreCase))
-                    return parsed;
+                {
+                    var inner = parsed.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("allowedtransitions", StringComparison.OrdinalIgnoreCase));
+                    return inner?.ToString(SaveOptions.DisableFormatting);
+                }
                 if (parsed.Name.LocalName.Equals("allowedtransitions", StringComparison.OrdinalIgnoreCase))
-                    return new XElement("TransitionData", parsed);
+                    return parsed.ToString(SaveOptions.DisableFormatting);
                 return null;
             }
             catch (XmlException)

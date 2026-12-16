@@ -180,30 +180,34 @@ public sealed class StatusTransitionsTests
         var statuses = customDoc.Descendants("status").ToList();
         Assert.AreEqual(3, statuses.Count);
 
-        // Draft (updated transitions, preserved color, multi-language labels, description, state)
+        // Draft (updated transitions as XML attribute, preserved color, multi-language labels, description, state)
         var draftEl = statuses.Single(s => s.Attribute("value")?.Value == "1");
         Assert.AreEqual("0", draftEl.Attribute("state")?.Value);
         Assert.AreEqual("#0066CC", draftEl.Attribute("Color")?.Value);
+        Assert.IsNull(draftEl.Element("TransitionData"), "TransitionData must be an XML attribute on <status>, not a child element.");
         var draftLabels = draftEl.Element("labels")!.Elements("label").ToList();
         Assert.AreEqual(2, draftLabels.Count);
         Assert.IsTrue(draftLabels.Any(l => l.Attribute("languagecode")?.Value == "1033" && l.Attribute("description")?.Value == "Draft"));
         Assert.IsTrue(draftLabels.Any(l => l.Attribute("languagecode")?.Value == "1066" && l.Attribute("description")?.Value == "Nháp"));
         var draftDescEl = draftEl.Element("Descriptions")!.Elements("Description").Single();
         Assert.AreEqual("Initial draft state", draftDescEl.Attribute("description")?.Value);
-        CollectionAssert.AreEqual(new[] { 288720001 }, StatusTransitionHelper.ParseAllowedTransitions(draftEl.Element("TransitionData")!.ToString()));
+        CollectionAssert.AreEqual(new[] { 288720001 }, StatusTransitionHelper.ParseAllowedTransitions(draftEl.Attribute("TransitionData")?.Value));
 
-        // Ready for Posting (not in updates -> existing TransitionData preserved!)
+        // Ready for Posting (not in updates -> existing TransitionData preserved as attribute!)
         var readyEl = statuses.Single(s => s.Attribute("value")?.Value == "288720001");
         Assert.AreEqual("0", readyEl.Attribute("state")?.Value);
         Assert.AreEqual("#FFA500", readyEl.Attribute("Color")?.Value);
-        CollectionAssert.AreEqual(new[] { 2 }, StatusTransitionHelper.ParseAllowedTransitions(readyEl.Element("TransitionData")!.ToString()));
+        Assert.IsNull(readyEl.Element("TransitionData"));
+        CollectionAssert.AreEqual(new[] { 2 }, StatusTransitionHelper.ParseAllowedTransitions(readyEl.Attribute("TransitionData")?.Value));
 
-        // Posted (terminal [] -> empty <allowedtransitions xmlns="..." />)
+        // Posted (terminal [] -> empty <allowedtransitions xmlns="..." /> in TransitionData attribute)
         var postedEl = statuses.Single(s => s.Attribute("value")?.Value == "2");
         Assert.AreEqual("1", postedEl.Attribute("state")?.Value);
         Assert.AreEqual("#228B22", postedEl.Attribute("Color")?.Value);
-        var postedTransition = postedEl.Element("TransitionData")!;
-        var postedAllowed = postedTransition.Elements().Single();
+        Assert.IsNull(postedEl.Element("TransitionData"));
+        var postedTransitionAttr = postedEl.Attribute("TransitionData")?.Value;
+        Assert.IsNotNull(postedTransitionAttr);
+        var postedAllowed = XElement.Parse(postedTransitionAttr!);
         Assert.AreEqual("allowedtransitions", postedAllowed.Name.LocalName);
         Assert.AreEqual(StatusTransitionHelper.TransitionNamespace, postedAllowed.Name.NamespaceName);
         Assert.AreEqual(0, postedAllowed.Elements().Count());
@@ -1148,6 +1152,67 @@ public sealed class StatusTransitionsTests
         CollectionAssert.AreEqual(Array.Empty<int>(), StatusTransitionHelper.ParseAllowedTransitions(posted.TransitionData));
     }
 
+    [TestMethod]
+    public async Task ManageSchemaTable_StatusTransitionsBatch_RollsBackEnforceStateTransitions_WhenTransitionsDoNotPersist()
+    {
+        using var fake = new FakeSdkClient();
+        var invoiceStatus = BuildInvoiceStatusAttribute();
+        var invoiceMeta = BuildInvoiceEntity(invoiceStatus, enforceTransitions: false);
+        var importCalls = 0;
+
+        fake.OnRetrieveMultiple = q => q is QueryExpression qe && qe.EntityName == "organization"
+            ? new EntityCollection(new List<Entity> { new("organization", Guid.NewGuid()) { ["languagecode"] = 1033 } })
+            : new EntityCollection();
+
+        fake.OnExecute = req => req switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { invoiceMeta } } },
+            RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = invoiceMeta } },
+            RetrieveAttributeRequest => new RetrieveAttributeResponse { Results = { ["AttributeMetadata"] = invoiceStatus } },
+            ImportSolutionRequest imp => Capture(imp, () =>
+            {
+                importCalls++;
+                // Simulate Dataverse persisting EnforceStateTransitions ONLY (ignoring TransitionData)
+                using var ms = new MemoryStream(imp.CustomizationFile);
+                using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+                var doc = XDocument.Load(archive.GetEntry("customizations.xml")!.Open());
+                var enforceVal = doc.Descendants("EnforceStateTransitions").First().Value;
+                StatusTransitionHelper.SetEnforceStateTransitions(invoiceMeta, enforceVal == "1");
+                return new ImportSolutionResponse();
+            }),
+            PublishXmlRequest => new PublishXmlResponse(),
+            _ => throw new InvalidOperationException($"Unexpected request {req.RequestName}")
+        };
+
+        var schemaTool = new ManageSchemaTool(CreateResolver(fake));
+        var payload = new JsonObject
+        {
+            ["status_transitions"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["entity_name"] = InvoiceEntity,
+                    ["enforce_state_transitions"] = true,
+                    ["update_options"] = new JsonArray
+                    {
+                        new JsonObject { ["value"] = 1, ["allowed_transitions"] = new JsonArray(288720001) },
+                        new JsonObject { ["value"] = 288720001, ["allowed_transitions"] = new JsonArray(2) },
+                        new JsonObject { ["value"] = 2, ["allowed_transitions"] = new JsonArray() }
+                    }
+                }
+            }
+        };
+
+        var result = await schemaTool.InvokeAsync(resource: "table", action: "update", payload: payload);
+
+        Assert.IsTrue(result.IsError == true, "Must fail verification when TransitionData does not persist.");
+        Assert.AreEqual(2, importCalls, "Expected second rollback ImportSolutionRequest to revert EnforceStateTransitions.");
+        Assert.AreEqual(false, invoiceMeta.EnforceStateTransitions, "EnforceStateTransitions must be rolled back to false so table is not left locked.");
+        var structured = GetStructuredJson(result);
+        Assert.AreEqual("verification_failed", structured["details"]?["status"]?.GetValue<string>());
+        Assert.AreEqual(true, structured["details"]?["rolledBackEnforceStateTransitions"]?.GetValue<bool>());
+    }
+
     // ──────────────────────────────────────────────
     // Helpers
     // ──────────────────────────────────────────────
@@ -1224,12 +1289,10 @@ public sealed class StatusTransitionsTests
             var opt = statusAttr.OptionSet.Options.OfType<StatusOptionMetadata>().FirstOrDefault(o => o.Value == val);
             if (opt == null)
                 continue;
-            var tdEl = statusEl.Element("TransitionData");
-            if (tdEl != null)
-            {
-                var allowedEl = tdEl.Elements().FirstOrDefault();
-                opt.TransitionData = allowedEl?.ToString(SaveOptions.DisableFormatting) ?? "";
-            }
+            // Real Dataverse reads TransitionData from the XML attribute on <status>
+            var tdAttr = statusEl.Attribute("TransitionData")?.Value;
+            if (tdAttr != null)
+                opt.TransitionData = tdAttr;
         }
     }
 

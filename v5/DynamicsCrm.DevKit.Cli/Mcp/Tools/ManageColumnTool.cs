@@ -3888,6 +3888,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // --- StatusCode (statuscode / StatusType) option management ---
                 Dictionary<int, List<int>> statusTransitionUpdates = null;
                 var importedStatusTransitions = false;
+                EntityMetadata importedStatusTransitionEntity = null;
+                StatusAttributeMetadata importedStatusTransitionAttr = null;
+                bool? previousEnforceStateTransitions = null;
+                int importedStatusBaseLcid = 1033;
+                StatusTransitionPublisherInfo importedStatusPublisher = null;
                 if (metadata is StatusAttributeMetadata statusMeta)
                 {
                     var statusResults = ManageStatusCodeOptionsCore(entityName, attributeName, metadata,
@@ -3953,6 +3958,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         if (!string.IsNullOrWhiteSpace(cleanupWarning))
                             typeWarnings.Add(cleanupWarning);
                         importedStatusTransitions = true;
+                        importedStatusTransitionEntity = liveEntity;
+                        importedStatusTransitionAttr = liveStatus;
+                        previousEnforceStateTransitions = previousEnforce;
+                        importedStatusBaseLcid = baseLcid;
+                        importedStatusPublisher = publisher;
 
                         if (statusTransitionUpdates != null)
                         {
@@ -4041,6 +4051,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         published);
                     if (!verification.IsSuccess)
                     {
+                        var errorMsg = verification.ErrorMessage;
+                        if (previousEnforceStateTransitions != true &&
+                            verification.VerifiedEnforceStateTransitions == true &&
+                            importedStatusTransitionEntity != null)
+                        {
+                            try
+                            {
+                                var rollbackZip = StatusTransitionSolutionHelper.BuildMinimalSolutionZip(
+                                    importedStatusTransitionEntity,
+                                    importedStatusTransitionAttr,
+                                    enforceStateTransitions: false,
+                                    transitionUpdates: null,
+                                    defaultLanguageCode: importedStatusBaseLcid,
+                                    publisher: importedStatusPublisher);
+                                SolutionImportHelper.Import(_context, _orgService, rollbackZip, overwriteUnmanagedCustomizations: true, publishWorkflows: false);
+                                StatusTransitionSolutionHelper.TryDeleteTempSolution(_context, _orgService);
+                                PublishIfNeeded(entityName);
+                                EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+                                errorMsg += $" Rolled back EnforceStateTransitions to false on '{entityName}' so the table is not left locked with empty transitions.";
+                            }
+                            catch (Exception rbEx)
+                            {
+                                errorMsg += $" WARNING: EnforceStateTransitions remains true on '{entityName}' with unverified transitions (automatic rollback failed: {rbEx.Message}).";
+                            }
+                        }
+
                         var failureStructured = new ManageColumnResult
                         {
                             EntityName = entityName,
@@ -4060,7 +4096,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Published = published,
                             Status = "verification_failed"
                         };
-                        return Error(verification.ErrorMessage, verification.ErrorHint, failureStructured);
+                        return Error(errorMsg, verification.ErrorHint, failureStructured);
                     }
                 }
 
