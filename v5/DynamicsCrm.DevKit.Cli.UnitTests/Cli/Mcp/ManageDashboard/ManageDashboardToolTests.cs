@@ -266,6 +266,88 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             }
         }
 
+        [TestMethod]
+        public async Task ManageDashboard_Create_PublishFalse_SkipsPublishAndReturnsCreatedStatus()
+        {
+            using var fake = new FakeSdkClient();
+            var createdId = Guid.NewGuid();
+            var publishCalls = 0;
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                return new EntityCollection();
+            };
+            fake.OnCreate = _ => createdId;
+            fake.OnExecute = req => req switch
+            {
+                WhoAmIRequest => new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } },
+                PublishXmlRequest => IncrementAndReturn(),
+                _ => new OrganizationResponse()
+            };
+
+            OrganizationResponse IncrementAndReturn()
+            {
+                publishCalls++;
+                return new PublishXmlResponse();
+            }
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "create",
+                name: "Unpublished Dashboard",
+                payload: new JsonObject
+                {
+                    ["layout"] = "2_column_regular",
+                    ["publish"] = false
+                });
+
+            Assert.IsFalse(res.IsError == true, GetText(res));
+            Assert.AreEqual(0, publishCalls);
+            var data = res.StructuredContent!.Value;
+            Assert.AreEqual("created", data.GetProperty("status").GetString());
+            Assert.IsFalse(data.GetProperty("published").GetBoolean());
+            Assert.IsFalse(GetText(res).Contains("and published", StringComparison.OrdinalIgnoreCase), GetText(res));
+        }
+
+        [TestMethod]
+        public async Task ManageDashboard_Create_PublishFailure_ReturnsCreatedPublishFailedStatus()
+        {
+            using var fake = new FakeSdkClient();
+            var createdId = Guid.NewGuid();
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                return new EntityCollection();
+            };
+            fake.OnCreate = _ => createdId;
+            fake.OnExecute = req => req switch
+            {
+                WhoAmIRequest => new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } },
+                PublishXmlRequest => throw new InvalidOperationException("Simulated publish failure"),
+                _ => new OrganizationResponse()
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "create",
+                name: "Publish Fail Dashboard",
+                payload: new JsonObject
+                {
+                    ["layout"] = "2_column_regular"
+                });
+
+            Assert.IsFalse(res.IsError == true, GetText(res));
+            var data = res.StructuredContent!.Value;
+            Assert.AreEqual("created_publish_failed", data.GetProperty("status").GetString());
+            Assert.IsFalse(data.GetProperty("published").GetBoolean());
+        }
+
         private static string GetText(CallToolResult result) =>
             string.Join("\n", result.Content.OfType<TextContentBlock>().Select(b => b.Text));
 

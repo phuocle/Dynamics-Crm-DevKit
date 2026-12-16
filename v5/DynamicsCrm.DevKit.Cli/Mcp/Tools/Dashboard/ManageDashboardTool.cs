@@ -180,10 +180,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 solutionWarning = assoc.AddToSolutionWarning;
             }
 
-            var published = PublishDashboard(connection, newId, entityName);
+            var publishSuppressed = PublishHelper.IsPublishSuppressed || !payload.GetBool("publish", true);
+            var published = !publishSuppressed && PublishDashboard(connection, newId, entityName);
             return Task.FromResult(McpToolResults.Success(
                 $"Created {kind} dashboard '{name.Trim()}' ({newId:D}){(published ? " and published" : "")}.",
-                new { action = "create", status = published ? "created" : "created_publish_failed", dashboardId = newId, name = name.Trim(), kind, formType, published, isAddToSolution = addedToSolution, solutionWarning }));
+                new { action = "create", status = published || publishSuppressed ? "created" : "created_publish_failed", dashboardId = newId, name = name.Trim(), kind, formType, published, isAddToSolution = addedToSolution, solutionWarning }));
         }
 
         private static async Task<CallToolResult> HandleUpdateAsync(

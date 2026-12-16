@@ -1258,6 +1258,23 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         Assert.IsFalse(result.IsError == true);
         Assert.AreEqual(1, _service.Creates);
         Assert.IsTrue(_service.Publishes >= 1);
+        StringAssert.Contains(Text(result), "validated (client + server), published.");
+    }
+
+    [TestMethod]
+    public async Task Create_PublishSuppressed_SkipsPublishAndReportsPublishSkipped()
+    {
+        using var _ = PublishHelper.SuppressPublish();
+        var result = await NewTool().manage_view(null!, "create", "account", view_name: "Unpublished View", fetchxml: SimpleFetch);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(1, _service.Creates);
+        Assert.AreEqual(0, _service.Publishes);
+        var text = Text(result);
+        StringAssert.Contains(text, "validated (client + server), publish skipped (publish=false).");
+        Assert.IsFalse(text.Contains("validated (client + server), published.", StringComparison.OrdinalIgnoreCase), text);
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual("created", data.GetProperty("status").GetString());
+        Assert.IsFalse(data.GetProperty("published").GetBoolean());
     }
 
     [TestMethod]

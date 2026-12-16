@@ -503,9 +503,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var newViewId = DataverseMutationExecutor.Create(_context, _orgService, newView);
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
+            var publishSuffix = published
+                ? "published"
+                : PublishHelper.IsPublishSuppressed ? "publish skipped (publish=false)" : "not published";
 
             var text = $"Created view '{viewName}' ({newViewId}) on '{entityName}' — Public view, {layoutOrigin}" +
-                ", validated (client + server), published." +
+                $", validated (client + server), {publishSuffix}." +
                 (cellPatchWarnings?.Count > 0 ? $" {cellPatchWarnings.Count} cell patch warning(s) (see validationWarnings)." : "");
 
             return CompleteMutation(text, new UpsertViewResult
