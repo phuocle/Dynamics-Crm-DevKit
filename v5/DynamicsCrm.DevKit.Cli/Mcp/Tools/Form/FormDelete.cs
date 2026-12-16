@@ -174,8 +174,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     published = PublishHelper.PublishEntity(connection.Context, orgService, entity);
                 }
                 if (!published)
+                {
+                    if (PublishHelper.IsPublishSuppressed)
+                        return McpToolResults.Success($"Deleted {label} (publish skipped; publish=false). Backup saved to '{backupPath}'.",
+                            Details("deleted", backupPath, published: false, dependencyCheck: dependencyCheck));
                     return McpToolResults.Partial($"Dataverse accepted deletion of {label}. Publishing the table failed.",
                         Details("deleted_publish_failed", backupPath, dependencyCheck: dependencyCheck));
+                }
                 await McpDeletePipeline.ReportStageAsync(reporter, 90, $"Verifying deletion of {label}...", cancellationToken).ConfigureAwait(false);
                 try
                 {

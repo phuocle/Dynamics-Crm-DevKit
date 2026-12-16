@@ -111,10 +111,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 }
 
                 var published = PublishHelper.PublishEntity(connection.Context, orgService, entity);
+                var publishSuppressed = PublishHelper.IsPublishSuppressed;
                 var details = new
                 {
                     action = "copy",
-                    status = published ? "created" : "created_publish_failed",
+                    status = published || publishSuppressed ? "created" : "created_publish_failed",
                     sourceFormId,
                     sourceFormName = sourceName,
                     formId = newFormId,
@@ -126,13 +127,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     solutionWarning
                 };
 
-                if (!published)
+                if (!published && !publishSuppressed)
                     return McpToolResults.Partial(
                         $"Copied {formKind} '{sourceName}' to '{trimmedName}' ({newFormId:D}) on '{entity}', but publishing the table failed.",
                         details);
 
                 return McpToolResults.Success(
-                    $"Copied {formKind} '{sourceName}' ({sourceFormId:D}) to '{trimmedName}' ({newFormId:D}) on '{entity}' and published.",
+                    $"Copied {formKind} '{sourceName}' ({sourceFormId:D}) to '{trimmedName}' ({newFormId:D}) on '{entity}'{(published ? " and published" : " (publish skipped; publish=false)")}.",
                     details);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

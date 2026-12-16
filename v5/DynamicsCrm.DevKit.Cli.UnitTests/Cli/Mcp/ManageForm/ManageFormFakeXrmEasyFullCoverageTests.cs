@@ -1682,6 +1682,26 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         Assert.AreEqual(0, _service.Publishes);
     }
 
+    [TestMethod]
+    public async Task Form_UpdateAndRename_WhenPublishSuppressed_ReturnsSuccessWithPublishedFalse()
+    {
+        var id = SeedForm("Beta Form");
+        using var scope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.PublishHelper.SuppressPublish();
+
+        var renameResult = await NewTool().manage_form(null!, "rename", "account", form_id: id.ToString(), form_name: "Gamma Form");
+        Assert.IsFalse(renameResult.IsError == true, Text(renameResult));
+        Assert.AreEqual("renamed", Structured(renameResult).GetProperty("status").GetString());
+        Assert.IsFalse(Structured(renameResult).GetProperty("published").GetBoolean());
+        Assert.IsFalse(Text(renameResult).Contains("publish failed", StringComparison.OrdinalIgnoreCase));
+
+        var updateResult = await NewTool().manage_form(null!, "update", "account", form_id: id.ToString(), formxml: ValidFormXml);
+        Assert.IsFalse(updateResult.IsError == true, Text(updateResult));
+        Assert.AreEqual("updated", Structured(updateResult).GetProperty("status").GetString());
+        Assert.IsFalse(Structured(updateResult).GetProperty("published").GetBoolean());
+        Assert.IsFalse(Text(updateResult).Contains("publish failed", StringComparison.OrdinalIgnoreCase));
+        Assert.AreEqual(0, _service.Publishes);
+    }
+
     // ──────────────────────────────────────────────
     // undo
     // ──────────────────────────────────────────────

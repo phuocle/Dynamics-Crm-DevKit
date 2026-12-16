@@ -518,6 +518,36 @@ public sealed class ManageAppFakeXrmEasyTests
         Assert.AreEqual(StarterXml, strictService.SiteMapUpdates[1].GetAttributeValue<string>("sitemapxml"));
     }
 
+    [TestMethod]
+    public async Task App_UpdateNavigationAndAddComponents_WhenPublishSuppressed_ReturnsSuccessWithPublishedFalse()
+    {
+        var (_, _, siteMapId) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);
+        _context.GetOrganizationService().Update(new Entity("sitemap", siteMapId)
+        {
+            ["showhome"] = true,
+            ["showrecents"] = true,
+            ["showpinned"] = true,
+            ["enablecollapsiblegroups"] = false
+        });
+        var tool = NewTool();
+        SetWorkspace(tool, _workspace);
+        using var scope = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.PublishHelper.SuppressPublish();
+
+        var navResult = await tool.manage_app(null!, action: "update_navigation", app: "Sales Hub",
+            operations: """[{"action":"set_navigation_options","show_recents":false}]""");
+        Assert.IsFalse(navResult.IsError == true, navResult.GetText());
+        Assert.AreEqual("updated", navResult.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(navResult.StructuredContent!.Value.GetProperty("published").GetBoolean());
+        Assert.IsFalse(navResult.GetText().Contains("Publishing failed", StringComparison.OrdinalIgnoreCase));
+
+        var compResult = await tool.manage_app(null!, action: "add_components", app: "Sales Hub",
+            entity_name: "contact");
+        Assert.IsFalse(compResult.IsError == true, compResult.GetText());
+        Assert.AreEqual("updated", compResult.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(compResult.StructuredContent!.Value.GetProperty("published").GetBoolean());
+        Assert.IsFalse(compResult.GetText().Contains("Publishing failed", StringComparison.OrdinalIgnoreCase));
+    }
+
     private sealed class RequireSiteMapXmlUpdateService(IOrganizationService inner) : IOrganizationService
     {
         public List<Entity> SiteMapUpdates { get; } = [];

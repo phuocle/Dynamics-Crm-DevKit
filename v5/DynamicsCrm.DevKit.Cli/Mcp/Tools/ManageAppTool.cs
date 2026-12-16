@@ -621,7 +621,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 addedSolutionComponents.Add($"sitemap warning: {siteMapSolutionResult.AddToSolutionWarning}");
 
             var warnings = MergeWarnings(validation.Warnings, xsdWarnings);
-            var text = $"Created app '{displayName.Trim()}' ({appUniqueName}) in solution '{solResult.UniqueName}'{(published ? " and published." : ". Publishing failed.")}" +
+            var text = $"Created app '{displayName.Trim()}' ({appUniqueName}) in solution '{solResult.UniqueName}'{PublishSuffix(published)}" +
                 (validation.Errors?.Count > 0 ? " Validation failed." : "") +
                 (warnings?.Count > 0 ? $" {warnings.Count} validation warning(s)." : "");
 
@@ -743,7 +743,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var refreshedWelcomeId = GetGuidAttribute(refreshed, "welcomepageid");
 
             var text = $"Updated app '{refreshed.GetAttributeValue<string>("name")}' ({refreshed.GetAttributeValue<string>("uniquename")}){(published ? " and published" : "")}: {string.Join(", ", changes)}." +
-                (published ? "" : " Publishing failed.") +
+                PublishTrailingNote(published) +
                 (validation.Errors?.Count > 0 ? " Validation failed." : "") +
                 (validation.Warnings?.Count > 0 ? $" {validation.Warnings.Count} validation warning(s)." : "");
 
@@ -1050,7 +1050,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var validation = ValidateApp(appModule.Id);
             var text = $"Updated navigation of app '{appModule.GetAttributeValue<string>("name")}'{(published ? " and published" : "")}: {navResult.ChangedOperations} changed, {navResult.NoOpOperations} no-op." +
-                (published ? "" : " Publishing failed.") +
+                PublishTrailingNote(published) +
                 (validation.Errors?.Count > 0 ? " Validation failed." : "") +
                 (MergeWarnings(validation.Warnings, xsdWarnings)?.Count > 0 ? $" {MergeWarnings(validation.Warnings, xsdWarnings).Count} validation warning(s)." : "");
 
@@ -1336,7 +1336,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"Explicitly selected {chartsToKeep.Count} remaining chart(s) and removed {removedComponents.Count} component(s) on app '{name}'"
                 : $"Added {add.Count} and removed {remove.Count} explicit component(s) on app '{name}'";
             var text = summary +
-                (published ? " and published." : ". Publishing failed.") +
+                PublishSuffix(published) +
                 (validation.Errors?.Count > 0 ? " Validation failed." : "");
             return CompleteMutation(text, result.Action == "undo" ? "restored" : "updated", published, validation, result);
         }
@@ -1554,7 +1554,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var restoredScopeLabel = restoredAppFields.Count > 0 && hasSiteMapXml
                 ? $"metadata ({string.Join(", ", restoredAppFields)}) and navigation"
                 : (restoredAppFields.Count > 0 ? $"metadata ({string.Join(", ", restoredAppFields)})" : "navigation");
-            var text = $"Undid app '{effectiveAppName}' {restoredScopeLabel} from backup '{backupFullPath}'{(published ? " and published." : ". Publishing failed.")}" +
+            var text = $"Undid app '{effectiveAppName}' {restoredScopeLabel} from backup '{backupFullPath}'{PublishSuffix(published)}" +
                 (validation.Errors?.Count > 0 ? " Validation failed." : "") +
                 (MergeWarnings(validation.Warnings, xsdWarnings)?.Count > 0 ? $" {MergeWarnings(validation.Warnings, xsdWarnings).Count} validation warning(s)." : "");
 
@@ -1766,7 +1766,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var guidSummary = reusedOriginalGuid
                 ? $"original ID ({createdId:D}) preserved"
                 : $"assigned NEW ID ({createdId:D}; original {backupAppId:D} fallback)";
-            var text = $"Undid delete — re-created model-driven app '{name}' ({guidSummary}) from '{loaded.ResolvedPath}'{(published ? " and published." : ". Publishing failed.")}";
+            var text = $"Undid delete — re-created model-driven app '{name}' ({guidSummary}) from '{loaded.ResolvedPath}'{PublishSuffix(published)}";
 
             return CompleteMutation(text, "undone", published, validation, new ManageAppResult
             {
@@ -2648,16 +2648,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private bool PublishAppModule(Guid appModuleId) =>
             PublishHelper.PublishAppModule(_context, _orgService, appModuleId);
 
+        private static string PublishSuffix(bool published) =>
+            published ? " and published."
+            : PublishHelper.IsPublishSuppressed ? " (publish skipped; publish=false)."
+            : ". Publishing failed.";
+
+        private static string PublishTrailingNote(bool published) =>
+            published ? ""
+            : PublishHelper.IsPublishSuppressed ? " Publish skipped (publish=false)."
+            : " Publishing failed.";
+
         private CallToolResult CompleteMutation(string text, string successStatus, bool published,
             AppValidationResult validation, ManageAppResult result)
         {
+            var publishSuppressed = PublishHelper.IsPublishSuppressed;
             result.Published = published;
-            result.Status = published ? validation.StatusForMutation(successStatus) : $"{successStatus}_publish_failed";
+            result.Status = published || publishSuppressed
+                ? validation.StatusForMutation(successStatus)
+                : $"{successStatus}_publish_failed";
             if (published)
                 return Success(text, result);
 
             result.NextStep ??= NotPublishedNextStep;
-            return Partial(text, result);
+            return publishSuppressed ? Success(text, result) : Partial(text, result);
         }
 
         private static List<string> MergeWarnings(List<string> validationWarnings, List<string> xsdWarnings)

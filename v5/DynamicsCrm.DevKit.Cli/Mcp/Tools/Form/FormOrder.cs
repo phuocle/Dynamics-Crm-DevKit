@@ -120,8 +120,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         details: Details("transaction_failed", desiredOrder, changes.Length, backups: backups));
                 }
                 if (!PublishHelper.PublishEntity(connection.Context, orgService, entity))
+                {
+                    if (PublishHelper.IsPublishSuppressed)
+                        return McpToolResults.Success($"Saved {change} Publish skipped (publish=false).",
+                            Details("updated", desiredOrder, changes.Length, published: false, backups: backups));
                     return McpToolResults.Partial($"Saved {change} Publishing the table failed.",
                         Details("updated_publish_failed", desiredOrder, changes.Length, backups: backups));
+                }
                 try
                 {
                     var published = MainFormRecords.ReadTable(orgService, entity, unpublished: false, formType, cancellationToken);

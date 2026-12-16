@@ -536,7 +536,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             result.IsActive = true;
             AddFormToSolution(id, solution, result);
             result.Published = PublishForm(entityName, id);
-            result.Status = result.Published ? "created" : "created_publish_failed";
+            var publishSuppressed = PublishHelper.IsPublishSuppressed;
+            result.Status = result.Published || publishSuppressed ? "created" : "created_publish_failed";
 
             if (verifyPublished && result.Published)
             {
@@ -561,7 +562,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var summary = result.Published
                 ? $"Created and published {kind} '{formName}' ({id}){scope}."
-                : $"Created {kind} '{formName}' ({id}){scope} but publish failed. Retry with manage_admin(resource='publish').";
+                : publishSuppressed
+                    ? $"Created {kind} '{formName}' ({id}){scope} (publish skipped; publish=false)."
+                    : $"Created {kind} '{formName}' ({id}){scope} but publish failed. Retry with manage_admin(resource='publish').";
             return ReportFormMutation(summary, result);
         }
 
@@ -689,9 +692,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             AddFormToSolution(id, solution, result);
             result.Published = PublishHelper.PublishEntity(_context, _orgService, objectTypeCode);
-            result.Status = result.Published ? "updated" : "updated_publish_failed";
-            var summary = result.Published
-                ? $"Updated form '{formName}' ({id}) on '{entityName}' — {ops.Count} operation(s), validated, published. Backup saved." +
+            var publishSuppressed = PublishHelper.IsPublishSuppressed;
+            result.Status = result.Published || publishSuppressed ? "updated" : "updated_publish_failed";
+            var summary = result.Published || publishSuppressed
+                ? $"Updated form '{formName}' ({id}) on '{entityName}' — {ops.Count} operation(s), validated, {(result.Published ? "published" : "publish skipped (publish=false)")}. Backup saved." +
                     (classIdMap.Count > 0 ? $" {classIdMap.Count} field(s) resolved." : "") +
                     (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "")
                 : $"Updated form '{formName}' ({id}) on '{entityName}' but publish failed — Dataverse rejected the publish.";
@@ -786,11 +790,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             AddFormToSolution(id, solution, result);
             result.Published = PublishForm(dashboard ? null : objectTypeCode, id);
+            var publishSuppressed = PublishHelper.IsPublishSuppressed;
             result.Action = "updated";
-            result.Status = result.Published ? "updated" : "updated_publish_failed";
+            result.Status = result.Published || publishSuppressed ? "updated" : "updated_publish_failed";
             result.ValidationWarnings = validationWarnings;
-            var summary = result.Published
-                ? $"Updated {target} — raw FormXML import, validated, published. Backup saved." +
+            var summary = result.Published || publishSuppressed
+                ? $"Updated {target} — raw FormXML import, validated, {(result.Published ? "published" : "publish skipped (publish=false)")}. Backup saved." +
                 (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "")
                 : $"Updated {target} but publish failed — Dataverse rejected the publish.";
             return ReportFormMutation(summary, result);
@@ -875,9 +880,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             AddFormToSolution(id, solution, result);
             result.Published = PublishHelper.PublishEntity(_context, _orgService, objectTypeCode);
-            result.Status = result.Published ? "renamed" : "renamed_publish_failed";
-            var summary = result.Published
-                ? $"Renamed form '{oldName}' → '{formName}' ({id}) on '{entityName}', published. Backup saved."
+            var publishSuppressed = PublishHelper.IsPublishSuppressed;
+            result.Status = result.Published || publishSuppressed ? "renamed" : "renamed_publish_failed";
+            var summary = result.Published || publishSuppressed
+                ? $"Renamed form '{oldName}' → '{formName}' ({id}) on '{entityName}', {(result.Published ? "published" : "publish skipped (publish=false)")}. Backup saved."
                 : $"Renamed form '{oldName}' → '{formName}' ({id}) on '{entityName}' but publish failed — Dataverse rejected the publish.";
             return ReportFormMutation(summary, result);
         }
@@ -1017,9 +1023,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 };
                 AddFormToSolution(id, solution, result);
                 result.Published = PublishForm(objectTypeCode, id);
-                result.Status = result.Published ? "undone" : "undone_publish_failed";
-                var summary = result.Published
-                    ? $"Undid {target} from '{backupFilePath}', validated, published." +
+                var publishSuppressed = PublishHelper.IsPublishSuppressed;
+                result.Status = result.Published || publishSuppressed ? "undone" : "undone_publish_failed";
+                var summary = result.Published || publishSuppressed
+                    ? $"Undid {target} from '{backupFilePath}', validated, {(result.Published ? "published" : "publish skipped (publish=false)")}." +
                         (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "")
                     : $"Undid {target} from '{backupFilePath}' but publish failed — Dataverse rejected the publish.";
                 return ReportFormMutation(summary, result);
@@ -1082,12 +1089,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             AddFormToSolution(createdId, solution, recreateResult);
             recreateResult.Published = PublishForm(effectiveEntity, createdId);
-            recreateResult.Status = recreateResult.Published ? "undone" : "undone_publish_failed";
+            var recreatePublishSuppressed = PublishHelper.IsPublishSuppressed;
+            recreateResult.Status = recreateResult.Published || recreatePublishSuppressed ? "undone" : "undone_publish_failed";
             var guidSummary = reusedOriginalGuid
                 ? $"original form ID ({createdId}) preserved"
                 : $"assigned NEW form ID ({createdId}; original {id} fallback)";
-            var recreateSummary = recreateResult.Published
-                ? $"Undid delete — re-created form '{formName}' ({guidSummary}) on '{effectiveEntity}' from '{backupFilePath}', validated, published."
+            var recreateSummary = recreateResult.Published || recreatePublishSuppressed
+                ? $"Undid delete — re-created form '{formName}' ({guidSummary}) on '{effectiveEntity}' from '{backupFilePath}', validated, {(recreateResult.Published ? "published" : "publish skipped (publish=false)")}."
                 : $"Undid delete — re-created form '{formName}' ({guidSummary}) on '{effectiveEntity}' from '{backupFilePath}' but publish failed.";
             return ReportFormMutation(recreateSummary, recreateResult);
         }
@@ -1188,14 +1196,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult ReportFormMutation(string summary, UpsertFormResult result)
         {
+            var publishOk = result.Published || PublishHelper.IsPublishSuppressed;
             if (result.SolutionWarning != null)
             {
-                if (result.Published)
+                if (publishOk)
                     result.Status += "_solution_failed";
                 var kind = result.Entity == null ? "dashboard" : "form";
                 return Partial($"{summary} Could not add the {kind} to solution '{result.SolutionName}'. {result.SolutionWarning}", result);
             }
-            return result.Published ? Success(summary, result) : Partial(summary, result);
+            return publishOk ? Success(summary, result) : Partial(summary, result);
         }
 
         private Entity RetrieveForm(Guid formId, bool dashboard = false)

@@ -91,8 +91,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 });
 
                 if (!PublishHelper.PublishEntity(connection.Context, orgService, entity))
+                {
+                    if (PublishHelper.IsPublishSuppressed)
+                        return McpToolResults.Success($"Saved state '{requestedState}' for {target} (publish skipped; publish=false).",
+                            Details("updated", published: false));
                     return McpToolResults.Partial($"Saved state '{requestedState}' for {target}. Publishing the table failed.",
                         Details("updated_publish_failed"));
+                }
                 try
                 {
                     var published = MainFormRecords.ReadTable(orgService, entity, unpublished: false, cancellationToken);
