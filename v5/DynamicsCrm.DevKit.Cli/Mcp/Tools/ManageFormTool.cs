@@ -364,21 +364,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult GetFormDetailResult(string entityName, Guid formId, bool includeFormXml = true)
         {
-            var query = new QueryExpression("systemform")
-            {
-                ColumnSet = new ColumnSet(true)
-            };
-            query.Criteria.AddCondition("formid", ConditionOperator.Equal, formId);
+            var form = RetrieveFormById(formId, new ColumnSet(true), unpublished: true);
 
-            var result = entityName == null ? RetrieveDashboardForms(query) : _orgService.RetrieveMultiple(query);
-
-            if (result.Entities.Count == 0)
+            if (form == null)
                 return Error(
                     $"No form found with ID '{formId}'.",
                     entityName == null ? "Use manage_ui(resource='form', action='list', form_type=0) to find system dashboard IDs."
                         : $"Use manage_ui(resource='form') with action='list' and entity_name='{entityName}' to find valid form IDs.");
 
-            var form = result.Entities[0];
             var objectTypeCode = form.GetAttributeValue<string>("objecttypecode") ?? "";
 
             if (entityName == null && !IsSystemDashboard(form))
@@ -543,7 +536,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 try
                 {
-                    var publishedForm = RetrieveForm(id);
+                    var publishedForm = RetrieveForm(id, unpublished: false);
                     if (publishedForm == null || publishedForm.GetAttributeValue<OptionSetValue>("type")?.Value != formType ||
                         !string.Equals(publishedForm.GetAttributeValue<string>("objecttypecode"), entityName, StringComparison.OrdinalIgnoreCase) ||
                         !string.Equals(publishedForm.GetAttributeValue<string>("name"), formName, StringComparison.Ordinal) ||
@@ -1207,16 +1200,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return publishOk ? Success(summary, result) : Partial(summary, result);
         }
 
-        private Entity RetrieveForm(Guid formId, bool dashboard = false)
+        private Entity RetrieveForm(Guid formId, bool dashboard = false, bool unpublished = true) =>
+            RetrieveFormById(formId, new ColumnSet("formxml", "name", "objecttypecode", "type"), unpublished: unpublished || dashboard);
+
+        private Entity RetrieveFormById(Guid formId, ColumnSet columns, bool unpublished)
         {
+            if (unpublished)
+            {
+                try
+                {
+                    var response = (RetrieveUnpublishedResponse)_orgService.Execute(new RetrieveUnpublishedRequest
+                    {
+                        Target = new EntityReference("systemform", formId),
+                        ColumnSet = columns
+                    });
+                    if (response?.Entity != null)
+                        return response.Entity;
+                }
+                catch (Exception) { /* Fall back to query-based retrieval when RetrieveUnpublished is unavailable or row is missing. */ }
+            }
+
             // RetrieveMultiple never throws on a missing row (Retrieve does) — returns empty set.
             var query = new QueryExpression("systemform")
             {
-                ColumnSet = new ColumnSet("formxml", "name", "objecttypecode", "type"),
+                ColumnSet = columns,
                 TopCount = 1
             };
             query.Criteria.AddCondition("formid", ConditionOperator.Equal, formId);
-            var result = dashboard ? RetrieveDashboardForms(query) : _orgService.RetrieveMultiple(query);
+            var result = unpublished ? RetrieveDashboardForms(query) : _orgService.RetrieveMultiple(query);
             return result.Entities.Count > 0 ? result.Entities[0] : null;
         }
 

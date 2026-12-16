@@ -1702,6 +1702,89 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
         Assert.AreEqual(0, _service.Publishes);
     }
 
+    [TestMethod]
+    public async Task Form_ConsecutiveUnpublishedUpdates_PreserveDraftAndSupportShowNavigationBar()
+    {
+        var id = SeedForm("User Form");
+        var publishedXml = ValidFormXml;
+        var draftXml = ValidFormXml;
+        var draftService = new UnpublishedDraftFormService(_service, id, () => draftXml, xml => draftXml = xml, () => publishedXml);
+        var tool = new ManageFormTool(draftService, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false));
+        typeof(ManageFormTool).GetField("_workspaceFolder", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(tool, _tempDir);
+
+        var step1Xml = ValidFormXml.Replace("name=\"tab_general\"", "name=\"tab_administrator\"");
+        using (DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.PublishHelper.SuppressPublish())
+        {
+            var step1 = await tool.manage_form(null!, "update", "account", form_id: id.ToString(), formxml: step1Xml);
+            Assert.IsFalse(step1.IsError == true, Text(step1));
+            Assert.AreEqual("updated", Structured(step1).GetProperty("status").GetString());
+            Assert.IsFalse(Structured(step1).GetProperty("published").GetBoolean());
+        }
+
+        // Step 2 reads via RetrieveUnpublishedRequest (getting step1's tab_administrator draft, not the old publishedXml)
+        var step2 = await tool.manage_form(null!, "update", "account", form_id: id.ToString(), operations: """
+            [{"action":"manage_form_properties","manage_action":"update","show_navigation_bar":false}]
+            """);
+        Assert.IsFalse(step2.IsError == true, Text(step2));
+        Assert.IsTrue(draftService.RetrieveUnpublishedCalls > 0);
+        StringAssert.Contains(draftXml, "tab_administrator");
+        var parsed = XDocument.Parse(draftXml);
+        Assert.AreEqual("false", (string?)parsed.Root?.Attribute("shownavigationbar"));
+
+        // detail also reads the latest unpublished FormXML
+        var detail = await tool.manage_form(null!, "detail", "account", form_id: id.ToString());
+        Assert.IsFalse(detail.IsError == true, Text(detail));
+        StringAssert.Contains(Structured(detail).GetProperty("formXml").GetString()!, "tab_administrator");
+    }
+
+    private sealed class UnpublishedDraftFormService(
+        IOrganizationService inner,
+        Guid formId,
+        Func<string> getDraft,
+        Action<string> setDraft,
+        Func<string> getPublished) : IOrganizationService
+    {
+        public int RetrieveUnpublishedCalls { get; private set; }
+        public Guid Create(Entity entity) => inner.Create(entity);
+        public Entity Retrieve(string entityName, Guid id, ColumnSet columnSet) => inner.Retrieve(entityName, id, columnSet);
+        public void Update(Entity entity)
+        {
+            if (entity.LogicalName == "systemform" && entity.Id == formId && entity.Contains("formxml"))
+            {
+                setDraft(entity.GetAttributeValue<string>("formxml"));
+                return;
+            }
+            inner.Update(entity);
+        }
+        public void Delete(string entityName, Guid id) => inner.Delete(entityName, id);
+        public OrganizationResponse Execute(OrganizationRequest request)
+        {
+            if (request is Microsoft.Crm.Sdk.Messages.RetrieveUnpublishedRequest ru &&
+                ru.Target?.LogicalName == "systemform" && ru.Target.Id == formId)
+            {
+                RetrieveUnpublishedCalls++;
+                var e = inner.Retrieve("systemform", formId, new ColumnSet(true));
+                e["formxml"] = getDraft();
+                return new Microsoft.Crm.Sdk.Messages.RetrieveUnpublishedResponse { Results = { ["Entity"] = e } };
+            }
+            return inner.Execute(request);
+        }
+        public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
+            inner.Associate(entityName, entityId, relationship, relatedEntities);
+        public void Disassociate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
+            inner.Disassociate(entityName, entityId, relationship, relatedEntities);
+        public EntityCollection RetrieveMultiple(QueryBase query)
+        {
+            var res = inner.RetrieveMultiple(query);
+            foreach (var entity in res.Entities)
+            {
+                if (entity.LogicalName == "systemform" && entity.Id == formId && entity.Contains("formxml"))
+                    entity["formxml"] = getPublished();
+            }
+            return res;
+        }
+    }
+
     // ──────────────────────────────────────────────
     // undo
     // ──────────────────────────────────────────────

@@ -386,7 +386,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         {
             ValidateVerbAndKeys(verb, op, "manage_form_properties",
                 addKeys: [],
-                updateKeys: ["header_density", "show_header_flyout", "show_image", "show_navigation_items", "max_width"],
+                updateKeys: ["header_density", "show_header_flyout", "show_image", "show_navigation_items", "show_navigation_bar", "max_width"],
                 removeKeys: [],
                 moveKeys: null);
 
@@ -405,7 +405,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 changed.Add($"showImage={showImage}");
             }
 
-            if (GetOptionalBool(op, "show_navigation_items") is { } showNav)
+            var showNavItems = GetOptionalBool(op, "show_navigation_items");
+            var showNavBar = GetOptionalBool(op, "show_navigation_bar");
+            if (showNavItems.HasValue && showNavBar.HasValue && showNavItems.Value != showNavBar.Value)
+                throw new InvalidOperationException("Specify either 'show_navigation_bar' or 'show_navigation_items', not conflicting values.");
+            if ((showNavBar ?? showNavItems) is { } showNav)
             {
                 root.Attribute("shownavigationitems")?.Remove();
                 root.SetAttributeValue("shownavigationbar", showNav ? "true" : "false");
@@ -435,7 +439,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
 
             if (changed.Count == 0)
-                throw new InvalidOperationException("manage_form_properties requires at least one of: header_density, show_header_flyout, show_image, show_navigation_items, max_width.");
+                throw new InvalidOperationException("manage_form_properties requires at least one of: header_density, show_header_flyout, show_image, show_navigation_bar, show_navigation_items, max_width.");
 
             return $"manage_form_properties: update ({string.Join(", ", changed)})";
         }
