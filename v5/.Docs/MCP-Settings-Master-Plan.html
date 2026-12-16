@@ -59,54 +59,55 @@
 <body>
   <header>
     <span class="badge blue">MASTER PLAN · 3 TẦNG SETTINGS</span>
-    <span class="badge ok">Env P0: Done</span>
-    <span class="badge ok">User UI: 100%</span>
+    <span class="badge ok">Env P0+P1: Done</span>
+    <span class="badge ok">User UI: 100% (34 keys)</span>
     <span class="badge ok">Wave 0 (Token): Done</span>
     <span class="badge ok">Wave 1 (App P0): Done</span>
     <span class="badge ok">Wave 2 (P1): Done</span>
+    <span class="badge ok">Wave 3B (App P2): Done</span>
     <h1>MCP Settings Master Plan — Tổng hợp <code>env_setting</code>, <code>user_setting</code>, <code>app_setting</code> &amp; Kiểm soát Token</h1>
-    <p>Tài liệu tổng hợp duy nhất từ 3 bản đối chiếu chi tiết trong <code>.Docs/</code> (<code>ManageAdmin-Environment-Behavior-Review.html</code>, <code>ManageAdmin-UserSettings-UI-Review.html</code>, <code>ManageUi-AppSettings-Review.html</code>) kết hợp kết quả đo token thực tế của 14 MCP tools trong <code>tools/list</code>. Thiết kế để bất kỳ AI hay dev nào mở lên là nắm trọn: <strong>hiện trạng, quyết định kiến trúc, cách cắt &amp; chống bùng nổ token, và lộ trình thực thi chi tiết theo từng Wave</strong>.</p>
+    <p>Tài liệu tổng hợp duy nhất từ 3 bản đối chiếu chi tiết trong <code>.Docs/</code> (<code>ManageAdmin-Environment-Behavior-Review.html</code>, <code>ManageAdmin-UserSettings-UI-Review.html</code>, <code>ManageUi-AppSettings-Review.html</code>) kết hợp kết quả đo token thực tế của 14 MCP tools trong <code>tools/list</code> (đối chiếu lại trên source &amp; build ngày <code>2026-12-16</code>). Thiết kế để bất kỳ AI hay dev nào mở lên là nắm trọn: <strong>hiện trạng, quyết định kiến trúc, cách cắt &amp; chống bùng nổ token, và lộ trình thực thi chi tiết theo từng Wave</strong>.</p>
   </header>
 
   <section class="card">
-    <h2>Tổng quan chỉ số (Đo thực tế trên MCP build <code>4.44.44.44</code>)</h2>
+    <h2>Tổng quan chỉ số (Đo thực tế trên MCP build <code>4.44.44.44</code> · 2026-12-16)</h2>
     <div class="kpi-grid">
-      <div class="kpi"><div class="num">~28,505 tok</div><div class="lbl">Tổng 14 tools trong <code>tools/list</code> mỗi turn (114,021 chars)</div></div>
-      <div class="kpi bad"><div class="num">~3,723 tok</div><div class="lbl">Riêng <code>user_setting</code> trong <code>manage_admin</code> (53.9% tool!)</div></div>
-      <div class="kpi ok"><div class="num">~66 tok</div><div class="lbl">Toàn bộ <code>env_setting</code> (66 settings) — <strong>+0 tok/setting</strong></div></div>
-      <div class="kpi ok"><div class="num">~76 tok</div><div class="lbl">Toàn bộ <code>app_setting</code> (91 app-overridable) — <strong>+0 tok/setting</strong></div></div>
-      <div class="kpi ok"><div class="num">Wave 0 ✅</div><div class="lbl"><code>manage_admin</code> cắt từ 27,651 → ≤19,500 chars (~-2,300+ tok/turn)</div></div>
+      <div class="kpi warn"><div class="num">~29,244 tok</div><div class="lbl">Tổng 14 tools <code>FullTool</code> hiện hành (116,976 chars; riêng <code>InputSchema</code>: 88,729 chars / ~22,182 tok)</div></div>
+      <div class="kpi ok"><div class="num">17,045 chars</div><div class="lbl"><code>manage_admin</code> <code>InputSchema</code> sau Wave 0 (ngưỡng test ≤19,500; <code>FullTool</code>: 27,651 → 21,574 chars)</div></div>
+      <div class="kpi ok"><div class="num">96 curated</div><div class="lbl"><code>env_setting</code> (73 org + 8 OrgDB + 1 combo + 14 alias; <code>+0 tok/setting</code>)</div></div>
+      <div class="kpi ok"><div class="num">34 keys · +0 tok</div><div class="lbl"><code>user_setting</code> (vừa thêm <code>date_format_code</code> mà không tăng schema)</div></div>
+      <div class="kpi ok"><div class="num">39 / 41 ✅</div><div class="lbl"><code>app_setting</code> (P0+P1+P2 hoàn thành 100%; 91 app-overridable definitions)</div></div>
     </div>
   </section>
 
   <section class="card token">
-    <h2>1. Kiểm toán Token thực tế — Tại sao token tăng &amp; Cách cắt ngay ~2,300 tokens/turn</h2>
-    <p>Trong MCP, toàn bộ JSON Schema từ <code>tools/list</code> được gửi kèm ở <strong>mọi turn</strong> của mọi cuộc hội thoại. Dưới đây là số đo thực tế từ 14 schema JSON hiện hành:</p>
+    <h2>1. Kiểm toán Token thực tế — Trước Wave 0 vs Hiện hành (2026-12-16)</h2>
+    <p>Trong MCP, toàn bộ JSON của 14 tool từ <code>tools/list</code> (gồm <code>Description</code> + <code>InputSchema</code> + metadata, gọi là <code>FullTool</code>) được gửi kèm ở <strong>mọi turn</strong>. Bảng dưới tách rõ <strong><code>FullTool</code></strong> và <strong><code>InputSchema</code></strong> (đơn vị mà unit test budget đang đo) để tránh nhầm lẫn số liệu:</p>
 
     <div class="compact-grid">
       <div class="mini">
-        <strong>Xếp hạng 14 MCP tools nặng nhất trong <code>tools/list</code></strong>
+        <strong>Xếp hạng 14 MCP tools trong <code>tools/list</code> (hiện hành 2026-12-16 vs trước Wave 0)</strong>
         <table>
-          <thead><tr><th>Tool</th><th class="num-col">Chars</th><th class="num-col">~Tokens</th></tr></thead>
+          <thead><tr><th>Tool</th><th class="num-col">InputSchema</th><th class="num-col">FullTool (Trước W0)</th><th class="num-col">~Tok (Full)</th></tr></thead>
           <tbody>
-            <tr><td><strong><code>manage_admin</code></strong></td><td class="num-col">27,651</td><td class="num-col"><strong>6,913</strong> <span class="bar-wrap"><span class="bar red" style="width:100%"></span></span></td></tr>
-            <tr><td><code>manage_ui</code></td><td class="num-col">20,014</td><td class="num-col">5,004 <span class="bar-wrap"><span class="bar" style="width:72%"></span></span></td></tr>
-            <tr><td><code>manage_schema</code></td><td class="num-col">15,552</td><td class="num-col">3,888 <span class="bar-wrap"><span class="bar" style="width:56%"></span></span></td></tr>
-            <tr><td><code>manage_data</code></td><td class="num-col">9,891</td><td class="num-col">2,473 <span class="bar-wrap"><span class="bar" style="width:36%"></span></span></td></tr>
-            <tr><td><code>manage_commanding</code></td><td class="num-col">7,137</td><td class="num-col">1,784</td></tr>
-            <tr><td><code>manage_logic</code></td><td class="num-col">6,992</td><td class="num-col">1,748</td></tr>
-            <tr><td>8 tools còn lại</td><td class="num-col">26,784</td><td class="num-col">6,695</td></tr>
-            <tr><td><strong>TỔNG 14 TOOLS</strong></td><td class="num-col"><strong>114,021</strong></td><td class="num-col"><strong>28,505</strong></td></tr>
+            <tr><td><strong><code>manage_ui</code></strong></td><td class="num-col">17,621</td><td class="num-col"><strong>21,994</strong> <span class="muted">(20,014)</span></td><td class="num-col"><strong>5,498</strong> <span class="bar-wrap"><span class="bar red" style="width:100%"></span></span></td></tr>
+            <tr><td><strong><code>manage_admin</code></strong></td><td class="num-col">17,045</td><td class="num-col"><strong>21,574</strong> <span class="muted">(27,651)</span></td><td class="num-col"><strong>5,394</strong> <span class="bar-wrap"><span class="bar green" style="width:98%"></span></span></td></tr>
+            <tr><td><code>manage_schema</code></td><td class="num-col">14,324</td><td class="num-col">16,375 <span class="muted">(15,552)</span></td><td class="num-col">4,094 <span class="bar-wrap"><span class="bar" style="width:74%"></span></span></td></tr>
+            <tr><td><code>manage_data</code></td><td class="num-col">7,965</td><td class="num-col">10,439 <span class="muted">(9,891)</span></td><td class="num-col">2,610 <span class="bar-wrap"><span class="bar" style="width:47%"></span></span></td></tr>
+            <tr><td><code>manage_commanding</code></td><td class="num-col">5,901</td><td class="num-col">7,652 <span class="muted">(7,137)</span></td><td class="num-col">1,913</td></tr>
+            <tr><td><code>manage_logic</code></td><td class="num-col">6,282</td><td class="num-col">7,476 <span class="muted">(6,992)</span></td><td class="num-col">1,869</td></tr>
+            <tr><td>8 tools còn lại</td><td class="num-col">19,591</td><td class="num-col">31,466 <span class="muted">(26,784)</span></td><td class="num-col">7,866</td></tr>
+            <tr><td><strong>TỔNG 14 TOOLS</strong></td><td class="num-col"><strong>88,729</strong></td><td class="num-col"><strong>116,976</strong> <span class="muted">(114,021)</span></td><td class="num-col"><strong>29,244</strong></td></tr>
           </tbody>
         </table>
       </div>
 
       <div class="mini">
-        <strong>Bóc tách chi phí <code>user_setting</code> bên trong <code>manage_admin</code></strong>
+        <strong>Bóc tách chi phí <code>user_setting</code> trước Wave 0 (lịch sử — lý do cắt ~2,300+ tok)</strong>
         <table>
-          <thead><tr><th>Thành phần</th><th class="num-col">Chars</th><th class="num-col">~Tokens</th></tr></thead>
+          <thead><tr><th>Thành phần (trước Wave 0)</th><th class="num-col">Chars</th><th class="num-col">~Tokens</th></tr></thead>
           <tbody>
-            <tr><td><strong>A. 4 field lặp 32–33 key (×4 lần!)</strong></td><td class="num-col"><strong>9,774</strong></td><td class="num-col"><strong>2,444</strong></td></tr>
+            <tr><td><strong>A. 4 field lặp 32–33 key (×4 lần!)</strong> <span class="tag tag-ok">Đã cắt W0</span></td><td class="num-col"><strong>9,774</strong></td><td class="num-col"><strong>2,444</strong></td></tr>
             <tr><td>&nbsp;&nbsp;├─ <code>payload.settings</code> (33 fields)</td><td class="num-col">4,186</td><td class="num-col">1,046</td></tr>
             <tr><td>&nbsp;&nbsp;├─ <code>payload.overrides</code> (copy 32 fields!)</td><td class="num-col">3,958</td><td class="num-col">990</td></tr>
             <tr><td>&nbsp;&nbsp;├─ <code>payload.setting_names</code> (enum 32)</td><td class="num-col">841</td><td class="num-col">210</td></tr>
@@ -115,14 +116,14 @@
             <tr><td>C. 7 keys batch/preview/validate/history</td><td class="num-col">1,034</td><td class="num-col">258</td></tr>
             <tr><td>D. 6 keys preset/export/import/reset</td><td class="num-col">1,002</td><td class="num-col">250</td></tr>
             <tr><td>E. Description + 21 action riêng</td><td class="num-col">1,190</td><td class="num-col">298</td></tr>
-            <tr><td><strong>TỔNG <code>user_setting</code> (53.9% tool)</strong></td><td class="num-col"><strong>14,892</strong></td><td class="num-col"><strong>3,723</strong></td></tr>
+            <tr><td><strong>TỔNG <code>user_setting</code> trước Wave 0 (53.9% tool)</strong></td><td class="num-col"><strong>14,892</strong></td><td class="num-col"><strong>3,723</strong></td></tr>
           </tbody>
         </table>
       </div>
     </div>
 
     <div class="warn">
-      <strong>Nguyên nhân cốt lõi đã tìm ra:</strong> Trong <code>McpInputSchemaEnricher.cs</code>, <code>env_setting</code> (~66 tok) và <code>app_setting</code> (~76 tok) dùng pattern <strong>dynamic key + JSON value</strong> nên thêm bao nhiêu setting mới cũng <strong>+0 token</strong> vào <code>tools/list</code>. Ngược lại, <code>user_setting</code> bung cứng toàn bộ 33 key + mô tả + enum <strong>lặp lại 4 lần</strong> (<code>UserSettingFields(false)</code>, <code>UserSettingFields(true)</code>, <code>StrEnumArray(Keys)</code>, <code>StrEnum(WritableKeys)</code>) — mỗi lần thêm 9 field mới là bị nhân 4 lên ~700 tokens/turn!
+      <strong>Nguyên nhân cốt lõi &amp; Cảnh báo phình lại sau Wave 0:</strong> Trong <code>McpInputSchemaEnricher.cs</code>, <code>env_setting</code> (~66 tok) và <code>app_setting</code> (~76 tok) dùng pattern <strong>dynamic key + JSON value</strong> nên thêm bao nhiêu setting mới cũng <strong>+0 token</strong> vào <code>tools/list</code>. Trước Wave 0, <code>user_setting</code> từng bung cứng toàn bộ 33 key + mô tả + enum <strong>lặp lại 4 lần</strong> — đã được thu gọn ở Wave 0 (nhờ đó khi bổ sung key thứ 34 <code>date_format_code</code> ở commit <code>3221ad85e</code>, schema tăng <strong>+0 token</strong>). Tuy nhiên, các tính năng mới ngoài phạm vi settings (<code>masking_rule</code>, cascade options, cập nhật description/action ở <code>manage_ui</code> &amp; các tool khác) đã đẩy <code>manage_ui</code> lên vị trí #1 (<strong>21,994 chars FullTool</strong>, vượt nhẹ mục tiêu 21,000) và tổng 14 tools lên <strong>116,976 chars FullTool</strong> (~29,244 tok; <code>InputSchema</code> thuần là 88,729 chars).
     </div>
   </section>
 
@@ -159,7 +160,7 @@
         <li><strong>Wave 0 (<code>user_setting</code> schema):</strong> Áp dụng <strong>Mức 2</strong> — thu gọn cả 4 field (<code>settings</code>, <code>overrides</code>, <code>setting</code>, <code>setting_names</code>) về generic <code>object</code>/<code>string</code>/<code>string[]</code> giống <code>env_setting</code> &amp; <code>app_setting</code> (giảm ~2,300 tok/turn; C# giữ nguyên 100% runtime validation).</li>
         <li><strong>Wave 1 (4 cờ Navigation <code>sitemap</code>):</strong> Đặt làm operation <code>set_navigation_options</code> trong <code>manage_ui(resource='app', action='update_navigation')</code> (+0 payload key mới vào <code>tools/list</code>).</li>
         <li><strong>Wave 1 (Guardrail <code>appsetting</code>):</strong> Đưa bảng <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code> ngay trong Wave 1 sau khi có <code>reset_setting</code> + backup/undo.</li>
-        <li><strong>Phạm vi thực thi tiếp theo:</strong> Chạy <strong>Wave 0 + Wave 1</strong> trước, xong đánh giá lại rồi mới xét Wave 2 (P1); giữ Wave 3 (27+ cột RPA) ở Backlog.</li>
+        <li><strong>Phạm vi thực thi &amp; tiến độ:</strong> Đã hoàn thành <strong>Wave 0 + Wave 1 + Wave 2 (P1) + Wave 3B (<code>app_setting</code> P2)</strong>; hiện chỉ còn <strong>Wave 3A</strong> (27+ cột RPA &amp; nhóm Fabric/Retention của <code>env_setting</code>) ở Backlog.</li>
       </ol>
     </div>
   </section>
@@ -168,10 +169,10 @@
     <h2>3. 5 Quy tắc vàng chống bùng nổ Token (Bắt buộc cho mọi AI &amp; PR MCP)</h2>
     <ol>
       <li><strong>Dynamic key + JSON payload, KHÔNG bung danh sách setting vào JSON Schema:</strong> Mọi setting mở rộng cho <code>env_setting</code>, <code>user_setting</code>, <code>app_setting</code> phải đi qua <code>target</code> / <code>setting_name</code> / <code>settings</code> (<code>type: "object"</code> tự do) + <code>value</code> (typed JSON). Validation chi tiết thực hiện ở C# runtime kèm thông báo lỗi liệt kê giá trị hợp lệ.</li>
-      <li><strong>Cấm nhân bản sub-schema trong <code>McpInputSchemaEnricher.cs</code>:</strong> Tuyệt đối không tạo 2–4 bản sao cùng 1 danh sách key (như <code>settings</code> + <code>overrides</code> + <code>setting</code> + <code>setting_names</code> hiện tại).</li>
-      <li><strong>Mọi action liệt kê (<code>list</code> / <code>get_settings</code>) phải có lọc (<code>filter</code> / <code>overridable_only</code>):</strong> Để tránh bùng nổ token ở <em>response runtime</em>. Mặc định bỏ qua các setting không thể override ở phạm vi đang gọi (ví dụ <code>AppSettings.get_settings</code> mặc định lọc <code>canOverrideForApp == true</code>), và bổ sung <code>filter</code> cho <code>env_setting list</code> khi danh mục vượt 60 mục.</li>
+      <li><strong>Cấm nhân bản sub-schema trong <code>McpInputSchemaEnricher.cs</code>:</strong> Tuyệt đối không tạo 2–4 bản sao cùng 1 danh sách key (như bug lặp 4 lần <code>settings</code> / <code>overrides</code> / <code>setting</code> / <code>setting_names</code> trước Wave 0).</li>
+      <li><strong>Mọi action liệt kê (<code>list</code> / <code>get_settings</code>) phải có lọc (<code>filter</code> / <code>overridable_only</code>):</strong> Để tránh bùng nổ token ở <em>response runtime</em>. Mặc định bỏ qua các setting không thể override ở phạm vi đang gọi (<code>AppSettings.get_settings</code> đã mặc định <code>overridable_only: true</code> ở Wave 1), và đã bổ sung <code>filter</code> cho <code>env_setting list</code> ở Wave 2A (khi danh mục vượt 90 mục).</li>
       <li><strong>Đẩy tài liệu chi tiết &amp; bảng tra cứu vào <code>docs://instructions_*</code> (nạp on-demand theo <code>sections</code>):</strong> Mô tả trong <code>[Description]</code> chỉ giữ tối thiểu tên resource/action và 1 dòng hướng dẫn; toàn bộ bảng key, enum và ví dụ để trong file markdown hướng dẫn.</li>
-      <li><strong>Kiểm tra ngân sách token sau khi sửa schema:</strong> Mục tiêu sau Wave 0: <code>manage_admin</code> &le; <strong>19,000 chars (~4,750 tok)</strong>, <code>manage_ui</code> &le; <strong>21,000 chars (~5,250 tok)</strong>, tổng 14 tools &le; <strong>106,000 chars (~26,500 tok)</strong>.</li>
+      <li><strong>Kiểm tra ngân sách token sau khi sửa schema:</strong> Phân biệt rõ 2 chỉ số: (a) <code>InputSchema</code> thuần — ngưỡng test tự động <code>manage_admin</code> &le; <strong>19,500 chars</strong> (hiện 17,045 ✅), mục tiêu <code>manage_ui</code> &le; <strong>18,500 chars</strong> (hiện 17,621 ✅); (b) <code>FullTool</code> (gồm cả <code>Description</code>) — mục tiêu dài hạn <code>manage_admin</code> &le; 22,000, <code>manage_ui</code> &le; 21,000 (hiện 21,994 ⚠️ do <code>Description</code> 3,866 chars), tổng 14 tools &le; 115,000 (hiện 116,976 ⚠️). Nên thêm budget assertion cho <code>manage_ui</code> &amp; tổng 14 tools trong <code>McpInputSchemaEnricherTests.cs</code>.</li>
     </ol>
   </section>
 
@@ -184,17 +185,17 @@
           <td><strong>1. Environment Settings</strong><br><span class="muted">PPAC Behavior, Collaboration, Features</span></td>
           <td><code>manage_admin(env_setting)</code> + <code>search_index</code> + <code>audit</code> + <code>manage_data(deleted)</code> + <code>record(allowedmcpclient)</code></td>
           <td><code>ManageAdmin-Environment-Behavior-Review.html</code></td>
-          <td><span class="tag tag-ok">P0 Done</span> <strong>45</strong> cột <code>organization</code>, <strong>6</strong> OrgDB (+<code>orgdb_raw</code>), <strong>1</strong> tổ hợp + <strong>14</strong> alias <code>settingdefinition</code> (+96 generic), <code>set_retention</code> cho Recycle Bin.</td>
+          <td><span class="tag tag-ok">P0 + P1 Done</span> <strong>73</strong> cột <code>organization</code>, <strong>8</strong> OrgDB (+<code>orgdb_raw</code>), <strong>1</strong> tổ hợp + <strong>14</strong> alias <code>settingdefinition</code> (+96 generic), <code>filter</code> cho <code>list</code>, <code>set_retention</code> cho Recycle Bin.</td>
           <td><span class="tag tag-ok">Đầy đủ</span> Tổ chức, OrgDB, <code>settingdefinition</code>, và cả <code>form_fill_assistance</code> (đã thêm ở P0).</td>
-          <td><strong>P1</strong> (Display/Legacy, Collaboration/Teams, Maps, Copilot org cols, <code>filter</code> cho <code>list</code>, 2 OrgDB keys); <strong>P2</strong> (RPA/Fabric).</td>
+          <td>Chỉ còn <strong>P2 (Backlog)</strong>: 27+ cột RPA / Computer Use / Process Mining / Capacity và nhóm Fabric / Long-term retention trong <code>OrgDBOrgSettings</code>.</td>
         </tr>
         <tr>
           <td><strong>2. User Settings</strong><br><span class="muted">Personal Options (9 hình UI)</span></td>
           <td><code>manage_admin(user_setting)</code></td>
           <td><code>ManageAdmin-UserSettings-UI-Review.html</code></td>
-          <td><span class="tag tag-ok">100% UI ghi được</span> <strong>33</strong> keys + 29 actions (single, copy/compare, presets, export/import, bulk, prepared batches up to 5,000, validate, history, <code>reset_regional</code>).</td>
+          <td><span class="tag tag-ok">100% UI ghi được</span> <strong>34</strong> writable keys (đã thêm <code>date_format_code</code> + auto-sync &amp; locale checks ở commit <code>3221ad85e</code>) + 29 actions (single, copy/compare, presets, export/import, bulk, prepared batches up to 5,000, validate, history, <code>reset_regional</code>).</td>
           <td><span class="tag tag-ok">Đầy đủ</span> v2 backups + bulk manifest + checksum/conflict undo.</td>
-          <td><strong>Wave 0 ✅ Đã xong:</strong> đã thu gọn cả 4 field lặp trong <code>McpInputSchemaEnricher.cs</code> + thêm test schema budget (<code>≤19,500 chars</code>). Không thiếu field UI nào (3 mục ℹ️ là read-only/link/XML).</td>
+          <td><strong>Wave 0 ✅ Đã xong:</strong> đã thu gọn cả 4 field lặp trong <code>McpInputSchemaEnricher.cs</code> + thêm test schema budget (<code>InputSchema ≤ 19,500 chars</code>, hiện 17,045). Không thiếu field UI nào (3 mục ℹ️ là read-only/link/XML).</td>
         </tr>
         <tr>
           <td><strong>3. App Settings</strong><br><span class="muted">Modern App Designer (9 hình UI, 41 mục)</span></td>
@@ -224,7 +225,7 @@
       <p class="muted"><strong>Kết quả kiểm chứng:</strong> Đã thu gọn cả 4 field lặp (<code>settings</code>, <code>overrides</code>, <code>setting</code>, <code>setting_names</code>) trong <code>McpInputSchemaEnricher.cs</code> về generic <code>object</code>/<code>string</code>/<code>string[]</code> (giữ 1 example key <code>time_zone</code> + <code>additionalProperties: true</code> + <code>minProperties: 1</code> để tương thích strict clients), bổ sung schema budget test (<code>manage_admin ≤ 19,500 chars</code>), giữ nguyên 100% runtime validation trong C#.</p>
       <ul>
         <li><strong>File đã sửa:</strong> <code>DynamicsCrm.DevKit.Cli/Mcp/McpInputSchemaEnricher.cs</code>, <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Infrastructure/McpInputSchemaEnricherTests.cs</code>.</li>
-        <li><strong>Tác động token:</strong> <code>manage_admin</code> giảm từ <strong>27,651 chars → ≤19,500 chars</strong> (~<strong>-2,300+ tok/turn</strong>); pass 100% <code>McpInputSchemaEnricherTests</code> &amp; <code>UserSettings*</code> tests.</li>
+        <li><strong>Tác động token:</strong> <code>manage_admin</code> giảm <code>FullTool</code> từ <strong>27,651 → 21,574 chars</strong> (riêng <code>InputSchema</code> hiện <strong>17,045 chars</strong>, dưới ngưỡng test <code>≤19,500</code>; riêng 4 field lặp của <code>user_setting</code> cắt ~2,300+ tok/turn); pass 100% <code>McpInputSchemaEnricherTests</code> &amp; <code>UserSettings*</code> tests.</li>
       </ul>
     </div>
 
@@ -247,7 +248,7 @@
         <li><strong>A. <code>env_setting</code> P1 (<code>OrganizationSettings.cs</code>, <code>OrgDbSettings.cs</code>, <code>EnvironmentSettingDefinitions.cs</code>, <code>ManageAdminTool.cs</code>, <code>instructions_for_manage_admin.md</code>):</strong>
           <ul>
             <li>✅ Thêm <code>payload.filter</code> cho <code>env_setting action='list'</code> (lọc substring xuyên suốt <code>organization</code>, <code>OrgDBOrgSettings</code>, và catalog <code>settingdefinition</code>).</li>
-            <li>✅ Bổ sung <strong>27 cột <code>organization</code></strong> đã xác minh live: Display/Legacy (10 cột), Collaboration &amp; Teams (8 cột), Map &amp; Geospatial (2 cột), Copilot Studio &amp; AI governance (7 cột) — tổng 73 cột <code>organization</code> + <code>orgdborgsettings</code>.</li>
+            <li>✅ Bổ sung <strong>27 cột <code>organization</code></strong> đã xác minh live: Display/Legacy (10 cột), Collaboration &amp; Teams (8 cột), Map &amp; Geospatial (2 cột), Copilot Studio &amp; AI governance (7 cột) — nâng tổng lên <strong>73 cột <code>organization</code></strong> + <strong>8 khóa <code>OrgDBOrgSettings</code></strong> (+ <code>orgdb_raw</code> + 1 tổ hợp + 14 alias <code>settingdefinition</code>).</li>
             <li>✅ Curate thêm 2 khóa <code>OrgDBOrgSettings</code>: <code>enable_ownership_across_business_units</code> (Boolean, kèm hint publish) và <code>search_and_copilot_index_mode</code> (Integer 0..2, kèm validation &amp; undo).</li>
             <li>✅ Chuẩn hóa recipe CRUD cho <code>allowedmcpclient</code> và danh sách Out-of-scope PPAC/M365 trong <code>instructions_for_manage_admin.md</code>.</li>
           </ul>
@@ -265,8 +266,8 @@
     <div class="wave w3">
       <h3><span class="tag tag-info">ƯU TIÊN #4</span> Wave 3 — Could-have (P2) &amp; Danh sách Out of Scope (Won't-have)</h3>
       <ul>
-        <li><strong><code>env_setting</code> P2:</strong> 27+ cột RPA / Computer Use / Process Mining / Desktop flow / Capacity (chỉ thêm sau khi <code>env_setting list</code> có <code>filter</code>/<code>group</code>); nhóm Fabric &amp; Long-term retention trong <code>OrgDBOrgSettings</code> (giữ read-only qua <code>orgdb_raw</code> hoặc yêu cầu Elicitation).</li>
-        <li><strong><code>app_setting</code> P2 (<span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span>):</strong> đã bổ sung batch <code>set_settings</code> (ghi 1–50 setting trong 1 snapshot + 1 lần publish + <code>undo</code>, 321/321 tests PASS, CLI Release <code>4.44.44.44 Build: 15.12.2026 12:13:34</code>) và bảng tra cứu nhanh 13 <code>setting_name</code> phổ biến + mục out-of-scope vào <code>instructions_for_manage_app.md</code>. <em>(Guardrail <code>appsetting</code> đã hoàn thành ở Wave 1.)</em></li>
+        <li><strong><code>env_setting</code> P2 (Wave 3A — Backlog):</strong> 27+ cột RPA / Computer Use / Process Mining / Desktop flow / Capacity (<code>env_setting list</code> đã có <code>filter</code> ở Wave 2A; cân nhắc thêm <code>group</code> nếu mở rộng); nhóm Fabric &amp; Long-term retention trong <code>OrgDBOrgSettings</code> (giữ read-only qua <code>orgdb_raw</code> hoặc yêu cầu Elicitation).</li>
+        <li><strong><code>app_setting</code> P2 (Wave 3B — <span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span>):</strong> đã bổ sung batch <code>set_settings</code> (ghi 1–50 setting trong 1 snapshot + 1 lần publish + <code>undo</code>, 321/321 tests PASS, CLI Release <code>4.44.44.44 Build: 15.12.2026 12:13:34</code>; thêm action <code>set_settings</code> &amp; key <code>payload.settings</code> vào <code>manage_ui</code>) và bảng tra cứu nhanh 13 <code>setting_name</code> phổ biến + mục out-of-scope vào <code>instructions_for_manage_app.md</code>. <em>(Guardrail <code>appsetting</code> đã hoàn thành ở Wave 1.)</em></li>
         <li><strong>Won't-have / Out of scope (ghi rõ vào <code>instructions_*.md</code> để AI báo thẳng cách làm ngoài MCP):</strong>
           <ul>
             <li><em>PPAC / M365 control-plane (không nằm trong Dataverse API):</em> Block unmanaged customizations (dùng <code>Set-AdminPowerAppEnvironment</code>), Anthropic / Mistral / Preview AI models, Dataverse MCP server GA/Preview master toggle, Power Apps Code Apps, TDS user-level access control toggle, Work IQ, Prompt columns / Formula column AI.</li>
@@ -290,10 +291,10 @@
 
   <p class="note">
     <strong>Tài liệu gốc được hợp nhất:</strong>
-    <code>.Docs/ManageAdmin-Environment-Behavior-Review.html</code> (Env Settings — live-verified + P0 done),
-    <code>.Docs/ManageAdmin-UserSettings-UI-Review.html</code> (User Settings — 100% UI ghi được),
-    <code>.Docs/ManageUi-AppSettings-Review.html</code> (App Settings — 41 mục live-verified),
-    cùng kết quả đo trực tiếp 14 file schema MCP tại <code>tools/list</code> và <code>McpInputSchemaEnricher.cs</code> ngày 2026-12-15.
+    <code>.Docs/ManageAdmin-Environment-Behavior-Review.html</code> (Env Settings — live-verified + P0 &amp; P1 done),
+    <code>.Docs/ManageAdmin-UserSettings-UI-Review.html</code> (User Settings — 100% UI ghi được, 34 writable keys),
+    <code>.Docs/ManageUi-AppSettings-Review.html</code> (App Settings — 41 mục live-verified, P0–P2 done 100%),
+    cùng kết quả đo trực tiếp 14 tool MCP tại <code>tools/list</code> và <code>McpInputSchemaEnricher.cs</code> (baseline 2026-12-15, cập nhật &amp; xác minh lại ngày 2026-12-16 trên build <code>4.44.44.44 Build: 16.12.2026 05:58:14</code>).
   </p>
 </body>
 </html>
