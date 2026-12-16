@@ -471,6 +471,78 @@ public sealed class ManageAppFakeXrmEasyTests
     }
 
     [TestMethod]
+    public async Task UpdateNavigation_SetNavigationOptionsOnly_PreservesExistingSiteMapXmlOnUpdate()
+    {
+        var (_, _, siteMapId) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);
+        _context.GetOrganizationService().Update(new Entity("sitemap", siteMapId)
+        {
+            ["showhome"] = true,
+            ["showrecents"] = true,
+            ["showpinned"] = true,
+            ["enablecollapsiblegroups"] = false
+        });
+
+        var strictService = new RequireSiteMapXmlUpdateService(_context.GetOrganizationService());
+        var tool = new ManageAppTool(strictService, new McpDryRunOptions { DryRun = false }, new McpExecutionContext(false));
+        SetWorkspace(tool, _workspace);
+
+        var updated = await tool.manage_app(null!, action: "update_navigation", app: "Sales Hub",
+            operations: """[{"action":"set_navigation_options","show_recents":false,"show_pinned":false}]""");
+        Assert.IsFalse(updated.IsError == true, updated.GetText());
+        Assert.AreEqual("updated", updated.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.AreEqual(1, strictService.SiteMapUpdates.Count);
+        Assert.AreEqual(StarterXml, strictService.SiteMapUpdates[0].GetAttributeValue<string>("sitemapxml"));
+        Assert.IsFalse(strictService.SiteMapUpdates[0].GetAttributeValue<bool>("showrecents"));
+        Assert.IsFalse(strictService.SiteMapUpdates[0].GetAttributeValue<bool>("showpinned"));
+
+        var detail = await tool.manage_app(null!, action: "detail", app: "Sales Hub");
+        Assert.IsFalse(detail.IsError == true, detail.GetText());
+        var navOpts = detail.StructuredContent!.Value.GetProperty("navigationOptions");
+        Assert.IsTrue(navOpts.GetProperty("showHome").GetBoolean());
+        Assert.IsFalse(navOpts.GetProperty("showRecents").GetBoolean());
+        Assert.IsFalse(navOpts.GetProperty("showPinned").GetBoolean());
+        Assert.IsFalse(navOpts.GetProperty("enableCollapsibleGroups").GetBoolean());
+        var areas = detail.StructuredContent!.Value.GetProperty("navigationAreas");
+        Assert.AreEqual(1, areas.GetArrayLength());
+        Assert.AreEqual("area_default", areas[0].GetProperty("id").GetString());
+
+        // Also verify undo preserves sitemapxml even if a snapshot only restores navigation option booleans.
+        var backupPath = updated.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
+        var snapshotNode = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(backupPath))!.AsObject();
+        snapshotNode.Remove("sitemapxml");
+        File.WriteAllText(backupPath, snapshotNode.ToJsonString());
+
+        var undone = await tool.manage_app(null!, action: "undo", app: "Sales Hub", backup_path: backupPath);
+        Assert.IsFalse(undone.IsError == true, undone.GetText());
+        Assert.AreEqual(2, strictService.SiteMapUpdates.Count);
+        Assert.AreEqual(StarterXml, strictService.SiteMapUpdates[1].GetAttributeValue<string>("sitemapxml"));
+    }
+
+    private sealed class RequireSiteMapXmlUpdateService(IOrganizationService inner) : IOrganizationService
+    {
+        public List<Entity> SiteMapUpdates { get; } = [];
+        public Guid Create(Entity entity) => inner.Create(entity);
+        public Entity Retrieve(string entityName, Guid id, ColumnSet columnSet) => inner.Retrieve(entityName, id, columnSet);
+        public void Update(Entity entity)
+        {
+            if (string.Equals(entity.LogicalName, "sitemap", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!entity.Contains("sitemapxml") || string.IsNullOrWhiteSpace(entity.GetAttributeValue<string>("sitemapxml")))
+                    throw new InvalidOperationException("The site map is empty. (0x8004F402)");
+                SiteMapUpdates.Add(entity);
+            }
+            inner.Update(entity);
+        }
+        public void Delete(string entityName, Guid id) => inner.Delete(entityName, id);
+        public OrganizationResponse Execute(OrganizationRequest request) => inner.Execute(request);
+        public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
+            inner.Associate(entityName, entityId, relationship, relatedEntities);
+        public void Disassociate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
+            inner.Disassociate(entityName, entityId, relationship, relatedEntities);
+        public EntityCollection RetrieveMultiple(QueryBase query) => inner.RetrieveMultiple(query);
+    }
+
+    [TestMethod]
     public async Task DetailAndUpdate_ReturnsIconNavTypeClearsDescriptionAndResetsDefaultIcon()
     {
         var (appId, _, _) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);

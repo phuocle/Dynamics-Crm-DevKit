@@ -1029,9 +1029,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (effectiveNavChanged)
             {
-                var updateSiteMap = new Entity("sitemap", siteMapId.Value);
-                if (navResult.HasXmlChanges)
-                    updateSiteMap["sitemapxml"] = navResult.ModifiedSiteMapXml;
+                var updateSiteMap = new Entity("sitemap", siteMapId.Value)
+                {
+                    // Dataverse validates sitemapxml on every sitemap Update (0x8004F402 if omitted).
+                    ["sitemapxml"] = navResult.HasXmlChanges ? navResult.ModifiedSiteMapXml : currentSiteMapXml
+                };
                 foreach (var kvp in navOptionUpdates)
                     updateSiteMap[kvp.Key] = kvp.Value;
                 DataverseMutationExecutor.Update(_context, _orgService, updateSiteMap);
@@ -1532,8 +1534,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (hasSiteMapXml || hasNavOptionRestore)
             {
                 var siteMapRestore = new Entity("sitemap", siteMapId.Value);
-                if (hasSiteMapXml)
-                    siteMapRestore["sitemapxml"] = snapshot.SiteMapXml;
+                var restoreXml = hasSiteMapXml
+                    ? snapshot.SiteMapXml
+                    : RetrieveSiteMap(siteMapId.Value)?.GetAttributeValue<string>("sitemapxml");
+                if (!string.IsNullOrWhiteSpace(restoreXml))
+                    siteMapRestore["sitemapxml"] = restoreXml;
                 if (snapshot.ShowHome.HasValue) siteMapRestore["showhome"] = snapshot.ShowHome.Value;
                 if (snapshot.ShowRecents.HasValue) siteMapRestore["showrecents"] = snapshot.ShowRecents.Value;
                 if (snapshot.ShowPinned.HasValue) siteMapRestore["showpinned"] = snapshot.ShowPinned.Value;
