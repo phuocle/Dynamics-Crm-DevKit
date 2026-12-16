@@ -424,6 +424,10 @@ public sealed class VirtualTableSchemaTests
         Assert.IsTrue(payloadProps.TryGetProperty("external_collection_name", out _));
         Assert.IsTrue(payloadProps.TryGetProperty("primary_id_external_name", out _));
         Assert.IsTrue(payloadProps.TryGetProperty("primary_attribute_external_name", out _));
+        var actions = tool.InputSchema.GetProperty("properties").GetProperty("action").GetProperty("enum");
+        Assert.IsTrue(actions.EnumerateArray().Any(a => a.GetString() == "virtual_events"));
+        foreach (var flag in new[] { "on_external_created", "on_external_updated", "on_external_deleted" })
+            Assert.AreEqual("boolean", payloadProps.GetProperty(flag).GetProperty("type").GetString());
     }
 
     private sealed class SingleConnectionResolver(IOrganizationService service) : IMcpConnectionResolver

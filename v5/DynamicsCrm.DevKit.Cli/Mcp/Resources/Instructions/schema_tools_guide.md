@@ -110,6 +110,28 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). Applied synchronously on update via an in-memory minimal unmanaged solution ZIP (`devkit_temp` / `DEVKIT_TEMP`, reusing the existing `devkit` publisher or creating it if absent) + `ImportSolutionRequest` + auto-delete of `devkit_temp` + publish (preserving all existing `statuscode` options, colors, labels, descriptions, and `solution_name` membership), followed by live readback verification. When `true`, every Active (`state=0`) status must have at least one transition path to an Inactive (`state=1`) status (validated before import). |
 | `status_transitions` | Batch-configure `enforce_state_transitions` and/or `statuscode` `allowed_transitions` across **multiple tables** in a single `devkit_temp` solution import + single publish + auto-delete. Each item: `{"entity_name":"...","enforce_state_transitions":true,"update_options":[{"value":1,"allowed_transitions":[2]}]}`. |
 
+### Virtual table events (`virtual_events`)
+
+Use `manage_schema` with a virtual table's display or logical name in `entity_name`. The table must have a data provider. For example, to enable update notifications only on a new configuration, call
+
+```json
+{"resource":"table","action":"virtual_events","entity_name":"prefix_externalorder","solution_name":"MySolution",
+ "payload":{"on_external_updated":true}}
+```
+
+- Supply at least one boolean flag. Use `true` to enable a message or `false` to disable it. Omitted flags retain their values on update.
+- `solution_name` is required to create Virtual Entity Metadata and optional on update. Pass an unmanaged solution display or unique name to ensure the metadata row belongs to that solution, even if the flags already match.
+- The tool publishes the target table by default. Set `payload.publish` to `false` to defer publishing. The result includes `published`, `virtual_entity_metadata_id` and the three flags read back from Dataverse.
+- To check the current settings, call `inspect_metadata(resource="tables", name="prefix_externalorder")`. The detail contains `table.virtual_events` when a Virtual Entity Metadata row exists.
+
+| Payload flag | Dataverse message |
+|---|---|
+| `on_external_created` | `OnExternalCreated` |
+| `on_external_updated` | `OnExternalUpdated` |
+| `on_external_deleted` | `OnExternalDeleted` |
+
+Register plug-ins on these messages only as **Asynchronous Post-Operation**, or use Power Automate triggers. This configuration does not enable synchronous Create, Update or Delete plug-ins. The external system must call the enabled message to notify Dataverse of each change. See [Microsoft's virtual table event guide](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/virtual-entities/enable-virtual-table-event-support).
+
 ### Irreversible Table Settings (`enable_capabilities`)
 One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
 

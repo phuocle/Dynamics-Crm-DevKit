@@ -34,7 +34,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Inspect Dataverse static metadata catalogs. Always use resource='tables' for entity/attribute metadata (do NOT call execute_webapi with EntityDefinitions).\n\n" +
             "RESOURCES:\n" +
-            "- 'tables' (default): list tables (name empty) or inspect attributes, relationships, keys, and formulas (detail_level='full')\n" +
+            "- 'tables' (default): list tables (name empty) or inspect attributes, relationships, keys, and formulas (detail_level='full'). Virtual table detail includes table.virtual_events when Virtual Entity Metadata exists.\n" +
             "- 'solution_components': list solution components with optional ActiveLayer checks\n" +
             "- 'component_layers': list solution layers for one component and identify unmanaged Active layer\n" +
             "- 'custom_controls': discover installed field/dataset PCF controls\n" +
@@ -93,7 +93,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     return normalizedResource switch
                     {
-                        "tables" => await new GetTablesTool(conn.Metadata).get_tables(
+                        "tables" => await GetTablesTool.ForConnection(conn).get_tables(
                             name ?? "",
                             filter ?? "",
                             payload.GetBool("custom_only", false),

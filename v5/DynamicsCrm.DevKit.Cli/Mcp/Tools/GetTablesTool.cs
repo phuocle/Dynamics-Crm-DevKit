@@ -1,6 +1,8 @@
 using DynamicsCrm.DevKit.Shared.Services;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
+using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Metadata;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -15,6 +17,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class GetTablesTool : McpToolBase
     {
         private readonly MetadataService _metadataService;
+        private IOrganizationService _orgService;
+
+        internal static GetTablesTool ForConnection(ConnectionBundle connection) =>
+            new(connection.Metadata) { _orgService = connection.OrgService };
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -55,7 +61,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new GetTablesTool(conn.Metadata);
+                var worker = ForConnection(conn);
                 return worker.get_tables(entity_name, filter, custom_only, include_intersect, names, detail_level, max_records);
             }, cancellationToken);
         }
@@ -165,6 +171,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 structured.Hint = suggestions.Count > 0
                     ? $"filter '{attributeFilter}' matched no attributes. Did you mean: {string.Join(", ", suggestions)}?"
                     : $"filter '{attributeFilter}' matched no attributes. Try a broader filter or omit filter to list all attributes.";
+            }
+            if (table.TableType == "Virtual" && metadata.MetadataId is Guid tableId && tableId != Guid.Empty && _orgService != null)
+            {
+                try
+                {
+                    var events = VirtualTableEventsOperation.Find(_orgService, tableId);
+                    if (events != null)
+                        table.VirtualEvents = VirtualTableEventsOperation.Describe(events);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Reading the settings row needs permissions separate from table metadata.
+                    structured.Hint = $"{structured.Hint} Could not read virtual_events for '{logicalName}': {ex.Message}".TrimStart();
+                }
             }
             return Success(summary, structured);
         }

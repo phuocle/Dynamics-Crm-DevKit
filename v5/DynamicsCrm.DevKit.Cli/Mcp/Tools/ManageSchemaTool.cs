@@ -92,6 +92,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Create or update Dataverse schema metadata: tables, columns (including lookups, choices, autonumbers, alternate keys, Power Fx/Calculated/Rollup formulas), 1:N/N:N/polymorphic relationships, composite alternate keys, and global choices.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, delete (unmanaged custom tables; checks deletion dependencies + two-factor MCP Elicitation), or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; MCP Elicitation)\n" +
+            "- 'table' virtual_events: set one or more of on_external_created, on_external_updated, on_external_deleted (boolean) for a virtual entity_name. Creating Virtual Entity Metadata requires solution_name. Publish defaults to true. OnExternalCreated, OnExternalUpdated and OnExternalDeleted support only asynchronous Post-Operation plug-ins and Power Automate triggers, no synchronous CUD plug-ins.\n" +
             "- 'column': upsert (default — auto-detects create vs update), create, update, delete (unmanaged custom columns including lookup/customer; checks deletion dependencies + MCP Elicitation + enriched schema snapshot), or undo (restore deleted local choice options from delete-options.column.json)\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | undo | reactivate\n" +
@@ -103,7 +104,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             McpServer? server = null,
             [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Table Display or logical name (required for column and key; optional for table/relationship polymorphic).")] string? entity_name = null,
+            [Description("Table display or logical name. Required for column, key and table virtual_events (or pass name for virtual_events).")] string? entity_name = null,
             [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
             [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
             [Description("Resource-specific metadata properties JSON object.")] JsonObject? payload = null,
@@ -122,6 +123,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var allowedKeys = normalizedResource switch
             {
                 "table" when normalizedAction == "enable_capabilities" => TableCapabilityKeys,
+                "table" when normalizedAction == "virtual_events" => VirtualTableEventsOperation.AllowedKeys,
                 "table" when normalizedAction == "delete" => TableDeleteKeys,
                 "table" => TableKeys,
                 "column" when normalizedAction == "delete" => ColumnDeleteKeys,
@@ -148,6 +150,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             using var publishScope = publish ? null : PublishHelper.SuppressPublish();
+
+            if (normalizedResource == "table" && normalizedAction == "virtual_events")
+            {
+                var tableName = !string.IsNullOrWhiteSpace(entity_name) ? entity_name : name;
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    VirtualTableEventsOperation.Run(conn, tableName, solution_name, p, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
 
             if (normalizedResource == "table" && normalizedAction == "enable_capabilities")
             {
@@ -200,7 +209,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(
                     $"Invalid action '{action?.Trim()}' for resource '{normalizedResource}'.",
                     normalizedResource == "table"
-                        ? "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'enable_capabilities'."
+                        ? "Valid values: 'upsert' (default), 'create', 'update', 'delete', 'enable_capabilities', or 'virtual_events'."
                         : "Valid values: 'upsert' (default), 'create', 'update', 'delete', or 'undo'.");
             }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
@@ -30,6 +31,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("dataProviderId")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Guid? DataProviderId { get; set; }
+
+        [JsonPropertyName("virtual_events")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public JsonObject VirtualEvents { get; set; }
 
         [JsonPropertyName("externalName")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -290,7 +290,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["resource"] = ["table", "column", "relationship", "key", "choice"],
                     ["action"] =
                     [
-                        "upsert", "create", "update", "enable_capabilities", "create_1n", "create_nn", "delete", "undo", "add_target", "remove_target", "list", "detail", "reactivate"
+                        "upsert", "create", "update", "enable_capabilities", "virtual_events", "create_1n", "create_nn", "delete", "undo", "add_target", "remove_target", "list", "detail", "reactivate"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -404,6 +404,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["filter"] = Str("choice list. Filter by name or label."),
                     ["remove_options"] = Str("choice. Comma-separated option labels or integer values."),
                     ["option_colors"] = Str("choice only (not column; for column options set 'color' inside options/add_options/update_options items). Semicolon-separated label:#RRGGBB or value:#RRGGBB entries."),
+                    ["on_external_created"] = Bool("table virtual_events. Enable or disable OnExternalCreated. Omit to preserve on update."),
+                    ["on_external_updated"] = Bool("table virtual_events. Enable or disable OnExternalUpdated. Omit to preserve on update."),
+                    ["on_external_deleted"] = Bool("table virtual_events. Enable or disable OnExternalDeleted. Omit to preserve on update."),
                     ["has_notes"] = Bool("table enable_capabilities. Enable notes."),
                     ["has_activities"] = Bool("table enable_capabilities. Enable activities."),
                     ["has_feedback"] = Bool("table enable_capabilities. Enable feedback."),
