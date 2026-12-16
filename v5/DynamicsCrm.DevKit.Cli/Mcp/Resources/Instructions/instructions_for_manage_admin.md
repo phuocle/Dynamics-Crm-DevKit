@@ -2,17 +2,27 @@
 
 ## `user_setting` — Personal options
 
-Use `resource='user_setting'` for personal settings, bulk changes and portable profiles. For detail and set, omit both `target` and `payload.user_id` for the current Dataverse caller (WhoAmI, including startup impersonation). This can be an application user. Otherwise supply an exact GUID, email or domain name. Both selectors must resolve to the same user. Omit `entity_name` and `solution_name`. Select the connection with top-level `env`.
+Use `resource='user_setting'`. Optionally select the connection with `env`. Omit `entity_name` and `solution_name`. Identify users by GUID, exact email or domain name. For `detail` and `set`, omit `target` and `payload.user_id` for the WhoAmI caller (including impersonation or an application user). If supplied together, both must identify the same user.
 
-- `detail` (default, alias `list`) reads the current settings and identifies the target. Disabled users are read-only. In `effectiveValues`, a value read from the user row has source `user`. Missing values have source `unknown` and null `effectiveValue`. Organization defaults are not assumed.
-- `set` accepts either a nonempty `payload.settings` object or `payload.setting` with a typed `payload.value`. One update writes all changed columns. Dataverse checks permissions. Writing for another user also requires a directly assigned System Administrator role.
-- `list_timezones` accepts optional `payload.filter` and positive integer `payload.max_records` (default 50). Omit user selectors. If an offset or name matches several active zones, ask the user to choose from the candidates before retrying with a code. A UTC offset matches the base bias and does not indicate daylight saving rules.
-- `undo` takes `payload.backup_path` from set, copy, import, apply_preset or a bulk operation. Only a bulk manifest also accepts optional `payload.targets`. The backup selects the target. The environment host and organization must match. Review current settings if another change prevents undo.
-- `compare` and `copy` require an explicit `target` and `payload.source_user` identifying two different users in the same environment. Use a GUID, exact email or domain name for each. Read access to both rows is required. Only one target per call.
-- Both actions accept nonempty string arrays `payload.groups` and/or `payload.setting_names`. Explicit selections are combined without duplicates and replace the defaults. Send As and read-only fields are excluded. Copy writes only selected values, so select both date pattern and separator to transfer both.
-- `compare` is read-only. It returns the number of differences and rows with source and target values. Pass `payload.only_differences=false` to include equal rows. A missing source value is marked `skipped` and copy preserves the target value.
-- `copy` validates selected values and applies the same write permissions, paired-field checks, backup, readback and undo as set. Start the server with `--dry-run` for a preview. The preview does not establish write permissions.
-- `list_currencies` returns active currency IDs, ISO codes, names and symbols. `list_languages` returns provisioned LCIDs for UI and Help. `list_locales` lists specific formatting cultures accepted by the CLI for `locale_id`. Each accepts a case-insensitive substring `filter` and positive integer `max_records` (default 50). Omit target and user_id. The total is counted before truncation.
+- `detail` (default, alias `list`) returns the target and settings. Disabled users are read-only. In `effectiveValues`, stored values have source `user`. Missing values have source `unknown` and null `effectiveValue`, with no inferred defaults.
+- `set` writes all changes in one update. Supply a nonempty `payload.settings` object or `payload.setting` plus typed `payload.value`. Dataverse checks permissions. Changing another user's settings also requires direct System Administrator.
+- `undo` uses `payload.backup_path` from set, copy, import, apply_preset or bulk writes. The backup selects the user. Host and organization must match. Only bulk manifests accept optional `payload.targets`. Review current values on conflict.
+
+### Compare and copy
+
+Specify one `target` and a different `payload.source_user` in the same environment. Both rows must be readable. Supply `payload.groups`, `payload.setting_names` or both as nonempty string arrays. Their union replaces the defaults. Send As and read-only fields are excluded.
+
+- `compare` reports differences and their count. Set `payload.only_differences=false` to include matches. Missing source values are `skipped` and leave targets unchanged on copy.
+- `copy` applies selected fields with the same permissions, validation, paired-field checks, backup, readback and undo as `set`. Select both date pattern and separator to transfer both.
+
+### Lookups
+
+Omit user selectors. All four actions accept optional `payload.filter` and a positive integer `payload.max_records` (default 50).
+
+- `list_timezones` matches active zones. Offsets use base bias and ignore daylight saving. For ambiguous matches, ask the user to choose and retry with the code.
+- `list_currencies` returns active IDs, ISO codes, names and symbols. `list_languages` lists provisioned UI and Help LCIDs. `list_locales` lists supported formatting cultures for `locale_id`. These three use case-insensitive substring filters and count matches before truncation.
+
+### Settings and default groups
 
 | Group | Included by default | Setting names |
 |---|---|---|
@@ -27,9 +37,9 @@ Use `resource='user_setting'` for personal settings, bulk changes and portable p
 | Setting | Accepted input |
 |---|---|
 | `time_zone` | Active integer code, standard name, city or offset string such as `"+7 GMT"` or `"UTC+07:00"`. |
-| `date_format_string` | Any short-date pattern supported by the user's effective `locale_id` (case-sensitive; e.g. for `en-US` `1033`: `dd/MMM/yy`, `M/d/yy`, `M/d/yyyy`, `MM/dd/yy`, `MM/dd/yyyy`, `yy/MM/dd`, `yyyy/MM/dd`). Automatically resolves and syncs the locale-specific `date_format_code` index and `date_separator` (unless `sync_date_separator=false`). Fails fast without mutating if the pattern is not supported by the effective `locale_id` (set a compatible `locale_id` in the same call or use `apply_preset`). Incompatible stored values are flagged by `validate` (`US018`). |
-| `date_format_code` | Non-negative 0-based index into the effective `locale_id`'s Dataverse Short Date Format list (locale-specific; e.g. for `en-US` `1033`: `0`=`dd/MMM/yy`, `1`=`M/d/yy`, `2`=`M/d/yyyy`, `4`=`MM/dd/yyyy`; for `en-GB` `2057`: `2`=`dd/MM/yyyy`; for `vi-VN` `1066`: `1`=`dd/MM/yyyy`). Writable directly or auto-synced when setting `date_format_string`. Mismatches with `date_format_string` for the user's `locale_id` are flagged by `validate` (`US017`). |
-| `date_separator` | `/`, `-` or `.`. A date pattern sets its separator by default. A conflicting separator requires explicit `payload.sync_date_separator=false` with the pattern. |
+| `date_format_string` | Case-sensitive short date pattern for the current or supplied `locale_id`. Sets `date_format_code` automatically. Unsupported patterns fail before writing. Supply a compatible locale or use `apply_preset`. `validate` flags incompatible patterns as US018. |
+| `date_format_code` | Zero-based index in the locale's Short Date Format list. For en-US (1033), `M/d/yyyy` is 2. For `dd/MM/yyyy`, en-GB (2057) uses 2 and vi-VN (1066) uses 1. If supplying both, the code must match the pattern (`validate` flags mismatches as US017). |
+| `date_separator` | `/`, `-` or `.`. Defaults to the pattern's separator. To override, pass `payload.sync_date_separator=false` with the pattern. |
 | `long_date_format_code` | Non-negative integer (`0` = locale default). |
 | `time_format_string` | `HH:mm`, `H:mm`, `h:mm tt`, `hh:mm tt`, `HH:mm:ss` or `h:mm:ss tt`. |
 | `time_separator` | `:` or `.`. |
@@ -54,9 +64,9 @@ Use `resource='user_setting'` for personal settings, bulk changes and portable p
 | `workday_start_time`, `workday_stop_time` | Same-day 24-hour `HH:mm` (start < stop). |
 | `show_week_number` | Boolean for calendar week numbers. |
 | `default_calendar_view` | `0` (Day), `1` (Week) or `2` (Month). |
-| `is_send_as_allowed` | Boolean for allowing email to be sent as this user. Changing this value requires a directly assigned System Administrator role even for self and a separate confirmation subject to the server elicitation policy. This applies to undo as well. |
+| `is_send_as_allowed` | Boolean allowing others to send email as this user. Changes and undo require direct System Administrator even for self, plus separate confirmation under server policy. |
 
-The administrator check uses direct roles only. A team role alone does not satisfy it. Dry-run and no-op requests skip confirmation. Declining Send As prevents the entire update, including other settings in the same request. Use this resource for personal settings instead of direct record, bulk or Web API writes to `usersettings`.
+Team roles alone never satisfy the admin check. Dry runs and no-ops skip confirmation. Declining Send As cancels the entire update. Avoid direct record, bulk and Web API writes to `usersettings`.
 
 Examples
 
@@ -73,26 +83,26 @@ Examples
 - `{"resource":"user_setting","action":"list_locales","payload":{"filter":"vi-VN"}}`
 - `{"resource":"user_setting","action":"undo","payload":{"backup_path":"<backupPath from set>"}}`
 
-No-op and server dry-run requests do not write or create files. Before a live set or copy, the tool saves a v2 backup under `.devkit/{env}/user_setting/`. If verification fails after the update, check `detail` and the returned `backupPath` before retrying.
-If the update call itself fails, `details.status` is `update_failed`. Keep `details.backupPath` and check the current values with `detail` first. A timeout may occur after Dataverse applies the change.
+No-ops and server `--dry-run` write no records or files. Live set/copy saves a v2 backup in `.devkit/{env}/user_setting/`. If verification fails, check `detail` and `backupPath` before retrying. For `details.status=update_failed`, keep `details.backupPath` and check `detail` too. A timed-out write may have succeeded.
 
 ### Preview and bulk operations
 
-Use `preview` with `payload.operation` set to `set`, `copy`, `bulk_set`, `bulk_copy`, `apply_preset`, `reset_regional`, `import` or `undo` and the same arguments as the intended operation. It never writes files or records. Review `counts`, `items` and `failures`. A preview does not reserve values or grant permissions. Submit the actual action separately. Server `--dry-run` still applies. Send As stays restricted to individual set and its undo.
+For `preview`, pass the intended arguments and set `payload.operation` to `set`, `copy`, `bulk_set`, `bulk_copy`, `apply_preset`, `reset_regional`, `import` or `undo`. Review `counts`, `items` and `failures`. Preview writes nothing, reserves no values and cannot confirm write access. Submit the action separately. Server `--dry-run` still applies. Only individual set and its undo support Send As.
 
-- `bulk_set` takes a nonempty `settings` object. `bulk_copy` reads `source_user` once, supports the copy field selection above and skips the source if present among the targets.
-- Choose exactly one bulk selector in payload. Supply `targets` (1–100 explicit GUIDs, emails or domain names), a `team_id` GUID, or a `business_unit_id` GUID. Groups select enabled human users only, excluding child units. Direct bulk writes allow up to 100 eligible users. See advanced selection and prepared batches below. Use an explicit GUID for an application user. Duplicate resolved IDs are counted once.
-- Bulk operations require directly assigned System Administrator. Validate all users before writing. By default stop on the first error. With `continue_on_error=true`, eligible users may still be updated after an individual failure. Systemic errors block execution. Changes are sequential in chunks of 20. Earlier writes can succeed even when a later update fails.
-- Bulk writes require confirmation under the server elicitation policy. Above 20 changes to distinct users, type the affected user count and confirm interactively. No changes means no backup. Inspect `counts` and up to 20 inline items. The batch directory holds `manifest.json`, individual v2 backups and `result.json` on completion.
-- For a partial or interrupted operation, preview undo with the returned manifest path. Review uncertain updates before retrying. Bulk undo verifies organization, host, checksums, current values and permissions before writing. A conflict blocks the selected undo. Restrict `targets` to a subset of the original batch if needed. A manifest is recovery data for that environment only.
+- `bulk_set` requires nonempty `settings`. `bulk_copy` reads `source_user` once, uses copy selection and skips the source.
+- Choose one `payload` selector. Basic options are `targets` (1–100 user identifiers), `team_id` or `business_unit_id` (GUIDs). Groups include enabled humans only, excluding child units. Use an explicit GUID for application users. Direct writes allow up to 100 distinct eligible users. For advanced selectors, see `user_setting_batches`.
+- Bulk writes require direct System Administrator and confirmation under server policy. Above 20 affected users, type the count and confirm interactively.
+- All users are validated before writing. Processing stops on error unless `continue_on_error=true` allows other eligible users to proceed. Systemic errors always block execution. Writes run sequentially in chunks of 20. Earlier writes may succeed.
+- Check `counts` and up to 20 inline items. Changes produce `manifest.json`, individual v2 backups and a final `result.json`. After interruption or partial success, preview undo using the manifest and review uncertain writes. Undo checks host, organization, checksums, current values and permissions. Conflicts block the selected undo. Use `targets` to restrict recovery within the original batch and environment.
 
 ### Portable profiles and presets
 
-- `export` accepts a single target (default self) or a bulk selector. Choose `groups` and/or `setting_names` as for copy. Use `output_path` for a new JSON file within the workspace. Default folder is `.devkit/{env}/user_setting/exports/`. Each profile gets a key such as `user-001`. Emails are omitted unless `include_identity=true`, which requires confirmation for bulk exports.
-- `import` takes `file_path` to a v1 `user_settings_export` file within the workspace, up to 5 MB and 100 profiles. Choose a profile with `profile` and specify an explicit target or a bulk selector. Alternatively supply `user_mapping` with profile and target pairs. Duplicate destinations are rejected. Imported email metadata never selects a destination. You may narrow fields with `groups` and `setting_names`. Import requires confirmation and the destination resolves active currency ISO codes and exact time zone standard names. Never use a backup or preset as an import file.
-- `list_presets` supports `filter` and `max_records`. Built-ins are vi-VN, en-US, en-GB, ja-JP, ko-KR, zh-CN, fr-FR, de-DE, en-AU and en-SG. `apply_preset` uses the current user, a single target or a bulk selector. Built-ins apply regional and number settings plus timezone except for en-US and en-AU, which leave timezone alone. Currency and language require explicit selection. Custom presets default to saved fields. Choose fields first and then supply optional `overrides`. Applying to others requires confirmation.
-- `save_preset` takes a `preset` ID and either explicit `settings` or a source user (default self) with optional group/field selection. IDs use 1–64 ASCII letters, digits, underscores and hyphens, starting with a letter or digit. Files live under `.devkit/presets/user_setting/`. Overwrite requires `overwrite=true`. Overwrite and `delete_preset` require confirmation and preserve the previous file under `backups/`. Built-ins cannot be replaced or deleted.
-- `reset_regional` resets regional formats (Number, Currency, Time, Date) to locale defaults for self, `target` or a bulk selector. Omit `payload.locale_id` to use each user's current `locale_id`, or pass an LCID to switch locale and reset together. Optional `groups`/`setting_names` narrow fields; supports `preview`, `prepare_batch`, backups and `undo`.
+- `export` accepts one target (default self) or a bulk selector. Select fields as for copy. Set `output_path` to a new workspace JSON file (default folder `.devkit/{env}/user_setting/exports/`). Profiles use keys like `user-001`. Emails require `include_identity=true` and, for bulk exports, confirmation.
+- `import` requires confirmation and a workspace `file_path` to a v1 `user_settings_export` (≤5 MB, ≤100 profiles). Backups and presets are invalid. Supply `profile` with an explicit target or bulk selector, or `user_mapping` with profile/target pairs. Destinations must be unique. Imported emails never select users. Narrow fields with `groups` or `setting_names`. The destination resolves active currency ISO codes and exact time zone standard names.
+- `list_presets` accepts `filter` and `max_records`. Built-ins include vi-VN, en-US, en-GB, ja-JP, ko-KR, zh-CN, fr-FR, de-DE, en-AU and en-SG.
+- `apply_preset` accepts self, one target or a bulk selector. Other users require confirmation. Built-ins set regional and number formats. All except en-US and en-AU also set the time zone. Select currency and language explicitly. Custom presets default to saved fields. Field selection precedes optional `overrides`.
+- `save_preset` takes `preset` and either `settings` or a source user (default self) with optional field selection. IDs start with an ASCII letter or digit and contain 1–64 ASCII letters, digits, underscores or hyphens. Files live in `.devkit/presets/user_setting/`. Overwrite (`overwrite=true`) and `delete_preset` require confirmation, preserve old files in `backups/` and exclude built-ins.
+- `reset_regional` restores number, currency, time and date defaults for self, `target` or a bulk selector. Omit `payload.locale_id` for each user's locale or pass an LCID to switch and reset. Supports `groups`, `setting_names`, `preview`, `prepare_batch`, backups and `undo`.
 
 Examples of arguments for manage_admin
 
