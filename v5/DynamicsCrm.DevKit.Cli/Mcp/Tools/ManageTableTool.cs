@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
@@ -782,18 +783,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var baseLcid = 1033;
                 try { baseLcid = McpHelper.GetBaseLanguageCode(_orgService); } catch { }
+                var publisher = StatusTransitionSolutionHelper.ResolvePublisher(_orgService);
                 var solutionZip = StatusTransitionSolutionHelper.BuildMinimalSolutionZip(
                     existingMetadata,
                     liveStatusForTransitions,
                     tableOptions.EnforceStateTransitions.Value,
                     transitionUpdates: null,
-                    defaultLanguageCode: baseLcid);
+                    defaultLanguageCode: baseLcid,
+                    publisher: publisher);
                 SolutionImportHelper.Import(
                     _context,
                     _orgService,
                     solutionZip,
                     overwriteUnmanagedCustomizations: true,
                     publishWorkflows: false);
+                var (_, cleanupWarning) = StatusTransitionSolutionHelper.TryDeleteTempSolution(_context, _orgService);
+                if (!string.IsNullOrWhiteSpace(cleanupWarning))
+                    warnings.Add(cleanupWarning);
             }
 
             var association = string.IsNullOrWhiteSpace(solutionUniqueName) ? null
@@ -944,6 +950,223 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 target.EntityHelpUrl = options.EntityHelpUrl;
                 RecordChange("customHelpUrl", existing?.EntityHelpUrl, options.EntityHelpUrl);
             }
+        }
+
+        internal CallToolResult UpdateStatusTransitionsBatch(System.Text.Json.Nodes.JsonNode statusTransitionsNode, string solutionName)
+        {
+            if (statusTransitionsNode is not System.Text.Json.Nodes.JsonArray arr || arr.Count == 0)
+                return Error(
+                    "payload.status_transitions must be a non-empty JSON array of entity transition specifications.",
+                    "Example: {\"status_transitions\":[{\"entity_name\":\"ab_invoice\",\"enforce_state_transitions\":true,\"update_options\":[{\"value\":1,\"allowed_transitions\":[2]},{\"value\":2,\"allowed_transitions\":[]}]}]}");
+
+            var solutionUniqueName = "";
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var solResult = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!solResult.IsSuccess)
+                    return Error(solResult.Error.Split("\r\n")[0], "Use inspect_metadata(resource='solution_components') to find valid solution names.");
+                solutionUniqueName = solResult.UniqueName;
+            }
+
+            var specs = new List<StatusTransitionEntitySpec>();
+            var seenEntities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < arr.Count; i++)
+            {
+                if (arr[i] is not System.Text.Json.Nodes.JsonObject item)
+                    return Error($"payload.status_transitions[{i}] must be a JSON object.", "Provide entity_name, optional enforce_state_transitions, and optional update_options.");
+
+                var rawEntity = item["entity_name"]?.GetValue<string>()?.Trim()
+                    ?? item["name"]?.GetValue<string>()?.Trim()
+                    ?? item["logical_name"]?.GetValue<string>()?.Trim();
+                if (string.IsNullOrWhiteSpace(rawEntity))
+                    return Error($"payload.status_transitions[{i}].entity_name is required.", "Provide the table logical or display name for each entry.");
+
+                var resolvedEntity = DisplayNameFirstResolver.ResolveEntity(_orgService, rawEntity, "manage_schema(resource='table')");
+                if (!resolvedEntity.IsSuccess)
+                    return Error($"payload.status_transitions[{i}]: {resolvedEntity.Error}", "Verify the table name and try again.");
+
+                var logicalName = resolvedEntity.Value.LogicalName;
+                if (!seenEntities.Add(logicalName))
+                    return Error($"Duplicate table '{logicalName}' in payload.status_transitions.", "List each table only once in payload.status_transitions.");
+
+                bool? requestedEnforce = null;
+                if (item.TryGetPropertyValue("enforce_state_transitions", out var enforceNode) && enforceNode != null)
+                {
+                    try { requestedEnforce = enforceNode.GetValue<bool>(); }
+                    catch
+                    {
+                        return Error($"payload.status_transitions[{i}].enforce_state_transitions must be a boolean (true or false).", "Pass true or false.");
+                    }
+                }
+
+                var liveEntity = StatusTransitionSolutionHelper.TryRetrieveEntityMetadata(_orgService, logicalName);
+                if (liveEntity == null)
+                    return Error($"Could not retrieve EntityMetadata for table '{logicalName}'.", "Verify the table logical name and permissions.");
+
+                var liveStatus = StatusTransitionSolutionHelper.TryRetrieveStatusAttribute(_orgService, logicalName);
+                var liveStatusOptions = liveStatus?.OptionSet?.Options?.OfType<StatusOptionMetadata>().ToList()
+                    ?? new List<StatusOptionMetadata>();
+                var baseLcid = 1033;
+                try { baseLcid = McpHelper.GetBaseLanguageCode(_orgService); } catch { }
+
+                Dictionary<int, List<int>> transitionUpdates = null;
+                if (item.TryGetPropertyValue("update_options", out var optionsNode) && optionsNode != null)
+                {
+                    if (optionsNode is not System.Text.Json.Nodes.JsonArray optArr)
+                        return Error($"payload.status_transitions[{i}].update_options must be a JSON array.", "Each item requires 'value' (or 'label') and 'allowed_transitions' (array of integer values or labels).");
+
+                    transitionUpdates = new Dictionary<int, List<int>>();
+                    for (int j = 0; j < optArr.Count; j++)
+                    {
+                        if (optArr[j] is not System.Text.Json.Nodes.JsonObject optObj)
+                            return Error($"payload.status_transitions[{i}].update_options[{j}] must be a JSON object.", "Provide {\"value\": 1, \"allowed_transitions\": [2]} or {\"label\": \"Draft\", \"allowed_transitions\": [\"Posted\"]}.");
+
+                        int sourceVal;
+                        if (optObj.TryGetPropertyValue("value", out var valNode) && valNode != null)
+                        {
+                            using var valDoc = System.Text.Json.JsonDocument.Parse(valNode.ToJsonString());
+                            var (resolvedSrc, srcErr) = StatusTransitionHelper.ResolveStatusOptionReference(
+                                liveStatusOptions, valDoc.RootElement, baseLcid, logicalName, $"payload.status_transitions[{i}].update_options[{j}].value");
+                            if (srcErr != null)
+                                return Error(srcErr, "Pass an integer statuscode value or an unambiguous status label.");
+                            sourceVal = resolvedSrc!.Value;
+                        }
+                        else if (optObj.TryGetPropertyValue("label", out var labelNode) && labelNode != null)
+                        {
+                            var labelText = labelNode.GetValue<string>();
+                            var (resolvedSrc, srcErr) = StatusTransitionHelper.ResolveStatusOptionByLabel(
+                                liveStatusOptions, labelText, baseLcid, logicalName, $"payload.status_transitions[{i}].update_options[{j}].label");
+                            if (srcErr != null)
+                                return Error(srcErr, "Pass an integer statuscode value or an unambiguous status label.");
+                            sourceVal = resolvedSrc!.Value;
+                        }
+                        else
+                        {
+                            return Error($"payload.status_transitions[{i}].update_options[{j}].value (or label) is required.", "Provide the integer statuscode value or status label.");
+                        }
+
+                        if (!optObj.TryGetPropertyValue("allowed_transitions", out var atNode) || atNode is not System.Text.Json.Nodes.JsonArray atArr)
+                            return Error($"payload.status_transitions[{i}].update_options[{j}].allowed_transitions must be an array of integer values or status labels (use [] for terminal status).", "Provide \"allowed_transitions\": [2] or [\"Posted\"] or [].");
+
+                        var targets = new List<int>();
+                        var seenTargets = new HashSet<int>();
+                        for (int k = 0; k < atArr.Count; k++)
+                        {
+                            var t = atArr[k];
+                            if (t == null)
+                                return Error($"payload.status_transitions[{i}].update_options[{j}].allowed_transitions[{k}] cannot be null.", "All target entries must be integer statuscode values or status labels.");
+                            using var tDoc = System.Text.Json.JsonDocument.Parse(t.ToJsonString());
+                            var (resolvedTarget, targetErr) = StatusTransitionHelper.ResolveStatusOptionReference(
+                                liveStatusOptions, tDoc.RootElement, baseLcid, logicalName, $"payload.status_transitions[{i}].update_options[{j}].allowed_transitions[{k}]");
+                            if (targetErr != null)
+                                return Error(targetErr, "Pass integer statuscode values or unambiguous status labels in allowed_transitions.");
+                            if (seenTargets.Add(resolvedTarget!.Value))
+                                targets.Add(resolvedTarget.Value);
+                        }
+
+                        transitionUpdates[sourceVal] = targets;
+                    }
+                }
+
+                if (!requestedEnforce.HasValue && (transitionUpdates == null || transitionUpdates.Count == 0))
+                    return Error(
+                        $"payload.status_transitions[{i}] ('{logicalName}') specifies neither enforce_state_transitions nor update_options.",
+                        "Provide enforce_state_transitions (boolean) and/or update_options with allowed_transitions.");
+
+                var effectiveEnforce = requestedEnforce ?? liveEntity.EnforceStateTransitions ?? false;
+
+                var (valErr, valHint) = StatusTransitionSolutionHelper.ValidateTransitions(
+                    logicalName, liveStatus, effectiveEnforce, transitionUpdates);
+                if (valErr != null)
+                    return Error(valErr, valHint);
+
+                specs.Add(new StatusTransitionEntitySpec
+                {
+                    EntityMetadata = liveEntity,
+                    StatusAttribute = liveStatus,
+                    EnforceStateTransitions = effectiveEnforce,
+                    RequestedEnforceStateTransitions = requestedEnforce,
+                    TransitionUpdates = transitionUpdates
+                });
+            }
+
+            if (_options.DryRun)
+            {
+                var dryRunEntities = specs.Select(s => new
+                {
+                    logicalName = s.EntityMetadata.LogicalName,
+                    enforceStateTransitions = s.EnforceStateTransitions,
+                    transitionOptionCount = s.TransitionUpdates?.Count ?? 0
+                }).ToList();
+                return DryRun(
+                    $"Would UPDATE status reason transitions for {specs.Count} table(s) via minimal unmanaged solution '{StatusTransitionSolutionHelper.TempSolutionUniqueName}' ({string.Join(", ", specs.Select(s => s.EntityMetadata.LogicalName))}).",
+                    new
+                    {
+                        status = "not_executed",
+                        tempSolution = StatusTransitionSolutionHelper.TempSolutionUniqueName,
+                        published = false,
+                        count = specs.Count,
+                        entities = dryRunEntities
+                    });
+            }
+
+            var batchResult = StatusTransitionSolutionHelper.ApplyAndVerifyBatch(
+                _context,
+                _orgService,
+                specs,
+                publishAfterImport: true,
+                deleteTempSolution: true);
+
+            var warnings = new List<string>();
+            if (!string.IsNullOrWhiteSpace(batchResult.CleanupWarning))
+                warnings.Add(batchResult.CleanupWarning);
+
+            if (!string.IsNullOrWhiteSpace(solutionUniqueName))
+            {
+                foreach (var spec in specs)
+                {
+                    var assoc = SolutionComponentCreateHelper.AddExistingComponent(
+                        _context,
+                        _orgService,
+                        spec.EntityMetadata.MetadataId.GetValueOrDefault(),
+                        TableComponentType,
+                        solutionUniqueName,
+                        doNotIncludeSubcomponents: true);
+                    if (assoc?.AddToSolutionWarning != null)
+                        warnings.Add($"Could not add table '{spec.EntityMetadata.LogicalName}' to solution '{assoc.SolutionUniqueName}'. {assoc.AddToSolutionWarning}");
+                }
+            }
+
+            var entitySummaries = batchResult.Entities.Select(e => new
+            {
+                logicalName = e.LogicalName,
+                previousEnforceStateTransitions = e.PreviousEnforceStateTransitions,
+                enforceStateTransitions = e.VerifiedEnforceStateTransitions,
+                verifiedTransitions = e.VerifiedTransitions,
+                failures = e.Failures.Count > 0 ? e.Failures : null
+            }).ToList();
+
+            var structured = new
+            {
+                status = batchResult.IsSuccess ? "updated" : (batchResult.IsVerificationFailure ? "verification_failed" : "failed"),
+                tempSolution = StatusTransitionSolutionHelper.TempSolutionUniqueName,
+                tempSolutionDeleted = batchResult.TempSolutionDeleted,
+                solutionName = string.IsNullOrWhiteSpace(solutionUniqueName) ? null : solutionUniqueName,
+                published = batchResult.Published,
+                count = specs.Count,
+                entities = entitySummaries,
+                warnings = warnings.Count > 0 ? warnings : null
+            };
+
+            if (!batchResult.IsSuccess)
+                return Error(batchResult.ErrorMessage, batchResult.ErrorHint, structured);
+
+            var summary = $"Updated status reason transitions for {specs.Count} table(s) via '{StatusTransitionSolutionHelper.TempSolutionUniqueName}' (deleted={(batchResult.TempSolutionDeleted ? "yes" : "no")}, published={(batchResult.Published ? "yes" : "no")}).";
+            if (warnings.Count > 0)
+                summary += $" {warnings.Count} warning(s).";
+
+            return Success(summary, structured);
         }
     }
 }

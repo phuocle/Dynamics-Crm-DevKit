@@ -25,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_onenote_integration_enabled", "is_mail_merge_enabled", "is_custom_help_enabled",
             "custom_help_url", "is_mobile_offline_enabled", "is_available_offline",
             "is_visible_in_mobile", "is_visible_in_mobile_client", "is_read_only_in_mobile_client",
-            "is_retention_enabled", "enforce_state_transitions", "publish"
+            "is_retention_enabled", "enforce_state_transitions", "status_transitions", "publish"
         ];
 
         private static readonly string[] ColumnKeys =
@@ -210,6 +210,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         case "table":
                         {
+                            if (payload != null && payload.TryGetPropertyValue("status_transitions", out var statusTransitionsNode) && statusTransitionsNode != null)
+                            {
+                                return new ManageTableTool(conn.OrgService, conn.Options, conn.Context) { RequestedAction = normalizedAction }
+                                    .UpdateStatusTransitionsBatch(statusTransitionsNode, solution_name ?? "");
+                            }
+
                             var logicalName = !string.IsNullOrWhiteSpace(name) ? name : (entity_name ?? "");
                             return new ManageTableTool(conn.OrgService, conn.Options, conn.Context) { RequestedAction = normalizedAction }.manage_table(
                                 p.GetString("display_name"),

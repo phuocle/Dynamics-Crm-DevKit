@@ -129,7 +129,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ["value"] = Int("Numeric option value."),
                 ["state"] = Int("Linked state code for a Status Reason option."),
                 ["color"] = Str("Optional hex color (#RRGGBB) for column choice or statuscode options."),
-                ["allowed_transitions"] = ArrayOf("Optional target statuscode integer values allowed from this status (statuscode only; [] for terminal status).", new JsonObject { ["type"] = "integer" })
+                ["allowed_transitions"] = ArrayOf("Optional target statuscode values or localized labels allowed from this status (statuscode only; [] for terminal status). Labels resolve via UserLocalizedLabel -> org base language -> any localized label.", new JsonObject { ["type"] = new JsonArray("integer", "string") })
             }), acceptString: true);
 
         private static JsonObject CustomApiItems(string desc, bool includeIsOptional = true)
@@ -322,7 +322,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_visible_in_mobile_client"] = Bool("table. Show the table in the mobile client."),
                     ["is_read_only_in_mobile_client"] = Bool("table. Make the table read-only on mobile."),
                     ["is_retention_enabled"] = Bool("table. Enable long-term retention."),
-                    ["enforce_state_transitions"] = Bool("table or statuscode column. Enforce status reason transitions (EntityMetadata.EnforceStateTransitions) via minimal unmanaged solution import."),
+                    ["enforce_state_transitions"] = Bool("table or statuscode column. Enforce status reason transitions (EntityMetadata.EnforceStateTransitions) via minimal unmanaged solution import (devkit_temp, auto-deleted after import)."),
+                    ["status_transitions"] = ArrayOf(
+                        "table update batch: configure enforce_state_transitions and/or statuscode allowed_transitions for multiple tables in a single devkit_temp solution import.",
+                        new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject
+                            {
+                                ["entity_name"] = Str("Table logical or display name."),
+                                ["enforce_state_transitions"] = Bool("Optional boolean to enable or disable EnforceStateTransitions."),
+                                ["update_options"] = ArrayOf(
+                                    "Optional statuscode transition rules: [{\"value\":1,\"allowed_transitions\":[2]}].",
+                                    new JsonObject
+                                    {
+                                        ["type"] = "object",
+                                        ["properties"] = new JsonObject
+                                        {
+                                            ["value"] = new JsonObject { ["type"] = new JsonArray("integer", "string"), ["description"] = "Source statuscode integer value or localized label." },
+                                            ["label"] = Str("Optional source status label when 'value' is omitted."),
+                                            ["allowed_transitions"] = ArrayOf("Allowed target statuscode integer values or localized labels ([] for terminal status).", new JsonObject { ["type"] = new JsonArray("integer", "string") })
+                                        }
+                                    })
+                            }
+                        }),
                     ["attribute_type"] = StrEnum("column. Dataverse column data type.", ["string", "memo", "integer", "bigint", "decimal", "money", "float", "boolean", "datetime", "lookup", "customer", "picklist", "multipicklist", "image", "file"]),
                     ["required_level"] = StrEnum("column. Requirement level.", ["None", "Recommended", "ApplicationRequired"]),
                     ["max_length"] = Int("column. Maximum text length."),

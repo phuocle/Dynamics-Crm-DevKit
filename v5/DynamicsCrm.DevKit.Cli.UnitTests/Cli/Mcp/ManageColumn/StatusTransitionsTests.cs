@@ -166,7 +166,8 @@ public sealed class StatusTransitionsTests
         Assert.IsNotNull(customEntry);
 
         var solutionDoc = XDocument.Load(solutionEntry!.Open());
-        Assert.AreEqual(StatusTransitionSolutionHelper.TempSolutionUniqueName, solutionDoc.Descendants("UniqueName").First().Value);
+        Assert.AreEqual("devkit_temp", solutionDoc.Descendants("UniqueName").First().Value);
+        Assert.AreEqual("DEVKIT_TEMP", solutionDoc.Descendants("SolutionManifest").First().Element("LocalizedNames")!.Element("LocalizedName")!.Attribute("description")?.Value);
         Assert.AreEqual("0", solutionDoc.Descendants("Managed").First().Value);
         var rootComp = solutionDoc.Descendants("RootComponent").Single();
         Assert.AreEqual("1", rootComp.Attribute("type")?.Value);
@@ -852,12 +853,299 @@ public sealed class StatusTransitionsTests
         var payloadProps = schema["properties"]!["payload"]!["properties"]!.AsObject();
 
         Assert.IsNotNull(payloadProps["enforce_state_transitions"], "manage_schema payload must expose enforce_state_transitions.");
+        Assert.IsNotNull(payloadProps["status_transitions"], "manage_schema payload must expose status_transitions for multi-entity batch.");
         foreach (var optPropName in new[] { "options", "add_options", "update_options" })
         {
             var optSchema = payloadProps[optPropName]!.AsObject();
             var itemProps = optSchema["items"]!["properties"]!.AsObject();
             Assert.IsNotNull(itemProps["allowed_transitions"], $"manage_schema payload.{optPropName} item schema must expose allowed_transitions.");
         }
+    }
+
+    [TestMethod]
+    public void ResolvePublisher_ReusesExistingDevkitPublisher_AndFallsBackToDefault()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = q => q is QueryExpression qe && qe.EntityName == "publisher"
+            ? new EntityCollection(new List<Entity>
+            {
+                new("publisher", Guid.NewGuid())
+                {
+                    ["uniquename"] = "devkit",
+                    ["friendlyname"] = "Existing DevKit Publisher",
+                    ["customizationprefix"] = "dk",
+                    ["customizationoptionvalueprefix"] = 55555
+                }
+            })
+            : new EntityCollection();
+
+        var resolved = StatusTransitionSolutionHelper.ResolvePublisher(fake.Client);
+        Assert.AreEqual("devkit", resolved.UniqueName);
+        Assert.AreEqual("Existing DevKit Publisher", resolved.FriendlyName);
+        Assert.AreEqual("dk", resolved.CustomizationPrefix);
+        Assert.AreEqual(55555, resolved.CustomizationOptionValuePrefix);
+
+        // Fallback when publisher does not exist yet
+        using var emptyFake = new FakeSdkClient();
+        emptyFake.OnRetrieveMultiple = _ => new EntityCollection();
+        var fallback = StatusTransitionSolutionHelper.ResolvePublisher(emptyFake.Client);
+        Assert.AreEqual("devkit", fallback.UniqueName);
+        Assert.AreEqual("DEVKIT", fallback.FriendlyName);
+        Assert.AreEqual("devkit", fallback.CustomizationPrefix);
+        Assert.AreEqual(77777, fallback.CustomizationOptionValuePrefix);
+    }
+
+    [TestMethod]
+    public async Task ManageSchemaTable_StatusTransitionsBatch_ImportsMultipleEntitiesInSingleZipAndDeletesTempSolution()
+    {
+        using var fake = new FakeSdkClient();
+        const string orderEntity = "ab_order";
+        var invoiceStatus = BuildInvoiceStatusAttribute();
+        var invoiceMeta = BuildInvoiceEntity(invoiceStatus, enforceTransitions: false);
+
+        var orderStatus = new StatusAttributeMetadata
+        {
+            MetadataId = Guid.NewGuid(),
+            LogicalName = "statuscode",
+            SchemaName = "StatusCode",
+            DisplayName = new Label("Status Reason", 1033),
+            OptionSet = new OptionSetMetadata(new OptionMetadataCollection
+            {
+                new StatusOptionMetadata { Value = 1, State = 0, Label = new Label("Open", 1033) },
+                new StatusOptionMetadata { Value = 2, State = 1, Label = new Label("Closed", 1033) }
+            })
+        };
+        var orderMeta = new EntityMetadata
+        {
+            MetadataId = Guid.NewGuid(),
+            LogicalName = orderEntity,
+            SchemaName = "ab_Order",
+            DisplayName = new Label("Order", 1033),
+            DisplayCollectionName = new Label("Orders", 1033),
+            OwnershipType = OwnershipTypes.UserOwned
+        };
+        StatusTransitionHelper.SetEnforceStateTransitions(orderMeta, false);
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.Attributes))!.SetValue(orderMeta, new AttributeMetadata[] { orderStatus });
+
+        var tempSolutionId = Guid.NewGuid();
+        var importCalls = 0;
+        var publishCalls = 0;
+        var deletedSolutionIds = new List<Guid>();
+        byte[]? importedZip = null;
+        string? publishXml = null;
+
+        fake.OnRetrieveMultiple = q =>
+        {
+            if (q is QueryExpression qe)
+            {
+                if (qe.EntityName == "organization")
+                    return new EntityCollection(new List<Entity> { new("organization", Guid.NewGuid()) { ["languagecode"] = 1033 } });
+                if (qe.EntityName == "solution" && importCalls > 0)
+                    return new EntityCollection(new List<Entity>
+                    {
+                        new("solution", tempSolutionId)
+                        {
+                            ["uniquename"] = "devkit_temp",
+                            ["ismanaged"] = false
+                        }
+                    });
+            }
+            return new EntityCollection();
+        };
+
+        fake.OnDelete = (entityName, id) =>
+        {
+            if (entityName == "solution")
+                deletedSolutionIds.Add(id);
+        };
+
+        fake.OnExecute = req => req switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { invoiceMeta, orderMeta } } },
+            RetrieveEntityRequest r => new RetrieveEntityResponse
+            {
+                Results = { ["EntityMetadata"] = r.LogicalName == orderEntity ? orderMeta : invoiceMeta }
+            },
+            RetrieveAttributeRequest r => new RetrieveAttributeResponse
+            {
+                Results = { ["AttributeMetadata"] = r.EntityLogicalName == orderEntity ? orderStatus : invoiceStatus }
+            },
+            ImportSolutionRequest imp => Capture(imp, () =>
+            {
+                importCalls++;
+                importedZip = imp.CustomizationFile;
+                ApplyImportedSolutionToFakeMetadata(imp.CustomizationFile, invoiceMeta, invoiceStatus);
+                ApplyImportedSolutionToFakeMetadata(imp.CustomizationFile, orderMeta, orderStatus);
+                return new ImportSolutionResponse();
+            }),
+            PublishXmlRequest pub => Capture(pub, () =>
+            {
+                publishCalls++;
+                publishXml = pub.ParameterXml;
+                return new PublishXmlResponse();
+            }),
+            _ => throw new InvalidOperationException($"Unexpected request {req.RequestName}")
+        };
+
+        var schemaTool = new ManageSchemaTool(CreateResolver(fake));
+        var payload = new JsonObject
+        {
+            ["status_transitions"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["entity_name"] = InvoiceEntity,
+                    ["enforce_state_transitions"] = true,
+                    ["update_options"] = new JsonArray
+                    {
+                        new JsonObject { ["value"] = 1, ["allowed_transitions"] = new JsonArray(288720001) },
+                        new JsonObject { ["value"] = 288720001, ["allowed_transitions"] = new JsonArray(2) },
+                        new JsonObject { ["value"] = 2, ["allowed_transitions"] = new JsonArray() }
+                    }
+                },
+                new JsonObject
+                {
+                    ["entity_name"] = orderEntity,
+                    ["enforce_state_transitions"] = true,
+                    ["update_options"] = new JsonArray
+                    {
+                        new JsonObject { ["value"] = 1, ["allowed_transitions"] = new JsonArray(2) },
+                        new JsonObject { ["value"] = 2, ["allowed_transitions"] = new JsonArray() }
+                    }
+                }
+            },
+            ["publish"] = true
+        };
+
+        var result = await schemaTool.InvokeAsync(
+            resource: "table",
+            action: "update",
+            payload: payload);
+
+        Assert.IsFalse(result.IsError == true, result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        Assert.AreEqual(1, importCalls, "Batch must import all entities in a single ImportSolutionRequest.");
+        Assert.AreEqual(1, publishCalls, "Batch must publish all entities in a single PublishXmlRequest.");
+        CollectionAssert.AreEqual(new[] { tempSolutionId }, deletedSolutionIds, "Must auto-delete unmanaged devkit_temp solution after import.");
+        StringAssert.Contains(publishXml!, $"<entity>{InvoiceEntity}</entity>");
+        StringAssert.Contains(publishXml!, $"<entity>{orderEntity}</entity>");
+
+        // Verify ZIP contains both entities and devkit_temp manifest
+        using var ms = new MemoryStream(importedZip!);
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+        var solDoc = XDocument.Load(archive.GetEntry("solution.xml")!.Open());
+        Assert.AreEqual("devkit_temp", solDoc.Descendants("UniqueName").First().Value);
+        Assert.AreEqual(2, solDoc.Descendants("RootComponent").Count());
+
+        var custDoc = XDocument.Load(archive.GetEntry("customizations.xml")!.Open());
+        Assert.AreEqual(2, custDoc.Descendants("Entity").Count());
+
+        var structured = GetStructuredJson(result);
+        Assert.AreEqual("updated", structured["status"]?.GetValue<string>());
+        Assert.AreEqual("devkit_temp", structured["tempSolution"]?.GetValue<string>());
+        Assert.AreEqual(true, structured["tempSolutionDeleted"]?.GetValue<bool>());
+        Assert.AreEqual(2, structured["count"]?.GetValue<int>());
+    }
+
+    [TestMethod]
+    public void ResolveStatusOptionByLabel_RespectsUserThenBaseLanguageThenAnyLocalizedLabel_AndRejectsAmbiguous()
+    {
+        var draftLabel = new Label(new LocalizedLabel("Nháp", 1066), new[]
+        {
+            new LocalizedLabel("Nháp", 1066),
+            new LocalizedLabel("Draft", 1033)
+        });
+        var postedLabel = new Label(new LocalizedLabel("Đã hạch toán", 1066), new[]
+        {
+            new LocalizedLabel("Đã hạch toán", 1066),
+            new LocalizedLabel("Posted", 1033),
+            new LocalizedLabel("転記済み", 1041)
+        });
+
+        var options = new List<StatusOptionMetadata>
+        {
+            new() { Value = 1, State = 0, Label = draftLabel },
+            new() { Value = 2, State = 1, Label = postedLabel }
+        };
+
+        // Priority 1: UserLocalizedLabel (1066)
+        var (v1, e1) = StatusTransitionHelper.ResolveStatusOptionByLabel(options, "Nháp", 1066, InvoiceEntity, "test");
+        Assert.IsNull(e1);
+        Assert.AreEqual(1, v1);
+
+        // Priority 3: Any installed LocalizedLabel (1033 English and 1041 Japanese when org base is 1066)
+        var (v2, e2) = StatusTransitionHelper.ResolveStatusOptionByLabel(options, "posted", 1066, InvoiceEntity, "test");
+        Assert.IsNull(e2);
+        Assert.AreEqual(2, v2);
+
+        var (v3, e3) = StatusTransitionHelper.ResolveStatusOptionByLabel(options, "転記済み", 1066, InvoiceEntity, "test");
+        Assert.IsNull(e3);
+        Assert.AreEqual(2, v3);
+
+        // Unknown label
+        var (v4, e4) = StatusTransitionHelper.ResolveStatusOptionByLabel(options, "NonExistent", 1066, InvoiceEntity, "test");
+        Assert.IsNull(v4);
+        Assert.IsNotNull(e4);
+        StringAssert.Contains(e4, "not found");
+
+        // Ambiguous label across two options
+        var ambiguousOptions = new List<StatusOptionMetadata>
+        {
+            new() { Value = 1, State = 0, Label = new Label("Pending", 1066) },
+            new() { Value = 2, State = 1, Label = new Label("Pending", 1066) }
+        };
+        var (v5, e5) = StatusTransitionHelper.ResolveStatusOptionByLabel(ambiguousOptions, "Pending", 1066, InvoiceEntity, "test");
+        Assert.IsNull(v5);
+        Assert.IsNotNull(e5);
+        StringAssert.Contains(e5, "ambiguous");
+    }
+
+    [TestMethod]
+    public async Task ManageSchemaColumn_StatusCode_UpdateOptionsWithLabelReferences_ResolvesToIntegersAndImports()
+    {
+        using var fake = new FakeSdkClient();
+        var statusAttr = BuildInvoiceStatusAttribute();
+        var entityMeta = BuildInvoiceEntity(statusAttr, enforceTransitions: false);
+        var updateOptionCalls = 0;
+        ImportSolutionRequest? capturedImport = null;
+
+        SetupStatusColumnFake(fake, entityMeta, statusAttr,
+            onUpdateOption: _ => updateOptionCalls++,
+            onImportSolution: imp =>
+            {
+                capturedImport = imp;
+                ApplyImportedSolutionToFakeMetadata(imp.CustomizationFile, entityMeta, statusAttr);
+            });
+
+        var schemaTool = new ManageSchemaTool(CreateResolver(fake));
+        var payload = new JsonObject
+        {
+            ["enforce_state_transitions"] = true,
+            ["update_options"] = new JsonArray
+            {
+                new JsonObject { ["label"] = "Draft", ["allowed_transitions"] = new JsonArray("Ready for Posting") },
+                new JsonObject { ["label"] = "Ready for Posting", ["allowed_transitions"] = new JsonArray("Posted") },
+                new JsonObject { ["label"] = "Posted", ["allowed_transitions"] = new JsonArray() }
+            }
+        };
+
+        var result = await schemaTool.InvokeAsync(
+            resource: "column",
+            action: "update",
+            entity_name: InvoiceEntity,
+            name: "statuscode",
+            payload: payload);
+
+        Assert.IsFalse(result.IsError == true, result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text);
+        Assert.AreEqual(0, updateOptionCalls, "Label-only transition updates must not send UpdateOptionValueRequest.");
+        Assert.IsNotNull(capturedImport);
+
+        var draft = statusAttr.OptionSet.Options.OfType<StatusOptionMetadata>().Single(o => o.Value == 1);
+        var ready = statusAttr.OptionSet.Options.OfType<StatusOptionMetadata>().Single(o => o.Value == 288720001);
+        var posted = statusAttr.OptionSet.Options.OfType<StatusOptionMetadata>().Single(o => o.Value == 2);
+
+        CollectionAssert.AreEqual(new[] { 288720001 }, StatusTransitionHelper.ParseAllowedTransitions(draft.TransitionData));
+        CollectionAssert.AreEqual(new[] { 2 }, StatusTransitionHelper.ParseAllowedTransitions(ready.TransitionData));
+        CollectionAssert.AreEqual(Array.Empty<int>(), StatusTransitionHelper.ParseAllowedTransitions(posted.TransitionData));
     }
 
     // ──────────────────────────────────────────────
@@ -914,13 +1202,22 @@ public sealed class StatusTransitionsTests
         Assert.IsNotNull(customEntry, "Imported solution ZIP must contain customizations.xml.");
 
         var doc = XDocument.Load(customEntry!.Open());
-        var enforceText = doc.Descendants("EnforceStateTransitions").FirstOrDefault()?.Value;
+        var targetEntityNode = doc.Descendants("Entity").FirstOrDefault(e =>
+        {
+            var n = e.Element("Name")?.Value;
+            return string.Equals(n, entityMeta.SchemaName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, entityMeta.LogicalName, StringComparison.OrdinalIgnoreCase);
+        });
+        if (targetEntityNode == null)
+            return;
+
+        var enforceText = targetEntityNode.Descendants("EnforceStateTransitions").FirstOrDefault()?.Value;
         if (enforceText == "1")
             StatusTransitionHelper.SetEnforceStateTransitions(entityMeta, true);
         else if (enforceText == "0")
             StatusTransitionHelper.SetEnforceStateTransitions(entityMeta, false);
 
-        foreach (var statusEl in doc.Descendants("status"))
+        foreach (var statusEl in targetEntityNode.Descendants("status"))
         {
             if (!int.TryParse(statusEl.Attribute("value")?.Value, out var val))
                 continue;

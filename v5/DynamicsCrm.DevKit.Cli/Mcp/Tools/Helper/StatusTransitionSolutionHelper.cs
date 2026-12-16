@@ -2,6 +2,7 @@
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -15,6 +16,23 @@ using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
+    internal sealed class StatusTransitionPublisherInfo
+    {
+        public string UniqueName { get; init; } = "devkit";
+        public string FriendlyName { get; init; } = "DEVKIT";
+        public string CustomizationPrefix { get; init; } = "devkit";
+        public int CustomizationOptionValuePrefix { get; init; } = 77777;
+    }
+
+    internal sealed class StatusTransitionEntitySpec
+    {
+        public required EntityMetadata EntityMetadata { get; init; }
+        public StatusAttributeMetadata? StatusAttribute { get; init; }
+        public bool EnforceStateTransitions { get; init; }
+        public bool? RequestedEnforceStateTransitions { get; init; }
+        public IReadOnlyDictionary<int, List<int>>? TransitionUpdates { get; init; }
+    }
+
     internal sealed class StatusTransitionApplyResult
     {
         public bool IsSuccess { get; init; }
@@ -24,18 +42,44 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         public bool? VerifiedEnforceStateTransitions { get; init; }
         public Dictionary<int, List<int>>? VerifiedTransitions { get; init; }
         public bool Published { get; init; }
+        public bool TempSolutionDeleted { get; init; }
+        public string? CleanupWarning { get; init; }
+    }
+
+    internal sealed class StatusTransitionBatchEntityOutcome
+    {
+        public required string LogicalName { get; init; }
+        public bool? PreviousEnforceStateTransitions { get; init; }
+        public bool? VerifiedEnforceStateTransitions { get; init; }
+        public Dictionary<int, List<int>>? VerifiedTransitions { get; init; }
+        public List<string> Failures { get; init; } = new();
+    }
+
+    internal sealed class StatusTransitionBatchResult
+    {
+        public bool IsSuccess { get; init; }
+        public string? ErrorMessage { get; init; }
+        public string? ErrorHint { get; init; }
+        public bool IsVerificationFailure { get; init; }
+        public bool Published { get; init; }
+        public bool TempSolutionDeleted { get; init; }
+        public string? CleanupWarning { get; init; }
+        public List<StatusTransitionBatchEntityOutcome> Entities { get; init; } = new();
     }
 
     /// <summary>
     /// Applies Dataverse Status Reason Transitions (<c>EnforceStateTransitions</c> and
-    /// <c>StatusOptionMetadata.TransitionData</c>) via an in-memory minimal unmanaged
-    /// solution ZIP + <c>ImportSolutionRequest</c> + <c>PublishXmlRequest</c>, because
-    /// Dataverse's <c>UpdateEntityRequest</c> and <c>UpdateAttributeRequest</c> silently
-    /// ignore these properties.
+    /// <c>StatusOptionMetadata.TransitionData</c>) for one or more entities in a single
+    /// synchronous in-memory minimal unmanaged solution ZIP (<c>devkit_temp</c> / <c>DEVKIT_TEMP</c>)
+    /// + <c>ImportSolutionRequest</c> + <c>PublishXmlRequest</c>, then deletes the temporary
+    /// unmanaged solution container while preserving all customizations and target solution memberships.
     /// </summary>
     internal static class StatusTransitionSolutionHelper
     {
-        public const string TempSolutionUniqueName = "devkit_statustransitions";
+        public const string TempSolutionUniqueName = "devkit_temp";
+        public const string TempSolutionDisplayName = "DEVKIT_TEMP";
+        public const string DefaultPublisherUniqueName = "devkit";
+        public const string RibbonSolutionUniqueName = "devkit_ribbon";
         private static readonly XNamespace XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
         private static readonly PropertyInfo? OptionIsHiddenProperty =
@@ -45,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// Validates Dataverse's status reason transition rules before importing:
         /// 1. Any explicitly targeted status ID in <paramref name="transitionUpdates"/> must exist in <paramref name="statusAttribute"/>.
         /// 2. When <paramref name="enforceStateTransitions"/> is <c>true</c>, every Active (<c>state = 0</c>)
-        ///    status option must have at least one directed transition path to an Inactive (<c>state = 1</c>) status option.
+        ///    status option must have at least one directed transition path to an Inactive (<c>state != 0</c>, e.g. <c>state = 1</c>) status option.
         /// </summary>
         public static (string? Error, string? Hint) ValidateTransitions(
             string entityLogicalName,
@@ -99,7 +143,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 return (null, null);
 
             var activeOptions = statusOptions.Where(o => (o.State ?? 0) == 0).ToList();
-            var inactiveOptions = statusOptions.Where(o => (o.State ?? 0) == 1).ToList();
+            var inactiveOptions = statusOptions.Where(o => (o.State ?? 0) != 0).ToList();
 
             if (activeOptions.Count == 0)
                 return (null, null);
@@ -138,7 +182,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 }
             }
 
-            // Reverse BFS from all Inactive (state=1) statuses
+            // Reverse BFS from all Inactive/closed (state != 0) statuses
             var canReachInactive = new HashSet<int>();
             var queue = new Queue<int>();
             foreach (var inactive in inactiveOptions)
@@ -182,6 +226,114 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             return (null, null);
         }
 
+        /// <summary>
+        /// Resolves the existing <c>devkit</c> publisher (or the publisher of <c>devkit_ribbon</c> if present)
+        /// so <c>devkit_temp</c> reuses the existing publisher; falls back to the standard <c>devkit</c>
+        /// publisher definition so <c>ImportSolutionRequest</c> creates it automatically if absent.
+        /// </summary>
+        public static StatusTransitionPublisherInfo ResolvePublisher(IOrganizationService orgService)
+        {
+            if (orgService == null)
+                return new StatusTransitionPublisherInfo();
+
+            try
+            {
+                // 1. Prefer existing publisher with uniquename = 'devkit' (same as DEVKIT_RIBBON)
+                var pubQuery = new QueryExpression("publisher")
+                {
+                    ColumnSet = new ColumnSet("uniquename", "friendlyname", "customizationprefix", "customizationoptionvalueprefix"),
+                    TopCount = 1
+                };
+                pubQuery.Criteria.AddCondition("uniquename", ConditionOperator.Equal, DefaultPublisherUniqueName);
+                var pubResult = orgService.RetrieveMultiple(pubQuery);
+                if (pubResult?.Entities?.Count > 0)
+                    return MapPublisherEntity(pubResult.Entities[0]);
+
+                // 2. Otherwise check if devkit_ribbon exists and reuse its publisher
+                var ribbonQuery = new QueryExpression("solution")
+                {
+                    ColumnSet = new ColumnSet("publisherid"),
+                    TopCount = 1
+                };
+                ribbonQuery.Criteria.AddCondition("uniquename", ConditionOperator.Equal, RibbonSolutionUniqueName);
+                var ribbonResult = orgService.RetrieveMultiple(ribbonQuery);
+                var ribbonPubRef = ribbonResult?.Entities?.FirstOrDefault()?.GetAttributeValue<EntityReference>("publisherid");
+                if (ribbonPubRef != null && ribbonPubRef.Id != Guid.Empty)
+                {
+                    var ribbonPub = orgService.Retrieve("publisher", ribbonPubRef.Id,
+                        new ColumnSet("uniquename", "friendlyname", "customizationprefix", "customizationoptionvalueprefix"));
+                    if (ribbonPub != null)
+                        return MapPublisherEntity(ribbonPub);
+                }
+            }
+            catch
+            {
+                // Fall back to default devkit publisher definition (matches DEVKIT_RIBBON)
+            }
+
+            return new StatusTransitionPublisherInfo();
+        }
+
+        private static StatusTransitionPublisherInfo MapPublisherEntity(Entity pub)
+        {
+            var uniqueName = pub.GetAttributeValue<string>("uniquename");
+            var friendlyName = pub.GetAttributeValue<string>("friendlyname");
+            var prefix = pub.GetAttributeValue<string>("customizationprefix");
+            var optPrefix = pub.GetAttributeValue<int?>("customizationoptionvalueprefix");
+
+            return new StatusTransitionPublisherInfo
+            {
+                UniqueName = !string.IsNullOrWhiteSpace(uniqueName) ? uniqueName : DefaultPublisherUniqueName,
+                FriendlyName = !string.IsNullOrWhiteSpace(friendlyName) ? friendlyName : "DEVKIT",
+                CustomizationPrefix = !string.IsNullOrWhiteSpace(prefix) ? prefix : DefaultPublisherUniqueName,
+                CustomizationOptionValuePrefix = optPrefix is > 0 ? optPrefix.Value : 77777
+            };
+        }
+
+        /// <summary>
+        /// Deletes the temporary unmanaged <c>devkit_temp</c> solution container after import.
+        /// Deleting an unmanaged solution only removes the solution container record; all imported
+        /// customizations and memberships in other solutions remain intact.
+        /// </summary>
+        public static (bool Deleted, string? Warning) TryDeleteTempSolution(
+            McpExecutionContext context,
+            IOrganizationService orgService)
+        {
+            if (context == null || orgService == null || context.MutationsBlocked)
+                return (false, null);
+
+            try
+            {
+                var query = new QueryExpression("solution")
+                {
+                    ColumnSet = new ColumnSet("solutionid", "uniquename", "ismanaged"),
+                    TopCount = 1
+                };
+                query.Criteria.AddCondition("uniquename", ConditionOperator.Equal, TempSolutionUniqueName);
+                query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+
+                var result = orgService.RetrieveMultiple(query);
+                var sol = result?.Entities?.FirstOrDefault();
+                if (sol == null || sol.Id == Guid.Empty)
+                    return (false, null);
+
+                // Safety guard: never delete a managed solution
+                if (sol.GetAttributeValue<bool?>("ismanaged") == true)
+                    return (false, $"Skipped deleting '{TempSolutionUniqueName}' because it is marked as managed.");
+
+                DataverseMutationExecutor.Delete(context, orgService, "solution", sol.Id);
+                return (true, null);
+            }
+            catch (InvalidOperationException) when (context.MutationsBlocked)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Status transitions were applied, but cleanup of temporary unmanaged solution '{TempSolutionUniqueName}' failed: {ex.Message}");
+            }
+        }
+
         public static XDocument BuildCustomizationsXml(
             EntityMetadata entityMetadata,
             StatusAttributeMetadata? statusAttribute,
@@ -189,129 +341,186 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             IReadOnlyDictionary<int, List<int>>? transitionUpdates = null,
             int defaultLanguageCode = 1033)
         {
-            if (entityMetadata == null) throw new ArgumentNullException(nameof(entityMetadata));
+            return BuildCustomizationsXml(
+                new[]
+                {
+                    new StatusTransitionEntitySpec
+                    {
+                        EntityMetadata = entityMetadata,
+                        StatusAttribute = statusAttribute,
+                        EnforceStateTransitions = enforceStateTransitions,
+                        TransitionUpdates = transitionUpdates
+                    }
+                },
+                defaultLanguageCode);
+        }
 
-            var entityLogicalName = entityMetadata.LogicalName ?? throw new ArgumentException("EntityMetadata.LogicalName is required.", nameof(entityMetadata));
-            var entitySchemaName = !string.IsNullOrWhiteSpace(entityMetadata.SchemaName) ? entityMetadata.SchemaName : entityLogicalName;
-            var localizedName = entityMetadata.DisplayName?.UserLocalizedLabel?.Label
-                ?? entityMetadata.DisplayName?.LocalizedLabels?.FirstOrDefault()?.Label
-                ?? entitySchemaName;
+        public static XDocument BuildCustomizationsXml(
+            IReadOnlyList<StatusTransitionEntitySpec> specs,
+            int defaultLanguageCode = 1033)
+        {
+            if (specs == null || specs.Count == 0)
+                throw new ArgumentException("At least one entity specification is required.", nameof(specs));
 
             var languageCodes = new SortedSet<int> { defaultLanguageCode > 0 ? defaultLanguageCode : 1033 };
-            var attributesEl = new XElement("attributes");
+            var entitiesEl = new XElement("Entities");
 
-            if (statusAttribute?.OptionSet?.Options != null)
+            foreach (var spec in specs)
             {
-                var physicalName = !string.IsNullOrWhiteSpace(statusAttribute.SchemaName)
-                    ? statusAttribute.SchemaName
-                    : "statuscode";
-                var optionSetName = !string.IsNullOrWhiteSpace(statusAttribute.OptionSet.Name)
-                    ? statusAttribute.OptionSet.Name
-                    : $"{entityLogicalName}_statuscode";
+                if (spec?.EntityMetadata == null)
+                    throw new ArgumentException("EntityMetadata is required for every status transition spec.", nameof(specs));
 
-                var statusesEl = new XElement("statuses");
-                foreach (var opt in statusAttribute.OptionSet.Options.OfType<StatusOptionMetadata>())
+                var entityMetadata = spec.EntityMetadata;
+                var entityLogicalName = entityMetadata.LogicalName
+                    ?? throw new ArgumentException("EntityMetadata.LogicalName is required.", nameof(specs));
+                var entitySchemaName = !string.IsNullOrWhiteSpace(entityMetadata.SchemaName)
+                    ? entityMetadata.SchemaName
+                    : entityLogicalName;
+                var localizedName = entityMetadata.DisplayName?.UserLocalizedLabel?.Label
+                    ?? entityMetadata.DisplayName?.LocalizedLabels?.FirstOrDefault()?.Label
+                    ?? entitySchemaName;
+
+                var attributesEl = new XElement("attributes");
+
+                if (spec.StatusAttribute?.OptionSet?.Options != null)
                 {
-                    if (!opt.Value.HasValue)
-                        continue;
+                    var statusAttribute = spec.StatusAttribute;
+                    var physicalName = !string.IsNullOrWhiteSpace(statusAttribute.SchemaName)
+                        ? statusAttribute.SchemaName
+                        : "statuscode";
+                    var optionSetName = !string.IsNullOrWhiteSpace(statusAttribute.OptionSet.Name)
+                        ? statusAttribute.OptionSet.Name
+                        : $"{entityLogicalName}_statuscode";
 
-                    var statusValue = opt.Value.Value;
-                    var stateValue = opt.State ?? 0;
-
-                    var statusEl = new XElement("status",
-                        new XAttribute("value", statusValue.ToString(CultureInfo.InvariantCulture)),
-                        new XAttribute("state", stateValue.ToString(CultureInfo.InvariantCulture)));
-
-                    if (!string.IsNullOrWhiteSpace(opt.Color))
-                        statusEl.SetAttributeValue("Color", opt.Color);
-
-                    var isHidden = GetOptionIsHidden(opt);
-                    if (isHidden.HasValue)
-                        statusEl.SetAttributeValue("IsHidden", isHidden.Value ? "1" : "0");
-
-                    // Preserve labels
-                    var labelsEl = new XElement("labels");
-                    var labelEntries = CollectLocalizedLabels(opt.Label, defaultLanguageCode);
-                    foreach (var (lcid, text) in labelEntries)
+                    var statusesEl = new XElement("statuses");
+                    foreach (var opt in statusAttribute.OptionSet.Options.OfType<StatusOptionMetadata>())
                     {
-                        languageCodes.Add(lcid);
-                        labelsEl.Add(new XElement("label",
-                            new XAttribute("description", text),
-                            new XAttribute("languagecode", lcid.ToString(CultureInfo.InvariantCulture))));
-                    }
-                    statusEl.Add(labelsEl);
+                        if (!opt.Value.HasValue)
+                            continue;
 
-                    // Preserve descriptions
-                    var descriptionsEl = new XElement("Descriptions");
-                    var descEntries = CollectLocalizedLabels(opt.Description, defaultLanguageCode);
-                    foreach (var (lcid, text) in descEntries)
-                    {
-                        languageCodes.Add(lcid);
-                        descriptionsEl.Add(new XElement("Description",
-                            new XAttribute("description", text),
-                            new XAttribute("languagecode", lcid.ToString(CultureInfo.InvariantCulture))));
-                    }
-                    statusEl.Add(descriptionsEl);
+                        var statusValue = opt.Value.Value;
+                        var stateValue = opt.State ?? 0;
 
-                    // Update or preserve TransitionData
-                    if (transitionUpdates != null && transitionUpdates.TryGetValue(statusValue, out var updatedTargets))
-                    {
-                        var allowedEl = StatusTransitionHelper.BuildAllowedTransitionsElement(statusValue, updatedTargets);
-                        statusEl.Add(new XElement("TransitionData", allowedEl));
-                    }
-                    else if (!string.IsNullOrWhiteSpace(opt.TransitionData))
-                    {
-                        var existingTransitionEl = TryBuildExistingTransitionDataElement(opt.TransitionData);
-                        if (existingTransitionEl != null)
-                            statusEl.Add(existingTransitionEl);
+                        var statusEl = new XElement("status",
+                            new XAttribute("value", statusValue.ToString(CultureInfo.InvariantCulture)),
+                            new XAttribute("state", stateValue.ToString(CultureInfo.InvariantCulture)));
+
+                        if (!string.IsNullOrWhiteSpace(opt.Color))
+                            statusEl.SetAttributeValue("Color", opt.Color);
+
+                        var isHidden = GetOptionIsHidden(opt);
+                        if (isHidden.HasValue)
+                            statusEl.SetAttributeValue("IsHidden", isHidden.Value ? "1" : "0");
+
+                        // Preserve labels
+                        var labelsEl = new XElement("labels");
+                        var labelEntries = CollectLocalizedLabels(opt.Label, defaultLanguageCode);
+                        foreach (var (lcid, text) in labelEntries)
+                        {
+                            languageCodes.Add(lcid);
+                            labelsEl.Add(new XElement("label",
+                                new XAttribute("description", text),
+                                new XAttribute("languagecode", lcid.ToString(CultureInfo.InvariantCulture))));
+                        }
+                        statusEl.Add(labelsEl);
+
+                        // Preserve descriptions
+                        var descriptionsEl = new XElement("Descriptions");
+                        var descEntries = CollectLocalizedLabels(opt.Description, defaultLanguageCode);
+                        foreach (var (lcid, text) in descEntries)
+                        {
+                            languageCodes.Add(lcid);
+                            descriptionsEl.Add(new XElement("Description",
+                                new XAttribute("description", text),
+                                new XAttribute("languagecode", lcid.ToString(CultureInfo.InvariantCulture))));
+                        }
+                        statusEl.Add(descriptionsEl);
+
+                        // Update or preserve TransitionData
+                        if (spec.TransitionUpdates != null && spec.TransitionUpdates.TryGetValue(statusValue, out var updatedTargets))
+                        {
+                            var allowedEl = StatusTransitionHelper.BuildAllowedTransitionsElement(statusValue, updatedTargets);
+                            statusEl.Add(new XElement("TransitionData", allowedEl));
+                        }
+                        else if (!string.IsNullOrWhiteSpace(opt.TransitionData))
+                        {
+                            var existingTransitionEl = TryBuildExistingTransitionDataElement(opt.TransitionData);
+                            if (existingTransitionEl != null)
+                                statusEl.Add(existingTransitionEl);
+                        }
+
+                        statusesEl.Add(statusEl);
                     }
 
-                    statusesEl.Add(statusEl);
+                    var optionSetEl = new XElement("optionset",
+                        new XAttribute("Name", optionSetName),
+                        new XElement("OptionSetType", "status"),
+                        new XElement("IsCustomizable", "1"),
+                        statusesEl);
+
+                    var attributeEl = new XElement("attribute",
+                        new XAttribute("PhysicalName", physicalName),
+                        new XElement("Type", "status"),
+                        new XElement("Name", "statuscode"),
+                        new XElement("LogicalName", "statuscode"),
+                        optionSetEl);
+
+                    attributesEl.Add(attributeEl);
                 }
 
-                var optionSetEl = new XElement("optionset",
-                    new XAttribute("Name", optionSetName),
-                    new XElement("OptionSetType", "status"),
-                    new XElement("IsCustomizable", "1"),
-                    statusesEl);
+                var entityInfoEl = new XElement("EntityInfo",
+                    new XElement("entity",
+                        new XAttribute("Name", entitySchemaName),
+                        attributesEl,
+                        new XElement("EnforceStateTransitions", spec.EnforceStateTransitions ? "1" : "0")));
 
-                var attributeEl = new XElement("attribute",
-                    new XAttribute("PhysicalName", physicalName),
-                    new XElement("Type", "status"),
-                    new XElement("Name", "statuscode"),
-                    new XElement("LogicalName", "statuscode"),
-                    optionSetEl);
+                var entityEl = new XElement("Entity",
+                    new XElement("Name",
+                        new XAttribute("LocalizedName", localizedName),
+                        new XAttribute("OriginalName", localizedName),
+                        entitySchemaName),
+                    entityInfoEl);
 
-                attributesEl.Add(attributeEl);
+                entitiesEl.Add(entityEl);
             }
-
-            var entityInfoEl = new XElement("EntityInfo",
-                new XElement("entity",
-                    new XAttribute("Name", entitySchemaName),
-                    attributesEl,
-                    new XElement("EnforceStateTransitions", enforceStateTransitions ? "1" : "0")));
-
-            var entityEl = new XElement("Entity",
-                new XElement("Name",
-                    new XAttribute("LocalizedName", localizedName),
-                    new XAttribute("OriginalName", localizedName),
-                    entitySchemaName),
-                entityInfoEl);
 
             var languagesEl = new XElement("Languages",
                 languageCodes.Select(lcid => new XElement("Language", lcid.ToString(CultureInfo.InvariantCulture))));
 
             var root = new XElement("ImportExportXml",
                 new XAttribute(XNamespace.Xmlns + "xsi", XsiNamespace),
-                new XElement("Entities", entityEl),
+                entitiesEl,
                 languagesEl);
 
             return new XDocument(root);
         }
 
-        public static XDocument BuildSolutionXml(string entityLogicalName, int languageCode = 1033)
+        public static XDocument BuildSolutionXml(
+            string entityLogicalName,
+            int languageCode = 1033,
+            StatusTransitionPublisherInfo? publisher = null) =>
+            BuildSolutionXml(new[] { entityLogicalName }, languageCode, publisher);
+
+        public static XDocument BuildSolutionXml(
+            IEnumerable<string> entityLogicalNames,
+            int languageCode = 1033,
+            StatusTransitionPublisherInfo? publisher = null)
         {
+            var names = entityLogicalNames
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (names.Count == 0)
+                throw new ArgumentException("At least one entity logical name is required.", nameof(entityLogicalNames));
+
             var lcid = (languageCode > 0 ? languageCode : 1033).ToString(CultureInfo.InvariantCulture);
+            var pub = publisher ?? new StatusTransitionPublisherInfo();
+
+            var rootComponentsEl = new XElement("RootComponents",
+                names.Select(name => new XElement("RootComponent",
+                    new XAttribute("type", "1"),
+                    new XAttribute("schemaName", name),
+                    new XAttribute("behavior", "2"))));
 
             var root = new XElement("ImportExportXml",
                 new XAttribute("version", "9.2"),
@@ -323,28 +532,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     new XElement("UniqueName", TempSolutionUniqueName),
                     new XElement("LocalizedNames",
                         new XElement("LocalizedName",
-                            new XAttribute("description", TempSolutionUniqueName.ToUpperInvariant()),
+                            new XAttribute("description", TempSolutionDisplayName),
                             new XAttribute("languagecode", lcid))),
                     new XElement("Descriptions"),
                     new XElement("Version", "1.0.0.0"),
                     new XElement("Managed", "0"),
                     new XElement("Publisher",
-                        new XElement("UniqueName", "devkit"),
+                        new XElement("UniqueName", pub.UniqueName),
                         new XElement("LocalizedNames",
                             new XElement("LocalizedName",
-                                new XAttribute("description", "DEVKIT"),
+                                new XAttribute("description", pub.FriendlyName),
                                 new XAttribute("languagecode", lcid))),
                         new XElement("Descriptions"),
                         new XElement("EMailAddress", new XAttribute(XsiNamespace + "nil", "true")),
                         new XElement("SupportingWebsiteUrl", new XAttribute(XsiNamespace + "nil", "true")),
-                        new XElement("CustomizationPrefix", "devkit"),
-                        new XElement("CustomizationOptionValuePrefix", "77777"),
+                        new XElement("CustomizationPrefix", pub.CustomizationPrefix),
+                        new XElement("CustomizationOptionValuePrefix", pub.CustomizationOptionValuePrefix.ToString(CultureInfo.InvariantCulture)),
                         new XElement("Addresses")),
-                    new XElement("RootComponents",
-                        new XElement("RootComponent",
-                            new XAttribute("type", "1"),
-                            new XAttribute("schemaName", entityLogicalName),
-                            new XAttribute("behavior", "2"))),
+                    rootComponentsEl,
                     new XElement("MissingDependencies")));
 
             return new XDocument(root);
@@ -361,15 +566,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             StatusAttributeMetadata? statusAttribute,
             bool enforceStateTransitions,
             IReadOnlyDictionary<int, List<int>>? transitionUpdates = null,
-            int defaultLanguageCode = 1033)
+            int defaultLanguageCode = 1033,
+            StatusTransitionPublisherInfo? publisher = null)
         {
-            var customizationsDoc = BuildCustomizationsXml(
-                entityMetadata,
-                statusAttribute,
-                enforceStateTransitions,
-                transitionUpdates,
-                defaultLanguageCode);
-            var solutionDoc = BuildSolutionXml(entityMetadata.LogicalName, defaultLanguageCode);
+            return BuildMinimalSolutionZip(
+                new[]
+                {
+                    new StatusTransitionEntitySpec
+                    {
+                        EntityMetadata = entityMetadata,
+                        StatusAttribute = statusAttribute,
+                        EnforceStateTransitions = enforceStateTransitions,
+                        TransitionUpdates = transitionUpdates
+                    }
+                },
+                defaultLanguageCode,
+                publisher);
+        }
+
+        public static byte[] BuildMinimalSolutionZip(
+            IReadOnlyList<StatusTransitionEntitySpec> specs,
+            int defaultLanguageCode = 1033,
+            StatusTransitionPublisherInfo? publisher = null)
+        {
+            if (specs == null || specs.Count == 0)
+                throw new ArgumentException("At least one entity specification is required.", nameof(specs));
+
+            var customizationsDoc = BuildCustomizationsXml(specs, defaultLanguageCode);
+            var solutionDoc = BuildSolutionXml(specs.Select(s => s.EntityMetadata.LogicalName), defaultLanguageCode, publisher);
             var contentTypesXml = BuildContentTypesXml();
 
             using var ms = new MemoryStream();
@@ -384,47 +608,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         /// <summary>
-        /// Retrieves live EntityMetadata + StatusAttributeMetadata, validates transition rules,
-        /// imports the minimal unmanaged solution ZIP, optionally publishes, invalidates metadata
-        /// cache, and verifies live readback.
+        /// Imports a batch of entity status reason transition updates in a single synchronous
+        /// minimal unmanaged solution ZIP (<c>devkit_temp</c>), deletes the temporary solution,
+        /// optionally publishes all affected entities together, and verifies live readback for each entity.
         /// </summary>
-        public static StatusTransitionApplyResult ApplyAndVerify(
+        public static StatusTransitionBatchResult ApplyAndVerifyBatch(
             McpExecutionContext context,
             IOrganizationService orgService,
-            string entityLogicalName,
-            bool? requestedEnforceStateTransitions,
-            IReadOnlyDictionary<int, List<int>>? transitionUpdates,
+            IReadOnlyList<StatusTransitionEntitySpec> specs,
             bool publishAfterImport = true,
-            EntityMetadata? fallbackEntityMetadata = null,
-            StatusAttributeMetadata? fallbackStatusAttribute = null)
+            bool deleteTempSolution = true)
         {
-            var liveEntity = TryRetrieveEntityMetadata(orgService, entityLogicalName) ?? fallbackEntityMetadata;
-            if (liveEntity == null)
+            if (specs == null || specs.Count == 0)
             {
-                return new StatusTransitionApplyResult
+                return new StatusTransitionBatchResult
                 {
                     IsSuccess = false,
-                    ErrorMessage = $"Could not retrieve EntityMetadata for table '{entityLogicalName}'.",
-                    ErrorHint = "Verify the table logical name and try again."
+                    ErrorMessage = "At least one entity status transition specification is required.",
+                    ErrorHint = "Provide one or more entities in status_transitions."
                 };
             }
 
-            var liveStatus = TryRetrieveStatusAttribute(orgService, entityLogicalName) ?? fallbackStatusAttribute;
-            var targetEnforce = requestedEnforceStateTransitions ?? liveEntity.EnforceStateTransitions ?? false;
-
-            var (valError, valHint) = ValidateTransitions(entityLogicalName, liveStatus, targetEnforce, transitionUpdates);
-            if (valError != null)
+            // Pre-validate every entity BEFORE executing ImportSolutionRequest
+            foreach (var spec in specs)
             {
-                return new StatusTransitionApplyResult
+                var (valError, valHint) = ValidateTransitions(
+                    spec.EntityMetadata.LogicalName,
+                    spec.StatusAttribute,
+                    spec.EnforceStateTransitions,
+                    spec.TransitionUpdates);
+                if (valError != null)
                 {
-                    IsSuccess = false,
-                    ErrorMessage = valError,
-                    ErrorHint = valHint
-                };
+                    return new StatusTransitionBatchResult
+                    {
+                        IsSuccess = false,
+                        ErrorMessage = valError,
+                        ErrorHint = valHint
+                    };
+                }
             }
 
             var baseLcid = TryGetBaseLanguageCode(orgService);
-            var solutionZip = BuildMinimalSolutionZip(liveEntity, liveStatus, targetEnforce, transitionUpdates, baseLcid);
+            var publisher = ResolvePublisher(orgService);
+            var solutionZip = BuildMinimalSolutionZip(specs, baseLcid, publisher);
 
             SolutionImportHelper.Import(
                 context,
@@ -433,15 +659,66 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 overwriteUnmanagedCustomizations: true,
                 publishWorkflows: false);
 
-            var published = publishAfterImport && PublishHelper.PublishEntity(context, orgService, entityLogicalName);
-            EntityParserHelper.InvalidateAttributeMetadata(orgService, entityLogicalName);
+            var tempDeleted = false;
+            string? cleanupWarning = null;
+            if (deleteTempSolution)
+                (tempDeleted, cleanupWarning) = TryDeleteTempSolution(context, orgService);
 
-            return VerifyReadback(
-                orgService,
-                entityLogicalName,
-                requestedEnforceStateTransitions,
-                transitionUpdates,
-                published);
+            var entityNames = specs.Select(s => s.EntityMetadata.LogicalName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var published = publishAfterImport && PublishHelper.PublishEntities(context, orgService, entityNames);
+
+            foreach (var name in entityNames)
+                EntityParserHelper.InvalidateAttributeMetadata(orgService, name);
+
+            var outcomes = new List<StatusTransitionBatchEntityOutcome>();
+            var allFailures = new List<string>();
+            foreach (var spec in specs)
+            {
+                var verify = VerifyReadback(
+                    orgService,
+                    spec.EntityMetadata.LogicalName,
+                    spec.RequestedEnforceStateTransitions,
+                    spec.TransitionUpdates,
+                    published);
+
+                var outcome = new StatusTransitionBatchEntityOutcome
+                {
+                    LogicalName = spec.EntityMetadata.LogicalName,
+                    PreviousEnforceStateTransitions = spec.EntityMetadata.EnforceStateTransitions,
+                    VerifiedEnforceStateTransitions = verify.VerifiedEnforceStateTransitions,
+                    VerifiedTransitions = verify.VerifiedTransitions
+                };
+                if (!verify.IsSuccess && !string.IsNullOrWhiteSpace(verify.ErrorMessage))
+                {
+                    outcome.Failures.Add(verify.ErrorMessage!);
+                    allFailures.Add(verify.ErrorMessage!);
+                }
+                outcomes.Add(outcome);
+            }
+
+            if (allFailures.Count > 0)
+            {
+                return new StatusTransitionBatchResult
+                {
+                    IsSuccess = false,
+                    IsVerificationFailure = true,
+                    Published = published,
+                    TempSolutionDeleted = tempDeleted,
+                    CleanupWarning = cleanupWarning,
+                    Entities = outcomes,
+                    ErrorMessage = string.Join(" ", allFailures),
+                    ErrorHint = "Verify that each entity is customizable and unmanaged, that all statuscode values exist, and that every Active (state=0) status has a transition path to an Inactive (state=1) status when EnforceStateTransitions is enabled."
+                };
+            }
+
+            return new StatusTransitionBatchResult
+            {
+                IsSuccess = true,
+                Published = published,
+                TempSolutionDeleted = tempDeleted,
+                CleanupWarning = cleanupWarning,
+                Entities = outcomes
+            };
         }
 
         public static StatusTransitionApplyResult VerifyReadback(
