@@ -6,7 +6,7 @@
   "settings": {
     "locale_id": 3081,
     "date_format_string": "dd/MM/yyyy",
-    "date_format_code": 1,
+    "date_format_code": 5,
     "date_separator": "/",
     "time_format_string": "HH:mm",
     "time_separator": ":",

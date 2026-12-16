@@ -20,7 +20,6 @@ internal sealed partial class UserSettingsWorkflow
         public string? BackupPath { get; set; }
         public string? Sha256 { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] internal string? Error { get; set; }
-        [System.Text.Json.Serialization.JsonIgnore] internal string? Warning { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] internal bool Application { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] internal UserSettingsChangePlan? Plan { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] internal UserSettingsBackup? Backup { get; set; }
@@ -32,9 +31,8 @@ internal sealed partial class UserSettingsWorkflow
     {
         item.Application = user.GetAttributeValue<Guid>("applicationid") != Guid.Empty;
         if (user.GetAttributeValue<bool>("isdisabled")) throw new InvalidDataException("Cannot change settings for a disabled user.");
-        Require(UserSettingsChangePlan.Prepare(orgService, metadata, zones, user.Id, new(values), token, out var plan, snapshot, currencies));
+        Require(UserSettingsChangePlan.Prepare(orgService, metadata, zones, user.Id, new(values), token, out var plan, snapshot, currencies, undo: item.Backup != null));
         item.Plan = plan;
-        item.Warning = UserSettingsValues.DateFormatLocaleWarning(plan.Before, values, item.Backup != null);
         if (plan.Requested.Count == 0)
         {
             item.Status = "no_changes";
@@ -160,9 +158,7 @@ internal sealed partial class UserSettingsWorkflow
             items = items.Take(20).Select(i => new
             {
                 userId = i.UserId, status = preview && i.Status == "pending" ? "would_update" : i.Status,
-                warning = i.Application && i.Warning != null
-                    ? $"Application User (Service Principal). {i.Warning}"
-                    : i.Application ? "Application User (Service Principal)" : i.Warning,
+                warning = i.Application ? "Application User (Service Principal)" : null,
                 changes = i.Plan?.Requested.Select(p => new
                 {
                     name = p.Key, previousValue = UserSettingsValues.Read(i.Plan.Before, p.Key), requestedValue = p.Value

@@ -17,10 +17,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
 
 // A plan owns one target snapshot. Preview, single-user writes and batches use the same diff.
 internal sealed class UserSettingsChangePlan(Entity before, ColumnSet columns, Dictionary<string, object?> desired,
-    int? expectedBias, bool versioned)
+    int? expectedBias, bool versioned, bool autoSyncedDateFormatCode = false)
 {
     internal Guid Id => before.Id;
     internal Entity Before => before;
+    internal bool AutoSyncedDateFormatCode => autoSyncedDateFormatCode;
     internal Dictionary<string, object?> Requested { get; } = desired
         .Where(pair => !Equals(UserSettingsValues.Read(before, pair.Key), pair.Value)).ToDictionary();
     internal Dictionary<string, object?> Previous => Requested.Keys.ToDictionary(k => k, k => UserSettingsValues.Read(Before, k));
@@ -34,7 +35,8 @@ internal sealed class UserSettingsChangePlan(Entity before, ColumnSet columns, D
         })).EntityMetadata;
 
     internal static CallToolResult? Prepare(IOrganizationService orgService, EntityMetadata metadata, UserTimeZones zones,
-        Guid id, Dictionary<string, object?> desired, CancellationToken token, out UserSettingsChangePlan plan, Entity? snapshot = null, Dictionary<object, Guid>? currencies = null)
+        Guid id, Dictionary<string, object?> desired, CancellationToken token, out UserSettingsChangePlan plan,
+        Entity? snapshot = null, Dictionary<object, Guid>? currencies = null, bool undo = false)
     {
         plan = null!;
         token.ThrowIfCancellationRequested();
@@ -60,7 +62,10 @@ internal sealed class UserSettingsChangePlan(Entity before, ColumnSet columns, D
         var row = snapshot ?? orgService.Retrieve("usersettings", id, columns);
         if (row == null || row.Id != id)
             return McpToolResults.Error($"No usersettings record was returned for user '{id}'.");
-        plan = new(row, columns, desired, zones.Bias(desired.GetValueOrDefault("time_zone")), versioned);
+        var autoSyncedDateFormatCode = false;
+        if (!undo && UserSettingsValues.ResolveAndValidateDateFormat(row, desired, out autoSyncedDateFormatCode) is { } dateFormatError)
+            return dateFormatError;
+        plan = new(row, columns, desired, zones.Bias(desired.GetValueOrDefault("time_zone")), versioned, autoSyncedDateFormatCode);
         return null;
     }
 

@@ -63,7 +63,6 @@ internal sealed class UserSettingsInput(string action)
     internal int MaxRecords { get; private set; } = 50;
     internal Dictionary<string, object?> Values { get; } = new();
     internal bool AutoSynced { get; private set; }
-    internal bool AutoSyncedDateFormatCode { get; private set; }
 
     internal static CallToolResult? Parse(string action, string? target, McpPayload payload, out UserSettingsInput input)
     {
@@ -124,16 +123,11 @@ internal sealed class UserSettingsInput(string action)
         if (payload.HasKey("sync_date_separator") &&
             (sync is not { ValueKind: JsonValueKind.True or JsonValueKind.False } || !input.Values.ContainsKey("date_format_string")))
             return McpToolResults.Error("sync_date_separator requires a Boolean and date_format_string.");
-        if (input.Values.TryGetValue("date_format_string", out var pattern))
+        if (input.Values.TryGetValue("date_format_string", out var pattern) && sync?.ValueKind != JsonValueKind.False)
         {
-            var expectedCode = RegionalSettingValidation.DateFormatCodeForPattern((string)pattern!);
-            input.AutoSyncedDateFormatCode = input.Values.TryAdd("date_format_code", expectedCode);
-            if (!Equals(input.Values["date_format_code"], expectedCode))
-                return McpToolResults.Error("date_format_code conflicts with date_format_string.",
-                    $"Omit date_format_code to auto-sync it, or pass {expectedCode} (0=YMD, 1=DMY, 2=MDY).");
-            if (sync?.ValueKind != JsonValueKind.False)
+            var separator = RegionalSettingValidation.ExtractDateSeparator((string)pattern!);
+            if (separator != null)
             {
-                var separator = RegionalSettingValidation.DateSeparators.Single(((string)pattern!).Contains);
                 input.AutoSynced = input.Values.TryAdd("date_separator", separator);
                 if (!Equals(input.Values["date_separator"], separator))
                     return McpToolResults.Error("date_separator conflicts with date_format_string.", "Use a matching separator or explicitly disable sync_date_separator.");
@@ -192,7 +186,7 @@ internal sealed class UserSettingsInput(string action)
             "default_country_code" when !text.Any(char.IsControl) && text.Trim().Length <= 10 => text.Trim(),
             "workday_start_time" or "workday_stop_time" when TryWorkdayTime(text, out _) => text,
             "time_zone" when !string.IsNullOrWhiteSpace(text) => text.Trim(),
-            "date_format_string" when RegionalSettingValidation.DateFormats.Contains(text) => text,
+            "date_format_string" when RegionalSettingValidation.TryValidateDateFormatSyntax(text) => text.Trim(),
             "date_separator" when RegionalSettingValidation.DateSeparators.Contains(text) => text,
             "time_format_string" when RegionalSettingValidation.TimeFormats.Contains(text) => text,
             "time_separator" when RegionalSettingValidation.TimeSeparators.Contains(text) => text,

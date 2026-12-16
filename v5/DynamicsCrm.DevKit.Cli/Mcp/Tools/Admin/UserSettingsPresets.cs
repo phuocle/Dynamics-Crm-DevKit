@@ -90,10 +90,11 @@ internal sealed partial class UserSettingsWorkflow
             var overrides = UserSettingsFiles.Values(request.Payload.GetJsonElement("overrides"), false);
             if (overrides.TryGetValue("date_format_string", out var date))
             {
-                if (!overrides.ContainsKey("date_separator"))
-                    overrides["date_separator"] = RegionalSettingValidation.DateSeparators.Single(((string)date!).Contains);
+                if (!overrides.ContainsKey("date_separator") &&
+                    RegionalSettingValidation.ExtractDateSeparator((string)date!) is string sep)
+                    overrides["date_separator"] = sep;
                 if (!overrides.ContainsKey("date_format_code"))
-                    overrides["date_format_code"] = RegionalSettingValidation.DateFormatCodeForPattern((string)date!);
+                    values.Remove("date_format_code");
             }
             foreach (var pair in overrides) values[pair.Key] = pair.Value;
         }

@@ -6,6 +6,7 @@ using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
 
@@ -83,20 +84,57 @@ internal static class UserSettingsValues
         }
     }
 
-    internal static string? DateFormatLocaleWarning(Entity before, Dictionary<string, object?> desired, bool undo)
+    internal static CallToolResult? ResolveAndValidateDateFormat(Entity before, Dictionary<string, object?> desired, out bool autoSyncedDateFormatCode)
     {
-        if (undo || (!desired.ContainsKey("date_format_string") && !desired.ContainsKey("locale_id")))
+        autoSyncedDateFormatCode = false;
+        var hasPattern = desired.TryGetValue("date_format_string", out var patternObj) && patternObj is string dateFormat && !string.IsNullOrWhiteSpace(dateFormat);
+        var hasCode = desired.TryGetValue("date_format_code", out var codeObj) && codeObj is int;
+        if (!hasPattern && !hasCode)
             return null;
-        var dateFormat = (desired.TryGetValue("date_format_string", out var d) ? d : Read(before, "date_format_string")) as string;
+
         var lcidObj = desired.TryGetValue("locale_id", out var l) ? l : Read(before, "locale_id");
-        if (string.IsNullOrWhiteSpace(dateFormat) || lcidObj is not int lcid ||
-            !RegionalSettingValidation.TryValidateLocaleId(lcid, out var culture) || culture == null ||
-            RegionalSettingValidation.IsDateFormatCompatibleWithLocale(dateFormat, lcid))
+        if (lcidObj is not int lcid || !RegionalSettingValidation.TryValidateLocaleId(lcid, out var culture) || culture == null)
             return null;
-        var suggested = RegionalSettingValidation.SuggestedLocalesForDateFormat(dateFormat);
-        return $"Warning: date_format_string '{dateFormat}' is not a native short-date format for locale_id {lcid} ({culture.Name}); " +
-            $"Dataverse UI may ignore it and keep '{culture.DateTimeFormat.ShortDatePattern}'. " +
-            $"Set a compatible locale_id (e.g. {suggested}) or use apply_preset alongside date_format_string.";
+
+        if (hasPattern)
+        {
+            var requestedFormat = (string)patternObj!;
+            if (!RegionalSettingValidation.TryResolveDateFormatCode(lcid, requestedFormat, out var expectedCode, out var supported))
+            {
+                var supportedList = string.Join(", ", supported.Select((p, idx) => $"'{p}' (code {idx})"));
+                var suggested = RegionalSettingValidation.SuggestedLocalesForDateFormat(requestedFormat);
+                var hint = string.IsNullOrEmpty(suggested)
+                    ? $"Choose one of the supported formats for locale_id {lcid} ({culture.Name}): {supportedList}."
+                    : $"Choose a supported format for locale_id {lcid} ({culture.Name}) [{supportedList}], or also set a compatible locale_id in the same call (e.g. {suggested}) / use apply_preset.";
+                return McpToolResults.Error(
+                    $"date_format_string '{requestedFormat}' is not supported by locale_id {lcid} ({culture.Name}). Supported formats: {supportedList}.",
+                    hint);
+            }
+
+            if (hasCode)
+            {
+                if (!Equals(codeObj, expectedCode))
+                    return McpToolResults.Error(
+                        $"date_format_code {codeObj} conflicts with date_format_string '{requestedFormat}' for locale_id {lcid} ({culture.Name}).",
+                        $"Omit date_format_code to auto-sync it, or pass date_format_code={expectedCode}.");
+            }
+            else
+            {
+                desired["date_format_code"] = expectedCode;
+                autoSyncedDateFormatCode = true;
+            }
+            return null;
+        }
+
+        var requestedCode = (int)codeObj!;
+        if (!RegionalSettingValidation.TryResolveDateFormatPattern(lcid, requestedCode, out _, out var allPatterns))
+        {
+            var supportedList = string.Join(", ", allPatterns.Select((p, idx) => $"{idx}='{p}'"));
+            return McpToolResults.Error(
+                $"date_format_code {requestedCode} is out of range for locale_id {lcid} ({culture.Name}).",
+                $"Valid codes for {culture.Name} ({lcid}): {supportedList}.");
+        }
+        return null;
     }
 
     internal static CallToolResult? ValidatePairs(Entity before, Dictionary<string, object?> desired, bool undo)

@@ -1,13 +1,21 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
 
 internal static class RegionalSettingValidation
 {
+    private static readonly Regex DateSeparatorTokenRegex = new(@"(?<=[dMy])[-.](?=[dMy])", RegexOptions.Compiled);
+    private static readonly Regex ExtractDateSeparatorRegex = new(@"(?<=[dMy])([/\-.])(?=[dMy])", RegexOptions.Compiled);
+    private static readonly ConcurrentDictionary<int, string[]> ShortDatePatternCache = new();
+    private static readonly int[] SuggestionLocales = [2057, 3081, 1066, 1036, 1031, 1033, 18441, 1041, 1042, 2052];
+
     internal static readonly string[] DateFormats =
         ["dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd", "d/M/yyyy", "M/d/yyyy", "dd-MM-yyyy", "MM-dd-yyyy", "dd.MM.yyyy", "yyyy/MM/dd"];
     internal static readonly string[] DateSeparators = ["/", "-", "."];
@@ -21,51 +29,129 @@ internal static class RegionalSettingValidation
         "currency_format_code", "negative_currency_format_code"
     ];
 
-    // Dataverse usersettings.dateformatcode order: 0 = YMD, 1 = DMY, 2 = MDY.
-    internal static int DateFormatCodeForPattern(string pattern)
+    internal static string CanonicalizeDateFormat(string pattern) =>
+        DateSeparatorTokenRegex.Replace((pattern ?? "").Trim(), "/");
+
+    internal static string? ExtractDateSeparator(string? pattern)
     {
-        var text = pattern ?? "";
-        var y = text.IndexOf('y');
-        var m = text.IndexOf('M');
-        var d = text.IndexOf('d');
-        if (y >= 0 && (m < 0 || y < m) && (d < 0 || y < d))
-            return 0;
-        if (m >= 0 && d >= 0 && m < d)
-            return 2;
-        return 1;
+        if (string.IsNullOrWhiteSpace(pattern))
+            return null;
+        var match = ExtractDateSeparatorRegex.Match(pattern);
+        return match.Success ? match.Groups[1].Value : null;
     }
 
-    internal static bool IsDateFormatCompatibleWithLocale(string dateFormat, int lcid)
+    internal static bool TryValidateDateFormatSyntax(string? pattern)
     {
-        if (string.IsNullOrWhiteSpace(dateFormat) || !TryValidateLocaleId(lcid, out var culture) || culture == null)
-            return true;
-
-        var patterns = culture.DateTimeFormat.GetAllDateTimePatterns('d');
-        if (patterns.Any(p => string.Equals(p, dateFormat, StringComparison.Ordinal)))
-            return true;
-
-        var targetCode = DateFormatCodeForPattern(dateFormat);
-        var targetSep = DateSeparators.FirstOrDefault(dateFormat.Contains);
-        if (targetSep == null)
+        if (string.IsNullOrWhiteSpace(pattern))
             return false;
+        var text = pattern.Trim();
+        if (text.Length > 32 || text.Any(char.IsControl))
+            return false;
+        if (!text.Contains('d') || !text.Contains('M') || !text.Contains('y'))
+            return false;
+        return text.All(c => c is 'd' or 'M' or 'y' or '/' or '-' or '.' or ' ' or ',');
+    }
 
-        foreach (var candidate in patterns)
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+    private delegate bool EnumDateFormatsProcExEx(
+        [MarshalAs(UnmanagedType.LPWStr)] string lpDateFormatString,
+        uint calendarId,
+        IntPtr lpReserved);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool EnumDateFormatsExEx(
+        EnumDateFormatsProcExEx lpDateFmtEnumProcExEx,
+        string lpLocaleName,
+        uint dwFlags,
+        IntPtr lParam);
+
+    private static string[] ReadNativeShortDatePatterns(CultureInfo culture)
+    {
+        if (OperatingSystem.IsWindows())
         {
-            if (!candidate.Contains("yyyy", StringComparison.Ordinal) || candidate.Contains("MMM", StringComparison.Ordinal))
-                continue;
-            var candidateSep = DateSeparators.FirstOrDefault(candidate.Contains);
-            if (candidateSep == targetSep && DateFormatCodeForPattern(candidate) == targetCode)
-                return true;
+            const uint DateShortDate = 0x00000001;
+            const uint CalGregorian = 1;
+            var gregorian = new List<string>();
+            var all = new List<string>();
+            if (EnumDateFormatsExEx((fmt, calId, _) =>
+                {
+                    if (!string.IsNullOrWhiteSpace(fmt))
+                    {
+                        all.Add(fmt);
+                        if (calId == CalGregorian) gregorian.Add(fmt);
+                    }
+                    return true;
+                }, culture.Name, DateShortDate, IntPtr.Zero))
+            {
+                if (gregorian.Count > 0) return gregorian.ToArray();
+                if (all.Count > 0) return all.ToArray();
+            }
         }
+        return culture.DateTimeFormat.GetAllDateTimePatterns('d');
+    }
+
+    // Matches Dataverse Customize Regional Options -> Short Date Format dropdown ordering:
+    // Windows NLS EnumDateFormatsExEx(DATE_SHORTDATE) with token separators
+    // normalized to '/', deduplicated, and sorted case-insensitively.
+    internal static string[] ShortDatePatternsForLocale(int lcid)
+    {
+        if (!TryValidateLocaleId(lcid, out _))
+            return [];
+
+        return ShortDatePatternCache.GetOrAdd(lcid, static id =>
+        {
+            var culture = CultureInfo.GetCultureInfo(id);
+            return ReadNativeShortDatePatterns(culture)
+                .Select(CanonicalizeDateFormat)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        });
+    }
+
+    internal static bool TryResolveDateFormatCode(int lcid, string dateFormat, out int code, out string[] supportedPatterns)
+    {
+        supportedPatterns = ShortDatePatternsForLocale(lcid);
+        if (supportedPatterns.Length == 0 || string.IsNullOrWhiteSpace(dateFormat))
+        {
+            code = -1;
+            return false;
+        }
+        var canonical = CanonicalizeDateFormat(dateFormat);
+        for (var i = 0; i < supportedPatterns.Length; i++)
+        {
+            if (string.Equals(supportedPatterns[i], canonical, StringComparison.Ordinal))
+            {
+                code = i;
+                return true;
+            }
+        }
+        code = -1;
         return false;
     }
 
-    internal static string SuggestedLocalesForDateFormat(string dateFormat) => DateFormatCodeForPattern(dateFormat) switch
+    internal static bool TryResolveDateFormatPattern(int lcid, int code, out string? canonicalPattern, out string[] supportedPatterns)
     {
-        0 => "ja-JP (1041), ko-KR (1042), or zh-CN (2052)",
-        2 => "en-US (1033)",
-        _ => dateFormat.Contains('.') ? "de-DE (1031)" : "en-GB (2057), en-AU (3081), en-SG (18441), or vi-VN (1066)"
-    };
+        supportedPatterns = ShortDatePatternsForLocale(lcid);
+        if (code >= 0 && code < supportedPatterns.Length)
+        {
+            canonicalPattern = supportedPatterns[code];
+            return true;
+        }
+        canonicalPattern = null;
+        return false;
+    }
+
+    internal static string SuggestedLocalesForDateFormat(string dateFormat)
+    {
+        var matches = new List<string>();
+        foreach (var lcid in SuggestionLocales)
+        {
+            if (TryResolveDateFormatCode(lcid, dateFormat, out _, out _) && TryValidateLocaleId(lcid, out var culture) && culture != null)
+                matches.Add($"{culture.Name} ({lcid})");
+        }
+        return string.Join(", ", matches.Take(4));
+    }
 
     internal static bool TryValidateLocaleId(int lcid, out CultureInfo? culture)
     {
@@ -110,7 +196,8 @@ internal static class RegionalSettingValidation
             throw new ArgumentException($"Invalid Windows LCID '{lcid}'.");
 
         var dateFormat = NormalizeDateFormat(culture.DateTimeFormat.ShortDatePattern, culture.DateTimeFormat.DateSeparator);
-        var dateSeparator = DateSeparators.Single(dateFormat.Contains);
+        var dateSeparator = ExtractDateSeparator(dateFormat) ?? (DateSeparators.Contains(culture.DateTimeFormat.DateSeparator) ? culture.DateTimeFormat.DateSeparator : "/");
+        var dateFormatCode = TryResolveDateFormatCode(lcid, dateFormat, out var resolvedCode, out _) ? resolvedCode : 0;
         var timeFormat = NormalizeTimeFormat(culture.DateTimeFormat.ShortTimePattern);
         var timeSeparator = TimeSeparators.Contains(culture.DateTimeFormat.TimeSeparator)
             ? culture.DateTimeFormat.TimeSeparator
@@ -126,7 +213,7 @@ internal static class RegionalSettingValidation
         var values = new Dictionary<string, object?>
         {
             ["date_format_string"] = dateFormat,
-            ["date_format_code"] = DateFormatCodeForPattern(dateFormat),
+            ["date_format_code"] = dateFormatCode,
             ["date_separator"] = dateSeparator,
             ["long_date_format_code"] = 0,
             ["show_week_number"] = false,
@@ -154,7 +241,7 @@ internal static class RegionalSettingValidation
 
     private static string NormalizeDateFormat(string? pattern, string? separator)
     {
-        if (!string.IsNullOrEmpty(pattern) && DateFormats.Contains(pattern))
+        if (!string.IsNullOrEmpty(pattern) && TryValidateDateFormatSyntax(pattern))
             return pattern;
 
         var sep = DateSeparators.Contains(separator) ? separator! : "/";

@@ -86,7 +86,7 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("fr-FR", 1036, "dd/MM/yyyy", "EUR", true)]
     [DataRow("de-DE", 1031, "dd.MM.yyyy", "EUR", true)]
     [DataRow("en-AU", 3081, "dd/MM/yyyy", "AUD", false)]
-    [DataRow("en-SG", 18441, "dd/MM/yyyy", "SGD", true)]
+    [DataRow("en-SG", 18441, "d/M/yyyy", "SGD", true)]
     public async Task BuiltinCatalogContainsValidatedProfiles(string id, int locale, string format, string iso, bool zone)
     {
         using var p = new Probe();

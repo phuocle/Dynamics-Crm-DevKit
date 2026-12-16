@@ -62,7 +62,6 @@ public sealed partial class UserSettingsOperationsTests
     [DataRow("list_timezones", "{\"max_records\":0}")]
     [DataRow("set", "{\"settings\":{}}")]
     [DataRow("set", "{\"settings\":{\"date_format_code\":-1}}")]
-    [DataRow("set", "{\"settings\":{\"date_format_string\":\"dd/MM/yyyy\",\"date_format_code\":2}}")]
     [DataRow("set", "{\"settings\":{\"paging_limit\":99}}")]
     [DataRow("set", "{\"settings\":{\"currency_decimal_precision\":5}}")]
     [DataRow("set", "{\"settings\":{\"currency_format_code\":4}}")]
@@ -189,6 +188,7 @@ public sealed partial class UserSettingsOperationsTests
     public async Task SelfSetUsesNoRoleGateAndCanDisableAutoSync()
     {
         using var p = new Probe { Versioned = true };
+        p.Values["localeid"] = 1066;
         var result = Ok(await p.Call("set", """{"setting":"date_format_string","value":"dd/MM/yyyy","sync_date_separator":false}"""));
         Assert.AreEqual("updated", Status(result));
         Assert.AreEqual(0, p.RoleChecks);
@@ -201,7 +201,7 @@ public sealed partial class UserSettingsOperationsTests
     }
 
     [TestMethod]
-    public async Task SetDateFormatStringAutoSyncsDateFormatCodeWarnsOnIncompatibleLocaleAndUndoesCleanly()
+    public async Task SetDateFormatStringResolvesLocaleSpecificCodeFailsFastOnIncompatibleLocaleAndUndoesCleanly()
     {
         using var p = new Probe { Admin = true };
         p.Values["localeid"] = 1033;
@@ -209,36 +209,47 @@ public sealed partial class UserSettingsOperationsTests
         p.Values["dateformatstring"] = "M/d/yyyy";
         p.Values["dateseparator"] = "/";
 
-        // 1. Setting dd/MM/yyyy on en-US (1033) auto-syncs date_format_code=1 and emits locale compatibility warning.
-        var incompatible = Ok(await p.Call("set", """{"setting":"date_format_string","value":"dd/MM/yyyy","sync_date_separator":true}"""));
-        Assert.AreEqual("updated", Status(incompatible));
-        Assert.AreEqual("dd/MM/yyyy", p.Values["dateformatstring"]);
-        Assert.AreEqual(1, p.Values["dateformatcode"]);
-        var changes = incompatible.GetProperty("changes").EnumerateArray().ToArray();
+        // 1. en-US (1033) + dd/MM/yyyy without changing locale_id must fail fast and never mutate.
+        var incompatibleRaw = await p.Call("set", """{"setting":"date_format_string","value":"dd/MM/yyyy","sync_date_separator":true}""");
+        var incompatibleErr = Error(incompatibleRaw);
+        StringAssert.Contains(incompatibleErr, "not supported by locale_id 1033 (en-US)");
+        StringAssert.Contains(incompatibleErr, "dd/MMM/yy");
+        StringAssert.Contains(incompatibleErr, "M/d/yyyy");
+        StringAssert.Contains(incompatibleRaw.StructuredContent!.Value.GetProperty("hint").GetString()!, "en-GB (2057)");
+        Assert.AreEqual(0, p.Writes.Count);
+        Assert.AreEqual("M/d/yyyy", p.Values["dateformatstring"]);
+        Assert.AreEqual(2, p.Values["dateformatcode"]);
+
+        // 2. en-US (1033) + dd/MMM/yy succeeds, auto-syncs date_format_code=0, and undo restores M/d/yyyy + code 2.
+        var enUsNative = Ok(await p.Call("set", """{"setting":"date_format_string","value":"dd/MMM/yy"}"""));
+        Assert.AreEqual("updated", Status(enUsNative));
+        Assert.AreEqual("dd/MMM/yy", p.Values["dateformatstring"]);
+        Assert.AreEqual(0, p.Values["dateformatcode"]);
+        var changes = enUsNative.GetProperty("changes").EnumerateArray().ToArray();
         var codeChange = changes.Single(c => c.GetProperty("name").GetString() == "date_format_code");
         Assert.AreEqual(2, codeChange.GetProperty("previousValue").GetInt32());
-        Assert.AreEqual(1, codeChange.GetProperty("currentValue").GetInt32());
+        Assert.AreEqual(0, codeChange.GetProperty("currentValue").GetInt32());
         Assert.IsTrue(codeChange.GetProperty("autoSynced").GetBoolean());
-        StringAssert.Contains(incompatible.GetProperty("warning").GetString()!, "en-US");
-        StringAssert.Contains(incompatible.GetProperty("warning").GetString()!, "locale_id");
 
-        // 2. Undo restores both date_format_string and date_format_code.
-        var backupPath = incompatible.GetProperty("backupPath").GetString()!;
+        var backupPath = enUsNative.GetProperty("backupPath").GetString()!;
         Assert.AreEqual("restored", Status(Ok(await p.Undo(backupPath))));
         Assert.AreEqual("M/d/yyyy", p.Values["dateformatstring"]);
         Assert.AreEqual(2, p.Values["dateformatcode"]);
 
-        // 3. Setting dd/MM/yyyy with a compatible locale (1066 vi-VN) auto-syncs date_format_code=1 with NO locale warning.
-        var compatible = Ok(await p.Call("set", """{"settings":{"locale_id":1066,"date_format_string":"dd/MM/yyyy"}}"""));
-        Assert.AreEqual("updated", Status(compatible));
-        Assert.AreEqual(1066, p.Values["localeid"]);
-        Assert.AreEqual(1, p.Values["dateformatcode"]);
-        var compatibleWarning = compatible.GetProperty("warning").ValueKind == JsonValueKind.String
-            ? compatible.GetProperty("warning").GetString()!
-            : "";
-        Assert.IsFalse(compatibleWarning.Contains("date_format_string", StringComparison.OrdinalIgnoreCase), compatibleWarning);
+        // 3. en-GB (2057) + dd/MM/yyyy succeeds with exact en-GB date_format_code=2.
+        var enGb = Ok(await p.Call("set", """{"settings":{"locale_id":2057,"date_format_string":"dd/MM/yyyy"}}"""));
+        Assert.AreEqual("updated", Status(enGb));
+        Assert.AreEqual(2057, p.Values["localeid"]);
+        Assert.AreEqual("dd/MM/yyyy", p.Values["dateformatstring"]);
+        Assert.AreEqual(2, p.Values["dateformatcode"]);
 
-        // 4. Setting date_format_code directly is supported.
+        // 4. Explicit conflicting date_format_code or out-of-range date_format_code fails fast without mutating.
+        var writesBefore = p.Writes.Count;
+        StringAssert.Contains(Error(await p.Call("set", """{"settings":{"locale_id":2057,"date_format_string":"dd/MM/yyyy","date_format_code":1}}""")), "conflicts");
+        StringAssert.Contains(Error(await p.Call("set", """{"setting":"date_format_code","value":99}""")), "out of range");
+        Assert.AreEqual(writesBefore, p.Writes.Count);
+
+        // 5. Setting valid date_format_code directly is supported.
         var direct = Ok(await p.Call("set", """{"setting":"date_format_code","value":0}"""));
         Assert.AreEqual("updated", Status(direct));
         Assert.AreEqual(0, p.Values["dateformatcode"]);
@@ -263,7 +274,8 @@ public sealed partial class UserSettingsOperationsTests
     public async Task ServerDryRunNoOpAndFailuresNeverMutate()
     {
         using var p = new Probe { DryRun = true };
-        const string change = """{"settings":{"date_format_string":"dd/MM/yyyy"}}""";
+        p.Values["dateformatcode"] = 4;
+        const string change = """{"settings":{"date_format_string":"MM/dd/yyyy"}}""";
         var preview = Ok(await p.Call("set", change));
         Assert.AreEqual("not_executed", Status(preview));
         Assert.AreEqual(2, preview.GetProperty("changes").GetArrayLength());
@@ -694,7 +706,7 @@ public sealed partial class UserSettingsOperationsTests
         using var p = new Probe { DryRun = true, Admin = true, Versioned = true, SourceIsCaller = true };
         p.Source = new(p.Values)
         {
-            ["timezonecode"] = 205, ["uilanguageid"] = 1066, ["dateformatstring"] = "dd/MM/yyyy",
+            ["timezonecode"] = 205, ["uilanguageid"] = 1066, ["dateformatstring"] = "M/d/yy",
             ["dateseparator"] = "/", ["numberseparator"] = ".", ["decimalsymbol"] = ",",
             ["issendasallowed"] = true, ["paginglimit"] = 250, ["showweeknumber"] = true,
             ["currencydecimalprecision"] = 3

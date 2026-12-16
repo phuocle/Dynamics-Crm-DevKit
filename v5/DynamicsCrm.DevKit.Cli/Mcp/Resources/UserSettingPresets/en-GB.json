@@ -7,7 +7,7 @@
     "locale_id": 2057,
     "time_zone": "GMT Standard Time",
     "date_format_string": "dd/MM/yyyy",
-    "date_format_code": 1,
+    "date_format_code": 2,
     "date_separator": "/",
     "time_format_string": "HH:mm",
     "time_separator": ":",

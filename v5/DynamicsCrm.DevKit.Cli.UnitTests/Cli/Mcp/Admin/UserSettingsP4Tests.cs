@@ -394,7 +394,7 @@ public sealed partial class UserSettingsOperationsTests
         using var p = new Probe();
         p.Missing = id == "US001";
         p.Values["timezonecode"] = id == "US002" ? 999 : 205;
-        p.Values["localeid"] = id == "US018" ? 1033 : -1;
+        p.Values["localeid"] = id is "US017" or "US018" ? 1033 : -1;
         if (id == "US018")
         {
             p.Values["dateformatstring"] = "dd/MM/yyyy";

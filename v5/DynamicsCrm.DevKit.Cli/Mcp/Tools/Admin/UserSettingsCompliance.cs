@@ -32,15 +32,17 @@ internal sealed partial class UserSettingsWorkflow
         {
             if (Read("locale_id") is int id && !RegionalSettingValidation.TryValidateLocaleId(id, out _))
                 Add("US004", "warning", "locale_id", "Unknown formatting locale.");
-            if (Read("date_format_string") is string date && Read("date_separator") is string ds && !date.Contains(ds))
+            if (Read("date_format_string") is string date && Read("date_separator") is string ds &&
+                RegionalSettingValidation.ExtractDateSeparator(date) != null && !date.Contains(ds))
                 Add("US007", "warning", "date_separator", "Date separator differs from pattern.");
-            if (Read("date_format_string") is string dateForCode && Read("date_format_code") is int dateCode &&
-                RegionalSettingValidation.DateFormatCodeForPattern(dateForCode) is int expectedCode && dateCode != expectedCode)
-                Add("US017", "warning", "date_format_code", $"Date format code ({dateCode}) does not match pattern '{dateForCode}' (expected {expectedCode}).");
             if (Read("date_format_string") is string dateForLocale && Read("locale_id") is int lcid &&
-                RegionalSettingValidation.TryValidateLocaleId(lcid, out var culture) &&
-                !RegionalSettingValidation.IsDateFormatCompatibleWithLocale(dateForLocale, lcid))
-                Add("US018", "warning", "date_format_string", $"Date format '{dateForLocale}' is not a native short-date format for locale {lcid} ({culture!.Name}); Dataverse UI may ignore it.");
+                RegionalSettingValidation.TryValidateLocaleId(lcid, out var culture))
+            {
+                if (!RegionalSettingValidation.TryResolveDateFormatCode(lcid, dateForLocale, out var expectedCode, out _))
+                    Add("US018", "warning", "date_format_string", $"Date format '{dateForLocale}' is not supported by locale {lcid} ({culture!.Name}); Dataverse UI may ignore it.");
+                else if (Read("date_format_code") is int dateCode && dateCode != expectedCode)
+                    Add("US017", "warning", "date_format_code", $"Date format code ({dateCode}) does not match pattern '{dateForLocale}' for locale {lcid} ({culture!.Name}) (expected {expectedCode}).");
+            }
             if (Read("time_format_string") is string time && Read("time_separator") is string ts && !time.Contains(ts))
                 Add("US008", "warning", "time_separator", "Time separator differs from pattern.");
         }

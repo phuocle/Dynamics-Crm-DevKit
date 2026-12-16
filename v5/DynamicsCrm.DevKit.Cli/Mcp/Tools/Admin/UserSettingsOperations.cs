@@ -108,12 +108,9 @@ internal static class UserSettingsOperations
             }
 
             var metadata = UserSettingsChangePlan.Metadata(orgService);
-            if (UserSettingsChangePlan.Prepare(orgService, metadata, zones, user.Id, desired, cancellationToken, out var plan) is { } planError)
+            if (UserSettingsChangePlan.Prepare(orgService, metadata, zones, user.Id, desired, cancellationToken, out var plan, undo: backup != null) is { } planError)
                 return planError;
             var before = plan.Before;
-            var localeWarning = UserSettingsValues.DateFormatLocaleWarning(before, desired, backup != null);
-            if (localeWarning != null)
-                warning = warning == null ? localeWarning : $"{warning} {localeWarning}";
             var changed = plan.Requested.Keys.ToArray();
             var previousValues = plan.Previous;
             var requestedValues = plan.Requested;
@@ -131,7 +128,7 @@ internal static class UserSettingsOperations
                     name = key, previousValue = previousValues[key], requestedValue = desired[key],
                     currentValue = UserSettingsValues.Read(readback, key),
                     autoSynced = (key == "date_separator" && input.AutoSynced) ||
-                        (key == "date_format_code" && input.AutoSyncedDateFormatCode),
+                        (key == "date_format_code" && plan.AutoSyncedDateFormatCode),
                     previousLabel = Label(key, previousValues[key]),
                     currentLabel = Label(key, UserSettingsValues.Read(readback, key)),
                     verifiedBiasMinutes = key == "time_zone" ? readback?.GetAttributeValue<int?>("timezonebias") : null
