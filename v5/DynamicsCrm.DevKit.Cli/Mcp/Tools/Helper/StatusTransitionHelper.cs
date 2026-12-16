@@ -28,7 +28,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             EnforceStateTransitionsProperty.SetValue(entity, value.Value);
         }
 
-        public static string BuildTransitionDataXml(int sourceStatusId, IEnumerable<int>? allowedTransitions)
+        public static XElement BuildAllowedTransitionsElement(int sourceStatusId, IEnumerable<int>? allowedTransitions)
         {
             XNamespace ns = TransitionNamespace;
             var root = new XElement(ns + "allowedtransitions");
@@ -41,7 +41,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         new XAttribute("tostatusid", targetId.ToString(CultureInfo.InvariantCulture))));
                 }
             }
-            return root.ToString(SaveOptions.DisableFormatting);
+            return root;
+        }
+
+        public static string BuildTransitionDataXml(int sourceStatusId, IEnumerable<int>? allowedTransitions)
+        {
+            return BuildAllowedTransitionsElement(sourceStatusId, allowedTransitions).ToString(SaveOptions.DisableFormatting);
         }
 
         public static List<int>? ParseAllowedTransitions(string? transitionData)
@@ -53,6 +58,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             {
                 var doc = XDocument.Parse(transitionData);
                 var root = doc.Root;
+                if (root == null)
+                    return null;
+                if (root.Name.LocalName.Equals("TransitionData", StringComparison.OrdinalIgnoreCase))
+                    root = root.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("allowedtransitions", StringComparison.OrdinalIgnoreCase));
                 if (root == null || !root.Name.LocalName.Equals("allowedtransitions", StringComparison.OrdinalIgnoreCase))
                     return null;
 

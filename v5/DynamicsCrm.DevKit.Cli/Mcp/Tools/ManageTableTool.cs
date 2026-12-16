@@ -729,6 +729,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     });
             }
 
+            var enforceStateTransitionsChanged = tableOptions.EnforceStateTransitions.HasValue &&
+                structuredChanges.ContainsKey("enforceStateTransitions");
+            var hasOtherEntityChanges = structuredChanges.Count > (enforceStateTransitionsChanged ? 1 : 0);
+
+            StatusAttributeMetadata liveStatusForTransitions = null;
+            if (enforceStateTransitionsChanged)
+            {
+                liveStatusForTransitions = StatusTransitionSolutionHelper.TryRetrieveStatusAttribute(_orgService, entityName);
+                var (valError, valHint) = StatusTransitionSolutionHelper.ValidateTransitions(
+                    entityName,
+                    liveStatusForTransitions,
+                    tableOptions.EnforceStateTransitions.Value);
+                if (valError != null)
+                    return Error(valError, valHint);
+            }
+
             if (_options.DryRun)
                 return DryRun(
                     $"Would UPDATE table '{entityName}' ({existingMetadata.MetadataId}) — {changes.Count} change(s): {string.Join(", ", changes)}.",
@@ -751,13 +767,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (iconChanged)
                 updatedMetadata.IconVectorName = iconVectorName;
 
-            var updateRequest = new UpdateEntityRequest
+            if (hasOtherEntityChanges)
             {
-                Entity = updatedMetadata,
-                MergeLabels = true
-            };
-            SolutionComponentCreateHelper.ApplySolutionUniqueName(updateRequest, solutionUniqueName);
-            DataverseMutationExecutor.Execute(_context, _orgService, updateRequest);
+                var updateRequest = new UpdateEntityRequest
+                {
+                    Entity = updatedMetadata,
+                    MergeLabels = true
+                };
+                SolutionComponentCreateHelper.ApplySolutionUniqueName(updateRequest, solutionUniqueName);
+                DataverseMutationExecutor.Execute(_context, _orgService, updateRequest);
+            }
+
+            if (enforceStateTransitionsChanged)
+            {
+                var baseLcid = 1033;
+                try { baseLcid = McpHelper.GetBaseLanguageCode(_orgService); } catch { }
+                var solutionZip = StatusTransitionSolutionHelper.BuildMinimalSolutionZip(
+                    existingMetadata,
+                    liveStatusForTransitions,
+                    tableOptions.EnforceStateTransitions.Value,
+                    transitionUpdates: null,
+                    defaultLanguageCode: baseLcid);
+                SolutionImportHelper.Import(
+                    _context,
+                    _orgService,
+                    solutionZip,
+                    overwriteUnmanagedCustomizations: true,
+                    publishWorkflows: false);
+            }
 
             var association = string.IsNullOrWhiteSpace(solutionUniqueName) ? null
                 : SolutionComponentCreateHelper.AddExistingComponent(_context, _orgService,
@@ -769,29 +806,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
 
             bool? effectiveEnforceStateTransitions = existingMetadata.EnforceStateTransitions;
-            if (tableOptions.EnforceStateTransitions is bool requestedEnforceStateTransitions &&
-                structuredChanges.ContainsKey("enforceStateTransitions"))
+            if (enforceStateTransitionsChanged && tableOptions.EnforceStateTransitions is bool requestedEnforceStateTransitions)
             {
-                EntityMetadata verifiedMetadata = null;
-                try
-                {
-                    verifiedMetadata = ((RetrieveEntityResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, new RetrieveEntityRequest
-                    {
-                        LogicalName = entityName,
-                        EntityFilters = EntityFilters.Entity,
-                        RetrieveAsIfPublished = true
-                    }))?.EntityMetadata;
-                }
-                catch
-                {
-                    // Fall through to verification failure check below if readback fails.
-                }
+                var verification = StatusTransitionSolutionHelper.VerifyReadback(
+                    _orgService,
+                    entityName,
+                    requestedEnforceStateTransitions,
+                    transitionUpdates: null,
+                    published: published);
 
-                var actualEnforceStateTransitions = verifiedMetadata?.EnforceStateTransitions;
-                if (actualEnforceStateTransitions != requestedEnforceStateTransitions)
+                if (!verification.IsSuccess)
                 {
-                    var requestedText = requestedEnforceStateTransitions.ToString().ToLowerInvariant();
-                    var actualText = actualEnforceStateTransitions?.ToString().ToLowerInvariant() ?? "unknown";
+                    var actualEnforceStateTransitions = verification.VerifiedEnforceStateTransitions;
                     var otherChangesCount = changes.Count - 1;
                     var otherNote = otherChangesCount > 0 ? $"; {otherChangesCount} other table change(s) were submitted" : "";
                     var failureStructured = new ManageTableResult
@@ -820,12 +846,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Status = "verification_failed"
                     };
                     return Error(
-                        $"EnforceStateTransitions on table '{entityName}' ({existingMetadata.MetadataId}) did not persist after UpdateEntityRequest and publish (requested {requestedText}, Dataverse still reports {actualText}){otherNote}.",
-                        "Dataverse's UpdateEntityRequest metadata API treats EntityMetadata.EnforceStateTransitions as application-managed/read-only in most environments. Toggle Status Reason Transitions via Classic Solution Explorer (Table -> Status Reason -> Edit Status Reason Transitions -> Enable Status Reason Transitions) or via solution import (<EnforceStateTransitions>1</EnforceStateTransitions> in customizations.xml).",
+                        $"{verification.ErrorMessage}{otherNote}",
+                        verification.ErrorHint,
                         failureStructured);
                 }
 
-                effectiveEnforceStateTransitions = actualEnforceStateTransitions;
+                effectiveEnforceStateTransitions = verification.VerifiedEnforceStateTransitions;
             }
 
             var summary = $"Updated table '{entityName}' ({existingMetadata.MetadataId}) — {changes.Count} change(s), published={(published ? "yes" : "no")}.";

@@ -322,7 +322,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_visible_in_mobile_client"] = Bool("table. Show the table in the mobile client."),
                     ["is_read_only_in_mobile_client"] = Bool("table. Make the table read-only on mobile."),
                     ["is_retention_enabled"] = Bool("table. Enable long-term retention."),
-                    ["enforce_state_transitions"] = Bool("table. Enforce status reason transitions (EntityMetadata.EnforceStateTransitions)."),
+                    ["enforce_state_transitions"] = Bool("table or statuscode column. Enforce status reason transitions (EntityMetadata.EnforceStateTransitions) via minimal unmanaged solution import."),
                     ["attribute_type"] = StrEnum("column. Dataverse column data type.", ["string", "memo", "integer", "bigint", "decimal", "money", "float", "boolean", "datetime", "lookup", "customer", "picklist", "multipicklist", "image", "file"]),
                     ["required_level"] = StrEnum("column. Requirement level.", ["None", "Recommended", "ApplicationRequired"]),
                     ["max_length"] = Int("column. Maximum text length."),

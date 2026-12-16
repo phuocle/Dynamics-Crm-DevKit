@@ -40,7 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "clear_auto_number", "auto_number_seed", "formula_expression",
             "raw_formula_definition", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent",
-            "cascade_share", "cascade_unshare", "publish"
+            "cascade_share", "cascade_unshare", "enforce_state_transitions", "publish"
         ];
 
         private static readonly string[] RelationshipKeys =
@@ -260,7 +260,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 CascadeMerge = p.GetString("cascade_merge"),
                                 CascadeReparent = p.GetString("cascade_reparent"),
                                 CascadeShare = p.GetString("cascade_share"),
-                                CascadeUnshare = p.GetString("cascade_unshare")
+                                CascadeUnshare = p.GetString("cascade_unshare"),
+                                EnforceStateTransitions = p.GetNullableBool("enforce_state_transitions")
                             };
                             return await worker.manage_column_async(
                                 entity_name ?? "",

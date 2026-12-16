@@ -269,9 +269,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var summary = BuildTableSummary(metadata);
             var full = detailLevel == "full";
             var isVirtualTable = string.Equals(summary.TableType, "Virtual", StringComparison.OrdinalIgnoreCase);
+            var enforceStateTransitions = metadata.EnforceStateTransitions == true;
             var attributes = FilterAttributesForOutput(metadata.Attributes, filterInfo)
                 .OrderBy(a => a.LogicalName)
-                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes, isVirtualTable))
+                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes, isVirtualTable, enforceStateTransitions))
                 .ToList();
             var oneToMany = (metadata.OneToManyRelationships ?? [])
                 .Where(r => MatchesRelationshipFilter(r, filterInfo))
@@ -564,7 +565,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             BuildAttributeCore(entityLogicalName, attribute, detailLevel, null, false);
 
         private static TableAttributeEntry BuildAttributeCore(string entityLogicalName, AttributeMetadata attribute, string detailLevel,
-            IReadOnlyList<AttributeMetadata> allEntityAttributes, bool isVirtualTable)
+            IReadOnlyList<AttributeMetadata> allEntityAttributes, bool isVirtualTable, bool enforceStateTransitions = false)
         {
             // Compact: identity + type + required/create/update flags (the bare minimum
             // to know which fields a caller can/should set on a new record).
@@ -605,7 +606,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ExternalName = isVirtualTable ? Norm(attribute.ExternalName) : null
             };
 
-            PopulateAttributeDetails(entry, attribute);
+            PopulateAttributeDetails(entry, attribute, enforceStateTransitions);
             if (detailLevel == "full")
                 PopulateFormulaInfo(entry, entityLogicalName, attribute, allEntityAttributes);
 
@@ -705,7 +706,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private static void PopulateAttributeDetails(TableAttributeEntry entry, AttributeMetadata attribute)
+        private static void PopulateAttributeDetails(TableAttributeEntry entry, AttributeMetadata attribute, bool enforceStateTransitions = false)
         {
             switch (attribute)
             {
@@ -781,7 +782,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     break;
 
                 case StatusAttributeMetadata st:
-                    PopulatePicklistDetails(entry, st.OptionSet);
+                    PopulatePicklistDetails(entry, st.OptionSet, enforceStateTransitions);
                     // Status (statuscode) is system-managed; Dataverse exposes no
                     // user-settable default value (DefaultFormValue is always null).
                     break;
@@ -804,7 +805,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private static void PopulatePicklistDetails(TableAttributeEntry entry, OptionSetMetadataBase optionSet)
+        private static void PopulatePicklistDetails(TableAttributeEntry entry, OptionSetMetadataBase optionSet, bool enforceStateTransitions = false)
         {
             if (optionSet is OptionSetMetadata osm && osm.Options != null)
             {
@@ -822,6 +823,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Description = Norm(o.Description?.UserLocalizedLabel?.Label),
                         AllowedTransitions = o is StatusOptionMetadata statusOpt
                             ? StatusTransitionHelper.ParseAllowedTransitions(statusOpt.TransitionData)
+                              ?? (enforceStateTransitions ? new List<int>() : null)
                             : null
                     })
                     .ToList();

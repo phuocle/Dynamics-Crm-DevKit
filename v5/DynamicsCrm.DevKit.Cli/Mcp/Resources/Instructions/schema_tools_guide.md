@@ -91,7 +91,7 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `is_visible_in_mobile_client` | Visibility in the mobile client (`IsVisibleInMobileClient`) |
 | `is_read_only_in_mobile_client` | Read-only mode in the mobile client (`IsReadOnlyInMobileClient`) |
 | `is_retention_enabled` | Table eligibility for long-term retention (`IsRetentionEnabled`). Retention policies run separately. Data already retained cannot be made active by switching this setting off. |
-| `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). When `true`, Dataverse only permits status changes listed in each `statuscode` option's `allowed_transitions` (`StatusOptionMetadata.TransitionData`). |
+| `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). Applied on update via an in-memory minimal unmanaged solution ZIP (`devkit_statustransitions`) + `ImportSolutionRequest` + publish (preserving all existing `statuscode` options, colors, labels, and descriptions, and keeping `solution_name` membership intact), followed by live readback verification. When `true`, every Active (`state=0`) status must have at least one transition path to an Inactive (`state=1`) status (validated before import). |
 
 ### Irreversible Table Settings (`enable_capabilities`)
 One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
@@ -257,15 +257,18 @@ update_options: [{"label":"Renamed Status","value":100000001,"color":"#008000","
 delete_options: [100000001]
 ```
 
-#### Status Reason Transitions (`allowed_transitions`)
-To enforce a state machine on a table:
-1. Enable transition enforcement on the table via `manage_schema(resource='table', action='update', name='prefix_invoice', payload={"enforce_state_transitions":true})`.
-2. Set `allowed_transitions` (array of target `statuscode` integers) on each item in `options`, `add_options`, or `update_options` for `name='statuscode'`. Pass `[]` for a terminal status with no outgoing transitions. The tool generates Dataverse `<allowedtransitions xmlns="http://schemas.microsoft.com/crm/2009/WebServices">` XML into `StatusOptionMetadata.TransitionData`, updates the attribute metadata, and publishes the table.
-3. Verify live with `inspect_metadata(resource='tables', name='prefix_invoice', filter='statuscode', detail_level='standard')` — returns `enforceStateTransitions` on the table and `allowedTransitions` on each `statuscode` option.
+#### Status Reason Transitions (`allowed_transitions` & `enforce_state_transitions`)
+Because Dataverse's `UpdateEntityRequest` and `UpdateAttributeRequest` silently ignore `EnforceStateTransitions` and `StatusOptionMetadata.TransitionData`, `manage_schema` applies status reason transitions via an in-memory minimal unmanaged solution ZIP (`devkit_statustransitions`) + `ImportSolutionRequest` + `PublishXmlRequest` (respecting `payload.publish`), preserving all existing `statuscode` options (`value`, `state`, `Color`, `IsHidden`, labels, and descriptions) and preserving entity/column membership in `solution_name`.
+
+To configure and enforce a state machine on a table:
+1. Pass `allowed_transitions` (array of target `statuscode` integers; `[]` for terminal statuses) on items in `options`, `add_options`, or `update_options` for `name='statuscode'`, and optionally pass `"enforce_state_transitions": true` (or `false`) in the same `column` update payload — or toggle `enforce_state_transitions` separately via `manage_schema(resource='table', action='update', name='prefix_invoice', payload={"enforce_state_transitions":true})`.
+2. **Pre-import validation:** Whenever `enforce_state_transitions` is `true`, the tool validates Dataverse's rule that every Active (`state=0`) status option has at least one directed transition path to an Inactive (`state=1`) status option, failing fast with an actionable error if violated.
+3. **Post-import verification:** After `ImportSolutionRequest` and publish, the tool re-reads live `EntityMetadata` and `StatusAttributeMetadata` (`RetrieveAsIfPublished=true`) and verifies that `EnforceStateTransitions` and every requested `allowed_transitions` persisted; otherwise it returns `status="verification_failed"`.
+4. Verify live with `inspect_metadata(resource='tables', name='prefix_invoice', filter='statuscode', detail_level='standard')` (or `'full'`) — returns `enforceStateTransitions` on the table and `allowedTransitions: int[]` on each `statuscode` option.
 
 ```json
 {"resource":"column","action":"update","entity_name":"prefix_invoice","name":"statuscode","solution_name":"MySolution",
- "payload":{"update_options":[
+ "payload":{"enforce_state_transitions":true,"update_options":[
    {"value":1,"label":"Draft","allowed_transitions":[288720001]},
    {"value":288720001,"label":"Ready for Posting","allowed_transitions":[2]},
    {"value":2,"label":"Posted","allowed_transitions":[]}
