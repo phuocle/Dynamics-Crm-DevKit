@@ -505,25 +505,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entityMetadata.DisplayCollectionName = new Label(display_collection_name, McpHelper.GetBaseLanguageCode(_orgService));
             entityMetadata.OwnershipType = ownershipTypeValue;
             entityMetadata.IsActivity = isActivity;
-            entityMetadata.ChangeTrackingEnabled = false;
-            entityMetadata.IsAuditEnabled = new BooleanManagedProperty(isVirtual ? false : (is_audit_enabled ?? true));
-            entityMetadata.IsDuplicateDetectionEnabled = new BooleanManagedProperty(isVirtual ? false : (is_duplicate_detection_enabled ?? false));
-            entityMetadata.IsQuickCreateEnabled = effectiveIsQuickCreateEnabled;
-            entityMetadata.SyncToExternalSearchIndex = false;
-            if (isActivity)
-            {
-                entityMetadata.IsAvailableOffline = true;
-                entityMetadata.IsMailMergeEnabled = new BooleanManagedProperty(false);
-            }
-
             if (!string.IsNullOrWhiteSpace(description))
                 entityMetadata.Description = new Label(description, McpHelper.GetBaseLanguageCode(_orgService));
-
-            if (isElastic)
-            {
-                entityMetadata.TableType = "Elastic";
-                entityMetadata.CanCreateCharts = new BooleanManagedProperty(false);
-            }
 
             if (isVirtual)
             {
@@ -533,14 +516,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 entityMetadata.ExternalName = externalName;
                 entityMetadata.ExternalCollectionName = externalCollectionName;
                 entityMetadata.CanChangeTrackingBeEnabled = new BooleanManagedProperty(false);
+                entityMetadata.CanCreateCharts = new BooleanManagedProperty(false);
+                entityMetadata.CanEnableSyncToExternalSearchIndex = new BooleanManagedProperty(false);
                 entityMetadata.ChangeTrackingEnabled = false;
+                entityMetadata.SyncToExternalSearchIndex = false;
                 entityMetadata.IsAuditEnabled = new BooleanManagedProperty(false);
                 entityMetadata.IsDuplicateDetectionEnabled = new BooleanManagedProperty(false);
+                entityMetadata.IsQuickCreateEnabled = false;
                 entityMetadata.IsOfflineInMobileClient = new BooleanManagedProperty(false);
                 entityMetadata.IsAvailableOffline = false;
                 entityMetadata.IsConnectionsEnabled = new BooleanManagedProperty(false);
                 entityMetadata.IsValidForQueue = new BooleanManagedProperty(false);
                 entityMetadata.IsMailMergeEnabled = new BooleanManagedProperty(false);
+            }
+            else
+            {
+                entityMetadata.ChangeTrackingEnabled = false;
+                entityMetadata.IsAuditEnabled = new BooleanManagedProperty(is_audit_enabled ?? true);
+                entityMetadata.IsDuplicateDetectionEnabled = new BooleanManagedProperty(is_duplicate_detection_enabled ?? false);
+                entityMetadata.IsQuickCreateEnabled = effectiveIsQuickCreateEnabled;
+                entityMetadata.SyncToExternalSearchIndex = false;
+                if (isActivity)
+                {
+                    entityMetadata.IsAvailableOffline = true;
+                    entityMetadata.IsMailMergeEnabled = new BooleanManagedProperty(false);
+                }
+
+                if (isElastic)
+                {
+                    entityMetadata.TableType = "Elastic";
+                    entityMetadata.CanCreateCharts = new BooleanManagedProperty(false);
+                }
             }
 
             var primaryAttribute = new StringAttributeMetadata

@@ -196,9 +196,13 @@ public sealed class VirtualTableSchemaTests
         Assert.IsFalse(_capturedCreateEntity.HasActivities);
         Assert.IsFalse(_capturedCreateEntity.HasNotes);
         Assert.IsFalse(_capturedCreateEntity.Entity.CanChangeTrackingBeEnabled?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.CanCreateCharts?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.CanEnableSyncToExternalSearchIndex?.Value);
         Assert.IsFalse(_capturedCreateEntity.Entity.ChangeTrackingEnabled);
+        Assert.IsFalse(_capturedCreateEntity.Entity.SyncToExternalSearchIndex);
         Assert.IsFalse(_capturedCreateEntity.Entity.IsAuditEnabled?.Value);
         Assert.IsFalse(_capturedCreateEntity.Entity.IsDuplicateDetectionEnabled?.Value);
+        Assert.IsFalse(_capturedCreateEntity.Entity.IsQuickCreateEnabled);
         Assert.IsFalse(_capturedCreateEntity.Entity.IsOfflineInMobileClient?.Value);
         Assert.IsFalse(_capturedCreateEntity.Entity.IsAvailableOffline);
         Assert.IsFalse(_capturedCreateEntity.Entity.IsConnectionsEnabled?.Value);
