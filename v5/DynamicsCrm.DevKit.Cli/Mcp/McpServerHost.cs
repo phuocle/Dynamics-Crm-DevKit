@@ -316,10 +316,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 $"Org: {connectedOrgFriendlyName} ({connectedOrgUniqueName}) | " +
                 $"Version: {connectedOrgVersion} | " +
                 $"Available tools: {toolCount}. " +
-                "Call tools directly when their schema and description are enough. " +
-                "When an action lists an optional guide, call read_instruction with both name and exact section key(s) — full-guide and catalog reads are not supported. " +
-                "Read XML schemas via MCP resources/read using their schema:// URI. " +
-                "Use tool parameter descriptions for basic inputs and do not guess missing fields." +
+                "Use tools directly when inputs are clear. Never guess fields. " +
+                "Only if needed, call read_instruction(name, section) with exact keys from one guide. " +
+                "Choose only needed keys from one semicolon-separated group and omit any 'label=' prefix. " +
+                "Use resources/read for schema:// XML schemas." +
                 (string.IsNullOrEmpty(impersonatedUserDisplay)
                     ? ""
                     : $" | Impersonating: {impersonatedUserDisplay} (CallerId set server-side)");

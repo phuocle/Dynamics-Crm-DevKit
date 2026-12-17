@@ -52,6 +52,8 @@ public sealed class McpServerHostCoverageTests
         StringAssert.Contains(groupInstructions, "Connected to Dataverse environment: https://org-one.crm.dynamics.com |");
         StringAssert.Contains(groupInstructions, "Org: Org One (unq_one)");
         StringAssert.Contains(groupInstructions, "Available tools: 41.");
+        StringAssert.Contains(groupInstructions, "Only if needed, call read_instruction(name, section)");
+        StringAssert.Contains(groupInstructions, "resources/read for schema://");
 
         var explicitInstructions = McpServerHost.BuildServerInstructions(
             serverName: null,

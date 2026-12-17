@@ -46,7 +46,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'duplicate_rules': Duplicate Detection Rules & conditions (id set = detail)\n" +
             "- 'messages': SDK messages and legacy workflow Custom Actions (MIGRATION RULE: inspect/convert ONE custom action at a time in detail mode)\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://server_logic_guide | sections: tool_overview, list_vs_detail, plugins, workflows, flows, bpfs, business_rules, messages\n" +
+            "- docs://server_logic_guide | sections: tool_overview, list_vs_detail; plugins, workflows, flows; bpfs, business_rules, messages\n" +
             "Cross-ref: Custom APIs & Power Fx Functions -> manage_logic(resource='custom_api'|'function', action='list'|'detail').")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,

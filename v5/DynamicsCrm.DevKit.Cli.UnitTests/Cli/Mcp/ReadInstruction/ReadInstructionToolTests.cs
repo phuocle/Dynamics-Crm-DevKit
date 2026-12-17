@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Prompts;
 using DynamicsCrm.DevKit.Cli.Mcp.Resources;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +11,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -294,6 +296,42 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
+    public async Task SectionCountLimit_CountsDistinctKeysAfterNormalization()
+    {
+        var guide = new ReadInstructionTool.GuideEntry("test", "Test", "docs://test",
+            () => Task.FromResult("## `a`\n## `b`\n## `c`\n## `d`\n## `e`"));
+        var four = await ReadInstructionTool.ReadSectionsAsync(guide.Name, "a, b, c, d, A", _ => guide);
+        Assert.IsFalse(four.IsError ?? false, Text(four));
+        CollectionAssert.AreEqual(new[] { "a", "b", "c", "d" },
+            EntryArray(Structured(four), "matchedSections").Select(k => k.GetValue<string>()).ToArray());
+
+        var five = await ReadInstructionTool.ReadSectionsAsync(guide.Name, "a, b, c, d, e", _ => guide);
+        Assert.AreEqual("too_many_sections", ErrorCode(five));
+    }
+
+    [TestMethod]
+    [DataRow(16384)]
+    [DataRow(16385)]
+    public async Task MultiSectionLimit_CountsUtf8BytesIncludingTwoNewlines(int bytes)
+    {
+        const string prefix = "## `a`\né\n\n## `b`\n";
+        var markdown = prefix + new string('x', bytes - Encoding.UTF8.GetByteCount(prefix));
+        var guide = new ReadInstructionTool.GuideEntry("test", "Test", "docs://test", () => Task.FromResult(markdown));
+        var result = await ReadInstructionTool.ReadSectionsAsync(guide.Name, "a,b", _ => guide);
+        if (bytes == 16384)
+        {
+            Assert.IsFalse(result.IsError ?? false, Text(result));
+            Assert.AreEqual(markdown, Structured(result)["content"].GetValue<string>());
+        }
+        else
+        {
+            Assert.AreEqual("section_size_limit_exceeded", ErrorCode(result));
+            Assert.AreEqual(bytes, Structured(result)["details"]["actualBytes"].GetValue<int>());
+            Assert.IsNull(Structured(result)["content"]);
+        }
+    }
+
+    [TestMethod]
     public async Task TooManySections_RejectedByGapG7Cap()
     {
         var result = await CallAsync("docs://data_operations_guide", "record_access, record_share, poa_report, bulk_upsert, bulk_delete");
@@ -519,6 +557,74 @@ public sealed class ReadInstructionToolTests
         }
 
         Assert.IsTrue(entries.Count >= 20, $"Expected to verify >= 20 tool description guide entries, checked {entries.Count}.");
+    }
+
+    [TestMethod]
+    public async Task AllToolDescriptions_EveryAdvertisedGroup_ResolvesInOneCall()
+    {
+        foreach (var (tool, guide, argument, keys) in DescriptionIndexEntries())
+            await AssertSectionsAsync(tool, guide, argument, keys);
+    }
+
+    [TestMethod]
+    public Task ReadInstruction_ParameterExamples_ResolveInOneCall()
+    {
+        var method = typeof(ReadInstructionTool).GetMethod(nameof(ReadInstructionTool.read_instruction));
+        var description = method.GetParameters().Single(p => p.Name == "section")
+            .GetCustomAttribute<System.ComponentModel.DescriptionAttribute>().Description;
+        return AssertExamplesAsync("read_instruction", description);
+    }
+
+    [TestMethod]
+    public Task ScaffoldMdaModule_GuideExamples_ResolveInOneCall() =>
+        AssertExamplesAsync("scaffold_mda_module", DevKitPrompts.ScaffoldMdaModule("Tickets", "CoreSol"));
+
+    [TestMethod]
+    public Task GuideExamples_AcceptFlexibleWhitespaceAndQuotes() =>
+        AssertExamplesAsync("example", """
+            read_instruction ( name = "schema_tools_guide",
+                section = "dependencies, component_layers" )
+            read_instruction(name='schema_tools_guide',section='column')
+            """);
+
+    [TestMethod]
+    [DataRow("read_instruction(name='schema_tools_guide',section='nonexistent_key')", "section_not_found")]
+    [DataRow("read_instruction(name='schema_tools_guide', section='column'", "Malformed")]
+    public async Task GuideExamples_RejectInvalidSecondCall(string secondCall, string expectedError)
+    {
+        var text = "read_instruction(name='schema_tools_guide', section='table') or " + secondCall;
+        var error = await Assert.ThrowsExactlyAsync<AssertFailedException>(() => AssertExamplesAsync("example", text));
+        StringAssert.Contains(error.Message, "example #2");
+        StringAssert.Contains(error.Message, expectedError);
+    }
+
+    private static async Task AssertExamplesAsync(string source, string description)
+    {
+        // Find call sites independently so one valid example cannot hide a malformed one.
+        var calls = Regex.Matches(description, @"\bread_instruction\s*\(");
+        Assert.IsTrue(calls.Count > 0, description);
+        var arguments = new Regex("""
+            \G\s*name\s*=\s*(?<q1>['"])(?<guide>[^'"]+)\k<q1>\s*,\s*section\s*=\s*(?<q2>['"])(?<keys>[^'"]+)\k<q2>\s*\)
+            """);
+        for (var i = 0; i < calls.Count; i++)
+        {
+            var call = calls[i];
+            var context = $"{source} #{i + 1}";
+            var match = arguments.Match(description, call.Index + call.Length);
+            Assert.IsTrue(match.Success, $"Malformed {context}: {description[call.Index..]}");
+            var argument = match.Groups["keys"].Value;
+            await AssertSectionsAsync(context, match.Groups["guide"].Value, argument,
+                argument.Split(new[] { ' ', '\t', '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries));
+        }
+    }
+
+    private static async Task AssertSectionsAsync(string tool, string guide, string argument, string[] keys)
+    {
+        var result = await CallAsync(guide, argument);
+        var context = $"{tool} / {guide} / '{argument}'";
+        Assert.IsFalse(result.IsError ?? false, $"{context}: {ErrorCode(result)} {Text(result)}");
+        CollectionAssert.AreEqual(keys,
+            EntryArray(Structured(result), "matchedSections").Select(k => k.GetValue<string>()).ToArray(), context);
     }
 
     [TestMethod]

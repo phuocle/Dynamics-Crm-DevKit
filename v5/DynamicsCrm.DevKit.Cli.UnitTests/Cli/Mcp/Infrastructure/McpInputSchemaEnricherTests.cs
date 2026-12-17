@@ -147,6 +147,16 @@ public sealed class McpInputSchemaEnricherTests
             }, new JsonSerializerOptions { WriteIndented = true }), timeout.Token);
             TestContext.AddResultFile(path);
             TestContext.WriteLine(path);
+
+            // Count the exact embedded Markdown returned by read_instruction, including headings.
+            var sections = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var guide in ReadInstructionTool.GuideEntries)
+                foreach (var section in ReadInstructionTool.ParseSections(await guide.Load()))
+                    sections.Add($"{guide.Name}/{section.Key}", section.Content);
+
+            var sectionsPath = Path.Combine(TestContext.ResultsDirectory!, "mcp-guide-sections.json");
+            await File.WriteAllTextAsync(sectionsPath, JsonSerializer.Serialize(sections), timeout.Token);
+            TestContext.AddResultFile(sectionsPath);
         }
         finally
         {
@@ -560,6 +570,8 @@ public sealed class McpInputSchemaEnricherTests
             JsonValue.Create("docs://instructions_for_manage_admin"),
             JsonValue.Create("search_index, user_setting"));
         Assert.IsFalse(adminSections.IsError == true);
+        CollectionAssert.AreEqual(new[] { "search_index", "user_setting" },
+            adminSections.StructuredContent!.Value.GetProperty("matchedSections").EnumerateArray().Select(key => key.GetString()).ToArray());
         StringAssert.Contains(adminSections.StructuredContent!.Value.GetProperty("content").GetString(), "bulk_copy");
         var batchGuide = await reader.read_instruction(JsonValue.Create("docs://instructions_for_manage_admin"),
             JsonValue.Create("user_setting_batches"));
@@ -583,7 +595,8 @@ public sealed class McpInputSchemaEnricherTests
 
         var readInstrDesc = tools["read_instruction"].Description ?? "";
         StringAssert.Contains(readInstrDesc, "4 sections");
-        StringAssert.Contains(readInstrDesc, "16 KB");
+        StringAssert.Contains(readInstrDesc, "For multiple sections only");
+        StringAssert.Contains(readInstrDesc, "16,384 UTF-8 bytes");
 
         var dataPayload = ParseSchema(tools["manage_data"])["properties"]!["payload"]!["properties"]!.AsObject();
         StringAssert.Contains(dataPayload["file_path"]!["description"]!.GetValue<string>(), "http(s)://");

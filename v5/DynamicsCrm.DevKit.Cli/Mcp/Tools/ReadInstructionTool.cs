@@ -93,11 +93,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true, OutputSchemaType = typeof(ReadInstructionResult)),
         Description(
             "Read one or more exact H2 sections from a docs:// instruction guide listed in a tool description. " +
-            "Both name and section are required. Separate multiple section keys with space, comma, or semicolon (max 4 sections, 16 KB combined per call). " +
+            "Both name and section are required. Max 4 sections after deduplication. For multiple sections only, the combined limit is 16 KiB (16,384 UTF-8 bytes). " +
             "No full-guide, catalog, or TOC mode; read schema:// XML schemas via resources/read.")]
         public Task<CallToolResult> read_instruction(
             [Description("Guide URI or name listed in a tool description, e.g. 'docs://data_operations_guide' or 'data_operations_guide'. Required.")] JsonNode name = null,
-            [Description("One or more exact snake_case section keys listed in a tool description (separated by space, comma, or semicolon; max 4 sections, 16 KB combined per call), e.g. 'bulk_upsert' or 'table, column'. Reserved values (all, null, default, toc) are rejected. Required.")] JsonNode section = null)
+            [Description("Required. Exact snake_case keys separated by space, comma, or semicolon. Example: read_instruction(name='schema_tools_guide', section='dependencies, component_layers'). Reserved: all, null, default, toc.")] JsonNode section = null)
         {
             // Both arguments bind as JsonNode so a wrong JSON type gets the [Error]/[Hint]/[Detail] shape
             // below instead of the SDK's generic "An error occurred invoking" text. McpInputSchemaEnricher
@@ -106,7 +106,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (nameError != null) return Task.FromResult(nameError);
             var (sectionText, sectionError) = ReadStringArgument(section, "section");
             if (sectionError != null) return Task.FromResult(sectionError);
-            return ReadSectionsAsync(nameText, sectionText);
+            return ReadSectionsAsync(nameText, sectionText, FindGuide);
         }
 
         private static (string Text, CallToolResult Error) ReadStringArgument(JsonNode node, string parameter)
@@ -125,7 +125,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 details: new { code = "invalid_argument_type", parameter, receivedType }));
         }
 
-        private static async Task<CallToolResult> ReadSectionsAsync(string name, string section)
+        internal static async Task<CallToolResult> ReadSectionsAsync(string name, string section, Func<string, GuideEntry> findGuide)
         {
             if (string.IsNullOrWhiteSpace(name))
             {
@@ -203,7 +203,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     details: new { code = "invalid_section_key", name = normalizedName, invalidKeys });
             }
 
-            var entry = FindGuide(normalizedName);
+            var entry = findGuide(normalizedName);
             if (entry == null)
             {
                 var availableGuides = GuideEntries.Select(g => g.Uri).ToArray();
