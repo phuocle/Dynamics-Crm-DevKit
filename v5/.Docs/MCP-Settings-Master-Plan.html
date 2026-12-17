@@ -72,7 +72,7 @@
   <section class="card">
     <h2>Tổng quan chỉ số (Đo thực tế trên MCP build <code>4.44.44.44</code> · 2026-12-16)</h2>
     <div class="kpi-grid">
-      <div class="kpi warn"><div class="num">~29,244 tok</div><div class="lbl">Tổng 14 tools <code>FullTool</code> hiện hành (116,976 chars; riêng <code>InputSchema</code>: 88,729 chars / ~22,182 tok)</div></div>
+      <div class="kpi warn"><div class="num">24,081 tok</div><div class="lbl">14 tool sau P0 và P1 · JSON gọn, o200k_base · <a href="MCP-Token-Audit.html">Xem báo cáo</a></div></div>
       <div class="kpi ok"><div class="num">17,045 chars</div><div class="lbl"><code>manage_admin</code> <code>InputSchema</code> sau Wave 0 (ngưỡng test ≤19,500; <code>FullTool</code>: 27,651 → 21,574 chars)</div></div>
       <div class="kpi ok"><div class="num">96 curated</div><div class="lbl"><code>env_setting</code> (73 org + 8 OrgDB + 1 combo + 14 alias; <code>+0 tok/setting</code>)</div></div>
       <div class="kpi ok"><div class="num">34 keys · +0 tok</div><div class="lbl"><code>user_setting</code> (vừa thêm <code>date_format_code</code> mà không tăng schema)</div></div>
@@ -81,12 +81,14 @@
   </section>
 
   <section class="card token">
-    <h2>1. Kiểm toán Token thực tế — Trước Wave 0 vs Hiện hành (2026-12-16)</h2>
-    <p>Trong MCP, toàn bộ JSON của 14 tool từ <code>tools/list</code> (gồm <code>Description</code> + <code>InputSchema</code> + metadata, gọi là <code>FullTool</code>) được gửi kèm ở <strong>mọi turn</strong>. Bảng dưới tách rõ <strong><code>FullTool</code></strong> và <strong><code>InputSchema</code></strong> (đơn vị mà unit test budget đang đo) để tránh nhầm lẫn số liệu:</p>
+    <h2>1. Chi phí định nghĩa MCP và mốc so sánh trước Wave 0</h2>
+    <p>Chỉ khi client gửi đủ định nghĩa trong từng request thì cả 14 tool mới cùng chiếm chỗ ở mỗi request. Một lượt chat có thể có nhiều request. Với client tra cứu theo nhu cầu, cần xem dữ liệu thực tế để biết tool nào có trong ngữ cảnh.</p>
+    <p><strong>Sau P0 và P1</strong>, mảng JSON gọn của <code>name</code>, <code>description</code> và <code>inputSchema</code> sau <code>ConfigureToolCatalog</code> có 24,081 token theo <code>js-tiktoken 1.0.21</code> với <code>o200k_base</code> và <code>JSON.stringify</code>. Chưa tính hướng dẫn server và kết quả. <a href="MCP-Token-Audit.html#plan">Cảnh báo CI</a> so với mốc 23,431 token ở <code>3221ad85e</code>.</p>
+    <p>Hai bảng lịch sử dưới đây dùng ký tự JSON theo cách serialize mặc định của .NET. <code>FullTool</code> gồm mô tả, schema và metadata. <code>InputSchema</code> chỉ tính schema đầu vào. Số token ước lượng trong các Wave lấy ký tự chia 4 cho một bản định nghĩa đầy đủ.</p>
 
     <div class="compact-grid">
       <div class="mini">
-        <strong>Xếp hạng 14 MCP tools trong <code>tools/list</code> (hiện hành 2026-12-16 vs trước Wave 0)</strong>
+        <strong>Xếp hạng 14 MCP tools trong <code>tools/list</code> (mốc 3221ad85e vs trước Wave 0)</strong>
         <table>
           <thead><tr><th>Tool</th><th class="num-col">InputSchema</th><th class="num-col">FullTool (Trước W0)</th><th class="num-col">~Tok (Full)</th></tr></thead>
           <tbody>
@@ -134,13 +136,13 @@
       <tbody>
         <tr>
           <td><strong>A. Giữ 14 tools + Thu gọn schema <code>user_setting</code></strong></td>
-          <td><span class="tag tag-ok">-2,300 đến -2,450 tok/turn</span><br>(28.5k → ~26.1k)</td>
+          <td><span class="tag tag-ok">-2,300 đến -2,450 tok cho mỗi bản định nghĩa đầy đủ</span><br>(28.5k → ~26.1k)</td>
           <td>Không breaking change; không xẻ đôi App Designer (<code>appmodule</code>/<code>sitemap</code>/<code>appsetting</code> vẫn liền mạch trong <code>manage_ui</code>); mở rộng <code>env_setting</code> &amp; <code>app_setting</code> gần như +0 token.</td>
           <td><span class="tag tag-rec">Khuyến nghị #1</span> Làm ngay ở Wave 0.</td>
         </tr>
         <tr>
           <td><strong>B. Tách tool #15 cho <code>env</code> + <code>user</code> (+ dọn schema <code>user_setting</code>), giữ <code>app</code> ở <code>manage_ui</code></strong></td>
-          <td><span class="tag tag-ok">-1,800 đến -1,950 tok/turn</span><br>(cộng ~500 tok vỏ tool mới)</td>
+          <td><span class="tag tag-ok">-1,800 đến -1,950 tok cho mỗi bản định nghĩa đầy đủ</span><br>(cộng ~500 tok vỏ tool mới)</td>
           <td>Giải phóng <code>manage_admin</code> (giảm nửa độ phức tạp), không xẻ đôi App Designer; nhưng là breaking change (phải sửa <code>McpServerHost</code>, <code>ProtectedSystemTables</code>, <code>ExecuteWebApiTool</code>, prompts, instructions, tests).</td>
           <td><span class="tag tag-part">Tùy chọn sau</span> Chỉ làm khi chấp nhận breaking change tên tool.</td>
         </tr>
@@ -152,12 +154,12 @@
         </tr>
       </tbody>
     </table>
-    <p class="muted"><strong>Kết luận (đã chốt qua <code>/grill-me</code>):</strong> Chọn <strong>Phương án A</strong> — giữ nguyên 14 tools, không tách tool #15; cắt ~2,300+ tokens/turn ở <strong>Wave 0</strong> bằng Mức 2 cho <code>user_setting</code>.</p>
+    <p class="muted"><strong>Kết luận (đã chốt qua <code>/grill-me</code>):</strong> Chọn <strong>Phương án A</strong> — giữ nguyên 14 tools, không tách tool #15; cắt ~2,300+ tokens cho mỗi bản định nghĩa đầy đủ ở <strong>Wave 0</strong> bằng Mức 2 cho <code>user_setting</code>.</p>
     <div class="note">
       <strong>5 quyết định thiết kế đã chốt (locked spec):</strong>
       <ol style="margin:6px 0 0;padding-left:20px;">
         <li><strong>Kiến trúc tool:</strong> Giữ nguyên 14 tools (Phương án A — không tách tool #15).</li>
-        <li><strong>Wave 0 (<code>user_setting</code> schema):</strong> Áp dụng <strong>Mức 2</strong> — thu gọn cả 4 field (<code>settings</code>, <code>overrides</code>, <code>setting</code>, <code>setting_names</code>) về generic <code>object</code>/<code>string</code>/<code>string[]</code> giống <code>env_setting</code> &amp; <code>app_setting</code> (giảm ~2,300 tok/turn; C# giữ nguyên 100% runtime validation).</li>
+        <li><strong>Wave 0 (<code>user_setting</code> schema):</strong> Áp dụng <strong>Mức 2</strong> — thu gọn cả 4 field (<code>settings</code>, <code>overrides</code>, <code>setting</code>, <code>setting_names</code>) về generic <code>object</code>/<code>string</code>/<code>string[]</code> giống <code>env_setting</code> &amp; <code>app_setting</code> (giảm ~2,300 tok cho mỗi bản định nghĩa đầy đủ; C# giữ nguyên 100% runtime validation).</li>
         <li><strong>Wave 1 (4 cờ Navigation <code>sitemap</code>):</strong> Đặt làm operation <code>set_navigation_options</code> trong <code>manage_ui(resource='app', action='update_navigation')</code> (+0 payload key mới vào <code>tools/list</code>).</li>
         <li><strong>Wave 1 (Guardrail <code>appsetting</code>):</strong> Đưa bảng <code>appsetting</code> vào <code>ProtectedSystemTables.cs</code> ngay trong Wave 1 sau khi có <code>reset_setting</code> + backup/undo.</li>
         <li><strong>Phạm vi thực thi &amp; tiến độ:</strong> Đã hoàn thành <strong>Wave 0 + Wave 1 + Wave 2 (P1) + Wave 3B (<code>app_setting</code> P2)</strong>; hiện chỉ còn <strong>Wave 3A</strong> (27+ cột RPA &amp; nhóm Fabric/Retention của <code>env_setting</code>) ở Backlog.</li>
@@ -172,7 +174,7 @@
       <li><strong>Cấm nhân bản sub-schema trong <code>McpInputSchemaEnricher.cs</code>:</strong> Tuyệt đối không tạo 2–4 bản sao cùng 1 danh sách key (như bug lặp 4 lần <code>settings</code> / <code>overrides</code> / <code>setting</code> / <code>setting_names</code> trước Wave 0).</li>
       <li><strong>Mọi action liệt kê (<code>list</code> / <code>get_settings</code>) phải có lọc (<code>filter</code> / <code>overridable_only</code>):</strong> Để tránh bùng nổ token ở <em>response runtime</em>. Mặc định bỏ qua các setting không thể override ở phạm vi đang gọi (<code>AppSettings.get_settings</code> đã mặc định <code>overridable_only: true</code> ở Wave 1), và đã bổ sung <code>filter</code> cho <code>env_setting list</code> ở Wave 2A (khi danh mục vượt 90 mục).</li>
       <li><strong>Đẩy tài liệu chi tiết &amp; bảng tra cứu vào <code>docs://instructions_*</code> (nạp on-demand theo <code>sections</code>):</strong> Mô tả trong <code>[Description]</code> chỉ giữ tối thiểu tên resource/action và 1 dòng hướng dẫn; toàn bộ bảng key, enum và ví dụ để trong file markdown hướng dẫn.</li>
-      <li><strong>Kiểm tra ngân sách token sau khi sửa schema:</strong> Phân biệt rõ 2 chỉ số: (a) <code>InputSchema</code> thuần — ngưỡng test tự động <code>manage_admin</code> &le; <strong>19,500 chars</strong> (hiện 17,045 ✅), mục tiêu <code>manage_ui</code> &le; <strong>18,500 chars</strong> (hiện 17,621 ✅); (b) <code>FullTool</code> (gồm cả <code>Description</code>) — mục tiêu dài hạn <code>manage_admin</code> &le; 22,000, <code>manage_ui</code> &le; 21,000 (hiện 21,994 ⚠️ do <code>Description</code> 3,866 chars), tổng 14 tools &le; 115,000 (hiện 116,976 ⚠️). Nên thêm budget assertion cho <code>manage_ui</code> &amp; tổng 14 tools trong <code>McpInputSchemaEnricherTests.cs</code>.</li>
+      <li><strong>Kiểm tra sau khi sửa schema.</strong> Test giới hạn <code>manage_admin.inputSchema</code> ở 19,500 ký tự. Mục tiêu của <code>manage_ui.inputSchema</code> là 18,500 ký tự. Với <code>FullTool</code>, các mục tiêu cho Admin, UI và toàn bộ catalog lần lượt là 22,000, 21,000 và 115,000 ký tự. Sau P0 và P1, số đo lần lượt là 21,574, 22,037 và 120,395 ký tự. CI đo riêng số token JSON gọn, cảnh báo khi tổng tăng trên 5%, từng tool tăng trên 10% hoặc một mục H2 vượt 2,000 token.</li>
     </ol>
   </section>
 
@@ -221,11 +223,11 @@
     </div>
 
     <div class="wave done">
-      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span> Wave 0 — Giảm ~2,300+ tokens cố định ở <code>user_setting</code> (Mức 2)</h3>
+      <h3><span class="tag tag-ok">✅ ĐÃ HOÀN THÀNH</span> Wave 0 — Giảm ~2,300+ token trong định nghĩa <code>user_setting</code> (Mức 2)</h3>
       <p class="muted"><strong>Kết quả kiểm chứng:</strong> Đã thu gọn cả 4 field lặp (<code>settings</code>, <code>overrides</code>, <code>setting</code>, <code>setting_names</code>) trong <code>McpInputSchemaEnricher.cs</code> về generic <code>object</code>/<code>string</code>/<code>string[]</code> (giữ 1 example key <code>time_zone</code> + <code>additionalProperties: true</code> + <code>minProperties: 1</code> để tương thích strict clients), bổ sung schema budget test (<code>manage_admin ≤ 19,500 chars</code>), giữ nguyên 100% runtime validation trong C#.</p>
       <ul>
         <li><strong>File đã sửa:</strong> <code>DynamicsCrm.DevKit.Cli/Mcp/McpInputSchemaEnricher.cs</code>, <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Infrastructure/McpInputSchemaEnricherTests.cs</code>.</li>
-        <li><strong>Tác động token:</strong> <code>manage_admin</code> giảm <code>FullTool</code> từ <strong>27,651 → 21,574 chars</strong> (riêng <code>InputSchema</code> hiện <strong>17,045 chars</strong>, dưới ngưỡng test <code>≤19,500</code>; riêng 4 field lặp của <code>user_setting</code> cắt ~2,300+ tok/turn); pass 100% <code>McpInputSchemaEnricherTests</code> &amp; <code>UserSettings*</code> tests.</li>
+        <li><strong>Tác động token:</strong> <code>manage_admin</code> giảm <code>FullTool</code> từ <strong>27,651 → 21,574 chars</strong> (riêng <code>InputSchema</code> hiện <strong>17,045 chars</strong>, dưới ngưỡng test <code>≤19,500</code>; riêng 4 field lặp của <code>user_setting</code> cắt ~2,300+ tok cho mỗi bản định nghĩa đầy đủ); pass 100% <code>McpInputSchemaEnricherTests</code> &amp; <code>UserSettings*</code> tests.</li>
       </ul>
     </div>
 
