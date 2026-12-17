@@ -146,7 +146,7 @@ public class ManageColumnCreateDryRunTests
     {
         var result = InvokeCreate("CreatePolymorphicLookupAttribute",
             "devkit_order", "devkit_regarding", "devkit_Regarding", "Regarding", "",
-            new[] { "account", "contact" }, "devkit", "devkit", null);
+            new[] { "account", "contact" }, "devkit", "devkit", null, null);
 
         AssertDryRun(result, "PolymorphicLookup", "devkit_regarding");
     }

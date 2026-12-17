@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk.Metadata;
 using ModelContextProtocol.Protocol;
@@ -43,11 +44,13 @@ public sealed class ManageColumnDeepDryRunCoverageTests
         AssertError(Invoke("CreatePicklistAttribute", "account", "devkit_choice", "devkit_Choice", "Choice", "", """[{"label":"One","value":1}]""", "", false, "devkit", "2", null, null, 0), "does not match");
     }
 
-    private object NewFlags()
-    {
-        var flagsType = ToolType.Assembly.GetType("DynamicsCrm.DevKit.Cli.Mcp.Tools.Models.ColumnFlags")!;
-        return Activator.CreateInstance(flagsType, AttributeRequiredLevel.ApplicationRequired, true, true, true, true, true)!;
-    }
+    private static ColumnFlags NewFlags() => new(
+        AttributeRequiredLevel.ApplicationRequired,
+        isAuditEnabled: true,
+        isValidForAdvancedFind: true,
+        isSecured: true,
+        isSortable: true,
+        requiredLevelExplicit: true);
 
     private CallToolResult Invoke(string name, params object?[] args) =>
         (CallToolResult)ToolType.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(_tool, args)!;
