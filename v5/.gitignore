@@ -16,6 +16,7 @@ lcov.info
 # Dependencies
 **/node_modules/
 **/package-lock.json
+!DynamicsCrm.DevKit.Cli.UnitTests/TokenAudit/package-lock.json
 
 # Build output
 **/build/

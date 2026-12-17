@@ -1,0 +1,58 @@
+name: MCP token audit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'v5/DynamicsCrm.DevKit.Cli/**'
+      - 'v5/DynamicsCrm.DevKit.Cli.UnitTests/**'
+      - '.github/workflows/mcp-token-audit.yml'
+  push:
+    paths:
+      - 'v5/DynamicsCrm.DevKit.Cli/**'
+      - 'v5/DynamicsCrm.DevKit.Cli.UnitTests/**'
+      - '.github/workflows/mcp-token-audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: v5/DynamicsCrm.DevKit.Cli.UnitTests/TokenAudit
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: dotnet restore ../DynamicsCrm.DevKit.Cli.UnitTests.csproj --source https://api.nuget.org/v3/index.json
+      - name: Check MCP contracts and export enriched tools and embedded guides
+        id: contracts
+        run: |
+          # MSTest exports to the assembly directory. Never reuse another run's JSON.
+          $dir = [IO.Directory]::CreateTempSubdirectory('devkit-audit-').FullName
+          # Inspect the exports before propagating the native test exit code.
+          $PSNativeCommandUseErrorActionPreference = $false
+          dotnet test ../DynamicsCrm.DevKit.Cli.UnitTests.csproj --no-restore --output "$dir" --filter "FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ReadInstructionToolTests|FullyQualifiedName~McpServerHostCoverageTests|FullyQualifiedName~Phase1RouterTests|FullyQualifiedName~Phase2RouterTests|FullyQualifiedName~InstructionResourcesTests|FullyQualifiedName~McpMultiConnectionTests"
+          $testExitCode = $LASTEXITCODE
+          if ((Test-Path -LiteralPath "$dir/mcp-tools-list.json" -PathType Leaf) -and
+              (Test-Path -LiteralPath "$dir/mcp-guide-sections.json" -PathType Leaf)) {
+            "audit_dir=$dir" >> $env:GITHUB_OUTPUT
+          } elseif ($testExitCode -eq 0) {
+            throw 'MCP tests did not export both JSON files.'
+          }
+          exit $testExitCode
+      - name: Measure tokens even if another contract test failed
+        if: ${{ !cancelled() && steps.contracts.outputs.audit_dir != '' }}
+        env:
+          AUDIT_DIR: ${{ steps.contracts.outputs.audit_dir }}
+        run: npm run measure -- "$env:AUDIT_DIR"

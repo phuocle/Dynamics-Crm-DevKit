@@ -1,0 +1,11 @@
+{
+  "name": "devkit-mcp-token-audit",
+  "private": true,
+  "scripts": {
+    "test": "node --test audit.test.mjs",
+    "measure": "node audit.mjs"
+  },
+  "dependencies": {
+    "js-tiktoken": "1.0.21"
+  }
+}
