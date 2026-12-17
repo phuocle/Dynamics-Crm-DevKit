@@ -94,7 +94,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Show this table in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile_client = null,
             [Description("Make this table read-only in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_read_only_in_mobile_client = null,
             [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
-            [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null)
+            [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null,
+            [Description("Enable table for Interactive Experience / Interactive Dashboards (EntityMetadata.IsInteractionCentricEnabled). Omit or pass null to keep existing settings.")] bool? is_interaction_centric_enabled = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
@@ -106,7 +107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     is_duplicate_detection_enabled, is_access_teams_enabled, is_document_management_enabled, is_onenote_integration_enabled, is_mail_merge_enabled,
                     is_custom_help_enabled, custom_help_url, is_mobile_offline_enabled, is_available_offline,
                     is_visible_in_mobile, is_visible_in_mobile_client, is_read_only_in_mobile_client, is_retention_enabled,
-                    enforce_state_transitions));
+                    enforce_state_transitions, is_interaction_centric_enabled));
             }, cancellationToken);
         }
 
@@ -140,7 +141,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Show this table in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile_client = null,
             [Description("Make this table read-only in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_read_only_in_mobile_client = null,
             [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
-            [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null)
+            [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null,
+            [Description("Enable table for Interactive Experience / Interactive Dashboards (EntityMetadata.IsInteractionCentricEnabled). Omit or pass null to keep existing settings.")] bool? is_interaction_centric_enabled = null)
         {
             try
             {
@@ -175,7 +177,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     IsVisibleInMobile = ToManagedProperty(is_visible_in_mobile),
                     IsVisibleInMobileClient = ToManagedProperty(is_visible_in_mobile_client),
                     IsReadOnlyInMobileClient = ToManagedProperty(is_read_only_in_mobile_client),
-                    IsRetentionEnabled = is_retention_enabled
+                    IsRetentionEnabled = is_retention_enabled,
+                    IsInteractionCentricEnabled = is_interaction_centric_enabled
                 };
                 StatusTransitionHelper.SetEnforceStateTransitions(tableOptions, enforce_state_transitions);
 
@@ -970,6 +973,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (hasOtherEntityChanges)
             {
+                if (isVirtual)
+                {
+                    // Dataverse UpdateEntityRequest requires ExternalName (and preserves
+                    // ExternalCollectionName / DataProviderId / DataSourceId) on Virtual Table
+                    // updates; omitting unchanged values causes fault 0x80046BC0.
+                    var effectiveExternalName = externalName.Length > 0 ? externalName : existingMetadata.ExternalName;
+                    var effectiveExternalCollectionName = externalCollectionName.Length > 0 ? externalCollectionName : existingMetadata.ExternalCollectionName;
+                    if (string.IsNullOrEmpty(effectiveExternalName) || string.IsNullOrEmpty(effectiveExternalCollectionName))
+                    {
+                        try
+                        {
+                            var fullMeta = ((RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
+                            {
+                                LogicalName = entityName,
+                                EntityFilters = EntityFilters.Entity,
+                                RetrieveAsIfPublished = true
+                            }))?.EntityMetadata;
+                            if (string.IsNullOrEmpty(effectiveExternalName))
+                                effectiveExternalName = fullMeta?.ExternalName;
+                            if (string.IsNullOrEmpty(effectiveExternalCollectionName))
+                                effectiveExternalCollectionName = fullMeta?.ExternalCollectionName;
+                        }
+                        catch
+                        {
+                            // Fall through with whatever metadata is already available.
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(effectiveExternalName))
+                        updatedMetadata.ExternalName = effectiveExternalName;
+                    if (!string.IsNullOrEmpty(effectiveExternalCollectionName))
+                        updatedMetadata.ExternalCollectionName = effectiveExternalCollectionName;
+
+                    var effectiveDataProviderId = parsedDataProviderId ?? existingMetadata.DataProviderId;
+                    if (effectiveDataProviderId.HasValue && effectiveDataProviderId.Value != Guid.Empty)
+                        updatedMetadata.DataProviderId = effectiveDataProviderId.Value;
+
+                    var effectiveDataSourceId = parsedDataSourceId ?? existingMetadata.DataSourceId;
+                    if (effectiveDataSourceId.HasValue && effectiveDataSourceId.Value != Guid.Empty)
+                        updatedMetadata.DataSourceId = effectiveDataSourceId.Value;
+                }
+
                 var updateRequest = new UpdateEntityRequest
                 {
                     Entity = updatedMetadata,
@@ -1143,6 +1188,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ApplyBoolean("isVisibleInMobileClient", existing?.IsVisibleInMobileClient?.Value, options.IsVisibleInMobileClient?.Value, value => target.IsVisibleInMobileClient = new BooleanManagedProperty(value));
             ApplyBoolean("isReadOnlyInMobileClient", existing?.IsReadOnlyInMobileClient?.Value, options.IsReadOnlyInMobileClient?.Value, value => target.IsReadOnlyInMobileClient = new BooleanManagedProperty(value));
             ApplyBoolean("isRetentionEnabled", existing?.IsRetentionEnabled, options.IsRetentionEnabled, value => target.IsRetentionEnabled = value);
+            ApplyBoolean("isInteractionCentricEnabled", existing?.IsInteractionCentricEnabled, options.IsInteractionCentricEnabled, value => target.IsInteractionCentricEnabled = value);
             ApplyBoolean("enforceStateTransitions", existing?.EnforceStateTransitions, options.EnforceStateTransitions, value => StatusTransitionHelper.SetEnforceStateTransitions(target, value));
 
             if (options.EntityHelpUrl != null && options.EntityHelpUrl != existing?.EntityHelpUrl)

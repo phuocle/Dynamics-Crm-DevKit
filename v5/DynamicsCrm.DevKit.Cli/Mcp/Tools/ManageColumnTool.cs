@@ -181,7 +181,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 #nullable enable
             [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
             McpServer? server = null,
-            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null)
+            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null,
+            [Description("Allow global filtering in Interactive Dashboards (AttributeMetadata.IsGlobalFilterEnabled). CREATE: pass to override Dataverse default. UPDATE: omit=null keeps current.")] bool? is_global_filter_enabled = null)
 #nullable restore
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
@@ -191,7 +192,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     _envFolder = conn.EnvFolderName,
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken)
                 };
-                return worker.manage_column(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name, lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition, formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key, formula_expression, raw_formula_definition, is_primary_image);
+                return worker.manage_column(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name, lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition, formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key, formula_expression, raw_formula_definition, is_primary_image, is_global_filter_enabled);
             }, cancellationToken);
         }
 
@@ -235,13 +236,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
 #nullable enable
             [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
-            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null) =>
+            [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null,
+            [Description("Allow global filtering in Interactive Dashboards (AttributeMetadata.IsGlobalFilterEnabled). CREATE: pass to override Dataverse default. UPDATE: omit=null keeps current.")] bool? is_global_filter_enabled = null) =>
             manage_column_async(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level,
                 max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name,
                 lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options,
                 is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition,
                 formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key,
-                formula_expression, raw_formula_definition, is_primary_image, CancellationToken.None).GetAwaiter().GetResult();
+                formula_expression, raw_formula_definition, is_primary_image, CancellationToken.None, is_global_filter_enabled).GetAwaiter().GetResult();
 
         public async Task<CallToolResult> manage_column_async(
             string entity_name = "",
@@ -283,7 +285,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string? formula_expression = null,
             string? raw_formula_definition = null,
             bool? is_primary_image = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool? is_global_filter_enabled = null)
 #nullable restore
         {
             _requestedAlternateKey = is_alternate_key;
@@ -597,7 +600,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, behavior, precision_source,
                     default_value, can_store_full_image,
                     autoNumberFormat, clearAutoNumber, autoNumberSeed, autoNumberWarnings, autoNumberMinLength,
-                    is_primary_image, cancellationToken, options).ConfigureAwait(false);
+                    is_primary_image, cancellationToken, options, is_global_filter_enabled).ConfigureAwait(false);
             }
 
             if (string.Equals(RequestedAction, "update", StringComparison.OrdinalIgnoreCase))
@@ -773,7 +776,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "Omit is_secured or pass false when creating a column on a Virtual table.");
                 }
                 var effectiveCreateAudit = _isVirtualEntity ? false : is_audit_enabled;
-                var createFlags = new ColumnFlags(reqLevel.Value, effectiveCreateAudit, is_valid_for_advanced_find, is_secured, is_sortable, externalName: externalName);
+                var createFlags = new ColumnFlags(reqLevel.Value, effectiveCreateAudit, is_valid_for_advanced_find, is_secured, is_sortable, externalName: externalName, isGlobalFilterEnabled: is_global_filter_enabled);
 
                 if (HasCascadeOptions() && attribute_type != "lookup" && attribute_type != "customer")
                 {
@@ -3360,7 +3363,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string defaultValue = "", bool? canStoreFullImage = null,
             string autoNumberFormat = "", bool clearAutoNumber = false, long? autoNumberSeed = null,
             List<string> autoNumberWarnings = null, int autoNumberMinLength = 0,
-            bool? isPrimaryImage = null, CancellationToken cancellationToken = default, string statusOptions = "")
+            bool? isPrimaryImage = null, CancellationToken cancellationToken = default, string statusOptions = "",
+            bool? isGlobalFilterEnabled = null)
         {
             try
             {
@@ -3483,7 +3487,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     isSecured,
                     isSortable,
                     requiredLevelExplicit: parsedRequiredLevel.HasValue,
-                    externalName: ExternalName);
+                    externalName: ExternalName,
+                    isGlobalFilterEnabled: isGlobalFilterEnabled);
                 updateFlags.TryApplyForUpdate(metadata, changes, structuredChanges);
 
                 // --- Autonumber update validation (needs the existing metadata) ---
@@ -4053,7 +4058,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
                     return Error(
                         $"No changes specified for '{entityName}.{attributeName}'.",
-                        "Provide at least one updatable parameter: display_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, true_label, false_label, add_options, update_options, delete_options, default_value (picklist/boolean), is_valid_for_advanced_find, is_secured, is_sortable, can_store_full_image (image), is_primary_image (image), auto_number_format, clear_auto_number, auto_number_seed (string), formula_definition, formula_expression (Power Fx), raw_formula_definition (Calculated/Rollup XAML), or statuscode add/update/delete_options (for statuscode attribute).");
+                        "Provide at least one updatable parameter: display_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, true_label, false_label, add_options, update_options, delete_options, default_value (picklist/boolean), is_valid_for_advanced_find, is_secured, is_sortable, is_global_filter_enabled, can_store_full_image (image), is_primary_image (image), auto_number_format, clear_auto_number, auto_number_seed (string), formula_definition, formula_expression (Power Fx), raw_formula_definition (Calculated/Rollup XAML), or statuscode add/update/delete_options (for statuscode attribute).");
                 }
 
                 var optionsAdded = optionResults.Where(r => r.StartsWith("OptionsAdded: ")).Select(r => r.Substring("OptionsAdded: ".Length)).ToList();

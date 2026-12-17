@@ -12,10 +12,13 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
+using System.Xml.Schema;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
 {
@@ -535,6 +538,297 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             var updatedXml = updatedEntities[0].GetAttributeValue<string>("formxml") ?? "";
             StringAssert.Contains(updatedXml, "<EnableChartPicker>false</EnableChartPicker>");
             StringAssert.Contains(updatedXml, "<EnableViewPicker>false</EnableViewPicker>");
+            AssertValidFormXml(updatedXml);
+        }
+
+        [TestMethod]
+        public async Task ManageDashboard_InteractiveMulti_ReproPayload_ConformsToFormXmlXsd()
+        {
+            using var fake = new FakeSdkClient();
+            var createdEntities = new List<Entity>();
+            var viewId = Guid.NewGuid();
+            var chartId = Guid.NewGuid();
+
+            fake.OnRetrieveMultiple = q =>
+                q is FetchExpression
+                    ? new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }])
+                    : new EntityCollection();
+            fake.OnCreate = e => { createdEntities.Add(e); return Guid.NewGuid(); };
+            fake.OnExecute = req => req switch
+            {
+                WhoAmIRequest => new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } },
+                PublishXmlRequest => new PublishXmlResponse(),
+                _ => new OrganizationResponse()
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "create",
+                name: "Union Hub Dashboard 3",
+                solution_name: "abiz_union_hub",
+                payload: new JsonObject
+                {
+                    ["kind"] = "interactive_multi",
+                    ["layout"] = "3_column_overview",
+                    ["filter_by_column"] = "abiz_date",
+                    ["timeframe"] = "ThisQuarter",
+                    ["tiles"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["kind"] = "chart",
+                            ["column"] = 1,
+                            ["entity"] = "abiz_document",
+                            ["view_id"] = viewId.ToString("D"),
+                            ["chart_id"] = chartId.ToString("D"),
+                            ["label"] = "Documents Value by Category",
+                            ["enable_view_picker"] = false,
+                            ["enable_chart_picker"] = false
+                        },
+                        new JsonObject
+                        {
+                            ["kind"] = "view",
+                            ["column"] = 1,
+                            ["entity"] = "abiz_document",
+                            ["view_id"] = viewId.ToString("D"),
+                            ["label"] = "Draft Documents",
+                            ["enable_view_picker"] = false,
+                            ["enable_chart_picker"] = false
+                        }),
+                    ["publish"] = true
+                });
+
+            Assert.IsFalse(res.IsError == true, GetText(res));
+            Assert.AreEqual(1, createdEntities.Count);
+            Assert.AreEqual(10, ((OptionSetValue)createdEntities[0]["type"]).Value);
+
+            var xml = createdEntities[0].GetAttributeValue<string>("formxml")!;
+            AssertValidFormXml(xml);
+
+            var doc = XDocument.Parse(xml);
+            var form = doc.Root!;
+            Assert.AreEqual("form", form.Name.LocalName);
+            Assert.IsFalse(doc.Descendants().Any(e => e.Attribute("filterbycolumn") != null), "Undeclared filterbycolumn must not appear anywhere.");
+            Assert.IsNull(form.Attribute("filterby"));
+            Assert.IsNull(form.Attribute("timeframe"));
+
+            var tabs = form.Element("tabs")!;
+            Assert.AreEqual("abiz_date", tabs.Attribute("filterby")?.Value);
+            Assert.AreEqual("7", tabs.Attribute("timeframe")?.Value);
+            Assert.AreEqual("abiz_document", tabs.Attribute("primaryentitylogicalname")?.Value);
+            Assert.AreEqual(viewId.ToString("B").ToUpperInvariant(), tabs.Attribute("entityview")?.Value);
+            Assert.AreEqual("1_0", tabs.Attribute("dashboardCategory")?.Value);
+            Assert.AreEqual("false", tabs.Attribute("tilespresent")?.Value);
+            Assert.IsNull(tabs.Attribute("showlabels"));
+
+            var tabList = tabs.Elements("tab").ToList();
+            Assert.AreEqual(2, tabList.Count);
+            Assert.IsTrue(tabList.All(t => t.Attribute("filterby") == null && t.Attribute("timeframe") == null));
+
+            // Tab 1: VisualFilters
+            var visualTab = tabList[0];
+            Assert.AreEqual("true", visualTab.Attribute("showlabel")?.Value);
+            Assert.AreEqual("true", visualTab.Attribute("verticallayout")?.Value);
+            Assert.AreEqual("true", visualTab.Attribute("collapsible")?.Value);
+            var visualSection = visualTab.Descendants("section").Single();
+            Assert.AreEqual("VisualFilters", visualSection.Attribute("name")?.Value);
+            Assert.IsNull(visualSection.Attribute("filterby"));
+            Assert.IsNull(visualSection.Attribute("timeframe"));
+
+            var chartControl = visualSection.Descendants("control").Single();
+            Assert.AreEqual("{E7A81278-8635-4d9e-8D4D-59480B391C5B}", chartControl.Attribute("classid")?.Value);
+            Assert.AreEqual("true", chartControl.Attribute("indicationOfSubgrid")?.Value);
+            Assert.AreEqual("true", chartControl.Parent!.Attribute("ischartcell")?.Value);
+            Assert.AreEqual("false", chartControl.Parent!.Attribute("showlabel")?.Value);
+            var chartParams = chartControl.Element("parameters")!;
+            Assert.AreEqual("Chart", chartParams.Element("ChartGridMode")?.Value);
+            Assert.AreEqual("", chartParams.Element("ViewIds")?.Value);
+            Assert.AreEqual("false", chartParams.Element("EnableViewPicker")?.Value);
+            Assert.AreEqual("false", chartParams.Element("EnableChartPicker")?.Value);
+            Assert.AreEqual("false", chartParams.Element("IsUserView")?.Value);
+            Assert.AreEqual("false", chartParams.Element("IsUserChart")?.Value);
+            Assert.AreEqual(12, visualSection.Element("rows")!.Elements("row").Count());
+
+            // Tab 2: StreamsContainer with native Interactive Stream Control
+            var streamsTab = tabList[1];
+            Assert.AreEqual("StreamsContainer", streamsTab.Attribute("name")?.Value);
+            Assert.AreEqual("true", streamsTab.Attribute("showlabel")?.Value);
+            Assert.AreEqual("true", streamsTab.Attribute("verticallayout")?.Value);
+            var streamsSection = streamsTab.Descendants("section").Single();
+            Assert.AreEqual("Streams", streamsSection.Attribute("name")?.Value);
+            Assert.AreEqual(12, streamsSection.Element("rows")!.Elements("row").Count());
+
+            var streamCell = streamsSection.Descendants("cell").Single();
+            Assert.AreEqual("3", streamCell.Attribute("colspan")?.Value);
+            Assert.AreEqual("12", streamCell.Attribute("rowspan")?.Value);
+            Assert.AreEqual("false", streamCell.Attribute("showlabel")?.Value);
+            Assert.AreEqual("true", streamCell.Attribute("isstreamcell")?.Value);
+
+            var streamControl = streamCell.Element("control")!;
+            Assert.AreEqual("{EE9078C8-6946-4E2C-B8F8-35E65F4BE6A8}", streamControl.Attribute("classid")?.Value);
+            StringAssert.StartsWith(streamControl.Attribute("id")?.Value, "Component{");
+            var streamObjects = streamControl.Element("parameters")!.Element("StreamObjects")!;
+            Assert.AreEqual("false", streamObjects.Element("ShowAsTiles")?.Value);
+            var streamObj = streamObjects.Elements("StreamObject").Single();
+            Assert.AreEqual("1", streamObj.Attribute("type")?.Value);
+            Assert.IsNotNull(streamObj.Attribute("id")?.Value);
+            Assert.AreEqual("abiz_document", streamObj.Element("LogicalEntityName")?.Value);
+            Assert.AreEqual(viewId.ToString("B").ToUpperInvariant(), streamObj.Element("EntityViewId")?.Value);
+
+            var displayCond = form.Element("DisplayConditions");
+            Assert.IsNotNull(displayCond);
+            Assert.AreEqual("true", displayCond.Attribute("FallbackForm")?.Value);
+            Assert.IsNotNull(displayCond.Element("Everyone"));
+        }
+
+        [TestMethod]
+        public async Task ManageDashboard_InteractiveSingle_CreateAndUpdate_ConformsToFormXmlXsd()
+        {
+            using var fake = new FakeSdkClient();
+            var dashboardId = Guid.NewGuid();
+            var viewId = Guid.NewGuid();
+            var createdEntities = new List<Entity>();
+            var updatedEntities = new List<Entity>();
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe && qe.EntityName == "systemform")
+                {
+                    return new EntityCollection([new Entity("systemform", dashboardId)
+                    {
+                        ["name"] = "Document Stream",
+                        ["type"] = new OptionSetValue(10),
+                        ["objecttypecode"] = "abiz_document",
+                        ["isdefault"] = false,
+                        ["ismanaged"] = false,
+                        ["formxml"] = "<form><tabs /></form>"
+                    }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnCreate = e => { createdEntities.Add(e); return dashboardId; };
+            fake.OnUpdate = e => updatedEntities.Add(e);
+            fake.OnExecute = req => req switch
+            {
+                WhoAmIRequest => new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } },
+                PublishXmlRequest => new PublishXmlResponse(),
+                _ => new OrganizationResponse()
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var createRes = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "create",
+                entity_name: "abiz_document",
+                name: "Document Stream",
+                payload: new JsonObject
+                {
+                    ["kind"] = "interactive_single",
+                    ["layout"] = "3_column_overview",
+                    ["filter_by_column"] = "createdon",
+                    ["timeframe"] = "ThisMonth",
+                    ["tiles"] = new JsonArray(
+                        new JsonObject { ["kind"] = "view", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["label"] = "My Documents" })
+                });
+
+            Assert.IsFalse(createRes.IsError == true, GetText(createRes));
+            Assert.AreEqual(10, ((OptionSetValue)createdEntities[0]["type"]).Value);
+            Assert.AreEqual("abiz_document", createdEntities[0]["objecttypecode"]);
+            var createXml = createdEntities[0].GetAttributeValue<string>("formxml")!;
+            AssertValidFormXml(createXml);
+            var createTabs = XDocument.Parse(createXml).Root!.Element("tabs")!;
+            Assert.AreEqual("abiz_document", createTabs.Attribute("primaryentitylogicalname")?.Value);
+            Assert.AreEqual("createdon", createTabs.Attribute("filterby")?.Value);
+            Assert.AreEqual("4", createTabs.Attribute("timeframe")?.Value);
+            Assert.AreEqual("2_0", createTabs.Attribute("dashboardCategory")?.Value);
+            Assert.AreEqual("false", createTabs.Attribute("tilespresent")?.Value);
+
+            // Update without repeating kind: preserves interactive_single from existing systemform type=10 + objecttypecode
+            var updateRes = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "update",
+                id: dashboardId.ToString("D"),
+                payload: new JsonObject
+                {
+                    ["layout"] = "4_column_overview",
+                    ["filter_by_column"] = "modifiedon",
+                    ["timeframe"] = "LastQuarter",
+                    ["tiles"] = new JsonArray(
+                        new JsonObject { ["kind"] = "view", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["label"] = "Updated Documents" })
+                });
+
+            Assert.IsFalse(updateRes.IsError == true, GetText(updateRes));
+            var updateXml = updatedEntities[0].GetAttributeValue<string>("formxml")!;
+            AssertValidFormXml(updateXml);
+            var updateDoc = XDocument.Parse(updateXml);
+            Assert.AreEqual("abiz_document", updateDoc.Root!.Element("tabs")!.Attribute("primaryentitylogicalname")?.Value);
+            Assert.AreEqual("modifiedon", updateDoc.Root!.Element("tabs")!.Attribute("filterby")?.Value);
+            Assert.AreEqual("8", updateDoc.Root!.Element("tabs")!.Attribute("timeframe")?.Value);
+            Assert.AreEqual("2_0", updateDoc.Root!.Element("tabs")!.Attribute("dashboardCategory")?.Value);
+            Assert.AreEqual(2, updateDoc.Root!.Element("tabs")!.Elements("tab").Count());
+            Assert.AreEqual("4", updateDoc.Descendants("cell").Single(c => c.Attribute("isstreamcell")?.Value == "true").Attribute("colspan")?.Value);
+            Assert.IsNotNull(updateDoc.Descendants("section").FirstOrDefault(s => s.Attribute("name")?.Value == "VisualFilters"));
+            Assert.IsNotNull(updateDoc.Descendants("section").FirstOrDefault(s => s.Attribute("name")?.Value == "Streams"));
+        }
+
+        [TestMethod]
+        [DataRow("2_column_regular", "interactive_multi")]
+        [DataRow("3_column_regular", "interactive_multi")]
+        [DataRow("3_column_overview", "interactive_multi")]
+        [DataRow("4_column_overview", "interactive_multi")]
+        [DataRow("focal_left", "interactive_multi")]
+        [DataRow("3_column_overview", "interactive_single")]
+        [DataRow("4_column_overview", "interactive_single")]
+        public void DashboardXmlBuilder_InteractiveLayouts_PassFormXmlXsd(string layout, string kind)
+        {
+            var viewId = Guid.NewGuid();
+            var chartId = Guid.NewGuid();
+            var tiles = JsonDocument.Parse($$"""
+            [
+              { "kind": "chart", "label": "Chart 1", "entity": "account", "view_id": "{{viewId}}", "chart_id": "{{chartId}}" },
+              { "kind": "view", "label": "Stream 1", "entity": "account", "view_id": "{{viewId}}" }
+            ]
+            """).RootElement;
+
+            var withTiles = DashboardXmlBuilder.Build(layout, tiles, kind, "createdon", "ThisQuarter", kind == "interactive_single" ? "account" : null);
+            AssertValidFormXml(withTiles);
+
+            var empty = DashboardXmlBuilder.Build(layout, null, kind, null, null, kind == "interactive_single" ? "account" : null);
+            AssertValidFormXml(empty);
+        }
+
+        [TestMethod]
+        public void DashboardXmlBuilder_TimeFrame_MapsAllNinePresetsAndRejectsUnsupported()
+        {
+            var expected = new[]
+            {
+                ("Today", "0"), ("Yesterday", "1"), ("ThisWeek", "2"), ("LastWeek", "3"),
+                ("ThisMonth", "4"), ("LastMonth", "5"), ("MonthToDate", "6"),
+                ("ThisQuarter", "7"), ("LastQuarter", "8")
+            };
+            foreach (var (name, code) in expected)
+                Assert.AreEqual(code, DashboardXmlBuilder.MapTimeFrame(name));
+
+            foreach (var invalid in new[] { "ThisYear", "LastYear", "AllTime", "Last7Days", "7", "9", "Custom" })
+            {
+                var ex = Assert.Throws<InvalidOperationException>(() => DashboardXmlBuilder.MapTimeFrame(invalid));
+                StringAssert.Contains(ex.Message, "ThisQuarter");
+                StringAssert.Contains(ex.Message, "MonthToDate");
+            }
+        }
+
+        private static void AssertValidFormXml(string xml)
+        {
+            var getSchemaSet = typeof(ManageFormTool).GetMethod("GetSchemaSet", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var schemas = (XmlSchemaSet)getSchemaSet.Invoke(null, null)!;
+            Assert.IsNotNull(schemas, "FormXml.xsd schema set must load.");
+
+            var errors = new List<string>();
+            var doc = XDocument.Parse(xml);
+            doc.Validate(schemas, (_, e) => errors.Add($"{e.Severity}: {e.Message}"));
+            Assert.AreEqual(0, errors.Count, $"FormXML failed FormXml.xsd validation:\n{string.Join("\n", errors)}\n\nXML:\n{xml}");
         }
 
         private static string GetText(CallToolResult result) =>

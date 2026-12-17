@@ -44,6 +44,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public bool? IsValidForAdvancedFind { get; }
         public bool? IsSecured { get; }
         public bool? IsSortable { get; }
+        public bool? IsGlobalFilterEnabled { get; }
         public string ExternalName { get; }
 
         /// <summary>
@@ -71,7 +72,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
             bool? isSecured,
             bool? isSortable,
             bool requiredLevelExplicit = true,
-            string externalName = null)
+            string externalName = null,
+            bool? isGlobalFilterEnabled = null)
         {
             RequiredLevel = requiredLevel;
             RequiredLevelExplicit = requiredLevelExplicit;
@@ -79,6 +81,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
             IsValidForAdvancedFind = isValidForAdvancedFind;
             IsSecured = isSecured;
             IsSortable = isSortable;
+            IsGlobalFilterEnabled = isGlobalFilterEnabled;
             ExternalName = string.IsNullOrWhiteSpace(externalName) ? null : externalName.Trim();
         }
 
@@ -108,6 +111,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
                 attribute.IsSecured = IsSecured.Value;
             if (IsSortable.HasValue)
                 attribute.IsSortableEnabled = new BooleanManagedProperty(IsSortable.Value);
+            if (IsGlobalFilterEnabled.HasValue)
+                attribute.IsGlobalFilterEnabled = new BooleanManagedProperty(IsGlobalFilterEnabled.Value);
             if (!string.IsNullOrWhiteSpace(ExternalName))
                 attribute.ExternalName = ExternalName;
         }
@@ -204,6 +209,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
                     attribute.IsSortableEnabled = new BooleanManagedProperty(IsSortable.Value);
                     changes.Add($"IsSortable: {oldVal} -> {newVal}");
                     structuredChanges["isSortable"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+                    applied++;
+                }
+            }
+
+            if (IsGlobalFilterEnabled.HasValue)
+            {
+                var oldVal = attribute.IsGlobalFilterEnabled?.Value == true ? "true" : "false";
+                var newVal = IsGlobalFilterEnabled.Value.ToString().ToLowerInvariant();
+                if (oldVal != newVal)
+                {
+                    attribute.IsGlobalFilterEnabled = new BooleanManagedProperty(IsGlobalFilterEnabled.Value);
+                    changes.Add($"IsGlobalFilterEnabled: {oldVal} -> {newVal}");
+                    structuredChanges["isGlobalFilterEnabled"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
                     applied++;
                 }
             }

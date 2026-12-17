@@ -143,6 +143,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? IsSortable { get; set; }
 
+        /// <summary>
+        /// Whether the attribute is enabled for global filtering in Interactive Dashboards (SDK
+        /// <c>IsGlobalFilterEnabled</c>, a BooleanManagedProperty — emits its inner Value).
+        /// </summary>
+        [JsonPropertyName("isGlobalFilterEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsGlobalFilterEnabled { get; set; }
+
         // ── Formula & AI Prompt / Virtual Table fields ──
 
         [JsonPropertyName("sourceType")]

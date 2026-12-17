@@ -53,6 +53,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("isAuditEnabled")]
         public bool IsAuditEnabled { get; set; }
 
+        [JsonPropertyName("isInteractionCentricEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsInteractionCentricEnabled { get; set; }
+
         [JsonPropertyName("enforceStateTransitions")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? EnforceStateTransitions { get; set; }

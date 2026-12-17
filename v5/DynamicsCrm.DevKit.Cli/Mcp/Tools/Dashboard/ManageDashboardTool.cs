@@ -149,7 +149,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                     payload.GetJsonElement("tiles"),
                     kind,
                     payload.GetNullableString("filter_by_column"),
-                    payload.GetNullableString("timeframe"));
+                    payload.GetNullableString("timeframe"),
+                    entityName);
 
             if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return Task.FromResult(McpToolResults.DryRun(
@@ -202,6 +203,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var existingXml = existing.GetAttributeValue<string>("formxml") ?? "";
             var entity = existing.GetAttributeValue<string>("objecttypecode");
 
+            var existingType = existing.GetAttributeValue<OptionSetValue>("type")?.Value;
+            var effectiveKind = payload.HasKey("kind")
+                ? kind
+                : (existingType == InteractiveDashboardType
+                    ? (string.IsNullOrWhiteSpace(entity) || entity.Equals("none", StringComparison.OrdinalIgnoreCase) ? "interactive_multi" : "interactive_single")
+                    : kind);
+
+            string? existingFilterBy = null;
+            string? existingTimeframe = null;
+            if (!string.IsNullOrWhiteSpace(existingXml))
+            {
+                try
+                {
+                    var existingTabs = System.Xml.Linq.XDocument.Parse(existingXml).Root?.Element("tabs");
+                    existingFilterBy = existingTabs?.Attribute("filterby")?.Value;
+                    var rawExistingTf = existingTabs?.Attribute("timeframe")?.Value?.Trim();
+                    if (!string.IsNullOrEmpty(rawExistingTf) &&
+                        int.TryParse(rawExistingTf, out var tfCode) &&
+                        tfCode >= 0 && tfCode < DashboardXmlBuilder.ValidTimeFrames.Length)
+                    {
+                        existingTimeframe = DashboardXmlBuilder.ValidTimeFrames[tfCode];
+                    }
+                }
+                catch { }
+            }
+
             var rawXml = payload.GetNullableString("formxml");
             var newXml = !string.IsNullOrWhiteSpace(rawXml)
                 ? ResolveFormXmlInput(rawXml!)
@@ -209,9 +236,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                     ? DashboardXmlBuilder.Build(
                         payload.GetNullableString("layout") ?? "2_column_regular",
                         payload.GetJsonElement("tiles"),
-                        kind,
-                        payload.GetNullableString("filter_by_column"),
-                        payload.GetNullableString("timeframe"))
+                        effectiveKind,
+                        payload.HasKey("filter_by_column") ? payload.GetNullableString("filter_by_column") : existingFilterBy,
+                        payload.HasKey("timeframe") ? payload.GetNullableString("timeframe") : existingTimeframe,
+                        entity)
                     : throw new InvalidOperationException("Dashboard update requires payload.formxml or payload.layout / payload.tiles.");
 
             if (connection.Options.DryRun || connection.Context.MutationsBlocked)

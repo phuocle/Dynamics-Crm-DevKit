@@ -25,7 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_onenote_integration_enabled", "is_mail_merge_enabled", "is_custom_help_enabled",
             "custom_help_url", "is_mobile_offline_enabled", "is_available_offline",
             "is_visible_in_mobile", "is_visible_in_mobile_client", "is_read_only_in_mobile_client",
-            "is_retention_enabled", "enforce_state_transitions", "status_transitions",
+            "is_retention_enabled", "is_interaction_centric_enabled", "enforce_state_transitions", "status_transitions",
             "data_provider_id", "data_source_id", "external_name", "external_collection_name",
             "primary_id_external_name", "primary_attribute_external_name", "publish"
         ];
@@ -37,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "precision_source", "options", "global_optionset_name", "lookup_target",
             "lookup_relationship_name", "true_label", "false_label", "add_options",
             "update_options", "delete_options", "is_audit_enabled", "is_valid_for_advanced_find",
-            "is_secured", "is_sortable", "default_value", "schema_name", "formula_definition",
+            "is_secured", "is_sortable", "is_global_filter_enabled", "default_value", "schema_name", "formula_definition",
             "formula_source_type", "can_store_full_image", "is_primary_image", "auto_number_format",
             "clear_auto_number", "auto_number_seed", "formula_expression",
             "raw_formula_definition", "cascade_preset", "cascade_assign",
@@ -267,7 +267,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableBool("is_visible_in_mobile_client"),
                                 p.GetNullableBool("is_read_only_in_mobile_client"),
                                 p.GetNullableBool("is_retention_enabled"),
-                                p.GetNullableBool("enforce_state_transitions"));
+                                p.GetNullableBool("enforce_state_transitions"),
+                                p.GetNullableBool("is_interaction_centric_enabled"));
                         }
 
                         case "column":
@@ -330,7 +331,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("formula_expression"),
                                 p.GetNullableString("raw_formula_definition"),
                                 p.GetNullableBool("is_primary_image"),
-                                cancellationToken).ConfigureAwait(false);
+                                cancellationToken,
+                                p.GetNullableBool("is_global_filter_enabled")).ConfigureAwait(false);
                         }
 
                         case "relationship":

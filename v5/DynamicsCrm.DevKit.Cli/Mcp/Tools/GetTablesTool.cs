@@ -351,6 +351,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsCustom = summary.IsCustom,
                 IsActivity = summary.IsActivity,
                 IsAuditEnabled = summary.IsAuditEnabled,
+                IsInteractionCentricEnabled = metadata.IsInteractionCentricEnabled == true,
                 EnforceStateTransitions = metadata.EnforceStateTransitions,
                 PrimaryIdAttribute = metadata.PrimaryIdAttribute,
                 PrimaryNameAttribute = metadata.PrimaryNameAttribute,
@@ -364,6 +365,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Apply tier-based stripping to reduce payload
             if (detailLevel == "compact")
             {
+                detail.IsInteractionCentricEnabled = null;
                 detail.OneToManyRelationships = null;
                 detail.ManyToOneRelationships = null;
                 detail.ManyToManyRelationships = null;
@@ -621,6 +623,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsValidForAdvancedFind = attribute.IsValidForAdvancedFind?.Value,
                 IsSecured = attribute.IsSecured,
                 IsSortable = attribute.IsSortableEnabled?.Value,
+                IsGlobalFilterEnabled = attribute.IsGlobalFilterEnabled?.Value,
                 SourceType = ResolveSourceTypeInfo(attribute),
                 IsPromptColumn = attribute.SourceType == 4 ? true : null,
                 ExternalName = isVirtualTable ? Norm(attribute.ExternalName) : null
@@ -638,6 +641,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 entry.IsValidForAdvancedFind = null;
                 entry.IsSecured = null;
                 entry.IsSortable = null;
+                entry.IsGlobalFilterEnabled = null;
                 entry.SourceType = null;
                 entry.DefaultValue = null;
                 entry.MinValue = null;

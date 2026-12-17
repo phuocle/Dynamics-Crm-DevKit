@@ -333,6 +333,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_visible_in_mobile_client"] = Bool("table. Show the table in the mobile client."),
                     ["is_read_only_in_mobile_client"] = Bool("table. Make the table read-only on mobile."),
                     ["is_retention_enabled"] = Bool("table. Enable long-term retention."),
+                    ["is_interaction_centric_enabled"] = Bool("table. Enable for Interactive Experience / Interactive Dashboards (EntityMetadata.IsInteractionCentricEnabled)."),
                     ["enforce_state_transitions"] = Bool("table or statuscode column. Enforce status reason transitions (EntityMetadata.EnforceStateTransitions) via minimal unmanaged solution import (devkit_temp, auto-deleted after import)."),
                     ["status_transitions"] = ArrayOf(
                         "table update batch: configure enforce_state_transitions and/or statuscode allowed_transitions for multiple tables in a single devkit_temp solution import.",
@@ -378,6 +379,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_valid_for_advanced_find"] = Bool("column. Expose the column in Advanced Find."),
                     ["is_secured"] = Bool("column. Enable field-level security."),
                     ["is_sortable"] = Bool("column. Allow sorting where supported."),
+                    ["is_global_filter_enabled"] = Bool("column. Allow global filtering in Interactive Dashboards (AttributeMetadata.IsGlobalFilterEnabled)."),
                     ["default_value"] = TypedValue("column. Default value in the format accepted for the selected column type."),
                     ["formula_definition"] = Str("column. Clone reference 'source_table:source_column' (e.g. 'account:new_total') to copy an existing calculated/rollup/PowerFx formula. For new formulas use formula_expression or raw_formula_definition."),
                     ["formula_source_type"] = StrEnum("column. Formula source type.", ["powerfx", "calculated", "rollup"]),
@@ -565,7 +567,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             ["security"] = Bool("Restrict iframe scripting.", true)
                         })),
                     ["filter_by_column"] = Str("dashboard. Logical name of the interactive filter column."),
-                    ["timeframe"] = Str("dashboard. Interactive dashboard timeframe."),
+                    ["timeframe"] = StrEnum("dashboard. Interactive dashboard default timeframe preset.", ["Today", "Yesterday", "ThisWeek", "LastWeek", "ThisMonth", "LastMonth", "MonthToDate", "ThisQuarter", "LastQuarter"]),
                     ["webresource_name"] = Str("theme apply_modern. Custom theme XML web resource name."),
                     ["font"] = Str("theme apply_modern. Font family."),
                     ["colors"] = ObjectWith("theme apply_modern or update. Map of #RRGGBB hex colors. Modern keys: base_palette_color, background, foreground, background_hover, foreground_hover, background_pressed, foreground_pressed, background_selected, foreground_selected. Classic keys: navbar_background_color, navbar_shelf_color, main_color, accent_color, global_link_color, header_color, page_header_background_color, panel_header_background_color, hover_link_effect, selected_link_effect, process_control_color, default_entity_color, default_custom_entity_color, control_border, control_shade, background_color.", new JsonObject

@@ -322,6 +322,72 @@ public sealed class VirtualTableSchemaTests
     }
 
     [TestMethod]
+    public async Task ManageSchema_Table_UpdateVirtualTable_PreservesExternalNamesWhenOmittedOrUnchanged()
+    {
+        var oldProvider = Guid.NewGuid();
+        var newProvider = Guid.Parse("5121f893-c1f9-f111-a2d0-002248ed362e");
+        var newSource = Guid.Parse("7ddbb0ac-c1f9-f111-a2d0-70a8a502fdea");
+        var existing = new EntityMetadata
+        {
+            LogicalName = "abiz_entra_application",
+            SchemaName = "abiz_Entra_Application",
+            MetadataId = Guid.NewGuid(),
+            OwnershipType = OwnershipTypes.OrganizationOwned,
+            DataProviderId = oldProvider,
+            ExternalName = "application",
+            ExternalCollectionName = "applications",
+            DisplayName = new Label("Entra Application", 1033),
+            DisplayCollectionName = new Label("Entra Applications", 1033)
+        };
+        _entities.Add(existing);
+
+        // 1. Omitted external_name / external_collection_name (and omitted table_type)
+        var omittedResult = await NewTool().InvokeAsync(
+            resource: "table",
+            action: "update",
+            name: "abiz_entra_application",
+            payload: new JsonObject
+            {
+                ["display_name"] = "Entra App"
+            });
+
+        Assert.IsFalse(omittedResult.IsError == true, Text(omittedResult));
+        Assert.IsNotNull(_capturedUpdateEntity);
+        Assert.AreEqual("application", _capturedUpdateEntity.Entity.ExternalName);
+        Assert.AreEqual("applications", _capturedUpdateEntity.Entity.ExternalCollectionName);
+        Assert.AreEqual(oldProvider, _capturedUpdateEntity.Entity.DataProviderId);
+        var omittedChanges = JsonDocument.Parse(omittedResult.StructuredContent!.Value.GetRawText()).RootElement.GetProperty("changes");
+        Assert.IsTrue(omittedChanges.TryGetProperty("displayName", out _));
+        Assert.IsFalse(omittedChanges.TryGetProperty("externalName", out _));
+
+        // 2. Explicitly passed unchanged external_name / external_collection_name while updating provider/source (repro)
+        _capturedUpdateEntity = null;
+        var unchangedResult = await NewTool().InvokeAsync(
+            resource: "table",
+            action: "update",
+            name: "abiz_entra_application",
+            payload: new JsonObject
+            {
+                ["data_provider_id"] = newProvider.ToString(),
+                ["data_source_id"] = newSource.ToString(),
+                ["external_name"] = "application",
+                ["external_collection_name"] = "applications",
+                ["publish"] = true
+            });
+
+        Assert.IsFalse(unchangedResult.IsError == true, Text(unchangedResult));
+        Assert.IsNotNull(_capturedUpdateEntity);
+        Assert.AreEqual("application", _capturedUpdateEntity.Entity.ExternalName);
+        Assert.AreEqual("applications", _capturedUpdateEntity.Entity.ExternalCollectionName);
+        Assert.AreEqual(newProvider, _capturedUpdateEntity.Entity.DataProviderId);
+        Assert.AreEqual(newSource, _capturedUpdateEntity.Entity.DataSourceId);
+        var unchangedChanges = JsonDocument.Parse(unchangedResult.StructuredContent!.Value.GetRawText()).RootElement.GetProperty("changes");
+        Assert.IsTrue(unchangedChanges.TryGetProperty("dataProviderId", out _));
+        Assert.IsTrue(unchangedChanges.TryGetProperty("dataSourceId", out _));
+        Assert.IsFalse(unchangedChanges.TryGetProperty("externalName", out _));
+    }
+
+    [TestMethod]
     public async Task ManageSchema_Column_VirtualTable_CreateAndUpdateExternalNameAndValidation()
     {
         var virtualEntity = new EntityMetadata
