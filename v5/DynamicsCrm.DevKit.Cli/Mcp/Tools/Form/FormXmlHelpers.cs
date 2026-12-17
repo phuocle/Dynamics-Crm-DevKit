@@ -35,7 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 BooleanAttributeMetadata => ControlClassId.TWO_OPTIONS,
                 PicklistAttributeMetadata => ControlClassId.STATE_CODE,
                 StateAttributeMetadata => ControlClassId.STATE_CODE,
-                StatusAttributeMetadata => ControlClassId.STATE_CODE,
+                StatusAttributeMetadata => ControlClassId.STATUS_CODE,
                 DoubleAttributeMetadata => ControlClassId.FLOATING_POINT_NUMBER,
                 DecimalAttributeMetadata => ControlClassId.DECIMAL_NUMBER,
                 MoneyAttributeMetadata => ControlClassId.CURRENCY,
@@ -83,6 +83,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         {
             return new XElement("cell",
                 new XAttribute("id", NewGuid()));
+        }
+
+        internal static List<XElement> FillEmptyPlaceholderCells(XElement rowsElement, List<XElement> cells)
+        {
+            if (cells.Count == 0) return cells;
+
+            var placeholders = rowsElement.Elements("row")
+                .SelectMany(r => r.Elements("cell"))
+                .Where(IsEmptyPlaceholderCell)
+                .ToList();
+            if (placeholders.Count == 0) return cells;
+
+            var unplaced = new List<XElement>();
+            var placeholderIdx = 0;
+            foreach (var cell in cells)
+            {
+                if (placeholderIdx < placeholders.Count && IsSingleSlotCell(cell))
+                    placeholders[placeholderIdx++].ReplaceWith(cell);
+                else
+                    unplaced.Add(cell);
+            }
+
+            return unplaced;
+        }
+
+        private static bool IsEmptyPlaceholderCell(XElement cell) =>
+            cell.Element("control") == null &&
+            !string.Equals(cell.Attribute("userspacer")?.Value, "true", StringComparison.OrdinalIgnoreCase) &&
+            IsSingleSlotCell(cell);
+
+        private static bool IsSingleSlotCell(XElement cell)
+        {
+            var colspan = cell.Attribute("colspan")?.Value;
+            var rowspan = cell.Attribute("rowspan")?.Value;
+            return (string.IsNullOrEmpty(colspan) || colspan == "1") &&
+                   (string.IsNullOrEmpty(rowspan) || rowspan == "1");
         }
 
         internal static List<XElement> BuildRows(List<XElement> cells, int sectionColumns)

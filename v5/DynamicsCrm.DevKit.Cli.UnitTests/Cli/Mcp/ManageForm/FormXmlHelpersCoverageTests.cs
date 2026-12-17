@@ -45,7 +45,48 @@ public sealed class FormXmlHelpersCoverageTests
 
         foreach (var attribute in remaining)
             Assert.IsFalse(string.IsNullOrWhiteSpace(FormXmlHelpers.ResolveClassId(attribute)), attribute.GetType().Name);
+        Assert.AreEqual(ControlClassId.STATUS_CODE, FormXmlHelpers.ResolveClassId(new StatusAttributeMetadata()));
+        Assert.AreEqual(ControlClassId.STATE_CODE, FormXmlHelpers.ResolveClassId(new StateAttributeMetadata()));
         Assert.AreEqual(ControlClassId.SINGLE_LINE_OF_TEXT, FormXmlHelpers.ResolveClassId(null!));
+    }
+
+    [TestMethod]
+    public void FillEmptyPlaceholderCells_FillsExistingCardSlotsBeforeAppendingNewRow()
+    {
+        var rows = XElement.Parse("""
+            <rows>
+              <row>
+                <cell id="{11111111-1111-1111-1111-111111111111}">
+                  <control id="statuscode" datafieldname="statuscode" classid="{5D68B988-0661-4DB2-BC3E-17598AD3BE6C}" />
+                </cell>
+                <cell id="{22222222-2222-2222-2222-222222222222}" userspacer="true" />
+                <cell id="{33333333-3333-3333-3333-333333333333}" showlabel="true" locklevel="0">
+                  <labels><label description="" languagecode="1033" /></labels>
+                </cell>
+                <cell id="{44444444-4444-4444-4444-444444444444}" showlabel="true" locklevel="0">
+                  <labels><label description="" languagecode="1033" /></labels>
+                </cell>
+              </row>
+            </rows>
+            """);
+
+        var newCells = new List<XElement>
+        {
+            new("cell", new XAttribute("id", "{aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa}"), new XElement("control", new XAttribute("id", "abiz_category"))),
+            new("cell", new XAttribute("id", "{bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb}"), new XElement("control", new XAttribute("id", "abiz_date"))),
+            new("cell", new XAttribute("id", "{cccccccc-cccc-cccc-cccc-cccccccccccc}"), new XElement("control", new XAttribute("id", "abiz_extra")))
+        };
+
+        var unplaced = FormXmlHelpers.FillEmptyPlaceholderCells(rows, newCells);
+        Assert.AreEqual(1, unplaced.Count);
+        Assert.AreEqual("abiz_extra", unplaced[0].Element("control")?.Attribute("id")?.Value);
+
+        var rowCells = rows.Element("row")!.Elements("cell").ToList();
+        Assert.AreEqual(4, rowCells.Count);
+        Assert.AreEqual("statuscode", rowCells[0].Element("control")?.Attribute("id")?.Value);
+        Assert.AreEqual("true", rowCells[1].Attribute("userspacer")?.Value);
+        Assert.AreEqual("abiz_category", rowCells[2].Element("control")?.Attribute("id")?.Value);
+        Assert.AreEqual("abiz_date", rowCells[3].Element("control")?.Attribute("id")?.Value);
     }
 
     [TestMethod]

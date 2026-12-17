@@ -86,6 +86,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 cells.Add(cell);
             }
 
+            if (secColumns > 1 && string.Equals(position?.Trim(), "last", StringComparison.OrdinalIgnoreCase))
+                cells = FormXmlHelpers.FillEmptyPlaceholderCells(rowsElement, cells);
+
             var newRows = FormXmlHelpers.BuildRows(cells, secColumns);
             FormXmlHelpers.InsertFieldRows(rowsElement, newRows, position);
 
