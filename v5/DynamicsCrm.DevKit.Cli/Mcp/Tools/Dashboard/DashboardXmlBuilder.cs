@@ -34,9 +34,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
             if (isInteractive)
             {
-                var visualFilterBuckets = CreateBuckets(colCount);
+                var isSingleStream = kind == "interactive_single";
+                var visualFilterColSpans = isSingleStream ? new[] { 1, 1, 1, 1 } : colSpans;
+                var visualFilterColCount = visualFilterColSpans.Length;
+                var visualFilterSectionColumns = isSingleStream ? "1111" : sectionColumns;
+                var visualFilterBuckets = CreateBuckets(visualFilterColCount);
+                var singleChartTiles = new List<(JsonElement Tile, int Index)>();
                 var streamViewTiles = new List<(string Entity, string ViewId)>();
-                var otherBuckets = CreateBuckets(colCount);
+                var counterTiles = new List<(string Entity, string ViewId)>();
+                var otherBuckets = CreateBuckets(visualFilterColCount);
                 var visualFilterIdx = 0;
                 var otherIdx = 0;
                 string? firstTileEntity = null;
@@ -52,7 +58,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                             throw new InvalidOperationException("Each entry in payload.tiles must be a JSON object.");
 
                         var tileKind = GetString(tile, "kind")?.ToLowerInvariant()
-                            ?? throw new InvalidOperationException($"Tile #{idx + 1} requires 'kind' ('chart', 'view', 'webresource', or 'iframe').");
+                            ?? throw new InvalidOperationException($"Tile #{idx + 1} requires 'kind' ('chart', 'view', 'tile', 'webresource', or 'iframe').");
 
                         var tileEntity = GetString(tile, "entity")?.ToLowerInvariant();
                         if (firstTileEntity == null && !string.IsNullOrWhiteSpace(tileEntity))
@@ -60,9 +66,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
                         if (tileKind == "chart")
                         {
-                            var col = ResolveColumnIndex(tile, idx, visualFilterIdx++, colCount, normalizedLayout);
-                            var entry = BuildTileCell(tile, idx, colSpans[col], isInteractive: true);
-                            visualFilterBuckets[col].Add(entry);
+                            var col = ResolveColumnIndex(tile, idx, visualFilterIdx++, visualFilterColCount, normalizedLayout);
+                            if (isSingleStream)
+                                singleChartTiles.Add((tile, idx));
+                            else
+                                visualFilterBuckets[col].Add(BuildTileCell(tile, idx, visualFilterColSpans[col], isInteractive: true));
                             var viewIdRaw = GetString(tile, "view_id");
                             if (!string.IsNullOrWhiteSpace(viewIdRaw))
                             {
@@ -71,105 +79,119 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                                 firstAnyViewId ??= normalizedViewId;
                             }
                         }
-                        else if (tileKind == "view")
+                        else if (tileKind is "view" or "tile")
                         {
-                            // Validate column if provided for consistency with layout presets
-                            _ = ResolveColumnIndex(tile, idx, streamViewTiles.Count, colCount, normalizedLayout);
-                            var entity = tileEntity ?? throw new InvalidOperationException($"View tile #{idx + 1} requires 'entity'.");
-                            var viewId = NormalizeGuid(GetString(tile, "view_id") ?? throw new InvalidOperationException($"View tile #{idx + 1} requires 'view_id'."), "view_id");
-                            streamViewTiles.Add((entity, viewId));
+                            var showAsTile = tileKind == "tile" || GetBool(tile, "show_as_tile", false);
+                            if (showAsTile && !isSingleStream)
+                                throw new InvalidOperationException(
+                                    $"Tile #{idx + 1}: counter tiles (kind='tile' or show_as_tile=true) are only supported on kind='interactive_single' dashboards.");
+
+                            var entity = tileEntity ?? throw new InvalidOperationException($"Tile #{idx + 1} requires 'entity'.");
+                            var viewId = NormalizeGuid(GetString(tile, "view_id") ?? throw new InvalidOperationException($"Tile #{idx + 1} requires 'view_id'."), "view_id");
+                            if (showAsTile)
+                            {
+                                counterTiles.Add((entity, viewId));
+                            }
+                            else
+                            {
+                                // Validate column if provided for consistency with layout presets
+                                _ = ResolveColumnIndex(tile, idx, streamViewTiles.Count, isSingleStream ? Math.Max(colCount, 1) : colCount, normalizedLayout);
+                                streamViewTiles.Add((entity, viewId));
+                            }
                             firstAnyViewId ??= viewId;
                         }
                         else
                         {
-                            var col = ResolveColumnIndex(tile, idx, otherIdx++, colCount, normalizedLayout);
-                            otherBuckets[col].Add(BuildTileCell(tile, idx, colSpans[col], isInteractive: true));
+                            var col = ResolveColumnIndex(tile, idx, otherIdx++, visualFilterColCount, normalizedLayout);
+                            otherBuckets[col].Add(BuildTileCell(tile, idx, visualFilterColSpans[col], isInteractive: true));
                         }
                         idx++;
                     }
                 }
 
-                var visualFiltersSection = BuildSection("VisualFilters", "Visual Filters", sectionColumns, visualFilterBuckets, colSpans);
-                var streamsRowsEl = new XElement("rows");
-                if (streamViewTiles.Count > 0)
+                var visualFiltersSection = isSingleStream
+                    ? BuildSingleStreamVisualFiltersSection(singleChartTiles)
+                    : BuildSection("VisualFilters", "Visual Filters", visualFilterSectionColumns, visualFilterBuckets, visualFilterColSpans);
+                XElement interactiveTabsEl;
+
+                if (isSingleStream)
                 {
-                    var streamObjectsEl = new XElement("StreamObjects",
-                        new XElement("ShowAsTiles", "false"));
-                    foreach (var (entity, viewId) in streamViewTiles)
+                    var hasCounterTiles = counterTiles.Count > 0;
+                    var streamsSection = BuildStreamObjectsSection("Streams", "Streams", "1", 1, "isstreamcell", showAsTiles: false, streamViewTiles);
+                    var middleSections = new XElement("sections", visualFiltersSection);
+                    if (otherIdx > 0)
+                        middleSections.Add(BuildSection("AdditionalTiles", "Additional Tiles", visualFilterSectionColumns, otherBuckets, visualFilterColSpans));
+
+                    var singleColumnsEl = new XElement("columns",
+                        new XElement("column",
+                            new XAttribute("width", "25%"),
+                            new XElement("sections", streamsSection)),
+                        new XElement("column",
+                            new XAttribute("width", hasCounterTiles ? "50%" : "75%"),
+                            middleSections));
+
+                    if (hasCounterTiles)
                     {
-                        streamObjectsEl.Add(new XElement("StreamObject",
-                            new XAttribute("type", "1"),
-                            new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
-                            new XElement("LogicalEntityName", entity),
-                            new XElement("EntityViewId", viewId)));
+                        var tilesSection = BuildCounterTilesSection(counterTiles);
+                        singleColumnsEl.Add(new XElement("column",
+                            new XAttribute("width", "25%"),
+                            new XElement("sections", tilesSection)));
                     }
 
-                    const int streamRowSpan = 12;
-                    streamsRowsEl.Add(new XElement("row",
-                        new XElement("cell",
-                            new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
-                            new XAttribute("colspan", totalColSpan.ToString()),
-                            new XAttribute("rowspan", streamRowSpan.ToString()),
-                            new XAttribute("showlabel", "false"),
-                            new XAttribute("isstreamcell", "true"),
-                            new XElement("labels",
-                                new XElement("label",
-                                    new XAttribute("description", "Streams"),
-                                    new XAttribute("languagecode", "1033"))),
-                            new XElement("control",
-                                new XAttribute("id", $"Component{Guid.NewGuid().ToString("B").ToUpperInvariant()}"),
-                                new XAttribute("classid", StreamControlClassId),
-                                new XElement("parameters", streamObjectsEl)))));
-                    for (var spacer = 1; spacer < streamRowSpan; spacer++)
-                        streamsRowsEl.Add(new XElement("row"));
-                }
-
-                var streamsSectionsEl = new XElement("sections",
-                    new XElement("section",
-                        new XAttribute("name", "Streams"),
+                    var singleTab = new XElement("tab",
+                        new XAttribute("name", "StreamsContainer"),
                         new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
-                        new XAttribute("showlabel", "false"),
-                        new XAttribute("showbar", "false"),
-                        new XAttribute("columns", sectionColumns),
+                        new XAttribute("showlabel", "true"),
+                        new XAttribute("verticallayout", "true"),
+                        new XAttribute("expanded", "true"),
                         new XElement("labels",
                             new XElement("label",
                                 new XAttribute("description", "Streams"),
                                 new XAttribute("languagecode", "1033"))),
-                        streamsRowsEl));
-                if (otherIdx > 0)
-                    streamsSectionsEl.Add(BuildSection("AdditionalTiles", "Additional Tiles", sectionColumns, otherBuckets, colSpans));
+                        singleColumnsEl);
 
-                var visualFiltersTab = new XElement("tab",
-                    new XAttribute("name", "VisualFiltersContainer"),
-                    new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
-                    new XAttribute("showlabel", "true"),
-                    new XAttribute("verticallayout", "true"),
-                    new XAttribute("collapsible", "true"),
-                    new XAttribute("expanded", "true"),
-                    new XElement("labels",
-                        new XElement("label",
-                            new XAttribute("description", "Visual Filters"),
-                            new XAttribute("languagecode", "1033"))),
-                    new XElement("columns",
-                        new XElement("column",
-                            new XAttribute("width", "100%"),
-                            new XElement("sections", visualFiltersSection))));
+                    interactiveTabsEl = new XElement("tabs", singleTab);
+                }
+                else
+                {
+                    var streamsSectionsEl = new XElement("sections",
+                        BuildStreamObjectsSection("Streams", "Streams", sectionColumns, totalColSpan, "isstreamcell", showAsTiles: false, streamViewTiles));
+                    if (otherIdx > 0)
+                        streamsSectionsEl.Add(BuildSection("AdditionalTiles", "Additional Tiles", sectionColumns, otherBuckets, colSpans));
 
-                var streamsTab = new XElement("tab",
-                    new XAttribute("name", "StreamsContainer"),
-                    new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
-                    new XAttribute("showlabel", "true"),
-                    new XAttribute("verticallayout", "true"),
-                    new XElement("labels",
-                        new XElement("label",
-                            new XAttribute("description", "Streams"),
-                            new XAttribute("languagecode", "1033"))),
-                    new XElement("columns",
-                        new XElement("column",
-                            new XAttribute("width", "100%"),
-                            streamsSectionsEl)));
+                    var visualFiltersTab = new XElement("tab",
+                        new XAttribute("name", "VisualFiltersContainer"),
+                        new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                        new XAttribute("showlabel", "true"),
+                        new XAttribute("verticallayout", "true"),
+                        new XAttribute("collapsible", "true"),
+                        new XAttribute("expanded", "true"),
+                        new XElement("labels",
+                            new XElement("label",
+                                new XAttribute("description", "Visual Filters"),
+                                new XAttribute("languagecode", "1033"))),
+                        new XElement("columns",
+                            new XElement("column",
+                                new XAttribute("width", "100%"),
+                                new XElement("sections", visualFiltersSection))));
 
-                var interactiveTabsEl = new XElement("tabs", visualFiltersTab, streamsTab);
+                    var streamsTab = new XElement("tab",
+                        new XAttribute("name", "StreamsContainer"),
+                        new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                        new XAttribute("showlabel", "true"),
+                        new XAttribute("verticallayout", "true"),
+                        new XElement("labels",
+                            new XElement("label",
+                                new XAttribute("description", "Streams"),
+                                new XAttribute("languagecode", "1033"))),
+                        new XElement("columns",
+                            new XElement("column",
+                                new XAttribute("width", "100%"),
+                                streamsSectionsEl)));
+
+                    interactiveTabsEl = new XElement("tabs", visualFiltersTab, streamsTab);
+                }
+
                 if (!string.IsNullOrWhiteSpace(filterByColumn))
                     interactiveTabsEl.SetAttributeValue("filterby", filterByColumn.Trim());
                 if (!string.IsNullOrWhiteSpace(timeframe))
@@ -186,8 +208,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 if (!string.IsNullOrWhiteSpace(effectiveEntityView))
                     interactiveTabsEl.SetAttributeValue("entityview", effectiveEntityView);
 
-                interactiveTabsEl.SetAttributeValue("dashboardCategory", kind == "interactive_single" ? "2_0" : "1_0");
-                interactiveTabsEl.SetAttributeValue("tilespresent", "false");
+                interactiveTabsEl.SetAttributeValue("dashboardCategory", isSingleStream ? "2_0" : "1_0");
+                interactiveTabsEl.SetAttributeValue("tilespresent", counterTiles.Count > 0 ? "true" : "false");
 
                 var interactiveFormEl = new XElement("form",
                     interactiveTabsEl,
@@ -261,6 +283,145 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 _ => throw new InvalidOperationException(
                     $"Invalid dashboard timeframe '{trimmed}'. Accepted values: {string.Join(", ", ValidTimeFrames)}.")
             };
+        }
+
+        private static XElement BuildSingleStreamVisualFiltersSection(List<(JsonElement Tile, int Index)> chartTiles)
+        {
+            var rowsEl = new XElement("rows");
+            for (var i = 0; i < chartTiles.Count; i += 2)
+            {
+                if (i + 1 < chartTiles.Count)
+                {
+                    var (cell1, rowSpan1) = BuildTileCell(chartTiles[i].Tile, chartTiles[i].Index, colSpan: 2, isInteractive: true);
+                    var (cell2, rowSpan2) = BuildTileCell(chartTiles[i + 1].Tile, chartTiles[i + 1].Index, colSpan: 2, isInteractive: true);
+                    var bandRowSpan = Math.Max(rowSpan1, rowSpan2);
+                    rowsEl.Add(new XElement("row", cell1, cell2));
+                    for (var spacer = 1; spacer < bandRowSpan; spacer++)
+                        rowsEl.Add(new XElement("row"));
+                }
+                else
+                {
+                    var (cell, rowSpan) = BuildTileCell(chartTiles[i].Tile, chartTiles[i].Index, colSpan: 4, isInteractive: true);
+                    rowsEl.Add(new XElement("row", cell));
+                    for (var spacer = 1; spacer < rowSpan; spacer++)
+                        rowsEl.Add(new XElement("row"));
+                }
+            }
+
+            return new XElement("section",
+                new XAttribute("name", "VisualFilters"),
+                new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                new XAttribute("showlabel", "false"),
+                new XAttribute("showbar", "false"),
+                new XAttribute("columns", "1111"),
+                new XElement("labels",
+                    new XElement("label",
+                        new XAttribute("description", "Visual Filters"),
+                        new XAttribute("languagecode", "1033"))),
+                rowsEl);
+        }
+
+        private static XElement BuildCounterTilesSection(List<(string Entity, string ViewId)> items)
+        {
+            const int tileRowSpan = 8;
+            var rowsEl = new XElement("rows");
+            foreach (var (entity, viewId) in items)
+            {
+                var streamObjectsEl = new XElement("StreamObjects",
+                    new XElement("ShowAsTiles", "true"),
+                    new XElement("StreamObject",
+                        new XAttribute("type", "1"),
+                        new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                        new XElement("LogicalEntityName", entity),
+                        new XElement("EntityViewId", viewId)));
+
+                rowsEl.Add(new XElement("row",
+                    new XElement("cell",
+                        new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                        new XAttribute("colspan", "1"),
+                        new XAttribute("rowspan", tileRowSpan.ToString()),
+                        new XAttribute("showlabel", "false"),
+                        new XAttribute("istilecell", "true"),
+                        new XElement("labels",
+                            new XElement("label",
+                                new XAttribute("description", "Tiles"),
+                                new XAttribute("languagecode", "1033"))),
+                        new XElement("control",
+                            new XAttribute("id", $"Component{Guid.NewGuid().ToString("B").ToUpperInvariant()}"),
+                            new XAttribute("classid", StreamControlClassId),
+                            new XElement("parameters", streamObjectsEl))),
+                    new XElement("cell",
+                        new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                        new XAttribute("colspan", "1"),
+                        new XAttribute("rowspan", tileRowSpan.ToString()),
+                        new XAttribute("showlabel", "false"),
+                        new XAttribute("istilecell", "true"),
+                        new XAttribute("ispreviewcell", "true"))));
+                for (var spacer = 1; spacer < tileRowSpan; spacer++)
+                    rowsEl.Add(new XElement("row"));
+            }
+
+            return new XElement("section",
+                new XAttribute("name", "Tiles"),
+                new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                new XAttribute("showlabel", "false"),
+                new XAttribute("showbar", "false"),
+                new XAttribute("columns", "11"),
+                new XElement("labels",
+                    new XElement("label",
+                        new XAttribute("description", "Tiles"),
+                        new XAttribute("languagecode", "1033"))),
+                rowsEl);
+        }
+
+        private static XElement BuildStreamObjectsSection(
+            string name, string label, string sectionColumns, int colSpan, string cellFlagAttr, bool showAsTiles, List<(string Entity, string ViewId)> items)
+        {
+            var rowsEl = new XElement("rows");
+            if (items.Count > 0)
+            {
+                var streamObjectsEl = new XElement("StreamObjects",
+                    new XElement("ShowAsTiles", showAsTiles ? "true" : "false"));
+                foreach (var (entity, viewId) in items)
+                {
+                    streamObjectsEl.Add(new XElement("StreamObject",
+                        new XAttribute("type", "1"),
+                        new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                        new XElement("LogicalEntityName", entity),
+                        new XElement("EntityViewId", viewId)));
+                }
+
+                const int streamRowSpan = 12;
+                rowsEl.Add(new XElement("row",
+                    new XElement("cell",
+                        new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                        new XAttribute("colspan", colSpan.ToString()),
+                        new XAttribute("rowspan", streamRowSpan.ToString()),
+                        new XAttribute("showlabel", "false"),
+                        new XAttribute(cellFlagAttr, "true"),
+                        new XElement("labels",
+                            new XElement("label",
+                                new XAttribute("description", label),
+                                new XAttribute("languagecode", "1033"))),
+                        new XElement("control",
+                            new XAttribute("id", $"Component{Guid.NewGuid().ToString("B").ToUpperInvariant()}"),
+                            new XAttribute("classid", StreamControlClassId),
+                            new XElement("parameters", streamObjectsEl)))));
+                for (var spacer = 1; spacer < streamRowSpan; spacer++)
+                    rowsEl.Add(new XElement("row"));
+            }
+
+            return new XElement("section",
+                new XAttribute("name", name),
+                new XAttribute("id", Guid.NewGuid().ToString("B").ToUpperInvariant()),
+                new XAttribute("showlabel", "false"),
+                new XAttribute("showbar", "false"),
+                new XAttribute("columns", sectionColumns),
+                new XElement("labels",
+                    new XElement("label",
+                        new XAttribute("description", label),
+                        new XAttribute("languagecode", "1033"))),
+                rowsEl);
         }
 
         private static List<(XElement Cell, int RowSpan)>[] CreateBuckets(int colCount)

@@ -71,7 +71,6 @@ public sealed class ManageDashboardToolBoostTests
         Assert.AreEqual(true, (await Run(s, "detail", id: "nope")).IsError);
         Assert.AreEqual(true, (await Run(s, "detail", name: "Missing")).IsError);
         Assert.AreEqual(true, (await Run(s, "create")).IsError);
-        Assert.AreEqual(true, (await Run(s, "create", name: "x", payload: new JsonObject { ["kind"] = "interactive_single" })).IsError);
         Assert.AreEqual(true, (await Run(s, "update", id: "bad")).IsError);
         Assert.AreEqual(true, (await Run(s, "update", id: Guid.NewGuid().ToString())).IsError);
         Assert.AreEqual(true, (await Run(s, "update", id: _id.ToString())).IsError);

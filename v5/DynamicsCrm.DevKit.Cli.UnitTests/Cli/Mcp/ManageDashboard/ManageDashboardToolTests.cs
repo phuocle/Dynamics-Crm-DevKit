@@ -718,10 +718,10 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             };
 
             var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var chartId = Guid.NewGuid();
             var createRes = await tool.InvokeAsync(
                 resource: "dashboard",
                 action: "create",
-                entity_name: "abiz_document",
                 name: "Document Stream",
                 payload: new JsonObject
                 {
@@ -730,12 +730,16 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
                     ["filter_by_column"] = "createdon",
                     ["timeframe"] = "ThisMonth",
                     ["tiles"] = new JsonArray(
+                        new JsonObject { ["kind"] = "chart", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["chart_id"] = chartId.ToString("D"), ["label"] = "C1" },
+                        new JsonObject { ["kind"] = "chart", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["chart_id"] = chartId.ToString("D"), ["label"] = "C2" },
+                        new JsonObject { ["kind"] = "chart", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["chart_id"] = chartId.ToString("D"), ["label"] = "C3" },
                         new JsonObject { ["kind"] = "view", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["label"] = "My Documents" })
                 });
 
             Assert.IsFalse(createRes.IsError == true, GetText(createRes));
             Assert.AreEqual(10, ((OptionSetValue)createdEntities[0]["type"]).Value);
-            Assert.AreEqual("abiz_document", createdEntities[0]["objecttypecode"]);
+            Assert.AreEqual("none", createdEntities[0]["objecttypecode"]);
+            Assert.AreEqual(true, createdEntities[0]["isdesktopenabled"]);
             var createXml = createdEntities[0].GetAttributeValue<string>("formxml")!;
             AssertValidFormXml(createXml);
             var createTabs = XDocument.Parse(createXml).Root!.Element("tabs")!;
@@ -744,8 +748,25 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             Assert.AreEqual("4", createTabs.Attribute("timeframe")?.Value);
             Assert.AreEqual("2_0", createTabs.Attribute("dashboardCategory")?.Value);
             Assert.AreEqual("false", createTabs.Attribute("tilespresent")?.Value);
+            var createTab = createTabs.Elements("tab").Single();
+            Assert.AreEqual("StreamsContainer", createTab.Attribute("name")?.Value);
+            var createCols = createTab.Element("columns")!.Elements("column").ToList();
+            Assert.AreEqual(2, createCols.Count);
+            Assert.AreEqual("25%", createCols[0].Attribute("width")?.Value);
+            Assert.AreEqual("75%", createCols[1].Attribute("width")?.Value);
+            Assert.AreEqual("Streams", createCols[0].Descendants("section").Single().Attribute("name")?.Value);
+            var vfSection = createCols[1].Descendants("section").Single();
+            Assert.AreEqual("VisualFilters", vfSection.Attribute("name")?.Value);
+            Assert.AreEqual("1111", vfSection.Attribute("columns")?.Value);
+            var chartRows = vfSection.Element("rows")!.Elements("row").Where(r => r.HasElements).ToList();
+            Assert.AreEqual(2, chartRows.Count);
+            Assert.AreEqual("2", chartRows[0].Elements("cell").ElementAt(0).Attribute("colspan")?.Value);
+            Assert.AreEqual("2", chartRows[0].Elements("cell").ElementAt(1).Attribute("colspan")?.Value);
+            Assert.AreEqual("4", chartRows[1].Elements("cell").Single().Attribute("colspan")?.Value);
 
-            // Update without repeating kind: preserves interactive_single from existing systemform type=10 + objecttypecode
+            // Update without repeating kind: preserves interactive_single and adds counter tiles (both show_as_tile and kind='tile')
+            var tileViewId1 = Guid.NewGuid();
+            var tileViewId2 = Guid.NewGuid();
             var updateRes = await tool.InvokeAsync(
                 resource: "dashboard",
                 action: "update",
@@ -756,21 +777,61 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
                     ["filter_by_column"] = "modifiedon",
                     ["timeframe"] = "LastQuarter",
                     ["tiles"] = new JsonArray(
-                        new JsonObject { ["kind"] = "view", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["label"] = "Updated Documents" })
+                        new JsonObject { ["kind"] = "view", ["entity"] = "abiz_document", ["view_id"] = viewId.ToString("D"), ["label"] = "Updated Documents" },
+                        new JsonObject { ["kind"] = "view", ["entity"] = "abiz_document", ["view_id"] = tileViewId1.ToString("D"), ["show_as_tile"] = true },
+                        new JsonObject { ["kind"] = "tile", ["entity"] = "abiz_document", ["view_id"] = tileViewId2.ToString("D") })
                 });
 
             Assert.IsFalse(updateRes.IsError == true, GetText(updateRes));
             var updateXml = updatedEntities[0].GetAttributeValue<string>("formxml")!;
             AssertValidFormXml(updateXml);
             var updateDoc = XDocument.Parse(updateXml);
-            Assert.AreEqual("abiz_document", updateDoc.Root!.Element("tabs")!.Attribute("primaryentitylogicalname")?.Value);
-            Assert.AreEqual("modifiedon", updateDoc.Root!.Element("tabs")!.Attribute("filterby")?.Value);
-            Assert.AreEqual("8", updateDoc.Root!.Element("tabs")!.Attribute("timeframe")?.Value);
-            Assert.AreEqual("2_0", updateDoc.Root!.Element("tabs")!.Attribute("dashboardCategory")?.Value);
-            Assert.AreEqual(2, updateDoc.Root!.Element("tabs")!.Elements("tab").Count());
-            Assert.AreEqual("4", updateDoc.Descendants("cell").Single(c => c.Attribute("isstreamcell")?.Value == "true").Attribute("colspan")?.Value);
-            Assert.IsNotNull(updateDoc.Descendants("section").FirstOrDefault(s => s.Attribute("name")?.Value == "VisualFilters"));
-            Assert.IsNotNull(updateDoc.Descendants("section").FirstOrDefault(s => s.Attribute("name")?.Value == "Streams"));
+            var updateTabs = updateDoc.Root!.Element("tabs")!;
+            Assert.AreEqual("abiz_document", updateTabs.Attribute("primaryentitylogicalname")?.Value);
+            Assert.AreEqual("modifiedon", updateTabs.Attribute("filterby")?.Value);
+            Assert.AreEqual("8", updateTabs.Attribute("timeframe")?.Value);
+            Assert.AreEqual("2_0", updateTabs.Attribute("dashboardCategory")?.Value);
+            Assert.AreEqual("true", updateTabs.Attribute("tilespresent")?.Value);
+
+            var updateTab = updateTabs.Elements("tab").Single();
+            Assert.AreEqual("StreamsContainer", updateTab.Attribute("name")?.Value);
+            var updateCols = updateTab.Element("columns")!.Elements("column").ToList();
+            Assert.AreEqual(3, updateCols.Count);
+            Assert.AreEqual("25%", updateCols[0].Attribute("width")?.Value);
+            Assert.AreEqual("50%", updateCols[1].Attribute("width")?.Value);
+            Assert.AreEqual("25%", updateCols[2].Attribute("width")?.Value);
+
+            var streamCell = updateCols[0].Descendants("cell").Single(c => c.Attribute("isstreamcell")?.Value == "true");
+            Assert.AreEqual("1", streamCell.Attribute("colspan")?.Value);
+            Assert.AreEqual("false", streamCell.Element("control")!.Element("parameters")!.Element("StreamObjects")!.Element("ShowAsTiles")?.Value);
+
+            var tilesSection = updateCols[2].Descendants("section").Single();
+            Assert.AreEqual("Tiles", tilesSection.Attribute("name")?.Value);
+            Assert.AreEqual("11", tilesSection.Attribute("columns")?.Value);
+            var allTileRows = tilesSection.Element("rows")!.Elements("row").ToList();
+            Assert.AreEqual(16, allTileRows.Count); // 2 tiles * 8 rows each
+            var populatedTileRows = allTileRows.Where(r => r.HasElements).ToList();
+            Assert.AreEqual(2, populatedTileRows.Count);
+            var expectedTileIds = new[] { tileViewId1.ToString("B").ToUpperInvariant(), tileViewId2.ToString("B").ToUpperInvariant() };
+            for (var i = 0; i < 2; i++)
+            {
+                var rowCells = populatedTileRows[i].Elements("cell").ToList();
+                Assert.AreEqual(2, rowCells.Count);
+                Assert.AreEqual("1", rowCells[0].Attribute("colspan")?.Value);
+                Assert.AreEqual("8", rowCells[0].Attribute("rowspan")?.Value);
+                Assert.AreEqual("true", rowCells[0].Attribute("istilecell")?.Value);
+                var tileControl = rowCells[0].Element("control")!;
+                Assert.AreEqual("{EE9078C8-6946-4E2C-B8F8-35E65F4BE6A8}", tileControl.Attribute("classid")?.Value);
+                var tileStreamObjects = tileControl.Element("parameters")!.Element("StreamObjects")!;
+                Assert.AreEqual("true", tileStreamObjects.Element("ShowAsTiles")?.Value);
+                Assert.AreEqual(expectedTileIds[i], tileStreamObjects.Elements("StreamObject").Single().Element("EntityViewId")?.Value);
+
+                Assert.AreEqual("1", rowCells[1].Attribute("colspan")?.Value);
+                Assert.AreEqual("8", rowCells[1].Attribute("rowspan")?.Value);
+                Assert.AreEqual("true", rowCells[1].Attribute("istilecell")?.Value);
+                Assert.AreEqual("true", rowCells[1].Attribute("ispreviewcell")?.Value);
+                Assert.IsFalse(rowCells[1].HasElements);
+            }
         }
 
         [TestMethod]
@@ -817,6 +878,96 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
                 StringAssert.Contains(ex.Message, "ThisQuarter");
                 StringAssert.Contains(ex.Message, "MonthToDate");
             }
+
+            var tileOnMulti = JsonDocument.Parse($$"""[{ "kind": "tile", "entity": "account", "view_id": "{{Guid.NewGuid()}}" }]""").RootElement;
+            Assert.Throws<InvalidOperationException>(() => DashboardXmlBuilder.Build("3_column_overview", tileOnMulti, "interactive_multi"));
+        }
+
+        [TestMethod]
+        public async Task ManageDashboard_KindDetection_UsesDashboardCategoryWithEntityFallback()
+        {
+            Assert.AreEqual("standard", ManageDashboardTool.DetectDashboardKind(0, "none", null));
+            Assert.AreEqual("interactive_single", ManageDashboardTool.DetectDashboardKind(10, "none", "<form><tabs dashboardCategory=\"2_0\" /></form>"));
+            Assert.AreEqual("interactive_multi", ManageDashboardTool.DetectDashboardKind(10, "none", "<form><tabs dashboardCategory=\"1_0\" /></form>"));
+            Assert.AreEqual("interactive_single", ManageDashboardTool.DetectDashboardKind(10, "abiz_document", null));
+            Assert.AreEqual("interactive_multi", ManageDashboardTool.DetectDashboardKind(10, "none", null));
+
+            using var fake = new FakeSdkClient();
+            var globalSingleId = Guid.NewGuid();
+            var globalSingle = new Entity("systemform", globalSingleId)
+            {
+                ["name"] = "My Knowledge Dashboard",
+                ["type"] = new OptionSetValue(10),
+                ["objecttypecode"] = "none",
+                ["formxml"] = "<form><tabs dashboardCategory=\"2_0\" tilespresent=\"true\" /></form>"
+            };
+            fake.OnRetrieveMultiple = q =>
+                q is QueryExpression qe && qe.EntityName == "systemform"
+                    ? new EntityCollection([globalSingle])
+                    : new EntityCollection();
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var listRes = await tool.InvokeAsync(resource: "dashboard", action: "list", payload: new JsonObject { ["kind"] = "all" });
+            Assert.IsFalse(listRes.IsError == true, GetText(listRes));
+            Assert.AreEqual("interactive_single", listRes.StructuredContent!.Value.GetProperty("dashboards")[0].GetProperty("kind").GetString());
+
+            var detailRes = await tool.InvokeAsync(resource: "dashboard", action: "detail", id: globalSingleId.ToString("D"));
+            Assert.IsFalse(detailRes.IsError == true, GetText(detailRes));
+            Assert.AreEqual("interactive_single", detailRes.StructuredContent!.Value.GetProperty("dashboard").GetProperty("kind").GetString());
+        }
+
+        [TestMethod]
+        public async Task ManageApp_AddComponents_RejectsTableScopedDashboardButAllowsRemove()
+        {
+            using var fake = new FakeSdkClient();
+            var appId = Guid.NewGuid();
+            var appUniqueId = Guid.NewGuid();
+            var tableDashId = Guid.NewGuid();
+            var globalDashId = Guid.NewGuid();
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe)
+                {
+                    if (qe.EntityName == "appmodule")
+                        return new EntityCollection([new Entity("appmodule", appId) { ["name"] = "Union Hub", ["uniquename"] = "abiz_union_hub", ["appmoduleidunique"] = appUniqueId }]);
+                    if (qe.EntityName == "systemform")
+                    {
+                        var requestedId = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "formid")?.Values.FirstOrDefault();
+                        if (requestedId is Guid g && g == globalDashId)
+                            return new EntityCollection([new Entity("systemform", globalDashId) { ["name"] = "Global Dash", ["objecttypecode"] = "none", ["type"] = new OptionSetValue(10) }]);
+                        return new EntityCollection([new Entity("systemform", tableDashId) { ["name"] = "Doc Dash", ["objecttypecode"] = "abiz_document", ["type"] = new OptionSetValue(10) }]);
+                    }
+                    if (qe.EntityName == "appmodulecomponent")
+                        return new EntityCollection([new Entity("appmodulecomponent", Guid.NewGuid()) { ["objectid"] = tableDashId, ["componenttype"] = new OptionSetValue(60) }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnExecute = _ => new OrganizationResponse();
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
+            var addTableRes = await tool.InvokeAsync(
+                resource: "app",
+                action: "add_components",
+                name: "Union Hub",
+                payload: new JsonObject { ["dashboard_ids"] = new JsonArray(tableDashId.ToString("D")) });
+            Assert.IsTrue(addTableRes.IsError == true, "Expected table-scoped dashboard to be rejected on add_components.");
+            StringAssert.Contains(GetText(addTableRes), "abiz_document");
+            StringAssert.Contains(GetText(addTableRes), "objecttypecode='none'");
+
+            var addGlobalRes = await tool.InvokeAsync(
+                resource: "app",
+                action: "add_components",
+                name: "Union Hub",
+                payload: new JsonObject { ["dashboard_ids"] = new JsonArray(globalDashId.ToString("D")) });
+            Assert.IsFalse(addGlobalRes.IsError == true, GetText(addGlobalRes));
+
+            var removeTableRes = await tool.InvokeAsync(
+                resource: "app",
+                action: "remove_components",
+                name: "Union Hub",
+                payload: new JsonObject { ["dashboard_ids"] = new JsonArray(tableDashId.ToString("D")) });
+            Assert.IsFalse(removeTableRes.IsError == true, GetText(removeTableRes));
         }
 
         private static void AssertValidFormXml(string xml)

@@ -548,14 +548,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["tiles"] = ArrayOf("dashboard create/update. Tiles for the dashboard layout.",
                         ObjectWith("Dashboard tile.", new JsonObject
                         {
-                            ["kind"] = StrEnum("Tile kind.", ["chart", "view", "webresource", "iframe"]),
+                            ["kind"] = StrEnum("Tile kind ('tile' is an interactive_single counter tile).", ["chart", "view", "tile", "webresource", "iframe"]),
                             ["label"] = Str("Tile label."),
                             ["column"] = Int("1-based layout column index (1..column count; omit to auto-distribute left-to-right).", minimum: 1),
                             ["rowspan"] = Int("Number of rows to span."),
                             ["control_id"] = Str("Control identifier."),
-                            ["entity"] = Str("Chart or view table logical name."),
-                            ["view_id"] = Str("Chart or view GUID for the backing view."),
+                            ["entity"] = Str("Chart, view, or tile table logical name."),
+                            ["view_id"] = Str("Chart, view, or tile GUID for the backing view."),
                             ["chart_id"] = Str("Chart GUID."),
+                            ["show_as_tile"] = Bool("interactive_single view tile only: render as a counter tile (ShowAsTiles=true) in the right-hand Tiles column.", false),
                             ["rows_per_page"] = Int("Number of rows to display in a view.", 10),
                             ["enable_view_picker"] = Bool("Show the view picker (default false for chart tiles, true for view tiles)."),
                             ["enable_chart_picker"] = Bool("Show the chart picker (default true for chart tiles, false for view tiles)."),

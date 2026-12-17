@@ -1121,7 +1121,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var logicalName = entityMetadata?.LogicalName;
             var components = ResolveComponentSelectors(views, logicalName, "view")
                 .Concat(ResolveComponentSelectors(forms, logicalName, "form"))
-                .Concat(ResolveComponentSelectors(dashboards, logicalName, "dashboard"))
+                .Concat(ResolveComponentSelectors(dashboards, logicalName, "dashboard", rejectTableScopedDashboards: add && !hasEntity))
                 .Concat(ResolveComponentSelectors(charts, logicalName, "chart"))
                 .Concat(ResolvePageSelectors(pages))
                 .Concat(ResolveBpfSelectors(bpfs))
@@ -1199,7 +1199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private IEnumerable<AppComponent> ResolveComponentSelectors(string[] selectors, string table, string kind)
+        private IEnumerable<AppComponent> ResolveComponentSelectors(string[] selectors, string table, string kind, bool rejectTableScopedDashboards = false)
         {
             var (logicalName, idAttribute, scopeAttribute, componentType) = kind switch
             {
@@ -1212,7 +1212,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var query = new QueryExpression(logicalName)
                 {
-                    ColumnSet = new ColumnSet(false),
+                    ColumnSet = isDashboard ? new ColumnSet("objecttypecode", "name") : new ColumnSet(false),
                     TopCount = 2
                 };
                 if (Guid.TryParse(selector, out var id))
@@ -1244,6 +1244,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     throw new ArgumentException($"System {kind} '{selector}' was not found{tableScope}.");
                 if (matches.Count > 1)
                     throw new ArgumentException($"System {kind} name '{selector}' is ambiguous{tableScope}. Use its GUID. Matches: {string.Join(", ", matches.Select(row => row.Id))}.");
+                if (isDashboard && rejectTableScopedDashboards)
+                {
+                    var dashEntity = matches[0].GetAttributeValue<string>("objecttypecode")?.Trim();
+                    if (!string.IsNullOrEmpty(dashEntity) && !dashEntity.Equals("none", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var dashLabel = matches[0].GetAttributeValue<string>("name") ?? matches[0].Id.ToString("D");
+                        throw new ArgumentException(
+                            $"Table-specific dashboard '{dashLabel}' ({matches[0].Id:D}, objecttypecode='{dashEntity}') cannot be added as a global app dashboard via dashboard_ids because it belongs to its parent table and can prevent UCI from surfacing global System Dashboards. Pass entity_name='{dashEntity}' to associate it via its parent table, or create a global dashboard with objecttypecode='none' (omit entity_name on dashboard create).");
+                    }
+                }
                 yield return new AppComponent(componentType, matches[0].Id);
             }
         }

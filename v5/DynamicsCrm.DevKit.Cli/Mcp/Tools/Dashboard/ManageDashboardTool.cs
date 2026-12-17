@@ -42,10 +42,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 var kind = (payload.GetNullableString("kind") ?? "standard").Trim().ToLowerInvariant();
                 if (kind == "powerbi")
                     return McpToolResults.Error("Power BI dashboards (payload.kind='powerbi') are not supported by DevKit MCP.",
-                        "Valid values for payload.kind: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10 + entity_name), or 'all' (list only).");
+                        "Valid values for payload.kind: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10, optional entity_name), or 'all' (list only).");
                 if (kind is not ("standard" or "interactive_multi" or "interactive_single" or "all"))
                     return McpToolResults.Error($"Invalid payload.kind '{kind}'.",
-                        "Valid values: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10 + entity_name), or 'all' (list only).");
+                        "Valid values: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10, optional entity_name), or 'all' (list only).");
 
                 return normalizedAction switch
                 {
@@ -74,7 +74,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
         private static CallToolResult HandleList(IOrganizationService orgService, string kind, string? entityName, string? name, bool includeFormXml)
         {
             var cols = new List<string> { "formid", "name", "description", "type", "objecttypecode", "isdefault", "ismanaged", "formactivationstate" };
-            if (includeFormXml) cols.Add("formxml");
+            if (includeFormXml || kind != "standard") cols.Add("formxml");
 
             var query = new QueryExpression("systemform") { ColumnSet = new ColumnSet(cols.ToArray()) };
             if (kind == "standard")
@@ -137,8 +137,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var orgService = connection.OrgService;
             if (string.IsNullOrWhiteSpace(name))
                 return Task.FromResult(McpToolResults.Error("name is required for dashboard create."));
-            if (kind == "interactive_single" && string.IsNullOrWhiteSpace(entityName))
-                return Task.FromResult(McpToolResults.Error("entity_name is required when kind='interactive_single'."));
 
             var formType = kind is "interactive_multi" or "interactive_single" ? InteractiveDashboardType : StandardDashboardType;
             var rawXml = payload.GetNullableString("formxml");
@@ -167,8 +165,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 ["formactivationstate"] = new OptionSetValue(1),
                 ["formxml"] = formXml
             };
+            if (kind is "interactive_multi" or "interactive_single")
+                entity["isdesktopenabled"] = true;
             if (!string.IsNullOrWhiteSpace(entityName))
                 entity["objecttypecode"] = entityName.Trim().ToLowerInvariant();
+            else if (kind == "interactive_single")
+                entity["objecttypecode"] = "none";
 
             var newId = DataverseMutationExecutor.Create(connection.Context, orgService, entity);
             var addedToSolution = false;
@@ -203,21 +205,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var existingXml = existing.GetAttributeValue<string>("formxml") ?? "";
             var entity = existing.GetAttributeValue<string>("objecttypecode");
 
-            var existingType = existing.GetAttributeValue<OptionSetValue>("type")?.Value;
-            var effectiveKind = payload.HasKey("kind")
-                ? kind
-                : (existingType == InteractiveDashboardType
-                    ? (string.IsNullOrWhiteSpace(entity) || entity.Equals("none", StringComparison.OrdinalIgnoreCase) ? "interactive_multi" : "interactive_single")
-                    : kind);
-
             string? existingFilterBy = null;
             string? existingTimeframe = null;
+            string? existingDashboardCategory = null;
             if (!string.IsNullOrWhiteSpace(existingXml))
             {
                 try
                 {
                     var existingTabs = System.Xml.Linq.XDocument.Parse(existingXml).Root?.Element("tabs");
                     existingFilterBy = existingTabs?.Attribute("filterby")?.Value;
+                    existingDashboardCategory = existingTabs?.Attribute("dashboardCategory")?.Value?.Trim();
                     var rawExistingTf = existingTabs?.Attribute("timeframe")?.Value?.Trim();
                     if (!string.IsNullOrEmpty(rawExistingTf) &&
                         int.TryParse(rawExistingTf, out var tfCode) &&
@@ -228,6 +225,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 }
                 catch { }
             }
+
+            var existingType = existing.GetAttributeValue<OptionSetValue>("type")?.Value;
+            var effectiveKind = payload.HasKey("kind")
+                ? kind
+                : (existingType == InteractiveDashboardType
+                    ? (string.Equals(existingDashboardCategory, "2_0", StringComparison.OrdinalIgnoreCase) ||
+                       (!string.IsNullOrWhiteSpace(entity) && !entity.Equals("none", StringComparison.OrdinalIgnoreCase))
+                        ? "interactive_single"
+                        : "interactive_multi")
+                    : kind);
 
             var rawXml = payload.GetNullableString("formxml");
             var newXml = !string.IsNullOrWhiteSpace(rawXml)
@@ -532,14 +539,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 name = e.GetAttributeValue<string>("name"),
                 description = e.GetAttributeValue<string>("description"),
                 formType = typeVal,
-                kind = typeVal == InteractiveDashboardType
-                    ? (string.IsNullOrWhiteSpace(entity) || entity == "none" ? "interactive_multi" : "interactive_single")
-                    : "standard",
+                kind = DetectDashboardKind(typeVal, entity, e.GetAttributeValue<string>("formxml")),
                 entity = string.IsNullOrWhiteSpace(entity) || entity == "none" ? null : entity,
                 isDefault = e.GetAttributeValue<bool?>("isdefault") ?? false,
                 isManaged = e.GetAttributeValue<bool?>("ismanaged") ?? false,
                 formXml = includeFormXml ? e.GetAttributeValue<string>("formxml") : null
             };
+        }
+
+        internal static string DetectDashboardKind(int typeVal, string? entity, string? formXml)
+        {
+            if (typeVal != InteractiveDashboardType)
+                return "standard";
+
+            if (!string.IsNullOrWhiteSpace(formXml))
+            {
+                try
+                {
+                    var category = System.Xml.Linq.XDocument.Parse(formXml).Root?.Element("tabs")?.Attribute("dashboardCategory")?.Value?.Trim();
+                    if (!string.IsNullOrEmpty(category))
+                        return category.StartsWith("2_", StringComparison.OrdinalIgnoreCase) ? "interactive_single" : "interactive_multi";
+                }
+                catch { }
+            }
+
+            return string.IsNullOrWhiteSpace(entity) || entity.Equals("none", StringComparison.OrdinalIgnoreCase)
+                ? "interactive_multi"
+                : "interactive_single";
         }
 
         private static string ResolveFormXmlInput(string raw)
