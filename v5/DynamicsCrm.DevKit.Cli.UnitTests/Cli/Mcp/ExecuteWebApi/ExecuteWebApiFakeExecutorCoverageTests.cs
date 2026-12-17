@@ -48,8 +48,16 @@ public sealed class ExecuteWebApiFakeExecutorCoverageTests
         {
             Results = { ["EntityMetadata"] = new[]
             {
-                new EntityMetadata { EntitySetName = "accounts" },
-                new EntityMetadata { EntitySetName = "ab_widgets" }
+                new EntityMetadata { LogicalName = "account", EntitySetName = "accounts" },
+                new EntityMetadata { LogicalName = "ab_widget", EntitySetName = "ab_widgets" },
+                new EntityMetadata
+                {
+                    LogicalName = "ab_externalorder",
+                    EntitySetName = "ab_externalorders",
+                    TableType = "Virtual",
+                    DataProviderId = Guid.NewGuid()
+                },
+                MakeVirtualEntity("abiz_entra_application", "abiz_entra_applications", "abiz_entra_applicationid")
             } }
         });
         A.CallTo(() => _connectionInfo.ConnectedOrgUri).Returns(new Uri("https://fakeorg.crm.dynamics.com"));
@@ -299,5 +307,145 @@ public sealed class ExecuteWebApiFakeExecutorCoverageTests
         // long as the tool surfaces a result instead of crashing the harness.
         var result = NewTool().execute_webapi("GET", "$metadata");
         Assert.IsNotNull(result);
+    }
+
+    [TestMethod]
+    [DataRow("OnExternalCreated", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.ab_externalorder\",\"ab_externalorderid\":\"00000000-0000-0000-0000-000000000001\",\"ab_name\":\"Order 1\"}}")]
+    [DataRow("OnExternalUpdated", "{\"Target\":{\"@odata.type\":\"#Microsoft.Dynamics.CRM.ab_externalorder\",\"ab_externalorderid\":\"00000000-0000-0000-0000-000000000001\"}}")]
+    [DataRow("OnExternalDeleted", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.ab_externalorder\",\"ab_externalorderid\":\"00000000-0000-0000-0000-000000000001\"}}")]
+    [DataRow("Microsoft.Dynamics.CRM.OnExternalCreated", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.ab_externalorder\",\"ab_externalorderid\":\"00000000-0000-0000-0000-000000000001\"}}")]
+    [DataRow("ab_externalorders/Microsoft.Dynamics.CRM.OnExternalCreated", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.ab_externalorder\",\"ab_externalorderid\":\"00000000-0000-0000-0000-000000000001\"}}")]
+    [DataRow("ab_externalorders(00000000-0000-0000-0000-000000000001)/Microsoft.Dynamics.CRM.OnExternalUpdated", "{\"Target\":{\"ab_name\":\"Updated\"}}")]
+    [DataRow("ab_externalorders(00000000-0000-0000-0000-000000000001)/Microsoft.Dynamics.CRM.OnExternalDeleted", "")]
+    public void VirtualTableExternalEvents_AllowVerifiedVirtualTablePost(string url, string body)
+    {
+        var tool = NewTool();
+        var result = tool.execute_webapi("POST", url, body);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.AreEqual("POST", Structured(result).GetProperty("method").GetString());
+        A.CallTo(() => _webApi.ExecuteWebRequest(HttpMethod.Post, url, A<string>._,
+            A<Dictionary<string, List<string>>>._, A<string>._, A<System.Threading.CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+    }
+
+    [TestMethod]
+    public void VirtualTableExternalEvents_DryRun_PreviewsWithoutExecuting()
+    {
+        const string body = "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.ab_externalorder\",\"ab_externalorderid\":\"00000000-0000-0000-0000-000000000001\"}}";
+        var result = NewTool(dryRun: true).execute_webapi("POST", "OnExternalCreated", body);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), "Would execute POST OnExternalCreated");
+        AssertNoWebRequest();
+    }
+
+    [TestMethod]
+    [DataRow("PATCH", "OnExternalCreated", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.ab_externalorder\"}}", "requires HTTP POST")]
+    [DataRow("DELETE", "ab_externalorders/Microsoft.Dynamics.CRM.OnExternalDeleted", "", "requires HTTP POST")]
+    [DataRow("POST", "OnExternalCreated", "", "requires a JSON object body")]
+    [DataRow("POST", "OnExternalCreated", "{not-json", "Invalid JSON")]
+    [DataRow("POST", "OnExternalCreated", "{}", "requires a 'Target' JSON object")]
+    [DataRow("POST", "OnExternalCreated", "{\"Target\":{}}", "@odata.type")]
+    [DataRow("POST", "OnExternalCreated", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.account\"}}", "not a verified Virtual table")]
+    [DataRow("POST", "accounts/Microsoft.Dynamics.CRM.OnExternalCreated", "{}", "not a verified Virtual table")]
+    [DataRow("POST", "ab_externalorders/Microsoft.Dynamics.CRM.OnExternalUpdated", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.account\"}}", "does not match bound virtual table")]
+    [DataRow("POST", "OnExternalBogus", "{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.ab_externalorder\"}}", "verified Dataverse row CRUD")]
+    public void VirtualTableExternalEvents_RejectInvalidMethodPayloadOrNonVirtualTable(
+        string method, string url, string body, string expectedError)
+    {
+        var result = NewTool().execute_webapi(method, url, body);
+
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), expectedError);
+        AssertNoWebRequest();
+    }
+
+    [TestMethod]
+    public void VirtualTableExternalEvents_ExactReproJsonObjectAndAliases_PassAndNormalizeODataType()
+    {
+        string? capturedBody = null;
+        A.CallTo(() => _webApi.ExecuteWebRequest(HttpMethod.Post, "OnExternalUpdated", A<string>._,
+            A<Dictionary<string, List<string>>>._, A<string>._, A<System.Threading.CancellationToken>._))
+            .Invokes(call => capturedBody = (string?)call.Arguments[2])
+            .Returns(_response);
+
+        // 1. Exact repro payload as JsonObject (through CoerceJsonNodeToString)
+        var exactBodyNode = new JsonObject
+        {
+            ["Target"] = new JsonObject
+            {
+                ["@odata.type"] = "Microsoft.Dynamics.CRM.abiz_entra_application",
+                ["abiz_entra_applicationid"] = "8b1fd46c-bed7-4bce-a42f-6c23eeb14180",
+                ["abiz_account_enabled"] = true
+            }
+        };
+        var exactRes = NewTool().execute_webapi("POST", "OnExternalUpdated", ExecuteWebApiTool.CoerceJsonNodeToString(exactBodyNode));
+        Assert.IsFalse(exactRes.IsError == true, exactRes.GetText());
+        StringAssert.Contains(capturedBody!, "\"@odata.type\":\"Microsoft.Dynamics.CRM.abiz_entra_application\"");
+
+        // 2. Case-insensitive @OData.type and odata_type alias are normalized to canonical @odata.type
+        foreach (var typeKey in new[] { "@OData.type", "odata_type", "odata.type" })
+        {
+            capturedBody = null;
+            var aliasBody = "{\"Target\":{\"" + typeKey + "\":\"microsoft.dynamics.crm.abiz_entra_application\",\"abiz_entra_applicationid\":\"8b1fd46c-bed7-4bce-a42f-6c23eeb14180\"}}";
+            var res = NewTool().execute_webapi("POST", "OnExternalUpdated", aliasBody);
+            Assert.IsFalse(res.IsError == true, res.GetText());
+            StringAssert.Contains(capturedBody!, "\"@odata.type\":\"Microsoft.Dynamics.CRM.abiz_entra_application\"");
+            Assert.IsFalse(capturedBody!.Contains($"\"{typeKey}\"", StringComparison.Ordinal));
+        }
+
+        // 3. Fallback when an MCP client strips '@odata.type' but PrimaryIdAttribute is present
+        capturedBody = null;
+        const string strippedBody = """{"Target":{"abiz_entra_applicationid":"8b1fd46c-bed7-4bce-a42f-6c23eeb14180","abiz_account_enabled":true}}""";
+        var inferredRes = NewTool().execute_webapi("POST", "OnExternalUpdated", strippedBody);
+        Assert.IsFalse(inferredRes.IsError == true, inferredRes.GetText());
+        AssertODataTypeIsFirstProperty(capturedBody!, "Microsoft.Dynamics.CRM.abiz_entra_application");
+    }
+
+    [TestMethod]
+    public void VirtualTableExternalEvents_CollectionBound_AlwaysSerializesODataTypeFirstInTarget()
+    {
+        string? capturedBody = null;
+        const string boundUrl = "abiz_entra_applications/Microsoft.Dynamics.CRM.OnExternalUpdated";
+        A.CallTo(() => _webApi.ExecuteWebRequest(HttpMethod.Post, boundUrl, A<string>._,
+            A<Dictionary<string, List<string>>>._, A<string>._, A<System.Threading.CancellationToken>._))
+            .Invokes(call => capturedBody = (string?)call.Arguments[2])
+            .Returns(_response);
+
+        // 1. @odata.type sent AFTER structural properties is moved to first property verbatim
+        const string lateTypeBody = """{"Target":{"abiz_account_enabled":true,"abiz_entra_applicationid":"8b1fd46c-bed7-4bce-a42f-6c23eeb14180","@odata.type":"Microsoft.Dynamics.CRM.abiz_entra_application"}}""";
+        var res1 = NewTool().execute_webapi("POST", boundUrl, lateTypeBody);
+        Assert.IsFalse(res1.IsError == true, res1.GetText());
+        AssertODataTypeIsFirstProperty(capturedBody!, "Microsoft.Dynamics.CRM.abiz_entra_application");
+
+        // 2. @odata.type omitted on collection-bound call is injected as first property from bound table
+        capturedBody = null;
+        const string missingTypeBody = """{"Target":{"abiz_entra_applicationid":"8b1fd46c-bed7-4bce-a42f-6c23eeb14180","abiz_account_enabled":true}}""";
+        var res2 = NewTool().execute_webapi("POST", boundUrl, missingTypeBody);
+        Assert.IsFalse(res2.IsError == true, res2.GetText());
+        AssertODataTypeIsFirstProperty(capturedBody!, "Microsoft.Dynamics.CRM.abiz_entra_application");
+    }
+
+    private static void AssertODataTypeIsFirstProperty(string jsonBody, string expectedType)
+    {
+        using var doc = JsonDocument.Parse(jsonBody);
+        var props = doc.RootElement.GetProperty("Target").EnumerateObject().ToList();
+        Assert.IsTrue(props.Count >= 1, jsonBody);
+        Assert.AreEqual("@odata.type", props[0].Name, $"Expected @odata.type first in Target, got: {jsonBody}");
+        Assert.AreEqual(expectedType, props[0].Value.GetString(), jsonBody);
+    }
+
+    private static EntityMetadata MakeVirtualEntity(string logicalName, string entitySetName, string primaryIdAttribute)
+    {
+        var meta = new EntityMetadata
+        {
+            LogicalName = logicalName,
+            EntitySetName = entitySetName,
+            TableType = "Virtual",
+            DataProviderId = Guid.NewGuid()
+        };
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.PrimaryIdAttribute))!.SetValue(meta, primaryIdAttribute);
+        return meta;
     }
 }

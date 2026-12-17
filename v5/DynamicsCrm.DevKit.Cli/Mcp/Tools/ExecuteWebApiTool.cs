@@ -23,7 +23,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public class ExecuteWebApiTool : McpToolBase
     {
-        internal const string BodyDescription = "Dataverse row fields as a JSON object for POST, PUT, or PATCH. Use the logical column names for the target table.";
+        internal const string BodyDescription = "Dataverse row fields as a JSON object for POST, PUT, or PATCH (use logical column names), or {\"Target\": {\"@odata.type\": \"Microsoft.Dynamics.CRM.<virtual_table>\", ...}} for virtual table external event actions (OnExternalCreated, OnExternalUpdated, OnExternalDeleted).";
 
         private readonly IWebApiExecutor _webApi;
         private readonly IMcpConnectionInfo _connectionInfo;
@@ -54,7 +54,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Raw Dataverse Web API call. url is relative; SDK adds base URL. PUT/PATCH/DELETE destructive — confirm.\n\n" +
 
             "WHEN TO USE:\n" +
-            "- Read endpoints not covered by a specialized tool, including $metadata. Writes are limited to verified Dataverse row CRUD endpoints. Batch requests, solution imports, and raw write actions are blocked.\n" +
+            "- Read endpoints not covered by a specialized tool, including $metadata. Writes are limited to verified Dataverse row CRUD endpoints and virtual table external event actions (POST <entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted). Batch requests, solution imports, and other raw write actions are blocked.\n" +
             "- Metadata/system endpoints (forms, views, sitemap, schema, choice, webresource, roles, publish, env vars, deleted records, command bar) are BLOCKED/REDIRECTED at runtime to the dedicated tool named in the error\n\n" +
 
             "RELATED TOOLS:\n" +
@@ -72,7 +72,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 #nullable enable
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("GET, POST, PUT, PATCH, or DELETE. Default GET.")] string? method = "GET",
-            [Description("Relative path, e.g. 'accounts', 'contacts(guid)', '$metadata'. Writes require a Dataverse entity set or a single row. SDK adds base URL. Required.")] string? url = null,
+            [Description("Relative path, e.g. 'accounts', 'contacts(guid)', '$metadata', or '<entitySet>/Microsoft.Dynamics.CRM.OnExternalUpdated'. Writes require a verified Dataverse row CRUD endpoint or a virtual table external event action (POST <entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted). SDK adds base URL. Required.")] string? url = null,
             [Description(BodyDescription)] JsonNode? body = null,
             [Description("Extra HTTP headers: accepts a JSON object directly (e.g. {\"Prefer\":\"return=representation\"}) or a JSON string. Default empty.")] JsonNode? headers = null,
             [Description("Include response headers in text output. Default false.")] bool? include_headers = null,
@@ -159,11 +159,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (fileBlocked != null)
                     return Error(fileBlocked.Value.Message, fileBlocked.Value.Hint);
 
-                if (httpMethod != HttpMethod.Get && !IsRowMutation(httpMethod, decodedPath))
-                    return Error("Only verified Dataverse row CRUD endpoints are allowed for Web API writes.",
-                        "Use manage_data(resource='record') for row changes or a dedicated MCP tool for supported metadata changes.");
-
                 var requestBody = string.IsNullOrWhiteSpace(body) ? null : body.Trim();
+                if (httpMethod != HttpMethod.Get && !IsRowMutation(httpMethod, decodedPath))
+                {
+                    var virtualEventCheck = ValidateVirtualTableExternalEventWrite(httpMethod, decodedPath, requestBody);
+                    if (virtualEventCheck.IsMatch)
+                    {
+                        if (virtualEventCheck.Error != null)
+                            return Error(virtualEventCheck.Error.Value.Message, virtualEventCheck.Error.Value.Hint);
+                        if (virtualEventCheck.NormalizedBody != null)
+                            requestBody = virtualEventCheck.NormalizedBody;
+                    }
+                    else
+                    {
+                        return Error("Only verified Dataverse row CRUD endpoints are allowed for Web API writes.",
+                            "Use manage_data(resource='record') for row changes or a dedicated MCP tool for supported metadata changes.");
+                    }
+                }
                 if (_options.DryRun && httpMethod != HttpMethod.Get)
                 {
                     var preview = new WebApiResult
@@ -597,6 +609,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly Regex RowPathPattern = new(
             @"\A(?<entitySet>[a-zA-Z_][a-zA-Z0-9_]*)(?<key>\([^/()]+\))?\z", RegexOptions.CultureInvariant);
 
+        private static readonly Regex VirtualTableExternalEventPathPattern = new(
+            @"\A(?:(?<entitySet>[a-zA-Z_][a-zA-Z0-9_]*)(?:\([^/()]+\))?/)?(?:Microsoft\.Dynamics\.CRM\.)?(?<action>OnExternalCreated|OnExternalUpdated|OnExternalDeleted)\z",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        private static readonly Regex VirtualTableLogicalNamePattern = new(
+            @"\A[a-z][a-z0-9_]*\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
         private bool IsRowMutation(HttpMethod method, string decodedPath)
         {
             var match = RowPathPattern.Match(decodedPath);
@@ -607,6 +626,233 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var entity = response.EntityMetadata?.FirstOrDefault(table =>
                 string.Equals(table.EntitySetName, match.Groups["entitySet"].Value, StringComparison.OrdinalIgnoreCase));
             return entity != null && ProtectedSystemTables.MatchLogicalName(entity.LogicalName) == null;
+        }
+
+        private (bool IsMatch, string NormalizedBody, (string Message, string Hint)? Error) ValidateVirtualTableExternalEventWrite(
+            HttpMethod method, string decodedPath, string requestBody)
+        {
+            var match = VirtualTableExternalEventPathPattern.Match(decodedPath);
+            if (!match.Success)
+                return (false, null, null);
+
+            var action = match.Groups["action"].Value;
+            if (method != HttpMethod.Post)
+                return (true, null, (
+                    $"Virtual table external event action '{action}' requires HTTP POST.",
+                    "Use method='POST' with a JSON object body containing a 'Target' entity payload."));
+
+            if (OrgService == null)
+                return (true, null, (
+                    $"Cannot verify virtual table metadata for '{action}' without an organization service connection.",
+                    "Verify the Dataverse connection with get_context(action='whoami') and retry."));
+
+            var response = (RetrieveAllEntitiesResponse)OrgService.Execute(new RetrieveAllEntitiesRequest { EntityFilters = EntityFilters.Entity });
+            var entities = response.EntityMetadata ?? [];
+            var entitySet = match.Groups["entitySet"].Success ? match.Groups["entitySet"].Value : null;
+
+            const string payloadHint =
+                "Use POST <entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted with body='{\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.<virtual_table_logical_name>\",\"<primary_id>\":\"<guid>\"}}' (or 'odata_type' if your MCP client strips '@' keys).";
+            const string tableHint =
+                "Verify the virtual table with inspect_metadata(resource='tables') and ensure virtual events are enabled via manage_schema(resource='table', action='virtual_events').";
+
+            if (!string.IsNullOrEmpty(entitySet))
+            {
+                var boundEntity = entities.FirstOrDefault(table =>
+                    string.Equals(table.EntitySetName, entitySet, StringComparison.OrdinalIgnoreCase));
+                if (!IsVerifiedVirtualTable(boundEntity))
+                    return (true, null, (
+                        $"Virtual table external event action '{action}' is only allowed for non-protected Virtual tables. Entity set '{entitySet}' is not a verified Virtual table.",
+                        tableHint));
+
+                if (!string.IsNullOrWhiteSpace(requestBody))
+                {
+                    if (!TryParseVirtualEventTargetType(requestBody, entities, requireTarget: false, boundLogicalName: boundEntity.LogicalName, out var bodyTargetLogicalName, out var normalizedBoundBody, out var parseError))
+                        return (true, null, (parseError, payloadHint));
+
+                    if (!string.IsNullOrEmpty(bodyTargetLogicalName) &&
+                        !string.Equals(bodyTargetLogicalName, boundEntity.LogicalName, StringComparison.OrdinalIgnoreCase))
+                        return (true, null, (
+                            $"Target @odata.type '{bodyTargetLogicalName}' does not match bound virtual table '{boundEntity.LogicalName}'.",
+                            payloadHint));
+
+                    return (true, normalizedBoundBody, null);
+                }
+
+                return (true, null, null);
+            }
+
+            if (string.IsNullOrWhiteSpace(requestBody))
+                return (true, null, (
+                    $"Unbound virtual table external event action '{action}' requires a JSON object body with a 'Target' entity payload.",
+                    payloadHint));
+
+            if (!TryParseVirtualEventTargetType(requestBody, entities, requireTarget: true, boundLogicalName: null, out var targetLogicalName, out var normalizedBody, out var bodyError))
+                return (true, null, (bodyError, payloadHint));
+
+            var targetEntity = entities.FirstOrDefault(table =>
+                string.Equals(table.LogicalName, targetLogicalName, StringComparison.OrdinalIgnoreCase));
+            if (!IsVerifiedVirtualTable(targetEntity))
+                return (true, null, (
+                    $"Virtual table external event action '{action}' is only allowed for non-protected Virtual tables. Table '{targetLogicalName}' is not a verified Virtual table.",
+                    tableHint));
+
+            return (true, normalizedBody, null);
+        }
+
+        private static bool IsVerifiedVirtualTable(EntityMetadata entity) =>
+            entity != null &&
+            ProtectedSystemTables.MatchLogicalName(entity.LogicalName) == null &&
+            entity.IsActivity != true &&
+            string.Equals(GetTablesTool.ResolveTableType(entity), "Virtual", StringComparison.OrdinalIgnoreCase) &&
+            entity.DataProviderId.GetValueOrDefault() != Guid.Empty;
+
+        private static bool TryParseVirtualEventTargetType(
+            string requestBody, EntityMetadata[] entities, bool requireTarget, string boundLogicalName,
+            out string logicalName, out string normalizedBody, out string error)
+        {
+            logicalName = null;
+            normalizedBody = requestBody;
+            error = null;
+            JsonNode rootNode;
+            try
+            {
+                rootNode = JsonNode.Parse(requestBody);
+            }
+            catch (JsonException)
+            {
+                error = "Invalid JSON in body for virtual table external event action.";
+                return false;
+            }
+
+            if (rootNode is not JsonObject rootObj)
+            {
+                error = "body for virtual table external event action must be a JSON object.";
+                return false;
+            }
+
+            string targetKey = null;
+            JsonNode targetNode = null;
+            foreach (var kv in rootObj)
+            {
+                if (string.Equals(kv.Key, "Target", StringComparison.OrdinalIgnoreCase))
+                {
+                    targetKey = kv.Key;
+                    targetNode = kv.Value;
+                    break;
+                }
+            }
+
+            if (targetKey == null)
+            {
+                if (requireTarget)
+                {
+                    error = "Unbound virtual table external event action requires a 'Target' JSON object in body.";
+                    return false;
+                }
+                return true;
+            }
+
+            if (targetNode is not JsonObject targetObj)
+            {
+                error = "body.Target must be a JSON object.";
+                return false;
+            }
+
+            string matchedTypeKey = null;
+            string rawTypeValue = null;
+            foreach (var kv in targetObj)
+            {
+                if (string.Equals(kv.Key, "@odata.type", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(kv.Key, "odata.type", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(kv.Key, "odata_type", StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedTypeKey = kv.Key;
+                    if (kv.Value is JsonValue val && val.TryGetValue<string>(out var s))
+                        rawTypeValue = s;
+                    break;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(rawTypeValue))
+            {
+                if (!requireTarget)
+                {
+                    if (!string.IsNullOrWhiteSpace(boundLogicalName))
+                    {
+                        rootObj[targetKey] = RebuildTargetWithODataTypeFirst(
+                            targetObj, $"Microsoft.Dynamics.CRM.{boundLogicalName}", matchedTypeKey);
+                        normalizedBody = rootObj.ToJsonString();
+                    }
+                    return true;
+                }
+
+                // Fallback for MCP clients that strip '@' keys from JSON objects:
+                // infer the unique verified Virtual table from its PrimaryIdAttribute if present in Target.
+                var inferred = entities
+                    .Where(e => IsVerifiedVirtualTable(e) && !string.IsNullOrWhiteSpace(e.PrimaryIdAttribute))
+                    .Where(e => targetObj.Any(kv => string.Equals(kv.Key, e.PrimaryIdAttribute, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+                if (inferred.Count == 1)
+                {
+                    logicalName = inferred[0].LogicalName;
+                    rootObj[targetKey] = RebuildTargetWithODataTypeFirst(
+                        targetObj, $"Microsoft.Dynamics.CRM.{logicalName}", matchedTypeKey);
+                    normalizedBody = rootObj.ToJsonString();
+                    return true;
+                }
+
+                var receivedKeys = string.Join(", ", targetObj.Select(kv => kv.Key));
+                error = $"body.Target must include '@odata.type' set to 'Microsoft.Dynamics.CRM.<virtual_table_logical_name>'." +
+                    (receivedKeys.Length > 0 ? $" Received Target keys: [{receivedKeys}]." : "");
+                return false;
+            }
+
+            var rawType = rawTypeValue.Trim();
+            var normalizedTypeValue = rawType;
+            if (rawType.StartsWith("#", StringComparison.Ordinal))
+                rawType = rawType[1..];
+
+            const string crmPrefix = "Microsoft.Dynamics.CRM.";
+            if (!rawType.StartsWith(crmPrefix, StringComparison.OrdinalIgnoreCase) || rawType.Length <= crmPrefix.Length)
+            {
+                error = $"body.Target['{matchedTypeKey}'] value '{rawTypeValue}' must be 'Microsoft.Dynamics.CRM.<virtual_table_logical_name>'.";
+                return false;
+            }
+
+            logicalName = rawType[crmPrefix.Length..].Trim();
+            if (!VirtualTableLogicalNamePattern.IsMatch(logicalName))
+            {
+                error = $"body.Target['{matchedTypeKey}'] value '{rawTypeValue}' does not contain a valid table logical name.";
+                return false;
+            }
+
+            // OData v4 CrmODataResourceDeserializer requires @odata.type to be the very first property
+            // in Target before any structural attribute so it resolves the derived virtual table type
+            // instead of crmbaseentity. Preserve verbatim @odata.type when already canonical.
+            var finalODataType = string.Equals(matchedTypeKey, "@odata.type", StringComparison.Ordinal)
+                ? normalizedTypeValue
+                : $"Microsoft.Dynamics.CRM.{logicalName}";
+            rootObj[targetKey] = RebuildTargetWithODataTypeFirst(targetObj, finalODataType, matchedTypeKey);
+            normalizedBody = rootObj.ToJsonString();
+
+            return true;
+        }
+
+        private static JsonObject RebuildTargetWithODataTypeFirst(JsonObject targetObj, string odataTypeValue, string matchedTypeKey)
+        {
+            var reordered = new JsonObject
+            {
+                ["@odata.type"] = odataTypeValue
+            };
+            foreach (var kv in targetObj.ToList())
+            {
+                if (string.Equals(kv.Key, "@odata.type", StringComparison.OrdinalIgnoreCase) ||
+                    (matchedTypeKey != null && string.Equals(kv.Key, matchedTypeKey, StringComparison.Ordinal)))
+                    continue;
+                targetObj.Remove(kv.Key);
+                reordered[kv.Key] = kv.Value;
+            }
+            return reordered;
         }
 
         private static string DecodePath(string url) => Uri.UnescapeDataString(url.Split('?', 2)[0]);

@@ -130,7 +130,7 @@ Use `manage_schema` with a virtual table's display or logical name in `entity_na
 | `on_external_updated` | `OnExternalUpdated` |
 | `on_external_deleted` | `OnExternalDeleted` |
 
-Register plug-ins on these messages only as **Asynchronous Post-Operation**, or use Power Automate triggers. This configuration does not enable synchronous Create, Update or Delete plug-ins. The external system must call the enabled message to notify Dataverse of each change. See [Microsoft's virtual table event guide](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/virtual-entities/enable-virtual-table-event-support).
+Register plug-ins on these messages only as **Asynchronous Post-Operation**, or use Power Automate triggers. This configuration does not enable synchronous Create, Update or Delete plug-ins. The external system must call the enabled message to notify Dataverse of each change; agents can live-test notifications via `execute_webapi(method='POST', url='<entitySet>/Microsoft.Dynamics.CRM.OnExternalUpdated', body={"Target":{"@odata.type":"Microsoft.Dynamics.CRM.<virtual_table>", ...}})` (collection-bound to the virtual table's entity set, with `@odata.type` serialized first in `Target`). See [Microsoft's virtual table event guide](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/virtual-entities/enable-virtual-table-event-support).
 
 ### Irreversible Table Settings (`enable_capabilities`)
 One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
@@ -141,7 +141,7 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
 ```
 
 - Live execution requires System Administrator and follows the MCP Elicitation confirmation policy. Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
-- `execute_webapi` allows writes to verified row CRUD endpoints only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
+- `execute_webapi` allows writes to verified row CRUD endpoints and virtual table external event actions (`POST` `<entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted`) only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
 
 ### Delete
 
