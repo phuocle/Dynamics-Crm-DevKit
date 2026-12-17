@@ -40,7 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'report': list | detail | create (local .rdl file only) | download | update | delete | undo | add_dataset (local .rdl only) | update_dataset (local .rdl only)\n" +
             "Note: report create, add_dataset, and update_dataset operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_webresource | sections: list/detail=list_detail; create, update, delete\n" +
+            "- docs://instructions_for_manage_webresource | sections: list_detail; create, update, delete\n" +
             "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
             "- docs://instructions_for_views | sections: add_dataset=fetchxml_query")]
         public Task<CallToolResult> InvokeAsync(

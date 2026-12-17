@@ -67,7 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'deleted': list (default) | detail | undo | status | turn | set_retention (adjust retention_days 1-30 while ON) | empty (org-wide EmptyRecycleBin, SysAdmin + 2FA) — Recycle Bin / soft-deleted records\n" +
             "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record share=record_share; record fields=field_formats; bulk upsert=bulk_upsert; bulk delete=bulk_delete; bulk delete job=bulk_delete_job; file delete and undo=file_backup\n" +
+            "- docs://data_operations_guide | sections: record_share; field_formats; bulk_upsert; bulk_delete; bulk_delete_job; file delete and undo=file_backup\n" +
             "For read-only queries, use query_data.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,

@@ -1,6 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn;
 using DynamicsCrm.DevKit.Shared.Services;
 using FakeXrmEasy.Middleware;
@@ -478,6 +479,141 @@ public sealed class Phase2RouterTests
     }
 
     // ── ManageSchemaTool (manage_schema) Parity & Validation ─────────────────
+
+    [TestMethod]
+    [DataRow("upsert", "status_transitions", "missing")]
+    [DataRow("upsert", "statusTransitions", "missing")]
+    [DataRow(null, "status_transitions", "missing")]
+    [DataRow(null, "statusTransitions", "missing")]
+    [DataRow("upsert", "status_transitions", "null")]
+    [DataRow(null, "statusTransitions", "null")]
+    [DataRow("upsert", "statusTransitions", "empty")]
+    [DataRow(null, "statusTransitions", "object")]
+    public async Task ManageSchema_StatusTransitionsBatch_InvalidBatchNeverCreatesTable(
+        string? action, string key, string scenario)
+    {
+        var service = new MetadataOrgService(NewFakeService(), new FakeMetadataExecutors());
+        SeedNotificationSolution(service);
+        var router = new ManageSchemaTool(new FakeResolver(service, true, new StubWebApiExecutor()));
+        // A normal upsert with these fields would create abiz_Other. Batch errors must take precedence.
+        var payload = new JsonObject
+        {
+            ["display_name"] = "Other", ["display_collection_name"] = "Others", ["schema_name"] = "abiz_Other",
+            [key] = scenario switch
+            {
+                "missing" => new JsonArray(new JsonObject { ["entity_name"] = "abiz_missing", ["enforce_state_transitions"] = false }),
+                "empty" => new JsonArray(),
+                "object" => new JsonObject(),
+                "null" => null,
+                _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+            }
+        };
+        var result = await router.InvokeAsync(resource: "table", action: action,
+            solution_name: "abiz_Notification", payload: payload);
+
+        Assert.IsTrue(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), scenario == "missing"
+            ? "payload.status_transitions[0]" : "payload.status_transitions must be a non-empty JSON array");
+    }
+
+    [TestMethod]
+    [DataRow("upsert")]
+    [DataRow(null)]
+    public async Task ManageSchema_DerivedTableNameCollision_DoesNotUpdate(string? action)
+    {
+        var metadata = new FakeMetadataExecutors();
+        metadata.Entities.Add(TestMetadata.Entity("abiz_ticket", "Existing Ticket"));
+        var service = new MetadataOrgService(NewFakeService(), metadata);
+        SeedNotificationSolution(service);
+        var router = new ManageSchemaTool(new FakeResolver(service, true, new StubWebApiExecutor()));
+
+        var result = await router.InvokeAsync(resource: "table", action: action, solution_name: "abiz_Notification",
+            payload: new JsonObject { ["display_name"] = "Ticket", ["display_collection_name"] = "Tickets" });
+
+        Assert.IsTrue(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), "derived logical name 'abiz_ticket' already exists");
+        StringAssert.Contains(Text(result), "top-level name");
+    }
+
+    [TestMethod]
+    [DataRow("table", "update")]
+    [DataRow("table", "delete")]
+    [DataRow("table", "upsert")]
+    [DataRow("key", "create")]
+    public async Task ManageSchema_TableAndKeyRejectPayloadLogicalName(string resource, string action)
+    {
+        var router = new ManageSchemaTool(new FakeResolver(NewFakeService(), true, new StubWebApiExecutor()));
+        var result = await router.InvokeAsync(resource: resource, action: action,
+            payload: new JsonObject { ["logical_name"] = "abiz_ticket" });
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), $"Unknown option/payload key(s) for manage_schema({resource}): logical_name");
+    }
+
+    [TestMethod]
+    [DataRow("table", "delete")]
+    [DataRow("key", "detail")]
+    [DataRow("key", "delete")]
+    [DataRow("key", "reactivate")]
+    public async Task ManageSchema_MissingSelectorSuggestsPublicName(string resource, string action)
+    {
+        var metadata = new FakeMetadataExecutors();
+        metadata.Entities.Add(TestMetadata.Entity("account", "Account"));
+        var service = new MetadataOrgService(NewFakeService(), metadata);
+        var router = new ManageSchemaTool(new FakeResolver(service, true, new StubWebApiExecutor()));
+        var result = await router.InvokeAsync(resource: resource, action: action,
+            entity_name: resource == "key" ? "account" : null);
+        Assert.IsTrue(result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), $"is required for {resource} {action}");
+        StringAssert.Contains(Text(result), "name");
+        Assert.IsFalse(Text(result).Contains("payload.logical_name"));
+    }
+
+    [TestMethod]
+    [DataRow("table", "create", true, "already exists")]
+    [DataRow("column", "create", true, "already exists")]
+    [DataRow("table", "update", false, "not found")]
+    [DataRow("column", "update", false, "not found")]
+    [DataRow("table", "create", false, "Would CREATE")]
+    [DataRow("column", "create", false, "Would CREATE")]
+    [DataRow("table", "update", true, "Would UPDATE")]
+    [DataRow("column", "update", true, "Would UPDATE")]
+    [DataRow("table", "upsert", false, "Would CREATE")]
+    [DataRow("column", "upsert", false, "Would CREATE")]
+    [DataRow("table", "upsert", true, "Would UPDATE")]
+    [DataRow("column", "upsert", true, "Would UPDATE")]
+    [DataRow("table", null, false, "Would CREATE")]
+    [DataRow("column", null, false, "Would CREATE")]
+    [DataRow("table", null, true, "Would UPDATE")]
+    [DataRow("column", null, true, "Would UPDATE")]
+    public async Task ManageSchema_ExplicitActionsAndDefaultUpsert(
+        string resource, string? action, bool exists, string expected)
+    {
+        var isColumn = resource == "column";
+        const string name = "abiz_ticket";
+        var metadata = new FakeMetadataExecutors();
+        if (isColumn)
+            metadata.Entities.Add(TestMetadata.Entity("account", "Account",
+                exists ? [TestMetadata.String(name, "Old Ticket")] : []));
+        else if (exists)
+            metadata.Entities.Add(TestMetadata.Entity(name, "Old Ticket"));
+
+        var service = new MetadataOrgService(NewFakeService(), metadata);
+        SeedNotificationSolution(service);
+        var router = new ManageSchemaTool(new FakeResolver(service, true, new StubWebApiExecutor()));
+        // Supply enough data to create even on update, so the action guard is what prevents creation.
+        var payload = new JsonObject { ["display_name"] = "Ticket", ["schema_name"] = "abiz_Ticket" };
+        if (isColumn) payload["attribute_type"] = "string";
+        else payload["display_collection_name"] = "Tickets";
+
+        var result = await router.InvokeAsync(resource: resource, action: action,
+            entity_name: isColumn ? "account" : null, name: name, solution_name: "abiz_Notification", payload: payload);
+
+        var conflict = (action == "create" && exists) || (action == "update" && !exists);
+        Assert.AreEqual(conflict, result.IsError == true, Text(result));
+        StringAssert.Contains(Text(result), expected);
+        if (!conflict)
+            Assert.AreEqual("not_executed", result.StructuredContent!.Value.GetProperty("status").GetString());
+    }
 
     [TestMethod]
     public async Task ManageSchema_ValidatesResourceActionPayload_AndMatchesLegacyWorkers()

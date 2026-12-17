@@ -23,24 +23,21 @@ Use the integer `typeId` and component `objectId` from `solution_components` as 
 ## `table` — manage_schema(resource='table')
 
 ### Three-Field Name Model
-- **display_name** / **display_collection_name** -- human labels (required for CREATE; mutable on UPDATE)
-- **logical_name** -- lowercase logical name with publisher prefix; identifies an existing table for UPDATE; optional CREATE override (must be the lowercase form of schema_name)
-- **schema_name** -- PascalCase schema name with publisher prefix; optional CREATE-only override of SchemaName (ignored on UPDATE)
-- If schema_name/logical_name are omitted on CREATE, SchemaName is auto-derived from display_name via DataverseNamer and the logical name derives from it.
-- Publisher prefix comes from top-level `solution_name` (required for create). Use top-level `name` as the table selector.
+- `payload.display_name` and `payload.display_collection_name` are human labels, required on create and mutable on update.
+- Top-level `name` (fallback `entity_name`) selects the table by logical name. On create, omit it or use the lowercase schema name.
+- `payload.schema_name` overrides the PascalCase schema name on create only. Otherwise DataverseNamer derives it from the label. Top-level `solution_name` is required on create and supplies the publisher prefix.
 
 ### Create Mode
 
-For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
+`create` fails if the table already exists. `update` fails if the table does not exist. `upsert` (default) updates an existing table or creates a new one when all required creation fields are supplied.
 
 ```json
 {"resource":"table","action":"create","solution_name":"MySolution",
  "payload":{"display_name":"Ticket","display_collection_name":"Tickets","schema_name":"prefix_Ticket","table_type":"Standard"}}
 ```
 
-- display_name, display_collection_name, solution_name are REQUIRED
-- Optional schema_name and/or logical_name override the auto-derived names (must start with the publisher prefix)
-- With all required create inputs, only an exact logical name (case-insensitive) matches an existing table. An explicit match selects Update. A matching derived name is reported as a collision. Similar names do not prevent creation.
+- With all create inputs, only an exact logical name matches (case-insensitive). An explicit match rejects `create` and selects update for `update` or `upsert`.
+- Without `name` or `entity_name`, a derived name collision fails even for `upsert` or omitted `action`. Pass the existing table's logical name to update it.
 - Auto-creates the primary name column. Standard and elastic tables default to `Name`. Activity tables use `Subject`.
 - `is_duplicate_detection_enabled` maps to the table's `IsDuplicateDetectionEnabled` property and defaults to `false`.
 - `is_audit_enabled` can be set on create; to change auditing on an existing table, use `manage_admin(resource='audit', action='set_table')`.
@@ -80,7 +77,7 @@ Use `table_type="Virtual"` to create a Virtual Table backed by an external data 
  "payload":{"description":"Support tickets","is_quick_create_enabled":true}}
 ```
 
-- Pass the table logical name as top-level `name` or `payload.logical_name`.
+- Pass the table logical name as top-level `name` (fallback `entity_name`).
 - An exact logical name takes precedence. If a required create input is absent, lookup can fall back to a display name or partial match. Ambiguous matches require an exact logical name.
 - Only provided params are updated; omitted ones keep current values
 - Set `is_duplicate_detection_enabled` to `true` or `false` to toggle Duplicate Detection. Omit it or pass `null` to keep the current value.
@@ -109,7 +106,7 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `is_retention_enabled` | Table eligibility for long-term retention (`IsRetentionEnabled`). Retention policies run separately. Data already retained cannot be made active by switching this setting off. |
 | `is_interaction_centric_enabled` | Enable table for Interactive Experience / Interactive Dashboards (`EntityMetadata.IsInteractionCentricEnabled`). Reversible boolean flag (two-way). |
 | `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). Applied synchronously on update via an in-memory minimal unmanaged solution ZIP (`devkit_temp` / `DEVKIT_TEMP`, reusing the existing `devkit` publisher or creating it if absent) + `ImportSolutionRequest` + auto-delete of `devkit_temp` + publish (preserving all existing `statuscode` options, colors, labels, descriptions, and `solution_name` membership), followed by live readback verification. When `true`, every Active (`state=0`) status must have at least one transition path to an Inactive (`state=1`) status (validated before import). |
-| `status_transitions` | Batch-configure `enforce_state_transitions` and/or `statuscode` `allowed_transitions` across **multiple tables** in a single `devkit_temp` solution import + single publish + auto-delete. Each item: `{"entity_name":"...","enforce_state_transitions":true,"update_options":[{"value":1,"allowed_transitions":[2]}]}`. |
+| `status_transitions` | Use `action='update'` for existing tables. The batch rejects `create`. One `devkit_temp` import and publish covers all entries. See `column_status`. Each item: `{"entity_name":"...","enforce_state_transitions":true,"update_options":[{"value":1,"allowed_transitions":[2]}]}`. |
 
 ### Virtual table events (`virtual_events`)
 
@@ -150,7 +147,7 @@ One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `chan
 {"resource":"table","action":"delete","name":"prefix_legacyticket"}
 ```
 
-- Pass the exact table `logical_name` (or `SchemaName`) in top-level `name` (or `entity_name` / `payload.logical_name`). Fuzzy and display-name matching are disabled for table deletion.
+- Pass the exact table logical name or SchemaName in top-level `name` (fallback `entity_name`). Fuzzy and display-name matching are disabled for table deletion.
 - **Fast-fail protection:** Managed tables (`IsManaged=true`), system/OOB tables (`IsCustomEntity=false`), intersect N:N tables (`IsIntersect=true` — delete via `manage_schema(resource='relationship', action='delete')`), and tables with unverified managed/custom status fail immediately before dependency queries or confirmation.
 - **Mandatory dependency gate:** Before dry-run preview or confirmation, the tool calls `RetrieveDependenciesForDelete` (component type `1`). If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (relationships, apps/sitemaps, forms/subgrids, views, charts, workflows/flows, plugin steps, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
 - Server-level dry-run runs all protection and dependency checks and returns `not_executed` (with best-effort estimated record count) without writing.
@@ -162,8 +159,8 @@ Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'d
 
 ### Naming contract (`action='create'`)
 
-- **Explicit `snake_case` / exact name (recommended when your project uses `snake_case`):** Pass `payload.schema_name` (or top-level `name`) with the publisher prefix, e.g. `"abizt_mcp_fixture_name_key"`. Both `schemaName` and `logicalName` are created as `"abizt_mcp_fixture_name_key"`. If both `payload.schema_name` and top-level `name` (or `payload.logical_name`) are supplied, they must match case-insensitively. When `solution_name` is provided, an explicit key name must start with that solution's publisher prefix (`<prefix>_`).
-- **Default auto-derivation (when `name`, `payload.schema_name`, and `payload.logical_name` are all omitted):** Derives `{prefix}_{DisplayNameAlphanumeric}` preserving display-name casing (matching Power Apps Maker Portal / `DataverseNamer`), e.g. `display_name="MCP Fixture Name Key"` with prefix `abizt` produces `schemaName="abizt_MCPFixtureNameKey"` and `logicalName="abizt_mcpfixturenamekey"`.
+- **Explicit name:** Pass `payload.schema_name` or top-level `name` with the publisher prefix, e.g. `"abizt_mcp_fixture_name_key"`. If both are supplied, they must match case-insensitively. With `solution_name`, use that solution's publisher prefix.
+- **Derived name:** Omit both fields to derive the schema name from the prefix and display name, preserving case. For example, `display_name="MCP Fixture Name Key"` with prefix `abizt` produces `schemaName="abizt_MCPFixtureNameKey"` and `logicalName="abizt_mcpfixturenamekey"`.
 
 Example — create with explicit `snake_case` schema & logical name:
 
@@ -190,9 +187,11 @@ Read back with `key/detail`:
 
 ## `column` — manage_schema(resource='column')
 
+For Power Fx, Calculated or Rollup columns and formula backups, read `column_formula`. For `statuscode` options and status transitions, read `column_status`.
+
 ### Create
 
-For `table` and `column`, `create` and `update` use the same automatic detection as `upsert` (the default). The inputs determine whether the worker creates or updates.
+`create` fails if the column already exists. `update` fails if the column does not exist. `upsert` (default) updates an existing column or creates a new one when all required creation fields are supplied.
 
 ```json
 {"resource":"column","action":"create","entity_name":"prefix_ticket","solution_name":"MySolution",
@@ -214,20 +213,19 @@ For `table` and `column`, `create` and `update` use the same automatic detection
 {"resource":"column","action":"delete","entity_name":"prefix_ticket","name":"prefix_legacycode"}
 ```
 
-- Pass the table in `entity_name` and the exact column `logical_name` (or `SchemaName`) in top-level `name` (or `payload.logical_name`). Fuzzy name matching is disabled for deletion.
-- Only unmanaged custom columns can be deleted (including Lookup, Customer, and Polymorphic Lookup columns, whose associated 1:N relationships are deleted automatically by Dataverse). System/OOB columns, managed columns (or columns backed by managed relationships), primary ID/name columns, and companion/virtual attributes (`AttributeOf`, e.g. `*_base`) are rejected.
+- Pass the table in `entity_name` and the exact column logical name or SchemaName in top-level `name`. Fuzzy name matching is disabled for deletion.
+- Only unmanaged custom columns can be deleted. System columns, managed columns or backing relationships, primary ID/name columns and companion attributes (`AttributeOf`, e.g. `*_base`) are rejected.
+- For custom polymorphic lookups with multiple targets (`blocked_multiple_targets`), use `resource='relationship', action='remove_target'` until one target remains, then retry deletion. This restriction excludes Customer lookups.
 - **Mandatory dependency gate:** Before dry-run confirmation or execution, the tool calls `RetrieveDependenciesForDelete` for the column (component type `2`) and any associated 1:N relationships (component type `10`), and checks table alternate keys. If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (forms, views, charts, workflows, business rules, formulas, keys, subgrids, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
 - Server-level dry-run runs all protection and dependency checks and returns `not_executed` without writing.
-- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteColumn` checkbox + typing the exact column `logical_name` into `confirmColumnName`; a mismatch returns `status="confirmation_text_mismatch"`), saves a fail-closed `.schema-snapshot.json` backup (`backupPath`), permanently deletes the column (and associated 1:N relationships for lookups) along with all data stored in it, invalidates cached table metadata, emits MCP progress notifications, and publishes affected table(s).
+- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteColumn` checkbox + typing the exact column logical name into `confirmColumnName`; a mismatch returns `status="confirmation_text_mismatch"`), saves a fail-closed `.schema-snapshot.json` backup (`backupPath`), permanently deletes the column (and associated 1:N relationships for lookups) along with all data stored in it, invalidates cached table metadata, emits MCP progress notifications, and publishes affected table(s).
 - On `update`, `delete_options` fast-fails on non-existent or managed (`IsManaged=true`) option values, requires MCP Elicitation confirmation, and saves a fail-closed JSON backup before deleting option values.
 
-### Three-Field Name Model (same convention as manage_schema(resource='table'))
-- **display_name** -- human label (required for CREATE; mutable on UPDATE)
-- **logical_name** -- lowercase logical name with publisher prefix; identifies an existing attribute for UPDATE; optional CREATE override (must be the lowercase form of schema_name)
-- **schema_name** -- PascalCase schema name with publisher prefix; optional CREATE-only override of SchemaName (ignored on UPDATE)
-- If schema_name/logical_name are omitted on CREATE, SchemaName is auto-derived from display_name via DataverseNamer and the logical name derives from it.
-- Publisher prefix comes from solution_name (required for CREATE); the column is added to that solution.
-- There is NO attribute_name parameter. The column's technical names come ONLY from logical_name / schema_name (or are auto-derived from display_name).
+### Column names
+- Top-level `name` identifies the existing column by logical name on UPDATE. On CREATE it is optional and must match the lowercase schema name, including publisher prefix.
+- `payload.display_name` is the human label (required on CREATE, mutable on UPDATE).
+- `payload.schema_name` overrides the PascalCase schema name on CREATE only. If omitted, DataverseNamer derives it from the label. The logical name defaults to its lowercase form.
+- Top-level `solution_name` is required on CREATE. It supplies the publisher prefix and identifies the solution to receive the column.
 
 Optional column payload fields include string `description`, `external_name` (Virtual tables only — required on create, mutable on update including Primary Key / Primary Name columns; virtual columns default `is_audit_enabled=false` and reject `is_audit_enabled=true` or `is_secured=true`), and booleans `is_audit_enabled` (create only — use `manage_admin(resource='audit', action='set_column')` on update), `is_valid_for_advanced_find`, `is_secured`, `is_sortable` (where supported), and `is_global_filter_enabled` (Interactive Dashboard global filter). For image columns, use `max_length` (1–30720 KB, default 10240), boolean `can_store_full_image`, and boolean `is_primary_image` (create: omit/null = Dataverse default, true = promote to primary, false = keep non-primary when a primary image already exists — Dataverse still designates the first image column on a table as primary and `create` reports the actual saved value with a warning; update: true = promote to primary). For picklist or boolean columns, `default_value` is a string such as `"100000000"` or `"true"`. To manage Alternate Keys (single-column or composite), use `manage_schema(resource='key')`.
 
@@ -235,7 +233,7 @@ Optional column payload fields include string `description`, `external_name` (Vi
 
 | Type | Required Params (Create) | Optional Params | Defaults |
 |------|-------------------------|-----------------|----------|
-| string | entity_name, attribute_type, display_name, solution_name | logical_name, schema_name, max_length, format, required_level, auto_number_format, auto_number_seed | max_length=100, format='Text' |
+| string | entity_name, attribute_type, display_name, solution_name | name, schema_name, max_length, format, required_level, auto_number_format, auto_number_seed | max_length=100, format='Text' |
 | memo | same | max_length, format | max_length=2000 |
 | integer | same | min_value, max_value, format | format='None' |
 | bigint | same | -- | No range limits |
@@ -250,17 +248,6 @@ Optional column payload fields include string `description`, `external_name` (Vi
 | multipicklist | same + options OR global_optionset_name | -- | Multi-select version of picklist |
 | image | same | max_length, can_store_full_image, is_primary_image | max_length=10240 (KB, max 30720) |
 | file | same | max_length | max_length=32768 (KB) |
-
-### Formula columns
-
-- In `inspect_metadata(resource='tables')` with `detail_level="full"`, `formulaDefinition` is the `entity:attribute` clone reference. `rawFormulaDefinition` is the exact Dataverse formula text or XML, including whitespace. An empty string indicates an unset definition. Compact and standard details omit both fields.
-- Use `formula_definition` on create or on update of an existing formula column. Copy the `formulaDefinition` reference from `inspect_metadata(resource='tables')` in the form `source_table_logical_name:source_column_logical_name`. The tool reads the source formula and rewrites references for the target. A Power Fx target requires a Power Fx source.
-- To enter Power Fx directly, pass `formula_expression` (for example, `=Text(ab_union_fee_id.ab_date, "yyyy-mm-dd")`) on CREATE (with `attribute_type`, `display_name`, `solution_name`) or on UPDATE (with `entity_name` and `logical_name`). Omit `formula_definition`, `formula_source_type`, and `raw_formula_definition`. Power Fx supports `string`, `integer`, `decimal`, `float`/`double`, `boolean`, `datetime`, and `picklist` (money, memo, and min/max bounds are rejected).
-- To set or update a Calculated or Rollup formula directly with raw XAML (`<Activity ...>`), pass `raw_formula_definition` as either a path to an existing XAML/XML file (or `.formula.json` backup file) or the inline `<Activity ...>` XML string (taken from `rawFormulaDefinition` in `inspect_metadata(resource='tables', detail_level="full")` and remapped for table/column/relationship names as needed). The XAML must be well-formed XML with an `<Activity ...>` root element. On UPDATE, target an existing Calculated (`SourceType = 1`) or Rollup (`SourceType = 2`) column by `logical_name`; on CREATE, pass `raw_formula_definition` with `formula_source_type="calculated"` or `"rollup"` (or let the tool infer the kind from the XAML). `raw_formula_definition` is mutually exclusive with `formula_definition` and `formula_expression`.
-- **Mandatory backup on formula update**: Before executing `UpdateAttributeRequest` for any formula change (Power Fx, Calculated, or Rollup — via `formula_expression`, `formula_definition`, or `raw_formula_definition`), `manage_schema(resource='column')` saves a pre-change snapshot (`metadataId`, `entityName`, `logicalName`, `sourceType`, `timestamp`, `timestampUtc`, `formulaDefinition`) to `{workspaceFolder}/.devkit/{envId}/column/{entity_name}/{metadataId:N}-{yyyyMMddHHmmss}-{logical_name}-formula.formula.json` and returns `backupPath` in the structured result. To restore the previous formula, pass the saved `formulaDefinition` back via `formula_expression` (for Power Fx) or pass the backup file path / `formulaDefinition` via `raw_formula_definition` (for Calculated/Rollup).
-- The tool checks the Power Fx formula in Dataverse metadata before publishing the table. The result includes the previous and saved formula under `changes.formulaDefinition`. Pass `solution_name` to add the column to an unmanaged solution.
-- Microsoft documents the Power Apps editor as the supported way to edit column formulas. If Dataverse rejects the SDK update or the tool cannot verify the saved expression, use the editor. [Specialized columns using code](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/specialized-columns)
-- To create an empty formula column, set `formula_source_type` to `powerfx`, `calculated`, or `rollup`.
 
 ### Format Values by Type
 
@@ -284,26 +271,55 @@ Optional column payload fields include string `description`, `external_name` (Vi
 - lookup_target -- target entity fixed
 - global_optionset_name -- option set binding fixed
 
-### StatusType (statuscode) Options
+Autonumber columns (`auto_number_format`, `auto_number_seed`) have their own rules and examples: read section `column_autonumber` of this guide.
+
+## `column_formula` — Formula columns (manage_schema, resource='column')
+
+Pass `entity_name`, the column's logical name in top-level `name` on update, and `solution_name` on create. Put formula fields in `payload`.
+
+```json
+{"resource":"column","action":"update","entity_name":"prefix_ticket","name":"prefix_total","payload":{"formula_expression":"=1+2"}}
+```
+
+- In `inspect_metadata(resource='tables')` with `detail_level="full"`, `formulaDefinition` is the `entity:attribute` clone reference. `rawFormulaDefinition` is the exact Dataverse formula text or XML, including whitespace. An empty string indicates an unset definition. Compact and standard details omit both fields.
+- Use `formula_definition` on create or on update of an existing formula column. Copy the `formulaDefinition` reference from `inspect_metadata(resource='tables')` in the form `source_table_logical_name:source_column_logical_name`. The tool reads the source formula and rewrites references for the target. A Power Fx target requires a Power Fx source.
+- To enter Power Fx directly, pass `formula_expression` (for example, `=Text(ab_union_fee_id.ab_date, "yyyy-mm-dd")`) on CREATE (with `payload.attribute_type` and `payload.display_name`) or UPDATE. Omit `formula_definition`, `formula_source_type`, and `raw_formula_definition`. Power Fx supports `string`, `integer`, `decimal`, `float`/`double`, `boolean`, `datetime`, and `picklist` (money, memo, and min/max bounds are rejected).
+- To set or update a Calculated or Rollup formula directly with raw XAML (`<Activity ...>`), pass `raw_formula_definition` as either a path to an existing XAML/XML file (or `.formula.json` backup file) or the inline `<Activity ...>` XML string (taken from `rawFormulaDefinition` in `inspect_metadata(resource='tables', detail_level="full")` and remapped for table/column/relationship names as needed). The XAML must be well-formed XML with an `<Activity ...>` root element. On UPDATE, target an existing Calculated (`SourceType = 1`) or Rollup (`SourceType = 2`) column by top-level `name`. On CREATE, pass `raw_formula_definition` with `formula_source_type="calculated"` or `"rollup"` (or let the tool infer the kind from the XAML). `raw_formula_definition` is mutually exclusive with `formula_definition` and `formula_expression`.
+- **Mandatory backup on formula update**: Before executing `UpdateAttributeRequest` for any formula change (Power Fx, Calculated, or Rollup — via `formula_expression`, `formula_definition`, or `raw_formula_definition`), `manage_schema(resource='column')` saves a pre-change snapshot (`metadataId`, `entityName`, `logicalName`, `sourceType`, `timestamp`, `timestampUtc`, `formulaDefinition`) to `{workspaceFolder}/.devkit/{envId}/column/{entity_name}/{metadataId:N}-{yyyyMMddHHmmss}-{logical_name}-formula.formula.json` and returns `backupPath` in the structured result. To restore the previous formula, pass the saved `formulaDefinition` back via `payload.formula_expression` (for Power Fx) or pass the backup file path / `formulaDefinition` via `payload.raw_formula_definition` (for Calculated/Rollup).
+- The tool checks the Power Fx formula in Dataverse metadata before publishing the table. The result includes the previous and saved formula under `changes.formulaDefinition`. Pass `solution_name` to add the column to an unmanaged solution.
+- Microsoft documents the Power Apps editor as the supported way to edit column formulas. If Dataverse rejects the SDK update or the tool cannot verify the saved expression, use the editor. [Specialized columns using code](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/specialized-columns)
+- To create an empty formula column, set `formula_source_type` to `powerfx`, `calculated`, or `rollup`.
+
+## `column_status` — StatusType (statuscode) Options
 `statuscode` is a system attribute of type StatusType. Use `manage_schema(resource='column')` with
 top-level `name='statuscode'` and `payload.options`, `payload.add_options`, `payload.update_options`, or `payload.delete_options`.
 
 Each option in `add_options` (or new items in `options`) can include a `"state"` field (integer) that links the
 status to a `statecode` value (0=Active, 1=Inactive by default). Defaults to 0 if omitted.
 
+Use one of these independent `payload` examples for the requested operation:
+
 ```json
-add_options:    [{"label":"Under Review","value":100000001,"state":0,"color":"#008000","allowed_transitions":[2]}]
-update_options: [{"label":"Renamed Status","value":100000001,"color":"#008000","allowed_transitions":[100000002,2]}]
-delete_options: [100000001]
+{"add_options":[{"label":"Under Review","value":100000001,"state":0,"color":"#008000","allowed_transitions":[2]}]}
 ```
 
-#### Status Reason Transitions (`allowed_transitions`, `enforce_state_transitions`, & multi-table `status_transitions`)
+```json
+{"update_options":[{"label":"Renamed Status","value":100000001,"color":"#008000","allowed_transitions":[100000002,2]}]}
+```
+
+```json
+{"delete_options":[100000001]}
+```
+
+- On `update`, `delete_options` fast-fails on non-existent or managed (`IsManaged=true`) option values, requires MCP Elicitation confirmation, and saves a fail-closed JSON backup before deleting option values.
+
+### Status Reason Transitions (`allowed_transitions`, `enforce_state_transitions`, & multi-table `status_transitions`)
 Because Dataverse's `UpdateEntityRequest` and `UpdateAttributeRequest` silently ignore `EnforceStateTransitions` and `StatusOptionMetadata.TransitionData`, `manage_schema` applies status reason transitions synchronously via an in-memory minimal unmanaged solution ZIP (`devkit_temp` / `DEVKIT_TEMP`, reusing the existing `devkit` publisher from `DEVKIT_RIBBON` or creating it if absent) + `ImportSolutionRequest` + automatic deletion of the temporary `devkit_temp` solution container + `PublishXmlRequest` (respecting `payload.publish`). All existing `statuscode` options (`value`, `state`, `Color`, `IsHidden`, labels, and descriptions) and entity/column membership in `solution_name` are preserved.
 
 To configure and enforce a state machine on one or more tables:
 1. **Single table:** Pass `allowed_transitions` (array of target `statuscode` integers **or** localized status labels; `[]` for terminal statuses) on items in `options`, `add_options`, or `update_options` for `name='statuscode'`, and optionally pass `"enforce_state_transitions": true` (or `false`) in the same `column` update payload — or toggle `enforce_state_transitions` separately via `manage_schema(resource='table', action='update', name='prefix_invoice', payload={"enforce_state_transitions":true})`. When setting transitions in `update_options`, source status can be identified by integer `value` or by `label` (when `value` is omitted).
 2. **Label resolution order (no hardcoded 1033):** String labels resolve case-insensitively in order: (a) `UserLocalizedLabel` (connected user's UI language), (b) organization base language (`organization.languagecode`), (c) any installed `LocalizedLabel`. Ambiguous labels fail fast with matching integer values.
-3. **Multiple tables in one import:** Pass `payload.status_transitions` on `manage_schema(resource='table', action='update')` to pack all target tables into a single `devkit_temp` ZIP, run one `ImportSolutionRequest`, delete `devkit_temp`, publish all affected tables together, and verify every table.
+3. **Multiple tables in one import:** Pass `payload.status_transitions` on `manage_schema(resource='table', action='update')`. The batch updates existing tables only and rejects `create`. One `devkit_temp` import covers all tables, followed by cleanup, publish and verification.
 4. **Pre-import validation:** Whenever `enforce_state_transitions` is `true`, the tool validates Dataverse's rule that every Active (`state=0`) status option has at least one directed transition path to an Inactive (`state=1`) status option, failing fast with an actionable error if violated.
 5. **Post-import verification:** After `ImportSolutionRequest` and publish, the tool re-reads live `EntityMetadata` and `StatusAttributeMetadata` (`RetrieveAsIfPublished=true`) and verifies that `EnforceStateTransitions` and every requested `allowed_transitions` persisted; otherwise it returns `status="verification_failed"`.
 6. Verify live with `inspect_metadata(resource='tables', name='prefix_invoice', filter='statuscode', detail_level='standard')` (or `'full'`) — returns `enforceStateTransitions` on the table and `allowedTransitions: int[]` on each `statuscode` option.
@@ -328,8 +344,6 @@ Multi-table batch example:
 
 `state` is required to control which statecode the new status appears under. Set `"color"` (`#RRGGBB`) directly on `options`, `add_options`, or `update_options` items (do not pass `option_colors`, which is for `resource='choice'` only).
 `statecode` option values cannot be added, updated, or deleted via `manage_schema(resource='column')`, though column-level labels (`display_name`, `description`) on `statecode` can be updated.
-
-Autonumber columns (`auto_number_format`, `auto_number_seed`) have their own rules and examples: read section `column_autonumber` of this guide.
 
 ## `column_autonumber` — Autonumber (string)
 

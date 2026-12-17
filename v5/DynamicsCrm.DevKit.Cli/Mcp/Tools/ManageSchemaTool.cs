@@ -98,7 +98,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | undo | reactivate\n" +
             "- 'choice': list | detail | create | update | delete | undo (unmanaged custom global choices or removed options)\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://schema_tools_guide | sections: table; column; autonumber=column_autonumber; relationship, key, choice\n" +
+            "- docs://schema_tools_guide | sections: table; column, column_formula; column_status; column_autonumber; relationship, key, choice\n" +
             "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
@@ -138,6 +138,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide");
             if (keyError != null)
                 return keyError;
+
+            // Route by key presence so even a null or malformed batch cannot fall through to table creation.
+            var hasStatusTransitions = p.TryGetNode("status_transitions", out var statusTransitionsNode);
+            if (normalizedResource == "table" && hasStatusTransitions)
+            {
+                if (normalizedAction == "create")
+                    return Error(
+                        "payload.status_transitions cannot be used with action='create'.",
+                        "Omit status_transitions to create a table. Use action='update' for transitions on existing tables.");
+                if (p.HasDuplicateKey("status_transitions"))
+                    return Error("Duplicate payload key 'status_transitions'.",
+                        "Pass the batch once using payload.status_transitions.");
+            }
 
             bool publish;
             try
@@ -221,7 +234,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         case "table":
                         {
-                            if (payload != null && payload.TryGetPropertyValue("status_transitions", out var statusTransitionsNode) && statusTransitionsNode != null)
+                            if (hasStatusTransitions)
                             {
                                 return new ManageTableTool(conn.OrgService, conn.Options, conn.Context) { RequestedAction = normalizedAction }
                                     .UpdateStatusTransitionsBatch(statusTransitionsNode, solution_name ?? "");

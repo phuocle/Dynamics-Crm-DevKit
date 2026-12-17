@@ -900,7 +900,156 @@ public sealed class StatusTransitionsTests
     }
 
     [TestMethod]
-    public async Task ManageSchemaTable_StatusTransitionsBatch_ImportsMultipleEntitiesInSingleZipAndDeletesTempSolution()
+    [DataRow("create", "status_transitions", false)]
+    [DataRow(" CREATE ", "status_transitions", true)]
+    [DataRow("create", "statusTransitions", false)]
+    [DataRow("update", "status_transitions", true)]
+    [DataRow("upsert", "status_transitions", true)]
+    [DataRow(null, "status_transitions", true)]
+    [DataRow("update", "statusTransitions", true)]
+    [DataRow("upsert", "statusTransitions", true)]
+    [DataRow(null, "statusTransitions", true)]
+    public async Task ManageSchemaTable_StatusTransitionsBatch_RejectsCreateBeforeImport(
+        string? action, string key, bool dryRun)
+    {
+        using var fake = new FakeSdkClient();
+        var status = BuildInvoiceStatusAttribute();
+        var imports = 0;
+        var publishes = 0;
+        SetupStatusColumnFake(fake, BuildInvoiceEntity(status, enforceTransitions: false), status,
+            onImportSolution: _ => imports++, onPublish: _ => publishes++);
+        var resolver = CreateResolver(fake, dryRun);
+        var payload = new JsonObject
+        {
+            [key] = new JsonArray(new JsonObject { ["entity_name"] = InvoiceEntity, ["enforce_state_transitions"] = false })
+        };
+        var result = await new ManageSchemaTool(resolver).InvokeAsync(resource: "table", action: action,
+            name: action == "update" ? InvoiceEntity : null, payload: payload);
+        var text = result.Content.OfType<TextContentBlock>().First().Text;
+
+        Assert.AreEqual(0, imports, text);
+        Assert.AreEqual(0, publishes, text);
+        if (string.Equals(action?.Trim(), "create", StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.IsTrue(result.IsError == true, text);
+            StringAssert.Contains(text, "payload.status_transitions");
+            StringAssert.Contains(text, "action='create'");
+            A.CallTo(() => resolver.ResolveAsync(A<string?>._, A<CancellationToken>._)).MustNotHaveHappened();
+        }
+        else
+        {
+            Assert.IsFalse(result.IsError == true, text);
+            StringAssert.Contains(text, "Would UPDATE status reason transitions");
+            Assert.AreEqual("not_executed", GetStructuredJson(result)["status"]?.GetValue<string>());
+        }
+    }
+
+    [TestMethod]
+    [DataRow("status_transitions", "entity_name", "enforce_state_transitions", "update_options", "allowed_transitions")]
+    [DataRow("statusTransitions", "entityName", "enforceStateTransitions", "updateOptions", "allowedTransitions")]
+    [DataRow("status_transitions", "entity_name", "enforce_state_transitions", "updateOptions", "allowed_transitions")]
+    [DataRow("statusTransitions", "entity_name", "enforceStateTransitions", "update_options", "allowed_transitions")]
+    [DataRow("status_transitions", "entityName", "enforce_state_transitions", "update_options", "allowedTransitions")]
+    [DataRow("statusTransitions", "name", "enforce_state_transitions", "updateOptions", "allowedTransitions")]
+    [DataRow("statusTransitions", "logicalName", "enforceStateTransitions", "update_options", "allowedTransitions")]
+    [DataRow("STATUS_TRANSITIONS", "logical_name", "EnforceStateTransitions", "UPDATE_OPTIONS", "AllowedTransitions")]
+    public async Task ManageSchemaTable_StatusTransitionsBatch_PersistsBothChanges(
+        string batchKey, string entityKey, string enforceKey, string optionsKey, string allowedKey)
+    {
+        using var fake = new FakeSdkClient();
+        var status = BuildInvoiceStatusAttributeWithValidTransitions();
+        var entity = BuildInvoiceEntity(status, enforceTransitions: true);
+        int imports = 0, publishes = 0;
+        SetupStatusColumnFake(fake, entity, status, onImportSolution: request =>
+        {
+            imports++;
+            ApplyImportedSolutionToFakeMetadata(request.CustomizationFile, entity, status);
+        }, onPublish: _ => publishes++);
+        var item = new JsonObject
+        {
+            [entityKey] = InvoiceEntity,
+            [enforceKey] = false,
+            [optionsKey] = new JsonArray(
+                new JsonObject { ["value"] = 1, [allowedKey] = new JsonArray("Posted") },
+                new JsonObject { ["label"] = "Ready for Posting", [allowedKey] = new JsonArray() })
+        };
+        var result = await new ManageSchemaTool(CreateResolver(fake)).InvokeAsync(
+            resource: "table", action: "update", payload: new JsonObject { [batchKey] = new JsonArray(item) });
+
+        Assert.IsFalse(result.IsError == true, result.Content.OfType<TextContentBlock>().First().Text);
+        Assert.AreEqual(1, imports);
+        Assert.AreEqual(1, publishes);
+        // Verify the imported metadata, including the explicit false and the empty outgoing list.
+        Assert.AreEqual(false, entity.EnforceStateTransitions);
+        var options = status.OptionSet.Options.OfType<StatusOptionMetadata>().ToDictionary(o => o.Value!.Value);
+        CollectionAssert.AreEqual(new[] { 2 }, StatusTransitionHelper.ParseAllowedTransitions(options[1].TransitionData));
+        CollectionAssert.AreEqual(Array.Empty<int>(), StatusTransitionHelper.ParseAllowedTransitions(options[288720001].TransitionData));
+    }
+
+    [TestMethod]
+    [DataRow("""{"entity_name":"ab_invoice","entityName":"other"}""", "entity_name")]
+    [DataRow("""{"entity_name":"ab_invoice","logicalName":"other"}""", "entity_name")]
+    [DataRow("""{"enforce_state_transitions":false,"enforceStateTransitions":true}""", "enforce_state_transitions")]
+    [DataRow("""{"updateOptions":[],"update_options":[]}""", "update_options")]
+    [DataRow("""{"updateOptions":[{"value":1,"allowedTransitions":[2],"allowed_transitions":[]}]}""", "allowed_transitions")]
+    [DataRow("""{"updateOptions":[{"value":1,"VALUE":2,"allowedTransitions":[]}]}""", "value")]
+    [DataRow("""{"updateOptions":[{"label":"Draft","LABEL":"Posted","allowedTransitions":[]}]}""", "label")]
+    [DataRow("""{"updateOptons":[]}""", "updateOptons")]
+    [DataRow("""{"updateOptions":[{"value":1,"allowedTransitions":[2],"typo":true}]}""", "typo")]
+    [DataRow("""{"enforceStateTransitions":null}""", "enforce_state_transitions")]
+    [DataRow("""{"updateOptions":null}""", "update_options")]
+    [DataRow("""{"updateOptions":[{"value":1,"allowedTransitions":null}]}""", "allowed_transitions")]
+    [DataRow("""{"updateOptions":[{"value":1,"label":"Posted","allowedTransitions":[2]}]}""", "label")]
+    [DataRow("""{"updateOptions":[{"value":1,"allowedTransitions":[2]},{"value":2,"allowedTransitions":[],"typo":true}]}""", "update_options[1]")]
+    [DataRow("""{"updateOptions":[{"label":123,"allowedTransitions":[]}]}""", "label")]
+    [DataRow("""{"entityName":false}""", "entity_name")]
+    [DataRow("""{"updateOptions":[{"value":1,"allowedTransitions":[2]},{"label":"Draft","allowedTransitions":[]}]}""", "update_options[1]")]
+    public async Task ManageSchemaTable_StatusTransitionsBatch_InvalidNestedFieldsNeverImport(string json, string field)
+    {
+        using var fake = new FakeSdkClient();
+        var status = BuildInvoiceStatusAttributeWithValidTransitions();
+        var entity = BuildInvoiceEntity(status, enforceTransitions: true);
+        int imports = 0, publishes = 0;
+        SetupStatusColumnFake(fake, entity, status, onImportSolution: _ => imports++, onPublish: _ => publishes++);
+        var item = JsonNode.Parse(json)!.AsObject();
+        if (!item.ContainsKey("entityName"))
+            item.TryAdd("entity_name", InvoiceEntity);
+        if (!item.ContainsKey("enforceStateTransitions"))
+            item.TryAdd("enforce_state_transitions", false);
+        var result = await new ManageSchemaTool(CreateResolver(fake)).InvokeAsync(
+            resource: "table", action: "update", payload: new JsonObject { ["statusTransitions"] = new JsonArray(item) });
+
+        Assert.AreEqual(0, imports);
+        Assert.AreEqual(0, publishes);
+        Assert.IsTrue(result.IsError == true);
+        var text = result.Content.OfType<TextContentBlock>().First().Text;
+        StringAssert.Contains(text, "payload.status_transitions[0]");
+        StringAssert.Contains(text, field);
+    }
+
+    [TestMethod]
+    [DataRow("status_transitions", "statusTransitions")]
+    [DataRow("statusTransitions", "status_transitions")]
+    public async Task ManageSchemaTable_StatusTransitionsBatch_RejectsConflictingAliases(string first, string second)
+    {
+        using var fake = new FakeSdkClient();
+        var resolver = CreateResolver(fake);
+        var payload = new JsonObject
+        {
+            [first] = new JsonArray(new JsonObject { ["entity_name"] = InvoiceEntity, ["enforce_state_transitions"] = true }),
+            [second] = new JsonArray(new JsonObject { ["entity_name"] = InvoiceEntity, ["enforce_state_transitions"] = false })
+        };
+        var result = await new ManageSchemaTool(resolver).InvokeAsync(resource: "table", action: "update", payload: payload);
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.Content.OfType<TextContentBlock>().First().Text, "Duplicate payload key 'status_transitions'");
+        A.CallTo(() => resolver.ResolveAsync(A<string?>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [TestMethod]
+    [DataRow("status_transitions")]
+    [DataRow("statusTransitions")]
+    public async Task ManageSchemaTable_StatusTransitionsBatch_ImportsMultipleEntitiesInSingleZipAndDeletesTempSolution(string key)
     {
         using var fake = new FakeSdkClient();
         const string orderEntity = "ab_order";
@@ -994,7 +1143,7 @@ public sealed class StatusTransitionsTests
         var schemaTool = new ManageSchemaTool(CreateResolver(fake));
         var payload = new JsonObject
         {
-            ["status_transitions"] = new JsonArray
+            [key] = new JsonArray
             {
                 new JsonObject
                 {
@@ -1009,11 +1158,11 @@ public sealed class StatusTransitionsTests
                 },
                 new JsonObject
                 {
-                    ["entity_name"] = orderEntity,
-                    ["enforce_state_transitions"] = true,
-                    ["update_options"] = new JsonArray
+                    ["entityName"] = orderEntity,
+                    ["enforceStateTransitions"] = true,
+                    ["updateOptions"] = new JsonArray
                     {
-                        new JsonObject { ["value"] = 1, ["allowed_transitions"] = new JsonArray(2) },
+                        new JsonObject { ["value"] = 1, ["label"] = "Open", ["allowedTransitions"] = new JsonArray(2) },
                         new JsonObject { ["value"] = 2, ["allowed_transitions"] = new JsonArray() }
                     }
                 }

@@ -1427,7 +1427,9 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         StringAssert.Contains(backupJson, "\"logicalName\": \"new_powerfx\"");
         StringAssert.Contains(backupJson, "\"sourceType\": 3");
         StringAssert.Contains(backupJson, "\"formulaDefinition\": \"Text(name)\"");
-        StringAssert.Contains(backupJson, "formula_expression");
+        StringAssert.Contains(backupJson, "name='new_powerfx'");
+        StringAssert.Contains(backupJson, "payload.formula_expression");
+        Assert.IsFalse(backupJson.Contains("logical_name="));
         try { System.IO.File.Delete(backupPath); } catch { }
         var solutionRequest = _service.SolutionRequests.Single();
         Assert.AreEqual(target.MetadataId, solutionRequest.ComponentId);
@@ -1546,7 +1548,8 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         StringAssert.Contains(rollupBackupJson, "\"entityName\": \"account\"");
         StringAssert.Contains(rollupBackupJson, "\"logicalName\": \"new_rollup_total\"");
         StringAssert.Contains(rollupBackupJson, "\"sourceType\": 2");
-        StringAssert.Contains(rollupBackupJson, "raw_formula_definition");
+        StringAssert.Contains(rollupBackupJson, "payload.raw_formula_definition");
+        Assert.IsFalse(rollupBackupJson.Contains("logical_name="));
         try { System.IO.File.Delete(rollupBackupPath); } catch { }
         Assert.AreEqual(1, _service.SolutionRequests.Count);
         Assert.AreEqual(1, _service.PublishAttempts);
@@ -1568,7 +1571,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         Assert.IsTrue(System.IO.File.Exists(calcBackupPath), $"Expected calculated formula backup at '{calcBackupPath}'");
         var calcBackupJson = System.IO.File.ReadAllText(calcBackupPath);
         StringAssert.Contains(calcBackupJson, "\"sourceType\": 1");
-        StringAssert.Contains(calcBackupJson, "raw_formula_definition");
+        StringAssert.Contains(calcBackupJson, "payload.raw_formula_definition");
         try { System.IO.File.Delete(calcBackupPath); } catch { }
         Assert.AreEqual(1, _service.PublishAttempts);
     }

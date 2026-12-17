@@ -170,7 +170,8 @@ public sealed class ColumnDeleteOperationTests
 
         var missingName = await ColumnDeleteOperation.RunAsync(conn, "account", "", McpPayload.From(null), Accept(), CancellationToken.None);
         Assert.IsTrue(missingName.IsError == true);
-        StringAssert.Contains(Text(missingName), "name (or payload.logical_name) is required");
+        StringAssert.Contains(Text(missingName), "name is required for column delete.");
+        Assert.IsFalse(Text(missingName).Contains("payload.logical_name"));
     }
 
     [TestMethod]

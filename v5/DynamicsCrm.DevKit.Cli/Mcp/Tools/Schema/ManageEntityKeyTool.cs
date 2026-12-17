@@ -141,7 +141,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
         {
             var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim() : payload.GetString("logical_name").Trim();
             if (string.IsNullOrWhiteSpace(selector))
-                return McpToolResults.Error("name (or payload.logical_name) is required for key detail.");
+                return McpToolResults.Error("name is required for key detail.");
 
             var response = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
             {
@@ -331,7 +331,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
         {
             var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim().ToLowerInvariant() : payload.GetString("logical_name").ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(selector))
-                return McpToolResults.Error("name (or payload.logical_name) is required for key delete.");
+                return McpToolResults.Error("name is required for key delete.");
 
             cancellationToken.ThrowIfCancellationRequested();
             var orgService = connection.OrgService;
@@ -548,7 +548,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
         {
             var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim().ToLowerInvariant() : payload.GetString("logical_name").ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(selector))
-                return McpToolResults.Error("name (or payload.logical_name) is required for key reactivate.");
+                return McpToolResults.Error("name is required for key reactivate.");
 
             var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)

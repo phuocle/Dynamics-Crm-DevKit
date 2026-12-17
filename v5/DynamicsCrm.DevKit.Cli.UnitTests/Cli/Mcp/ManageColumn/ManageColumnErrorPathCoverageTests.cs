@@ -55,7 +55,8 @@ public sealed class ManageColumnErrorPathCoverageTests
         var result = tool.manage_column(entity_name: "mc_bare_entity");
 
         Assert.IsTrue(result.IsError == true, result.GetText());
-        StringAssert.Contains(result.GetText(), "logical_name is required to update an existing column, or attribute_type + display_name to create a new one.");
+        StringAssert.Contains(result.GetText(), "name is required to update an existing column, or attribute_type + display_name to create a new one.");
+        StringAssert.Contains(result.GetText(), "top-level name");
     }
 
     [TestMethod]

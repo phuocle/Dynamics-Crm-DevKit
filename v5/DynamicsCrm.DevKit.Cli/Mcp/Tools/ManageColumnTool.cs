@@ -617,14 +617,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 if (formula_expression != null)
                     return Error("formula_expression requires an existing Power Fx column, or attribute_type + display_name + solution_name to create a new Power Fx column.",
-                        "Use inspect_metadata(resource='tables') to verify entity_name and logical_name before updating, or pass attribute_type + display_name + solution_name to create.");
+                        "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating, or pass attribute_type + display_name + solution_name to create.");
                 if (string.IsNullOrWhiteSpace(logical_name))
                     return Error(
-                        "logical_name is required to update an existing column, or attribute_type + display_name to create a new one.",
-                        "To UPDATE: pass logical_name (e.g. 'new_priority'). To CREATE: pass attribute_type + display_name + solution_name.");
+                        "name is required to update an existing column, or attribute_type + display_name to create a new one.",
+                        "To update, pass the logical name in top-level name (e.g. 'new_priority'). To create, pass payload.attribute_type, payload.display_name and solution_name.");
                 if (raw_formula_definition != null)
                     return Error("raw_formula_definition on update requires an existing Calculated or Rollup column.",
-                        "Use inspect_metadata(resource='tables') to verify entity_name and logical_name before updating the formula, or provide attribute_type + display_name + solution_name to create a new column.");
+                        "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating the formula, or provide attribute_type + display_name + solution_name to create a new column.");
                 return Error(
                     $"No existing column found for logical_name '{logical_name}' on entity '{entity_name}'.",
                     "To CREATE a new column, also provide attribute_type + display_name + solution_name. To UPDATE, double-check the logical name (use inspect_metadata(resource='tables') to list attributes).");
@@ -641,7 +641,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (clearAutoNumber)
                 return Error(
                     "clear_auto_number is UPDATE-only — it removes the autonumber pattern from an existing string column.",
-                    "To create an autonumber column pass auto_number_format. To convert an existing column back to plain text, call manage_schema(resource='column') with logical_name + clear_auto_number=true.");
+                    "To create an autonumber column pass auto_number_format. To convert an existing column back to plain text, call manage_schema(resource='column') with top-level name and payload.clear_auto_number=true.");
 
             if (autoNumberSeed.HasValue && string.IsNullOrWhiteSpace(autoNumberFormat))
                 return Error(
@@ -2032,7 +2032,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             effectivePrimary = false;
                             imageWarnings = new List<string>
                             {
-                                $"Image column '{logicalName}' (MetadataId={metadataId}) was created, but promoting it to Primary Image failed: {ex.Message}. Retry with action='update', logical_name='{logicalName}', is_primary_image=true."
+                                $"Image column '{logicalName}' (MetadataId={metadataId}) was created, but promoting it to Primary Image failed: {ex.Message}. Retry with action='update', name='{logicalName}', payload.is_primary_image=true."
                             };
                         }
                     }
@@ -2395,7 +2395,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (ok) return null;
             return
                 $"Column {succeededAction} but SetAutoNumberSeed failed after multiple retry attempts " +
-                $"(lock contention). The column itself is fine — retry the seed: manage_schema(resource='column') with logical_name='{attributeName}' and auto_number_seed={seed}.";
+                $"(lock contention). The column itself is fine — retry the seed: manage_schema(resource='column') with name='{attributeName}' and payload.auto_number_seed={seed}.";
         }
 
         private (AttributeMetadata Metadata, Exception Error) RetrieveCreatedAttribute(string entityName, Guid metadataId)
@@ -5036,7 +5036,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var restoreParam = sourceType == 3 ? "formula_expression" : "raw_formula_definition";
             var snapshot = new ColumnFormulaBackup
             {
-                Note = $"Backup of {sourceTypeName} column formula before update. To restore: call manage_schema(resource='column', entity_name='{entityName}', logical_name='{logicalName}', {restoreParam}=<formulaDefinition from this file>).",
+                Note = $"Backup of {sourceTypeName} column formula before update. To restore, call manage_schema(resource='column', action='update', entity_name='{entityName}', name='{logicalName}') with this file's formulaDefinition in payload.{restoreParam}.",
                 MetadataId = effectiveId.ToString(),
                 EntityName = entityName,
                 LogicalName = logicalName,

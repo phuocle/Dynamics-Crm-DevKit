@@ -41,6 +41,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing
 
         internal bool HasKey(string snakeKey) => _byNormalizedKey.ContainsKey(NormalizeKey(snakeKey));
 
+        internal bool HasDuplicateKey(string key)
+        {
+            if (_rawKeys.Count == _byNormalizedKey.Count) return false;
+            var normalized = NormalizeKey(key);
+            return _rawKeys.Count(raw => NormalizeKey(raw) == normalized) > 1;
+        }
+
         /// <summary>
         /// Rejects any key in payload not present in <paramref name="allowedSnakeKeys"/> (compared via NormalizeKey).
         /// Returns null when valid, or an actionable Error CallToolResult naming unknown and allowed keys.
@@ -165,7 +172,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing
             return JsonSerializer.SerializeToElement(node);
         }
 
-        private bool TryGetNode(string key, out JsonNode? node)
+        internal bool TryGetNode(string key, out JsonNode? node)
         {
             if (_byNormalizedKey.TryGetValue(NormalizeKey(key), out var entry))
             {

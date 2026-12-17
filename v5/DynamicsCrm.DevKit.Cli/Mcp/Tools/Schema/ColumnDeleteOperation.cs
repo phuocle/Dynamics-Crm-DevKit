@@ -36,13 +36,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
             try
             {
-                var selector = !string.IsNullOrWhiteSpace(columnName)
-                    ? columnName.Trim()
-                    : payload.GetString("logical_name").Trim();
+                var selector = columnName?.Trim();
                 if (string.IsNullOrWhiteSpace(selector))
                     return McpToolResults.Error(
-                        "name (or payload.logical_name) is required for column delete.",
-                        "Pass the exact column logical_name. Use inspect_metadata(resource='tables', name='...') to list columns.");
+                        "name is required for column delete.",
+                        "Pass the exact column logical name in top-level name. Use inspect_metadata(resource='tables', name='...') to list columns.");
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var orgService = connection.OrgService;

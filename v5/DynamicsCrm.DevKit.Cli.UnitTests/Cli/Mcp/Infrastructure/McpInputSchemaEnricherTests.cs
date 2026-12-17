@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -139,24 +140,25 @@ public sealed class McpInputSchemaEnricherTests
                     $"read_instruction.{field} must advertise only type + description.");
             }
 
+            // Bind the catalog to the exact embedded Markdown without changing the measured tools array.
+            var sections = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var guide in ReadInstructionTool.GuideEntries)
+                foreach (var section in ReadInstructionTool.ParseSections(await guide.Load()))
+                    sections.Add($"{guide.Name}/{section.Key}", section.Content);
+            var sectionBytes = JsonSerializer.SerializeToUtf8Bytes(sections);
+            var sectionsPath = Path.Combine(TestContext.ResultsDirectory!, "mcp-guide-sections.json");
+            await File.WriteAllBytesAsync(sectionsPath, sectionBytes, timeout.Token);
+            TestContext.AddResultFile(sectionsPath);
+
             var path = Path.Combine(TestContext.ResultsDirectory!, "mcp-tools-list.json");
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
             {
+                guideSectionsSha256 = Convert.ToHexStringLower(SHA256.HashData(sectionBytes)),
                 tools = response.Tools.OrderBy(tool => tool.Name, StringComparer.Ordinal)
                     .Select(tool => new { name = tool.Name, description = tool.Description, inputSchema = tool.InputSchema })
             }, new JsonSerializerOptions { WriteIndented = true }), timeout.Token);
             TestContext.AddResultFile(path);
             TestContext.WriteLine(path);
-
-            // Count the exact embedded Markdown returned by read_instruction, including headings.
-            var sections = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            foreach (var guide in ReadInstructionTool.GuideEntries)
-                foreach (var section in ReadInstructionTool.ParseSections(await guide.Load()))
-                    sections.Add($"{guide.Name}/{section.Key}", section.Content);
-
-            var sectionsPath = Path.Combine(TestContext.ResultsDirectory!, "mcp-guide-sections.json");
-            await File.WriteAllTextAsync(sectionsPath, JsonSerializer.Serialize(sections), timeout.Token);
-            TestContext.AddResultFile(sectionsPath);
         }
         finally
         {

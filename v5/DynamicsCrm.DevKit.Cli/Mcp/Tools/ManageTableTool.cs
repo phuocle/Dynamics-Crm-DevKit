@@ -9,8 +9,10 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json.Nodes;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Shared;
 
@@ -394,7 +396,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (collisionResolve.IsSuccess)
                     return Error(
                         $"Cannot create table '{display_name}' because derived logical name '{entityName}' already exists.",
-                        "Re-call manage_schema(resource='table') with an explicit logical_name to update the existing entity, or choose a different display_name.");
+                        $"To update the existing table, pass action='update' and top-level name='{entityName}'. To create a table, choose a different display_name or payload.schema_name.");
                 if (collisionResolve.Status == ResolveStatus.Ambiguous || collisionResolve.Status == ResolveStatus.Error)
                     return Error(collisionResolve.Error.Split("\r\n")[0], "Use inspect_metadata(resource='tables') to list entities.");
             }
@@ -1198,9 +1200,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        internal CallToolResult UpdateStatusTransitionsBatch(System.Text.Json.Nodes.JsonNode statusTransitionsNode, string solutionName)
+        private CallToolResult ValidateTransitionFields(McpPayload fields, string path, params string[] allowed)
         {
-            if (statusTransitionsNode is not System.Text.Json.Nodes.JsonArray arr || arr.Count == 0)
+            var error = fields.ValidateAllowedKeys(allowed, path);
+            if (error != null) return error;
+            var duplicate = allowed.FirstOrDefault(fields.HasDuplicateKey);
+            return duplicate == null ? null : Error($"Duplicate field '{duplicate}' in {path}.", "Pass each field only once.");
+        }
+
+        internal CallToolResult UpdateStatusTransitionsBatch(JsonNode statusTransitionsNode, string solutionName)
+        {
+            if (statusTransitionsNode is not JsonArray arr || arr.Count == 0)
                 return Error(
                     "payload.status_transitions must be a non-empty JSON array of entity transition specifications.",
                     "Example: {\"status_transitions\":[{\"entity_name\":\"ab_invoice\",\"enforce_state_transitions\":true,\"update_options\":[{\"value\":1,\"allowed_transitions\":[2]},{\"value\":2,\"allowed_transitions\":[]}]}]}");
@@ -1219,14 +1229,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             for (int i = 0; i < arr.Count; i++)
             {
-                if (arr[i] is not System.Text.Json.Nodes.JsonObject item)
+                if (arr[i] is not JsonObject item)
                     return Error($"payload.status_transitions[{i}] must be a JSON object.", "Provide entity_name, optional enforce_state_transitions, and optional update_options.");
 
-                var rawEntity = item["entity_name"]?.GetValue<string>()?.Trim()
-                    ?? item["name"]?.GetValue<string>()?.Trim()
-                    ?? item["logical_name"]?.GetValue<string>()?.Trim();
-                if (string.IsNullOrWhiteSpace(rawEntity))
-                    return Error($"payload.status_transitions[{i}].entity_name is required.", "Provide the table logical or display name for each entry.");
+                var path = $"payload.status_transitions[{i}]";
+                var fields = McpPayload.From(item);
+                var fieldError = ValidateTransitionFields(fields, path,
+                    "entity_name", "name", "logical_name", "enforce_state_transitions", "update_options");
+                if (fieldError != null) return fieldError;
+
+                string rawEntity = null;
+                foreach (var selector in new[] { "entity_name", "name", "logical_name" })
+                {
+                    if (!fields.TryGetNode(selector, out var node)) continue;
+                    if (node is not JsonValue value || !value.TryGetValue<string>(out var name) || string.IsNullOrWhiteSpace(name))
+                        return Error($"{path}.{selector} must be a non-empty table name.");
+                    if (rawEntity != null && !string.Equals(rawEntity, name.Trim(), StringComparison.OrdinalIgnoreCase))
+                        return Error($"Conflicting table names in {path}.", "Pass one table name using entity_name.");
+                    rawEntity = name.Trim();
+                }
+                if (rawEntity == null)
+                    return Error($"{path}.entity_name is required.", "Provide the table logical or display name for each entry.");
 
                 var resolvedEntity = DisplayNameFirstResolver.ResolveEntity(_orgService, rawEntity, "manage_schema(resource='table')");
                 if (!resolvedEntity.IsSuccess)
@@ -1237,13 +1260,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"Duplicate table '{logicalName}' in payload.status_transitions.", "List each table only once in payload.status_transitions.");
 
                 bool? requestedEnforce = null;
-                if (item.TryGetPropertyValue("enforce_state_transitions", out var enforceNode) && enforceNode != null)
+                if (fields.TryGetNode("enforce_state_transitions", out var enforceNode))
                 {
-                    try { requestedEnforce = enforceNode.GetValue<bool>(); }
-                    catch
-                    {
-                        return Error($"payload.status_transitions[{i}].enforce_state_transitions must be a boolean (true or false).", "Pass true or false.");
-                    }
+                    if (enforceNode is not JsonValue flag || !flag.TryGetValue<bool>(out var enforce))
+                        return Error($"{path}.enforce_state_transitions must be a boolean (true or false).", "Pass true or false.");
+                    requestedEnforce = enforce;
                 }
 
                 var liveEntity = StatusTransitionSolutionHelper.TryRetrieveEntityMetadata(_orgService, logicalName);
@@ -1257,42 +1278,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 try { baseLcid = McpHelper.GetBaseLanguageCode(_orgService); } catch { }
 
                 Dictionary<int, List<int>> transitionUpdates = null;
-                if (item.TryGetPropertyValue("update_options", out var optionsNode) && optionsNode != null)
+                if (fields.TryGetNode("update_options", out var optionsNode))
                 {
-                    if (optionsNode is not System.Text.Json.Nodes.JsonArray optArr)
+                    if (optionsNode is not JsonArray optArr)
                         return Error($"payload.status_transitions[{i}].update_options must be a JSON array.", "Each item requires 'value' (or 'label') and 'allowed_transitions' (array of integer values or labels).");
 
                     transitionUpdates = new Dictionary<int, List<int>>();
                     for (int j = 0; j < optArr.Count; j++)
                     {
-                        if (optArr[j] is not System.Text.Json.Nodes.JsonObject optObj)
+                        if (optArr[j] is not JsonObject optObj)
                             return Error($"payload.status_transitions[{i}].update_options[{j}] must be a JSON object.", "Provide {\"value\": 1, \"allowed_transitions\": [2]} or {\"label\": \"Draft\", \"allowed_transitions\": [\"Posted\"]}.");
 
-                        int sourceVal;
-                        if (optObj.TryGetPropertyValue("value", out var valNode) && valNode != null)
+                        var optionPath = $"{path}.update_options[{j}]";
+                        var option = McpPayload.From(optObj);
+                        var optionError = ValidateTransitionFields(option, optionPath, "value", "label", "allowed_transitions");
+                        if (optionError != null) return optionError;
+
+                        int? source = null;
+                        if (option.TryGetNode("value", out var valNode) && valNode != null)
                         {
                             using var valDoc = System.Text.Json.JsonDocument.Parse(valNode.ToJsonString());
                             var (resolvedSrc, srcErr) = StatusTransitionHelper.ResolveStatusOptionReference(
-                                liveStatusOptions, valDoc.RootElement, baseLcid, logicalName, $"payload.status_transitions[{i}].update_options[{j}].value");
+                                liveStatusOptions, valDoc.RootElement, baseLcid, logicalName, $"{optionPath}.value");
                             if (srcErr != null)
                                 return Error(srcErr, "Pass an integer statuscode value or an unambiguous status label.");
-                            sourceVal = resolvedSrc!.Value;
+                            source = resolvedSrc;
                         }
-                        else if (optObj.TryGetPropertyValue("label", out var labelNode) && labelNode != null)
+                        if (option.TryGetNode("label", out var labelNode) && labelNode != null)
                         {
-                            var labelText = labelNode.GetValue<string>();
+                            if (labelNode is not JsonValue label || !label.TryGetValue<string>(out var labelText))
+                                return Error($"{optionPath}.label must be a status label string.");
                             var (resolvedSrc, srcErr) = StatusTransitionHelper.ResolveStatusOptionByLabel(
-                                liveStatusOptions, labelText, baseLcid, logicalName, $"payload.status_transitions[{i}].update_options[{j}].label");
+                                liveStatusOptions, labelText, baseLcid, logicalName, $"{optionPath}.label");
                             if (srcErr != null)
                                 return Error(srcErr, "Pass an integer statuscode value or an unambiguous status label.");
-                            sourceVal = resolvedSrc!.Value;
+                            if (source.HasValue && source != resolvedSrc)
+                                return Error($"{optionPath}.label and value identify different statuses.", "Pass one source status.");
+                            source = resolvedSrc;
                         }
-                        else
-                        {
-                            return Error($"payload.status_transitions[{i}].update_options[{j}].value (or label) is required.", "Provide the integer statuscode value or status label.");
-                        }
+                        if (!source.HasValue)
+                            return Error($"{optionPath}.value (or label) is required.", "Provide the integer statuscode value or status label.");
 
-                        if (!optObj.TryGetPropertyValue("allowed_transitions", out var atNode) || atNode is not System.Text.Json.Nodes.JsonArray atArr)
+                        var sourceVal = source.Value;
+                        if (transitionUpdates.ContainsKey(sourceVal))
+                            return Error($"{optionPath} repeats source status {sourceVal}.", "List each source status only once.");
+
+                        if (!option.TryGetNode("allowed_transitions", out var atNode) || atNode is not JsonArray atArr)
                             return Error($"payload.status_transitions[{i}].update_options[{j}].allowed_transitions must be an array of integer values or status labels (use [] for terminal status).", "Provide \"allowed_transitions\": [2] or [\"Posted\"] or [].");
 
                         var targets = new List<int>();

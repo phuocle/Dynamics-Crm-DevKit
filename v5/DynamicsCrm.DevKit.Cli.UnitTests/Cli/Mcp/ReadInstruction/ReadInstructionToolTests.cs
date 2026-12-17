@@ -423,6 +423,99 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
+    [DataRow("table")]
+    [DataRow("column")]
+    public async Task SchemaGuide_DistinguishesExplicitActionsFromDefaultUpsert(string resource)
+    {
+        var result = await CallAsync("schema_tools_guide", resource);
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        var content = Structured(result)["content"]!.GetValue<string>();
+        StringAssert.Contains(content, $"`create` fails if the {resource} already exists");
+        StringAssert.Contains(content, $"`update` fails if the {resource} does not exist");
+        StringAssert.Contains(content, "`upsert` (default) updates an existing");
+        StringAssert.Contains(content, "creates a new one");
+        Assert.IsFalse(content.Contains("same automatic detection as `upsert`"));
+    }
+
+    [TestMethod]
+    [DataRow("table", "top-level `name`", "derived name collision", "rejects `create`")]
+    [DataRow("key", "top-level `name`", "payload.schema_name", "case-insensitively")]
+    [DataRow("column", "blocked_multiple_targets", "remove_target", "one target remains")]
+    [DataRow("column_status", "status_transitions", "action='update'", "rejects `create`")]
+    public async Task SchemaGuide_ExplainsSelectorAndMutationGuards(string key, string first, string second, string third)
+    {
+        var result = await CallAsync("schema_tools_guide", key);
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        var content = Structured(result)["content"]!.GetValue<string>();
+        foreach (var marker in new[] { first, second, third })
+            StringAssert.Contains(content, marker);
+        Assert.IsFalse(content.Contains("payload.logical_name"));
+        Assert.IsFalse(content.Contains("An explicit match selects Update"));
+    }
+
+    [TestMethod]
+    public async Task ColumnSection_KeepsTypeAndDeletionGuidanceForExistingHints()
+    {
+        var result = await CallAsync("schema_tools_guide", "column");
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        var content = Structured(result)["content"]?.GetValue<string>() ?? "";
+        foreach (var marker in new[] { "Attribute Type Matrix", "Format Values by Type", "precision_source",
+            "RetrieveDependenciesForDelete", "confirmColumnName", ".schema-snapshot.json", "delete_options" })
+            StringAssert.Contains(content, marker);
+    }
+
+    [TestMethod]
+    [DataRow("column_formula", "raw_formula_definition", "Mandatory backup on formula update", "backupPath")]
+    [DataRow("column_status", "allowed_transitions", "MCP Elicitation", "verification_failed")]
+    public async Task ColumnTopics_AreDiscoverableAndIndependentlyReadable(
+        string key, string field, string safeguard, string outcome)
+    {
+        const string guide = "docs://schema_tools_guide";
+        Assert.IsTrue(DescriptionIndexEntries().Any(entry =>
+            entry.Tool == "manage_schema" && entry.Guide == guide && entry.Keys.Contains(key)),
+            $"manage_schema must advertise {guide} section {key}.");
+        var column = await CallAsync(guide, "column");
+        var topic = await CallAsync(guide, key);
+        Assert.IsFalse(column.IsError ?? false, Text(column));
+        Assert.IsFalse(topic.IsError ?? false, Text(topic));
+        var main = Structured(column)["content"]?.GetValue<string>() ?? "";
+        var details = Structured(topic)["content"]?.GetValue<string>() ?? "";
+        StringAssert.Contains(main, $"`{key}`");
+        Assert.IsFalse(main.Contains(field), $"Keep {field} in {key}.");
+        StringAssert.Contains(details, field);
+        StringAssert.Contains(details, safeguard);
+        StringAssert.Contains(details, outcome);
+    }
+
+    [TestMethod]
+    [DataRow("column")]
+    [DataRow("column_formula")]
+    [DataRow("column_status")]
+    public async Task ColumnExamples_UsePublicNamesAndValidJson(string key)
+    {
+        var result = await CallAsync("schema_tools_guide", key);
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        var content = Structured(result)["content"]!.GetValue<string>();
+        Assert.IsFalse(content.Contains("payload.logical_name") || content.Contains("`logical_name`"));
+        var examples = Regex.Matches(content, @"^```json\n([\s\S]*?)\n```$", RegexOptions.Multiline)
+            .Select(m => JsonNode.Parse(m.Groups[1].Value)!.AsObject()).ToArray();
+        Assert.IsTrue(examples.Length > 0);
+        foreach (var example in examples)
+        {
+            Assert.IsFalse(example.ContainsKey("logical_name"));
+            Assert.IsFalse(example["payload"]?.AsObject().ContainsKey("logical_name") == true);
+            if (example["resource"]?.GetValue<string>() == "column" &&
+                example["action"]?.GetValue<string>() is "update" or "delete")
+                Assert.IsFalse(string.IsNullOrWhiteSpace(example["name"]?.GetValue<string>()));
+        }
+        if (key == "column_formula")
+            Assert.IsTrue(examples.Any(e => e["name"] != null && e["payload"]?["formula_expression"] != null));
+        if (key == "column_status")
+            foreach (var field in new[] { "add_options", "update_options", "delete_options" })
+                Assert.IsTrue(examples.Any(e => e.Count == 1 && e[field] is JsonArray { Count: > 0 }), field);
+    }
+
+    [TestMethod]
     public async Task UnknownGuide_ReturnsGuideNotFound()
     {
         var result = await CallAsync("docs://nonexistent_guide", "some_key");
@@ -506,6 +599,39 @@ public sealed class ReadInstructionToolTests
             .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
             .Where(m => m.GetCustomAttribute<McpServerToolAttribute>() != null);
 
+    private static bool RepeatsSectionLabel(string label, string[] keys)
+    {
+        var normalized = label.Replace(' ', '_').Replace('/', '_').ToLowerInvariant();
+        // Some removed labels paraphrased a key or repeated the SQL guide's subject.
+        var key = normalized switch
+        {
+            "env_setting" => "env_settings",
+            "record_fields" => "field_formats",
+            "events_and_controls" => "specialized_controls",
+            "add_components" => "app_components",
+            "sql" => "inspect_schema",
+            _ => null
+        };
+        return keys.Any(k => k == key || $"_{k}_".Contains($"_{normalized}_", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
+    [DataRow("env_setting=env_settings")]
+    [DataRow("record fields=field_formats")]
+    [DataRow("roles=read_roles, set_roles")]
+    [DataRow("fields=manage_fields, manage_subgrid")]
+    [DataRow("events_and_controls=libraries_events, specialized_controls")]
+    [DataRow("conventions=naming_conventions, placement_rules")]
+    [DataRow("reference=structure_reference, control_classids")]
+    [DataRow("nav=nav_positions, nav_examples")]
+    [DataRow("add_components=app_components, pages_bpf_wiring")]
+    [DataRow("sql=inspect_schema, column_types, paging_limits, conversion_cheat_sheet")]
+    public void RedundantLabels_IncludeAliasesAndGroups(string entry)
+    {
+        var parts = entry.Split('=');
+        Assert.IsTrue(RepeatsSectionLabel(parts[0], parts[1].Split(',', StringSplitOptions.TrimEntries)));
+    }
+
     // (Tool, Guide, SectionArgument, Keys). SectionArgument is the advertised text of one ";" group
     // without an optional "label=" prefix, so it is exactly what a caller may pass as `section`.
     private static List<(string Tool, string Guide, string SectionArgument, string[] Keys)> DescriptionIndexEntries()
@@ -523,17 +649,13 @@ public sealed class ReadInstructionToolTests
                 {
                     var part = entry.Trim();
                     var eq = part.IndexOf('=');
-                    if (eq > 0)
-                    {
-                        var label = part.Substring(0, eq).Trim();
-                        var keysPart = part.Substring(eq + 1).Trim();
-                        Assert.AreNotEqual(label, keysPart,
-                            $"Tool '{toolName}' has redundant self-mapping '{label}={keysPart}'; write '{keysPart}' directly.");
-                        part = keysPart;
-                    }
-
+                    var label = eq > 0 ? part[..eq].Trim() : null;
+                    if (label != null) part = part[(eq + 1)..].Trim();
                     var keys = part.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(k => k.Trim()).ToArray();
                     Assert.IsTrue(keys.Length > 0, $"Tool '{toolName}' advertises an empty section group for '{guide}'.");
+                    if (label != null)
+                        Assert.IsFalse(RepeatsSectionLabel(label, keys),
+                            $"Tool '{toolName}' has redundant label '{label}={part}'; write '{part}' directly.");
                     entries.Add((toolName, guide, part, keys));
                 }
             }

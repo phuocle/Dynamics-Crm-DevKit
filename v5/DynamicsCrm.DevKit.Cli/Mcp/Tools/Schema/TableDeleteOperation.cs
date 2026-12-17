@@ -38,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         : payload.GetString("logical_name").Trim());
                 if (string.IsNullOrWhiteSpace(selector))
                     return McpToolResults.Error(
-                        "name (or entity_name / payload.logical_name) is required for table delete.",
+                        "name (or entity_name) is required for table delete.",
                         "Pass the exact table logical_name. Use inspect_metadata(resource='tables') to list tables.");
 
                 if (selector.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '_')))
