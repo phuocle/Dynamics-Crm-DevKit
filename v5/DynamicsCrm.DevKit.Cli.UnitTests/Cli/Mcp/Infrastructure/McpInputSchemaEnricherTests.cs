@@ -502,8 +502,21 @@ public sealed class McpInputSchemaEnricherTests
         var uiPayload = ParseSchema(tools["manage_ui"])["properties"]!["payload"]!["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(new[] { "active", "inactive" }, GetStringArray(uiPayload["state"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(uiPayload["chart_type"]!.AsObject(), "enum"), "Doughnut");
+        CollectionAssert.Contains(GetStringArray(uiPayload["chart_type"]!.AsObject(), "enum"), "StackedColumn100");
+        CollectionAssert.Contains(GetStringArray(uiPayload["chart_type"]!.AsObject(), "enum"), "StackedBar100");
+        CollectionAssert.Contains(GetStringArray(uiPayload["chart_type"]!.AsObject(), "enum"), "StackedArea100");
+        CollectionAssert.AreEquivalent(new[] { "day", "week", "month", "quarter", "year" }, GetStringArray(uiPayload["date_grouping"]!.AsObject(), "enum"));
+        Assert.IsTrue(uiPayload.ContainsKey("secondary_group_by_column"));
+        Assert.AreEqual(1, uiPayload["top_count"]!["minimum"]!.GetValue<int>());
+        Assert.AreEqual(1, uiPayload["bottom_count"]!["minimum"]!.GetValue<int>());
+        Assert.IsTrue(uiPayload.ContainsKey("series_colors"));
         CollectionAssert.AreEquivalent(new[] { "related_only", "all_records", "other", "custom_filter" }, GetStringArray(uiPayload["criteria"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(uiPayload["layout"]!.AsObject(), "enum"), "focal_left");
+        var tileColumnSchema = uiPayload["tiles"]!["items"]!["properties"]!["column"]!.AsObject();
+        StringAssert.Contains(tileColumnSchema["description"]!.GetValue<string>(), "1-based");
+        Assert.AreEqual(1, tileColumnSchema["minimum"]!.GetValue<int>());
+        var tileProps = uiPayload["tiles"]!["items"]!["properties"]!.AsObject();
+        Assert.AreEqual("boolean", tileProps["enable_chart_picker"]!["type"]!.GetValue<string>());
 
         var cmdPayload = ParseSchema(tools["manage_commanding"])["properties"]!["payload"]!["properties"]!.AsObject();
         Assert.IsFalse(cmdPayload.ContainsKey("publish_scope"), "manage_commanding.payload must not advertise publish_scope.");

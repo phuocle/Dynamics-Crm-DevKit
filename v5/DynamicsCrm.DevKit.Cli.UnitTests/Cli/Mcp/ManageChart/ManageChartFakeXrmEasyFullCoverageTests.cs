@@ -1032,6 +1032,144 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         StringAssert.Contains(Text(result), "action is required");
     }
 
+    [TestMethod]
+    [DataRow("StackedColumn")]
+    [DataRow("StackedColumn100")]
+    [DataRow("StackedBar")]
+    [DataRow("StackedBar100")]
+    [DataRow("StackedArea")]
+    [DataRow("StackedArea100")]
+    public async Task Create_StackedChartTypes_EmitsExpectedChartType(string chartType)
+    {
+        var result = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: $"Chart {chartType}", chart_type: chartType,
+            group_by_column: "statecode", aggregate_column: "revenue", aggregate_type: "sum",
+            confirmed: true);
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var created = _ctx.GetOrganizationService().RetrieveMultiple(new QueryExpression("savedqueryvisualization")
+        {
+            ColumnSet = new ColumnSet("presentationdescription")
+        }).Entities.Single();
+        var presXml = created.GetAttributeValue<string>("presentationdescription")!;
+        StringAssert.Contains(presXml, $"ChartType=\"{chartType}\"");
+    }
+
+    [TestMethod]
+    public async Task Create_SecondaryGroupByAndDateGrouping_EmitsMultiCategoryAndDateGrouping()
+    {
+        var result = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Monthly By Category", chart_type: "StackedColumn",
+            group_by_column: "createdon", aggregate_column: "revenue", aggregate_type: "sum",
+            confirmed: true,
+            secondary_group_by_column: "industrycode", date_grouping: "month");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var created = _ctx.GetOrganizationService().RetrieveMultiple(new QueryExpression("savedqueryvisualization")
+        {
+            ColumnSet = new ColumnSet("datadescription", "presentationdescription")
+        }).Entities.Single();
+        var dataXml = created.GetAttributeValue<string>("datadescription")!;
+        var presXml = created.GetAttributeValue<string>("presentationdescription")!;
+
+        StringAssert.Contains(dataXml, "alias=\"_CRMAutoGen_groupby_column_Num_0\" name=\"createdon\" dategrouping=\"month\"");
+        StringAssert.Contains(dataXml, "alias=\"_CRMAutoGen_groupby_column_Num_1\" name=\"industrycode\"");
+        StringAssert.Contains(dataXml, "<category alias=\"_CRMAutoGen_groupby_column_Num_0\">");
+        StringAssert.Contains(dataXml, "<category alias=\"_CRMAutoGen_groupby_column_Num_1\">");
+        StringAssert.Contains(presXml, "ChartType=\"StackedColumn\"");
+    }
+
+    [TestMethod]
+    public async Task Create_TopCountAndBottomCount_EmitFetchCountAndOrder()
+    {
+        var topRes = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Top 10 Revenue", chart_type: "Column",
+            group_by_column: "name", aggregate_column: "revenue", aggregate_type: "sum",
+            confirmed: true, top_count: 10);
+        Assert.IsFalse(topRes.IsError == true, Text(topRes));
+
+        var bottomRes = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Bottom 5 Revenue", chart_type: "Bar",
+            group_by_column: "name", aggregate_column: "revenue", aggregate_type: "sum",
+            confirmed: true, bottom_count: 5);
+        Assert.IsFalse(bottomRes.IsError == true, Text(bottomRes));
+
+        var charts = _ctx.GetOrganizationService().RetrieveMultiple(new QueryExpression("savedqueryvisualization")
+        {
+            ColumnSet = new ColumnSet("name", "datadescription")
+        }).Entities;
+
+        var topData = charts.Single(c => c.GetAttributeValue<string>("name") == "Top 10 Revenue").GetAttributeValue<string>("datadescription")!;
+        StringAssert.Contains(topData, "count=\"10\"");
+        StringAssert.Contains(topData, "<order alias=\"aggregate_column\" descending=\"true\" />");
+
+        var bottomData = charts.Single(c => c.GetAttributeValue<string>("name") == "Bottom 5 Revenue").GetAttributeValue<string>("datadescription")!;
+        StringAssert.Contains(bottomData, "count=\"5\"");
+        StringAssert.Contains(bottomData, "<order alias=\"aggregate_column\" descending=\"false\" />");
+    }
+
+    [TestMethod]
+    public async Task Create_ComboMeasuresAndSeriesColors_EmitsPerSeriesChartTypeAndPalette()
+    {
+        var result = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Fee Combo", chart_type: "Column",
+            group_by_column: "createdon",
+            measures: "abiz_company_fee:sum:Company:Column;abiz_employee_fee:sum:Employee:Line",
+            confirmed: true, date_grouping: "quarter", series_colors: "#1F77B4; #FF7F0E");
+
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var created = _ctx.GetOrganizationService().RetrieveMultiple(new QueryExpression("savedqueryvisualization")
+        {
+            ColumnSet = new ColumnSet("datadescription", "presentationdescription")
+        }).Entities.Single();
+        var dataXml = created.GetAttributeValue<string>("datadescription")!;
+        var presXml = created.GetAttributeValue<string>("presentationdescription")!;
+
+        StringAssert.Contains(dataXml, "dategrouping=\"quarter\"");
+        StringAssert.Contains(presXml, "Palette=\"None\"");
+        StringAssert.Contains(presXml, "PaletteCustomColors=\"31, 119, 180; 255, 127, 14\"");
+        StringAssert.Contains(presXml, "Name=\"Company\"");
+        StringAssert.Contains(presXml, "ChartType=\"Column\"");
+        StringAssert.Contains(presXml, "Name=\"Employee\"");
+        StringAssert.Contains(presXml, "ChartType=\"Line\"");
+    }
+
+    [TestMethod]
+    public async Task Update_PresentationDescriptionOverrideAndOptionsValidation_WorkAsExpected()
+    {
+        var chartId = SeedChart("Existing Chart");
+        const string customPres = "<Chart Palette=\"None\" PaletteCustomColors=\"10, 20, 30\"><Series><Series ChartType=\"StackedBar100\" Name=\"aggregate_column\" /></Series></Chart>";
+
+        var overrideRes = await NewTool().manage_chart(null!, "update", "account",
+            chart_id: chartId.ToString("D"), chart_type: "Column",
+            presentationdescription: customPres);
+        Assert.IsFalse(overrideRes.IsError == true, Text(overrideRes));
+        var updated = _ctx.GetOrganizationService().Retrieve("savedqueryvisualization", chartId, new ColumnSet("presentationdescription"));
+        StringAssert.Contains(updated.GetAttributeValue<string>("presentationdescription")!, "ChartType=\"StackedBar100\"");
+
+        // Validation errors for new options
+        var badDate = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Bad Date", chart_type: "Column", confirmed: true, date_grouping: "century");
+        Assert.IsTrue(badDate.IsError == true);
+        StringAssert.Contains(Text(badDate), "date_grouping");
+
+        var bothTopBottom = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Both", chart_type: "Column", confirmed: true, top_count: 5, bottom_count: 5);
+        Assert.IsTrue(bothTopBottom.IsError == true);
+        StringAssert.Contains(Text(bothTopBottom), "mutually exclusive");
+
+        var badColor = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Bad Color", chart_type: "Column", confirmed: true, series_colors: "not-a-hex");
+        Assert.IsTrue(badColor.IsError == true);
+        StringAssert.Contains(Text(badColor), "series_colors");
+
+        var badMeasureType = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Bad Combo", chart_type: "Column",
+            measures: "revenue:sum:Rev:NotAChartType", confirmed: true);
+        Assert.IsTrue(badMeasureType.IsError == true);
+        StringAssert.Contains(Text(badMeasureType), "series chart type");
+    }
+
     // ──────────────────────────────────────────────
     // fakes
     // ──────────────────────────────────────────────

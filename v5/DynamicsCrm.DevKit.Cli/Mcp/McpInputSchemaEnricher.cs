@@ -38,7 +38,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             return obj;
         }
         private static JsonObject Bool(string desc, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
-        private static JsonObject Int(string desc, int? defaultValue = null) => Prop("integer", desc, defaultValue);
+        private static JsonObject Int(string desc, int? defaultValue = null, int? minimum = null)
+        {
+            var obj = Prop("integer", desc, defaultValue);
+            if (minimum.HasValue) obj["minimum"] = minimum.Value;
+            return obj;
+        }
         private static JsonObject UserSettingFields(bool overrides)
         {
             var desc = overrides
@@ -501,11 +506,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     {
                         ["EnableDropdownColor"] = Str("Example Power Apps grid parameter.")
                     }),
-                    ["chart_type"] = StrEnum("chart. Series type.", ["Column", "Bar", "Line", "Pie", "Doughnut", "Funnel", "Area", "Bubble", "Radar"]),
-                    ["group_by_column"] = Str("chart. Logical name of the grouping column."),
+                    ["chart_type"] = StrEnum("chart. Series type.", ["Column", "Bar", "Line", "Pie", "Doughnut", "Funnel", "Area", "Bubble", "Radar", "StackedColumn", "StackedColumn100", "StackedBar", "StackedBar100", "StackedArea", "StackedArea100"]),
+                    ["group_by_column"] = Str("chart. Logical name of the primary grouping column."),
+                    ["secondary_group_by_column"] = Str("chart create/update. Optional secondary grouping column logical name for stacked/multi-category charts."),
+                    ["date_grouping"] = StrEnum("chart create/update. Optional DateTime grouping granularity for group_by_column.", ["day", "week", "month", "quarter", "year"]),
+                    ["top_count"] = Int("chart create/update. Top N records ordered descending by the primary aggregate (mutually exclusive with bottom_count).", minimum: 1),
+                    ["bottom_count"] = Int("chart create/update. Bottom N records ordered ascending by the primary aggregate (mutually exclusive with top_count).", minimum: 1),
+                    ["series_colors"] = ArrayOf("chart create/update. Custom series colors as #RRGGBB hex array or semicolon-separated string.", Str("#RRGGBB hex color."), acceptString: true),
                     ["aggregate_column"] = Str("chart. Logical name of the aggregate column."),
                     ["aggregate_type"] = StrEnum("chart. Aggregation type.", ["count", "countcolumn", "sum", "avg", "min", "max"]),
-                    ["measures"] = Str("chart. Semicolon-separated column:aggregate_type[:label] definitions."),
+                    ["measures"] = Str("chart. Semicolon-separated column:aggregate_type[:label[:chartType]] definitions (optional 4th segment sets per-series chart type for Combo charts)."),
                     ["filter"] = Str("chart filter clauses (e.g. 'statecode=0') or app get_settings contains filter on name/displayName."),
                     ["presentationdescription"] = Str("chart. Presentation XML override (create/update). For undo, use backup_path."),
                     ["validate"] = Bool("chart. Validate the chart before writing.", true),
@@ -532,20 +542,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_hidden"] = Bool("app get_settings. Include hidden setting definitions (default: true).", true),
                     ["max_records"] = Int("app or offline_profile. Limit results. Default 100 for apps and 50 for offline profiles."),
                     ["kind"] = StrEnum("dashboard. Dashboard kind ('all' for list).", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),
-                    ["layout"] = StrEnum("dashboard. Layout preset for the tile builder.", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
-                    ["tiles"] = ArrayOf("dashboard. Tiles for the dashboard layout.",
+                    ["layout"] = StrEnum("dashboard create/update. Layout preset for the tile builder.", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
+                    ["tiles"] = ArrayOf("dashboard create/update. Tiles for the dashboard layout.",
                         ObjectWith("Dashboard tile.", new JsonObject
                         {
                             ["kind"] = StrEnum("Tile kind.", ["chart", "view", "webresource", "iframe"]),
                             ["label"] = Str("Tile label."),
-                            ["column"] = Int("Layout column index."),
+                            ["column"] = Int("1-based layout column index (1..column count; omit to auto-distribute left-to-right).", minimum: 1),
                             ["rowspan"] = Int("Number of rows to span."),
                             ["control_id"] = Str("Control identifier."),
                             ["entity"] = Str("Chart or view table logical name."),
                             ["view_id"] = Str("Chart or view GUID for the backing view."),
                             ["chart_id"] = Str("Chart GUID."),
                             ["rows_per_page"] = Int("Number of rows to display in a view.", 10),
-                            ["enable_view_picker"] = Bool("Show the view picker.", true),
+                            ["enable_view_picker"] = Bool("Show the view picker (default false for chart tiles, true for view tiles)."),
+                            ["enable_chart_picker"] = Bool("Show the chart picker (default true for chart tiles, false for view tiles)."),
                             ["enable_quick_find"] = Bool("Enable Quick Find for a view.", true),
                             ["webresource"] = Str("Web resource name or path."),
                             ["url"] = Str("URL for an iframe."),
@@ -981,6 +992,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 // InvokeAsync still binds JsonNode for existing callers that send arrays or serialized JSON.
                 var rowProperties = RowProperties();
                 rowProperties["@odata.type"] = Str("Optional OData type annotation.");
+                rowProperties["Target"] = ObjectWith(
+                    "Virtual table entity payload for OnExternalCreated, OnExternalUpdated, or OnExternalDeleted.",
+                    new JsonObject
+                    {
+                        ["@odata.type"] = Str("OData type, e.g. 'Microsoft.Dynamics.CRM.<virtual_table_logical_name>'."),
+                        ["odata_type"] = Str("Optional alias for '@odata.type' when an MCP client strips '@' property keys.")
+                    });
                 properties["body"] = ObjectWith(Tools.ExecuteWebApiTool.BodyDescription, rowProperties);
                 properties["headers"] = ObjectWith("Extra HTTP headers: accepts a JSON object (e.g. {\"Prefer\":\"return=representation\"}) or serialized JSON. Default empty.", new JsonObject
                 {

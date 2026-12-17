@@ -62,7 +62,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ChartKeys =
         [
-            "chart_type", "group_by_column", "aggregate_column", "aggregate_type", "measures",
+            "chart_type", "group_by_column", "secondary_group_by_column", "date_grouping",
+            "top_count", "bottom_count", "series_colors",
+            "aggregate_column", "aggregate_type", "measures",
             "filter", "presentationdescription", "description", "validate", "publish", "confirmed", "backup_path"
         ];
 
@@ -509,6 +511,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("backup_path2")).ConfigureAwait(false);
 
                         case "chart":
+                        {
+                            string? seriesColors = null;
+                            var colorsEl = p.GetJsonElement("series_colors");
+                            if (colorsEl is { ValueKind: JsonValueKind.Array } arr)
+                            {
+                                var colorItems = new List<string>();
+                                foreach (var item in arr.EnumerateArray())
+                                    colorItems.Add(item.ValueKind == JsonValueKind.String ? (item.GetString() ?? "") : item.GetRawText());
+                                seriesColors = string.Join(";", colorItems);
+                            }
+                            else if (p.HasKey("series_colors"))
+                                seriesColors = p.GetString("series_colors");
+
                             return await new ManageChartTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 _envFolder = conn.EnvFolderName,
@@ -532,7 +547,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetBool("validate", true),
                                 p.GetBool("publish", true),
                                 p.GetBool("confirmed", false),
-                                p.GetString("backup_path")).ConfigureAwait(false);
+                                p.GetString("backup_path"),
+                                p.GetString("secondary_group_by_column"),
+                                p.GetString("date_grouping"),
+                                p.HasKey("top_count") ? p.GetInt("top_count", 0) : null,
+                                p.HasKey("bottom_count") ? p.GetInt("bottom_count", 0) : null,
+                                seriesColors).ConfigureAwait(false);
+                        }
 
                         default:
                         {

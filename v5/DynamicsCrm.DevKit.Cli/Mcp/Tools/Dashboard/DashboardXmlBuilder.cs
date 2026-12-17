@@ -16,19 +16,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
         internal static string Build(string layout, JsonElement? tilesElement, string kind = "standard", string? filterByColumn = null, string? timeframe = null)
         {
             var normalizedLayout = string.IsNullOrWhiteSpace(layout) ? "2_column_regular" : layout.Trim().ToLowerInvariant();
-            var colWidths = normalizedLayout switch
+            var (sectionColumns, colSpans) = normalizedLayout switch
             {
-                "2_column_regular" => new[] { "50%", "50%" },
-                "3_column_regular" => new[] { "33%", "33%", "34%" },
-                "3_column_overview" => new[] { "33%", "33%", "34%" },
-                "4_column_overview" => new[] { "50%", "50%" },
-                "focal_left" => new[] { "67%", "33%" },
+                "2_column_regular" => ("11", new[] { 1, 1 }),
+                "3_column_regular" => ("111", new[] { 1, 1, 1 }),
+                "3_column_overview" => ("111", new[] { 1, 1, 1 }),
+                "4_column_overview" => ("1111", new[] { 1, 1, 1, 1 }),
+                "focal_left" => ("111", new[] { 2, 1 }),
                 _ => throw new InvalidOperationException(
                     $"Invalid dashboard layout '{layout}'. Valid: 2_column_regular, 3_column_regular, 3_column_overview, 4_column_overview, focal_left.")
             };
 
-            var colBuckets = new List<XElement>[colWidths.Length];
-            for (var i = 0; i < colWidths.Length; i++)
+            var colCount = colSpans.Length;
+            var colBuckets = new List<(XElement Cell, int RowSpan)>[colCount];
+            for (var i = 0; i < colCount; i++)
                 colBuckets[i] = [];
 
             if (tilesElement is { ValueKind: JsonValueKind.Array } tiles)
@@ -39,37 +40,80 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                     if (tile.ValueKind != JsonValueKind.Object)
                         throw new InvalidOperationException("Each entry in payload.tiles must be a JSON object.");
 
-                    var col = tile.TryGetProperty("column", out var colProp) && colProp.ValueKind == JsonValueKind.Number && colProp.TryGetInt32(out var c)
-                        ? Math.Clamp(c - 1, 0, colWidths.Length - 1)
-                        : idx % colWidths.Length;
+                    int col;
+                    if (tile.TryGetProperty("column", out var colProp) && colProp.ValueKind != JsonValueKind.Null)
+                    {
+                        if (colProp.ValueKind != JsonValueKind.Number || !colProp.TryGetInt32(out var c))
+                            throw new InvalidOperationException(
+                                $"Tile #{idx + 1} has invalid 'column' value. 'column' must be a 1-based integer between 1 and {colCount}.");
+                        if (c < 1 || c > colCount)
+                            throw new InvalidOperationException(
+                                $"Tile #{idx + 1} has out-of-range 'column' value {c} for layout '{normalizedLayout}'. 'column' is 1-based and must be between 1 and {colCount}.");
+                        col = c - 1;
+                    }
+                    else
+                    {
+                        col = idx % colCount;
+                    }
 
-                    colBuckets[col].Add(BuildTileRow(tile, idx));
+                    colBuckets[col].Add(BuildTileCell(tile, idx, colSpans[col]));
                     idx++;
                 }
             }
 
-            var columnsEl = new XElement("columns");
-            for (var i = 0; i < colWidths.Length; i++)
+            var rowsEl = new XElement("rows");
+            var maxBands = colBuckets.Max(b => b.Count);
+            for (var band = 0; band < maxBands; band++)
             {
-                var rowsEl = new XElement("rows");
-                foreach (var row in colBuckets[i])
-                    rowsEl.Add(row);
+                var bandRowSpan = 1;
+                for (var c = 0; c < colCount; c++)
+                {
+                    if (band < colBuckets[c].Count && colBuckets[c][band].RowSpan > bandRowSpan)
+                        bandRowSpan = colBuckets[c][band].RowSpan;
+                }
 
-                columnsEl.Add(new XElement("column",
-                    new XAttribute("width", colWidths[i]),
+                var rowEl = new XElement("row");
+                for (var c = 0; c < colCount; c++)
+                {
+                    if (band < colBuckets[c].Count)
+                    {
+                        rowEl.Add(colBuckets[c][band].Cell);
+                    }
+                    else
+                    {
+                        rowEl.Add(new XElement("cell",
+                            new XAttribute("id", Guid.NewGuid().ToString("B")),
+                            new XAttribute("showlabel", "false"),
+                            new XAttribute("rowspan", bandRowSpan.ToString()),
+                            new XAttribute("colspan", colSpans[c].ToString()),
+                            new XAttribute("auto", "false"),
+                            new XElement("labels",
+                                new XElement("label",
+                                    new XAttribute("description", ""),
+                                    new XAttribute("languagecode", "1033")))));
+                    }
+                }
+                rowsEl.Add(rowEl);
+
+                for (var spacer = 1; spacer < bandRowSpan; spacer++)
+                    rowsEl.Add(new XElement("row"));
+            }
+
+            var columnsEl = new XElement("columns",
+                new XElement("column",
+                    new XAttribute("width", "100%"),
                     new XElement("sections",
                         new XElement("section",
-                            new XAttribute("name", $"sec_col_{i + 1}"),
+                            new XAttribute("name", "sec_dashboard"),
                             new XAttribute("id", Guid.NewGuid().ToString("B")),
                             new XAttribute("showlabel", "false"),
                             new XAttribute("showbar", "false"),
-                            new XAttribute("columns", "1"),
+                            new XAttribute("columns", sectionColumns),
                             new XElement("labels",
                                 new XElement("label",
-                                    new XAttribute("description", $"Column {i + 1}"),
+                                    new XAttribute("description", "Dashboard"),
                                     new XAttribute("languagecode", "1033"))),
                             rowsEl))));
-            }
 
             var formEl = new XElement("form",
                 new XElement("tabs",
@@ -99,7 +143,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             return new XDocument(formEl).ToString(SaveOptions.DisableFormatting);
         }
 
-        private static XElement BuildTileRow(JsonElement tile, int index)
+        private static (XElement Cell, int RowSpan) BuildTileCell(JsonElement tile, int index, int colSpan)
         {
             var kind = GetString(tile, "kind")?.ToLowerInvariant()
                 ?? throw new InvalidOperationException($"Tile #{index + 1} requires 'kind' ('chart', 'view', 'webresource', or 'iframe').");
@@ -116,18 +160,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 _ => throw new InvalidOperationException($"Tile #{index + 1} has invalid kind '{kind}'. Valid: chart, view, webresource, iframe.")
             };
 
-            return new XElement("row",
-                new XElement("cell",
-                    new XAttribute("id", Guid.NewGuid().ToString("B")),
-                    new XAttribute("showlabel", "true"),
-                    new XAttribute("rowspan", rowspan.ToString()),
-                    new XAttribute("colspan", "1"),
-                    new XAttribute("auto", "false"),
-                    new XElement("labels",
-                        new XElement("label",
-                            new XAttribute("description", label),
-                            new XAttribute("languagecode", "1033"))),
-                    controlEl));
+            var cellEl = new XElement("cell",
+                new XAttribute("id", Guid.NewGuid().ToString("B")),
+                new XAttribute("showlabel", "true"),
+                new XAttribute("rowspan", rowspan.ToString()),
+                new XAttribute("colspan", colSpan.ToString()),
+                new XAttribute("auto", "false"),
+                new XElement("labels",
+                    new XElement("label",
+                        new XAttribute("description", label),
+                        new XAttribute("languagecode", "1033"))),
+                controlEl);
+            return (cellEl, rowspan);
         }
 
         private static XElement BuildChartControl(JsonElement tile, string controlId, int index)
@@ -136,18 +180,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var viewId = NormalizeGuid(GetString(tile, "view_id") ?? throw new InvalidOperationException($"Chart tile #{index + 1} requires 'view_id'."), "view_id");
             var chartId = NormalizeGuid(GetString(tile, "chart_id") ?? GetString(tile, "visualization_id")
                 ?? throw new InvalidOperationException($"Chart tile #{index + 1} requires 'chart_id'."), "chart_id");
+            var viewPicker = GetBool(tile, "enable_view_picker", false);
+            var chartPicker = GetBool(tile, "enable_chart_picker", true);
 
             return new XElement("control",
                 new XAttribute("id", controlId),
                 new XAttribute("classid", SubgridClassId),
+                new XAttribute("indicationOfSubgrid", "true"),
                 new XElement("parameters",
                     new XElement("TargetEntityType", entity),
                     new XElement("ViewId", viewId),
                     new XElement("ViewIds", viewId),
                     new XElement("VisualizationId", chartId),
                     new XElement("ChartGridMode", "Chart"),
-                    new XElement("EnableViewPicker", "false"),
-                    new XElement("EnableChartPicker", "true"),
+                    new XElement("EnableViewPicker", viewPicker ? "true" : "false"),
+                    new XElement("EnableChartPicker", chartPicker ? "true" : "false"),
                     new XElement("AutoExpand", "Fixed")));
         }
 
@@ -157,17 +204,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var viewId = NormalizeGuid(GetString(tile, "view_id") ?? throw new InvalidOperationException($"View tile #{index + 1} requires 'view_id'."), "view_id");
             var rowsPerPage = tile.TryGetProperty("rows_per_page", out var rp) && rp.ValueKind == JsonValueKind.Number && rp.TryGetInt32(out var n) && n > 0 ? n : 10;
             var viewPicker = GetBool(tile, "enable_view_picker", true);
+            var chartPicker = GetBool(tile, "enable_chart_picker", false);
             var quickFind = GetBool(tile, "enable_quick_find", true);
 
             return new XElement("control",
                 new XAttribute("id", controlId),
                 new XAttribute("classid", SubgridClassId),
+                new XAttribute("indicationOfSubgrid", "true"),
                 new XElement("parameters",
                     new XElement("TargetEntityType", entity),
                     new XElement("ViewId", viewId),
                     new XElement("ViewIds", viewId),
                     new XElement("ChartGridMode", "Grid"),
                     new XElement("EnableViewPicker", viewPicker ? "true" : "false"),
+                    new XElement("EnableChartPicker", chartPicker ? "true" : "false"),
                     new XElement("EnableQuickFind", quickFind ? "true" : "false"),
                     new XElement("RecordsPerPage", rowsPerPage.ToString()),
                     new XElement("AutoExpand", "Fixed")));

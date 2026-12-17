@@ -28,8 +28,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly HashSet<string> SupportedChartTypes = new(StringComparer.OrdinalIgnoreCase)
         {
-            "Column", "Bar", "Line", "Pie", "Doughnut", "Donut", "Funnel", "Area", "Bubble", "Radar"
+            "Column", "Bar", "Line", "Pie", "Doughnut", "Donut", "Funnel", "Area", "Bubble", "Radar",
+            "StackedColumn", "StackedColumn100", "StackedBar", "StackedBar100", "StackedArea", "StackedArea100"
         };
+
+        private static readonly Dictionary<string, string> StackedChartBaseTemplates = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["StackedColumn"] = "Column",
+            ["StackedColumn100"] = "Column",
+            ["StackedBar"] = "Bar",
+            ["StackedBar100"] = "Bar",
+            ["StackedArea"] = "Area",
+            ["StackedArea100"] = "Area"
+        };
+
+        private static readonly HashSet<string> ValidDateGroupings = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "day", "week", "month", "quarter", "year"
+        };
+
+        private const string SupportedChartTypesList =
+            "Column, Bar, Line, Pie, Doughnut (Donut), Funnel, Area, Bubble, Radar, StackedColumn, StackedColumn100, StackedBar, StackedBar100, StackedArea, StackedArea100";
 
         private const string DefaultChartType = "Pie";
         private const string MultiMeasureDefaultChartType = "Column";
@@ -129,7 +148,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Validate XML syntax and chart types before saving.")] bool validate = true,
             [Description("Publish entity after create/update/rename/set_default/delete/undo so changes become visible. Default: true. Set false to batch-publish later via manage_admin(resource='publish').")] bool publish = true,
             [Description("create: Pie charts and charts with measures or filter return needs_confirmation when false. Set true after the user approves the returned plan, with the same inputs.")] bool confirmed = false,
-            [Description("undo only: .chart.json backup file path returned by a previous update/rename/delete.")] string backup_path = "")
+            [Description("undo only: .chart.json backup file path returned by a previous update/rename/delete.")] string backup_path = "",
+            [Description("Optional secondary grouping column logical name for stacked/multi-category charts.")] string secondary_group_by_column = "",
+            [Description("Optional DateTime grouping granularity: day, week, month, quarter, year.")] string date_grouping = "",
+            [Description("Optional Top N count (> 0) ordered descending by the primary aggregate.")] int? top_count = null,
+            [Description("Optional Bottom N count (> 0) ordered ascending by the primary aggregate.")] int? bottom_count = null,
+            [Description("Optional custom series colors as semicolon-separated #RRGGBB hex values.")] string series_colors = "")
         {
             try
             {
@@ -150,8 +174,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(entity_name),
                     "detail" => HandleDetail(entity_name, chart_id, chart_name),
-                    "create" => HandleCreate(entity_name, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, confirmed),
-                    "update" => HandleUpdate(entity_name, chart_id, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish),
+                    "create" => HandleCreate(entity_name, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, confirmed, secondary_group_by_column, date_grouping, top_count, bottom_count, series_colors),
+                    "update" => HandleUpdate(entity_name, chart_id, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, secondary_group_by_column, date_grouping, top_count, bottom_count, series_colors),
                     "rename" => HandleRename(entity_name, chart_id, chart_name, solution_name, publish),
                     "set_default" => HandleSetDefault(entity_name, chart_id, chart_name, publish),
                     "undo" => HandleUndo(chart_id, backup_path, solution_name, publish),
@@ -237,7 +261,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string entityNameInput, string chartName, string chartTypeInput,
             string groupByColInput, string aggregateColInput, string aggregateTypeInput,
             string measuresInput, string filterInput,
-            string presXmlInput, string description, string solutionName, bool validate, bool publish, bool confirmed)
+            string presXmlInput, string description, string solutionName, bool validate, bool publish, bool confirmed,
+            string secondaryGroupByColInput = "", string dateGroupingInput = "",
+            int? topCount = null, int? bottomCount = null, string seriesColorsInput = "")
         {
             if (string.IsNullOrWhiteSpace(entityNameInput))
                 return Error("entity_name is required when action='create'.", "Pass entity_name (Display Name or logical name, e.g. 'Account' or 'account').");
@@ -258,6 +284,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var filterResult = ParseFilter(filterInput);
             if (filterResult.Error != null) return Error(filterResult.Error, filterResult.Hint);
             var conditions = filterResult.Conditions;
+
+            var optionsResult = ParseChartOptions(secondaryGroupByColInput, dateGroupingInput, topCount, bottomCount, seriesColorsInput);
+            if (optionsResult.Error != null) return Error(optionsResult.Error, optionsResult.Hint);
+            var chartOptions = optionsResult.Options;
 
             // Multi-measure charts default to Column — Pie/Doughnut/Funnel are single-measure.
             string chartType;
@@ -385,15 +415,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             List<string> measureAliases;
             if (measures != null)
             {
-                var (multiXml, aliases, multiError, multiHint) = BuildDataDescriptionMulti(entityName, groupByCol, measures, conditions);
+                var (multiXml, aliases, multiError, multiHint) = BuildDataDescriptionMultiWithOptions(entityName, groupByCol, measures, conditions, chartOptions);
                 if (multiError != null) return Error(multiError, multiHint);
                 dataXml = multiXml;
                 measureAliases = aliases;
             }
             else
             {
-                var (singleXml, singleAlias, dataError, dataHint) = BuildDataDescriptionFromEntity(
-                    entityName, groupByCol, aggregateCol, aggregateType, conditions);
+                var (singleXml, singleAlias, dataError, dataHint) = BuildDataDescriptionFromEntityWithOptions(
+                    entityName, groupByCol, aggregateCol, aggregateType, conditions, chartOptions);
                 if (dataError != null) return Error(dataError, dataHint);
                 dataXml = singleXml;
                 measureAliases = new List<string> { singleAlias };
@@ -406,11 +436,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             else if (measures != null)
             {
-                presXml = BuildPresentationDescriptionMulti(chartType, measures);
+                presXml = BuildPresentationDescriptionMultiWithOptions(chartType, measures, chartOptions.PaletteCustomColors);
             }
             else
             {
-                presXml = BuildPresentationDescription(chartType, chartName, measureAliases[0]);
+                presXml = BuildPresentationDescriptionWithOptions(chartType, chartName, measureAliases[0], chartOptions.PaletteCustomColors);
             }
 
             var (valErrors, valWarnings) = validate
@@ -420,7 +450,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (valErrors.Count > 0)
                 return Error(
                     $"Validation failed for new chart '{chartName}' ({valErrors.Count} error(s)). First: {valErrors[0]}",
-                    "Fix the chart_type/presentationdescription input — supported OOB chart types: Column, Bar, Line, Pie, Doughnut (Donut), Funnel, Area, Bubble, Radar. Set validate=false to skip checks.",
+                    $"Fix the chart_type/presentationdescription input — supported OOB chart types: {SupportedChartTypesList}. Set validate=false to skip checks.",
                     details: new { validationErrors = valErrors });
 
             string resolvedSolutionUniqueName = null;
@@ -521,7 +551,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string chartTypeInput, string groupByColInput, string aggregateColInput, string aggregateTypeInput,
             string measuresInput, string filterInput,
             string presXmlInput, string description, string solutionName,
-            bool validate, bool publish)
+            bool validate, bool publish,
+            string secondaryGroupByColInput = "", string dateGroupingInput = "",
+            int? topCount = null, int? bottomCount = null, string seriesColorsInput = "")
         {
             var chartRecord = FindChart(entityNameInput, chartIdInput, chartNameInput, out var error, out var errorHint);
             if (error != null) return Error(error, errorHint);
@@ -540,6 +572,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (filterResult.Error != null) return Error(filterResult.Error, filterResult.Hint);
             var conditions = filterResult.Conditions;
 
+            var optionsResult = ParseChartOptions(secondaryGroupByColInput, dateGroupingInput, topCount, bottomCount, seriesColorsInput);
+            if (optionsResult.Error != null) return Error(optionsResult.Error, optionsResult.Hint);
+            var chartOptions = optionsResult.Options;
+
             var currentDataXml = chartRecord.GetAttributeValue<string>("datadescription");
             var currentPresXml = chartRecord.GetAttributeValue<string>("presentationdescription");
             var currentDescription = chartRecord.GetAttributeValue<string>("description");
@@ -553,13 +589,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (effectiveChartType != null && SingleMeasureChartTypes.Contains(effectiveChartType))
                     return Error(
                         $"Chart type '{effectiveChartType}' supports a single measure; measures has {measures.Count} entries.",
-                        "Use Column, Bar, Line, Area, Bubble or Radar for multi-series charts.");
+                        "Use Column, Bar, Line, Area, Bubble, Radar or a Stacked* type for multi-series charts.");
             }
 
             var newDataXml = currentDataXml;
             string aggregateAlias = null;
             var shouldRebuildData =
                 !string.IsNullOrWhiteSpace(groupByColInput) ||
+                !string.IsNullOrWhiteSpace(secondaryGroupByColInput) ||
+                !string.IsNullOrWhiteSpace(dateGroupingInput) ||
+                topCount.HasValue ||
+                bottomCount.HasValue ||
                 !string.IsNullOrWhiteSpace(aggregateColInput) ||
                 !string.IsNullOrWhiteSpace(aggregateTypeInput) ||
                 measures != null ||
@@ -573,7 +613,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (measures != null)
                 {
-                    var (multiXml, aliases, multiErr, multiErrHint) = BuildDataDescriptionMulti(primaryEntity, groupByCol, measures, conditions);
+                    var (multiXml, aliases, multiErr, multiErrHint) = BuildDataDescriptionMultiWithOptions(primaryEntity, groupByCol, measures, conditions, chartOptions);
                     if (multiErr != null) return Error(multiErr, multiErrHint);
                     newDataXml = multiXml;
                     aggregateAlias = aliases[0];
@@ -587,8 +627,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         ? DefaultPieAggregateType
                         : aggregateTypeInput.Trim().ToLowerInvariant();
 
-                    var (derivedDataXml, alias, dataErr, dataErrHint) = BuildDataDescriptionFromEntity(
-                        primaryEntity, groupByCol, aggregateCol, aggregateType, conditions);
+                    var (derivedDataXml, alias, dataErr, dataErrHint) = BuildDataDescriptionFromEntityWithOptions(
+                        primaryEntity, groupByCol, aggregateCol, aggregateType, conditions, chartOptions);
                     if (dataErr != null) return Error(dataErr, dataErrHint);
                     newDataXml = derivedDataXml;
                     aggregateAlias = alias;
@@ -596,23 +636,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var newPresXml = currentPresXml;
-            var shouldUpdatePresentation = !string.IsNullOrWhiteSpace(chartTypeInput) || measures != null || !string.IsNullOrWhiteSpace(presXmlInput);
-            if (!string.IsNullOrWhiteSpace(chartTypeInput))
+            var hasSeriesColors = !string.IsNullOrWhiteSpace(chartOptions.PaletteCustomColors);
+            var shouldUpdatePresentation = !string.IsNullOrWhiteSpace(chartTypeInput) || measures != null || !string.IsNullOrWhiteSpace(presXmlInput) || hasSeriesColors;
+            if (!string.IsNullOrWhiteSpace(presXmlInput))
+            {
+                newPresXml = ResolveXmlInput(presXmlInput);
+            }
+            else if (!string.IsNullOrWhiteSpace(chartTypeInput))
             {
                 newPresXml = measures != null
-                    ? BuildPresentationDescriptionMulti(chartTypeInput.Trim(), measures)
-                    : BuildPresentationDescription(chartTypeInput.Trim(), chartName, aggregateAlias);
+                    ? BuildPresentationDescriptionMultiWithOptions(chartTypeInput.Trim(), measures, chartOptions.PaletteCustomColors)
+                    : BuildPresentationDescriptionWithOptions(chartTypeInput.Trim(), chartName, aggregateAlias, chartOptions.PaletteCustomColors);
             }
             else if (measures != null)
             {
                 // measures rebuilds datadescription with N series; rebuild presentation to match.
                 // Keep the chart's current type when chart_type is omitted; fall back to Column.
-                newPresXml = BuildPresentationDescriptionMulti(
-                    GetCurrentChartType(currentPresXml) ?? MultiMeasureDefaultChartType, measures);
+                newPresXml = BuildPresentationDescriptionMultiWithOptions(
+                    GetCurrentChartType(currentPresXml) ?? MultiMeasureDefaultChartType, measures, chartOptions.PaletteCustomColors);
             }
-            else if (!string.IsNullOrWhiteSpace(presXmlInput))
+            else if (hasSeriesColors)
             {
-                newPresXml = ResolveXmlInput(presXmlInput);
+                newPresXml = ApplyPaletteCustomColors(currentPresXml, chartOptions.PaletteCustomColors)
+                    ?? BuildPresentationDescriptionWithOptions(GetCurrentChartType(currentPresXml) ?? MultiMeasureDefaultChartType, chartName, aggregateAlias, chartOptions.PaletteCustomColors);
             }
 
             var validateXml = validate && (shouldRebuildData || shouldUpdatePresentation);
@@ -623,7 +669,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (valErrors.Count > 0)
                 return Error(
                     $"Validation failed for chart '{chartName}' ({chartId}) ({valErrors.Count} error(s)). First: {valErrors[0]}",
-                    "Fix the chart_type/presentationdescription input — supported OOB chart types: Column, Bar, Line, Pie, Doughnut (Donut), Funnel, Area, Bubble, Radar. Set validate=false to skip checks.",
+                    $"Fix the chart_type/presentationdescription input — supported OOB chart types: {SupportedChartTypesList}. Set validate=false to skip checks.",
                     details: new { validationErrors = valErrors });
 
             string resolvedSolutionUniqueName = null;
@@ -1050,9 +1096,82 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Entity-Based DataDescription Builder ───────────────────────────
 
+        private sealed class ChartBuildOptions
+        {
+            public string SecondaryGroupByColumn;
+            public string DateGrouping;
+            public int? TopCount;
+            public int? BottomCount;
+            public string PaletteCustomColors;
+        }
+
+        private static (ChartBuildOptions Options, string Error, string Hint) ParseChartOptions(
+            string secondaryGroupByColInput, string dateGroupingInput,
+            int? topCount, int? bottomCount, string seriesColorsInput)
+        {
+            var opts = new ChartBuildOptions();
+
+            if (!string.IsNullOrWhiteSpace(secondaryGroupByColInput))
+            {
+                var sec = secondaryGroupByColInput.Trim().ToLowerInvariant();
+                if (!Regex.IsMatch(sec, @"^[a-z_][a-z0-9_]*$"))
+                    return (null, $"secondary_group_by_column '{secondaryGroupByColInput}' is not a valid column logical name.",
+                        "Use a lowercase column logical name (letters, digits, underscore).");
+                opts.SecondaryGroupByColumn = sec;
+            }
+
+            if (!string.IsNullOrWhiteSpace(dateGroupingInput))
+            {
+                var dg = dateGroupingInput.Trim().ToLowerInvariant();
+                if (!ValidDateGroupings.Contains(dg))
+                    return (null, $"date_grouping '{dateGroupingInput}' is invalid.",
+                        "Valid values: day, week, month, quarter, year.");
+                opts.DateGrouping = dg;
+            }
+
+            if (topCount.HasValue && bottomCount.HasValue)
+                return (null, "top_count and bottom_count are mutually exclusive.",
+                    "Specify either top_count (descending) or bottom_count (ascending), not both.");
+            if (topCount.HasValue && topCount.Value <= 0)
+                return (null, "top_count must be an integer greater than 0.", "Pass a positive integer, e.g. top_count=10.");
+            if (bottomCount.HasValue && bottomCount.Value <= 0)
+                return (null, "bottom_count must be an integer greater than 0.", "Pass a positive integer, e.g. bottom_count=5.");
+            opts.TopCount = topCount;
+            opts.BottomCount = bottomCount;
+
+            if (!string.IsNullOrWhiteSpace(seriesColorsInput))
+            {
+                var rgbList = new List<string>();
+                foreach (var rawColor in seriesColorsInput.Split(';'))
+                {
+                    var token = rawColor.Trim();
+                    if (token.Length == 0) continue;
+                    var hex = token.StartsWith("#", StringComparison.Ordinal) ? token[1..] : token;
+                    if (!Regex.IsMatch(hex, @"^[0-9A-Fa-f]{6}$"))
+                        return (null, $"series_colors entry '{token}' is not a valid #RRGGBB hex color.",
+                            "Pass #RRGGBB hex colors as an array or semicolon-separated string, e.g. [\"#1F77B4\", \"#FF7F0E\"].");
+                    var r = Convert.ToInt32(hex.Substring(0, 2), 16);
+                    var g = Convert.ToInt32(hex.Substring(2, 2), 16);
+                    var b = Convert.ToInt32(hex.Substring(4, 2), 16);
+                    rgbList.Add($"{r}, {g}, {b}");
+                }
+                if (rgbList.Count == 0)
+                    return (null, "series_colors did not contain any valid #RRGGBB hex color.",
+                        "Pass #RRGGBB hex colors as an array or semicolon-separated string, e.g. [\"#1F77B4\", \"#FF7F0E\"].");
+                opts.PaletteCustomColors = string.Join("; ", rgbList);
+            }
+
+            return (opts, null, null);
+        }
+
         private static (string Xml, string AggregateAlias, string Error, string Hint) BuildDataDescriptionFromEntity(
             string entityName, string groupByCol, string aggregateCol, string aggregateType,
-            List<ChartFilterCondition> conditions = null)
+            List<ChartFilterCondition> conditions = null) =>
+            BuildDataDescriptionFromEntityWithOptions(entityName, groupByCol, aggregateCol, aggregateType, conditions, null);
+
+        private static (string Xml, string AggregateAlias, string Error, string Hint) BuildDataDescriptionFromEntityWithOptions(
+            string entityName, string groupByCol, string aggregateCol, string aggregateType,
+            List<ChartFilterCondition> conditions, ChartBuildOptions options)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return (null, null, "entity logical name is required to build chart data specification.", "Pass entity_name (Display Name or logical name, e.g. 'Account' or 'account').");
@@ -1068,36 +1187,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? DefaultPieAggregateType
                 : aggregateType.Trim().ToLowerInvariant();
 
-            // Keep aliases stable and portal-compatible.
-            const string groupByAlias = "groupby_column";
             const string aggregateAlias = "aggregate_column";
+            var hasSecondary = !string.IsNullOrWhiteSpace(options?.SecondaryGroupByColumn);
+            var primaryGroupAlias = hasSecondary ? "_CRMAutoGen_groupby_column_Num_0" : "groupby_column";
+            var dateGroupingAttr = !string.IsNullOrWhiteSpace(options?.DateGrouping)
+                ? $" dategrouping=\"{options.DateGrouping}\""
+                : "";
+            var countValue = options?.TopCount ?? options?.BottomCount;
+            var countAttr = countValue.HasValue ? $" count=\"{countValue.Value}\"" : "";
 
-            // OOB pie charts use a slightly different datadescription shape than column/bar:
-            // - aggregate attribute first, then groupby attribute
-            // - <category> WITHOUT alias="groupby_column"
-            // NOTE: category alias is the critical runtime difference that causes Errors.LoadChartDataFailed
-            // for pie charts when present. OOB pie charts omit it. Non-pie OOB charts include it.
-            // We omit category alias always because measure alias is enough for binding and is
-            // compatible with both pie and non-pie OOB samples inspected in this org.
             var sb = new StringBuilder();
             sb.Append("<datadefinition>");
             sb.Append("<fetchcollection>");
-            sb.Append("<fetch mapping=\"logical\" aggregate=\"true\">");
+            sb.Append($"<fetch mapping=\"logical\" aggregate=\"true\"{countAttr}>");
             sb.Append($"<entity name=\"{targetEntity}\">");
-            // Match OOB pie attribute order: aggregate then groupby. Harmless for other chart types.
             sb.Append($"<attribute alias=\"{aggregateAlias}\" name=\"{resolvedAggregate}\" aggregate=\"{aggType}\" />");
-            sb.Append($"<attribute groupby=\"true\" alias=\"{groupByAlias}\" name=\"{resolvedGroupBy}\" />");
+            sb.Append($"<attribute groupby=\"true\" alias=\"{primaryGroupAlias}\" name=\"{resolvedGroupBy}\"{dateGroupingAttr} />");
+            if (hasSecondary)
+                sb.Append($"<attribute groupby=\"true\" alias=\"_CRMAutoGen_groupby_column_Num_1\" name=\"{options.SecondaryGroupByColumn}\" />");
             var filterFragment = BuildFilterFragment(conditions);
             if (filterFragment != null) sb.Append(filterFragment);
+            if (countValue.HasValue)
+            {
+                var descending = options.TopCount.HasValue ? "true" : "false";
+                sb.Append($"<order alias=\"{aggregateAlias}\" descending=\"{descending}\" />");
+            }
             sb.Append("</entity>");
             sb.Append("</fetch>");
             sb.Append("</fetchcollection>");
             sb.Append("<categorycollection>");
-            sb.Append("<category>");
-            sb.Append("<measurecollection>");
-            sb.Append($"<measure alias=\"{aggregateAlias}\" />");
-            sb.Append("</measurecollection>");
-            sb.Append("</category>");
+            if (hasSecondary)
+            {
+                sb.Append($"<category alias=\"{primaryGroupAlias}\">");
+                sb.Append("<measurecollection>");
+                sb.Append($"<measure alias=\"{aggregateAlias}\" />");
+                sb.Append("</measurecollection>");
+                sb.Append("</category>");
+                sb.Append("<category alias=\"_CRMAutoGen_groupby_column_Num_1\">");
+                sb.Append("<measurecollection>");
+                sb.Append($"<measure alias=\"{aggregateAlias}\" />");
+                sb.Append("</measurecollection>");
+                sb.Append("</category>");
+            }
+            else
+            {
+                sb.Append("<category>");
+                sb.Append("<measurecollection>");
+                sb.Append($"<measure alias=\"{aggregateAlias}\" />");
+                sb.Append("</measurecollection>");
+                sb.Append("</category>");
+            }
             sb.Append("</categorycollection>");
             sb.Append("</datadefinition>");
 
@@ -1106,11 +1245,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         /// <summary>
         /// Multi-measure variant: N aggregate attributes (aliases aggregate_column_1..N) +
-        /// one groupby, and N &lt;measurecollection&gt; siblings like OOB multi-measure charts
+        /// one (or two) groupby attributes, and N &lt;measurecollection&gt; siblings like OOB multi-measure charts
         /// (series binding is positional).
         /// </summary>
         private static (string Xml, List<string> Aliases, string Error, string Hint) BuildDataDescriptionMulti(
-            string entityName, string groupByCol, List<ChartMeasure> measures, List<ChartFilterCondition> conditions)
+            string entityName, string groupByCol, List<ChartMeasure> measures, List<ChartFilterCondition> conditions) =>
+            BuildDataDescriptionMultiWithOptions(entityName, groupByCol, measures, conditions, null);
+
+        private static (string Xml, List<string> Aliases, string Error, string Hint) BuildDataDescriptionMultiWithOptions(
+            string entityName, string groupByCol, List<ChartMeasure> measures, List<ChartFilterCondition> conditions,
+            ChartBuildOptions options)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return (null, null, "entity logical name is required to build chart data specification.", "Pass entity_name (Display Name or logical name, e.g. 'Account' or 'account').");
@@ -1120,29 +1264,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var targetEntity = entityName.Trim().ToLowerInvariant();
             var resolvedGroupBy = groupByCol.Trim().ToLowerInvariant();
             var aliases = measures.Select(m => m.Alias).ToList();
+            var hasSecondary = !string.IsNullOrWhiteSpace(options?.SecondaryGroupByColumn);
+            var primaryGroupAlias = hasSecondary ? "_CRMAutoGen_groupby_column_Num_0" : "groupby_column";
+            var dateGroupingAttr = !string.IsNullOrWhiteSpace(options?.DateGrouping)
+                ? $" dategrouping=\"{options.DateGrouping}\""
+                : "";
+            var countValue = options?.TopCount ?? options?.BottomCount;
+            var countAttr = countValue.HasValue ? $" count=\"{countValue.Value}\"" : "";
 
             var sb = new StringBuilder();
             sb.Append("<datadefinition>");
             sb.Append("<fetchcollection>");
-            sb.Append("<fetch mapping=\"logical\" aggregate=\"true\">");
+            sb.Append($"<fetch mapping=\"logical\" aggregate=\"true\"{countAttr}>");
             sb.Append($"<entity name=\"{targetEntity}\">");
             foreach (var m in measures)
                 sb.Append($"<attribute alias=\"{m.Alias}\" name=\"{m.Column}\" aggregate=\"{m.AggregateType}\" />");
-            sb.Append($"<attribute groupby=\"true\" alias=\"groupby_column\" name=\"{resolvedGroupBy}\" />");
+            sb.Append($"<attribute groupby=\"true\" alias=\"{primaryGroupAlias}\" name=\"{resolvedGroupBy}\"{dateGroupingAttr} />");
+            if (hasSecondary)
+                sb.Append($"<attribute groupby=\"true\" alias=\"_CRMAutoGen_groupby_column_Num_1\" name=\"{options.SecondaryGroupByColumn}\" />");
             var filterFragment = BuildFilterFragment(conditions);
             if (filterFragment != null) sb.Append(filterFragment);
+            if (countValue.HasValue && aliases.Count > 0)
+            {
+                var descending = options.TopCount.HasValue ? "true" : "false";
+                sb.Append($"<order alias=\"{aliases[0]}\" descending=\"{descending}\" />");
+            }
             sb.Append("</entity>");
             sb.Append("</fetch>");
             sb.Append("</fetchcollection>");
             sb.Append("<categorycollection>");
-            sb.Append("<category>");
-            foreach (var alias in aliases)
+            if (hasSecondary)
             {
-                sb.Append("<measurecollection>");
-                sb.Append($"<measure alias=\"{alias}\" />");
-                sb.Append("</measurecollection>");
+                foreach (var catAlias in new[] { primaryGroupAlias, "_CRMAutoGen_groupby_column_Num_1" })
+                {
+                    sb.Append($"<category alias=\"{catAlias}\">");
+                    foreach (var alias in aliases)
+                    {
+                        sb.Append("<measurecollection>");
+                        sb.Append($"<measure alias=\"{alias}\" />");
+                        sb.Append("</measurecollection>");
+                    }
+                    sb.Append("</category>");
+                }
             }
-            sb.Append("</category>");
+            else
+            {
+                sb.Append("<category>");
+                foreach (var alias in aliases)
+                {
+                    sb.Append("<measurecollection>");
+                    sb.Append($"<measure alias=\"{alias}\" />");
+                    sb.Append("</measurecollection>");
+                }
+                sb.Append("</category>");
+            }
             sb.Append("</categorycollection>");
             sb.Append("</datadefinition>");
 
@@ -1156,6 +1331,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string Column;
             public string AggregateType;
             public string Label;
+            public string ChartType;
             public string Alias;
 
             public ChartMeasureResult ToResult() => new ChartMeasureResult
@@ -1219,7 +1395,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var column = parts[0].Trim().ToLowerInvariant();
                 var aggType = parts[1].Trim().ToLowerInvariant();
-                var label = parts.Length > 2 ? string.Join(":", parts.Skip(2)).Trim() : null;
+                string label = null;
+                string seriesChartType = null;
+
+                if (parts.Length == 3)
+                {
+                    label = parts[2].Trim();
+                }
+                else if (parts.Length == 4)
+                {
+                    label = parts[2].Trim();
+                    var rawType = parts[3].Trim();
+                    if (!string.IsNullOrEmpty(rawType))
+                    {
+                        var matchedType = SupportedChartTypes.FirstOrDefault(t => t.Equals(rawType, StringComparison.OrdinalIgnoreCase));
+                        if (matchedType == null)
+                            return (null, $"measures series chart type '{rawType}' is invalid.",
+                                $"Supported OOB chart types: {SupportedChartTypesList}.");
+                        seriesChartType = matchedType.Equals("Donut", StringComparison.OrdinalIgnoreCase) ? "Doughnut" : matchedType;
+                    }
+                }
+                else if (parts.Length > 4)
+                {
+                    var candidateType = parts[^1].Trim();
+                    var matchedType = SupportedChartTypes.FirstOrDefault(t => t.Equals(candidateType, StringComparison.OrdinalIgnoreCase));
+                    if (matchedType != null)
+                    {
+                        seriesChartType = matchedType.Equals("Donut", StringComparison.OrdinalIgnoreCase) ? "Doughnut" : matchedType;
+                        label = string.Join(":", parts.Skip(2).Take(parts.Length - 3)).Trim();
+                    }
+                    else
+                    {
+                        label = string.Join(":", parts.Skip(2)).Trim();
+                    }
+                }
                 if (string.IsNullOrEmpty(label)) label = null;
 
                 if (!Regex.IsMatch(column, @"^[a-z_][a-z0-9_]*$"))
@@ -1232,6 +1441,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Column = column,
                     AggregateType = aggType,
                     Label = label,
+                    ChartType = seriesChartType,
                     Alias = $"aggregate_column_{measures.Count + 1}"
                 });
             }
@@ -1397,29 +1607,51 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Automatic PresentationDescription Builder ──────────────────────
 
-        private static string BuildPresentationDescription(string chartType, string chartName, string aggregateAlias = null)
-        {
-            var chartXml = LoadChartTemplateXml(chartType);
+        private static string BuildPresentationDescription(string chartType, string chartName, string aggregateAlias = null) =>
+            BuildPresentationDescriptionWithOptions(chartType, chartName, aggregateAlias, null);
 
-            // Dynamic Binding: set Series Name to measure alias when template has a Series element.
-            // For Pie, portal XML does not require Series Name; keep template as-is if no Series found.
-            if (!string.IsNullOrWhiteSpace(aggregateAlias))
+        private static string BuildPresentationDescriptionWithOptions(string chartType, string chartName, string aggregateAlias, string paletteCustomColors)
+        {
+            var resolvedType = ResolveChartType(chartType, out _);
+            var chartXml = LoadChartTemplateXml(resolvedType);
+
+            try
             {
-                try
-                {
-                    var doc = XDocument.Parse(chartXml);
-                    var seriesElem = doc.Descendants("Series")
+                var doc = XDocument.Parse(chartXml);
+                var modified = false;
+
+                var seriesElem = doc.Descendants("Series")
+                    .FirstOrDefault(s => s.Parent != null && s.Parent.Name.LocalName == "Series")
+                    ?? doc.Descendants("Series")
                         .FirstOrDefault(s => s.Attribute("ChartType") != null || s.Attribute("Name") != null || s.Attribute("IsValueShownAsLabel") != null);
-                    if (seriesElem != null && seriesElem.Attribute("Name") != null)
+
+                if (seriesElem != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(aggregateAlias) && seriesElem.Attribute("Name") != null)
                     {
                         seriesElem.SetAttributeValue("Name", aggregateAlias);
-                        chartXml = doc.ToString(SaveOptions.DisableFormatting);
+                        modified = true;
+                    }
+                    if (StackedChartBaseTemplates.ContainsKey(resolvedType))
+                    {
+                        seriesElem.SetAttributeValue("ChartType", resolvedType);
+                        modified = true;
                     }
                 }
-                catch
+
+                if (!string.IsNullOrWhiteSpace(paletteCustomColors) && doc.Root != null)
                 {
-                    // Fallback to raw XML if parsing fails
+                    doc.Root.SetAttributeValue("Palette", "None");
+                    doc.Root.SetAttributeValue("PaletteCustomColors", paletteCustomColors);
+                    modified = true;
                 }
+
+                if (modified)
+                    chartXml = doc.ToString(SaveOptions.DisableFormatting);
+            }
+            catch
+            {
+                // Fallback to raw XML if parsing fails
             }
 
             // Dataverse stores presentationdescription as raw <Chart>...</Chart> (no wrapper).
@@ -1428,13 +1660,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         /// <summary>
         /// Builds a multi-series presentationdescription: clones the template Series node
-        /// per measure (positional binding, like OOB multi-measure charts) and sets each
-        /// Series Name to the measure label (or alias when no label). Injects a bottom
-        /// legend when the template has none and there is more than one series.
+        /// per measure (positional binding, like OOB multi-measure charts), applies per-series
+        /// ChartType for Combo charts and stacked ChartType overrides, sets each Series Name
+        /// to the measure label (or alias when no label), applies optional PaletteCustomColors,
+        /// and injects a bottom legend when the template has none and there is more than one series.
         /// </summary>
-        private static string BuildPresentationDescriptionMulti(string chartType, List<ChartMeasure> measures)
+        private static string BuildPresentationDescriptionMulti(string chartType, List<ChartMeasure> measures) =>
+            BuildPresentationDescriptionMultiWithOptions(chartType, measures, null);
+
+        private static string BuildPresentationDescriptionMultiWithOptions(string chartType, List<ChartMeasure> measures, string paletteCustomColors)
         {
-            var chartXml = LoadChartTemplateXml(chartType);
+            var resolvedType = ResolveChartType(chartType, out _);
+            var isStacked = StackedChartBaseTemplates.ContainsKey(resolvedType);
+            var hasPerSeriesType = measures.Any(m => !string.IsNullOrWhiteSpace(m.ChartType));
+            var chartXml = LoadChartTemplateXml(resolvedType);
             try
             {
                 var doc = XDocument.Parse(chartXml);
@@ -1444,11 +1683,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (firstSeries != null)
                 {
                     firstSeries.SetAttributeValue("Name", measures[0].Label ?? measures[0].Alias);
+                    if (!string.IsNullOrWhiteSpace(measures[0].ChartType))
+                        firstSeries.SetAttributeValue("ChartType", measures[0].ChartType);
+                    else if (isStacked || hasPerSeriesType)
+                        firstSeries.SetAttributeValue("ChartType", resolvedType);
+
                     var anchor = firstSeries;
                     for (var i = 1; i < measures.Count; i++)
                     {
                         var clone = new XElement(firstSeries);
                         clone.SetAttributeValue("Name", measures[i].Label ?? measures[i].Alias);
+                        if (!string.IsNullOrWhiteSpace(measures[i].ChartType))
+                            clone.SetAttributeValue("ChartType", measures[i].ChartType);
+                        else if (isStacked || hasPerSeriesType)
+                            clone.SetAttributeValue("ChartType", resolvedType);
                         anchor.AddAfterSelf(clone);
                         anchor = clone;
                     }
@@ -1464,6 +1712,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 new XAttribute("ForeColor", "59, 59, 59"))));
                     }
 
+                    if (!string.IsNullOrWhiteSpace(paletteCustomColors) && doc.Root != null)
+                    {
+                        doc.Root.SetAttributeValue("Palette", "None");
+                        doc.Root.SetAttributeValue("PaletteCustomColors", paletteCustomColors);
+                    }
+
                     chartXml = doc.ToString(SaveOptions.DisableFormatting);
                 }
             }
@@ -1475,10 +1729,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return chartXml.Trim();
         }
 
+        private static string ApplyPaletteCustomColors(string presXml, string paletteCustomColors)
+        {
+            if (string.IsNullOrWhiteSpace(presXml) || string.IsNullOrWhiteSpace(paletteCustomColors))
+                return null;
+            try
+            {
+                var doc = XDocument.Parse(presXml);
+                if (doc.Root == null) return null;
+                doc.Root.SetAttributeValue("Palette", "None");
+                doc.Root.SetAttributeValue("PaletteCustomColors", paletteCustomColors);
+                return doc.ToString(SaveOptions.DisableFormatting);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static string LoadChartTemplateXml(string chartType)
         {
             var validChartType = SupportedChartTypes.FirstOrDefault(t => t.Equals(chartType, StringComparison.OrdinalIgnoreCase)) ?? "Column";
-            var resourceName = validChartType.Equals("Donut", StringComparison.OrdinalIgnoreCase) ? "Doughnut" : validChartType;
+            var resourceName = StackedChartBaseTemplates.TryGetValue(validChartType, out var baseTemplate)
+                ? baseTemplate
+                : validChartType.Equals("Donut", StringComparison.OrdinalIgnoreCase) ? "Doughnut" : validChartType;
 
             // Shared project embeds as DynamicsCrm.DevKit.Cli.Resources.charts.<Type>.xml
             // because CLI imports Shared.projitems and uses CLI root namespace.
@@ -1658,7 +1932,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         var chartTypeAttr = series.Attribute("ChartType")?.Value;
                         if (!string.IsNullOrWhiteSpace(chartTypeAttr) && !SupportedChartTypes.Contains(chartTypeAttr))
                         {
-                            errors.Add($"Unsupported ChartType '{chartTypeAttr}'. Supported OOB chart types: Column, Bar, Line, Pie, Doughnut (Donut), Funnel, Area, Bubble, Radar.");
+                            errors.Add($"Unsupported ChartType '{chartTypeAttr}'. Supported OOB chart types: {SupportedChartTypesList}.");
                         }
                     }
                 }

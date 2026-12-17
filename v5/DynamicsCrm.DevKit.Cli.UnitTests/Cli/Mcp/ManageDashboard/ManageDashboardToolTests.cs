@@ -37,12 +37,102 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             """).RootElement;
 
             var xml = DashboardXmlBuilder.Build("focal_left", tiles, "standard");
-            StringAssert.Contains(xml, "width=\"67%\"");
-            StringAssert.Contains(xml, "width=\"33%\"");
+            var doc = System.Xml.Linq.XDocument.Parse(xml);
+            var columns = doc.Descendants("column").ToList();
+            Assert.AreEqual(1, columns.Count);
+            Assert.AreEqual("100%", columns[0].Attribute("width")?.Value);
+            var section = columns[0].Descendants("section").Single();
+            Assert.AreEqual("111", section.Attribute("columns")?.Value);
+
+            var rows = section.Element("rows")!.Elements("row").ToList();
+            Assert.AreEqual(24, rows.Count);
+            var band0Cells = rows[0].Elements("cell").ToList();
+            Assert.AreEqual(2, band0Cells.Count);
+            Assert.AreEqual("2", band0Cells[0].Attribute("colspan")?.Value);
+            Assert.AreEqual("1", band0Cells[1].Attribute("colspan")?.Value);
+            Assert.AreEqual("true", band0Cells[0].Element("control")?.Attribute("indicationOfSubgrid")?.Value);
+            Assert.AreEqual("true", band0Cells[1].Element("control")?.Attribute("indicationOfSubgrid")?.Value);
+            Assert.IsTrue(rows.Skip(1).Take(11).All(r => !r.HasElements));
+            Assert.AreEqual(2, rows[12].Elements("cell").Count());
+            Assert.IsTrue(rows.Skip(13).Take(11).All(r => !r.HasElements));
+
             StringAssert.Contains(xml, "<ChartGridMode>Chart</ChartGridMode>");
             StringAssert.Contains(xml, "<ChartGridMode>Grid</ChartGridMode>");
             StringAssert.Contains(xml, "cnt_/html/kpi.html");
             StringAssert.Contains(xml, "https://learn.microsoft.com");
+        }
+
+        [TestMethod]
+        public void DashboardXmlBuilder_ThreeColumnRegular_GeneratesNativeGridWithRowspanSpacers()
+        {
+            var viewId = Guid.NewGuid();
+            var chartId = Guid.NewGuid();
+            var tiles = JsonDocument.Parse($$"""
+            [
+              { "kind": "chart", "label": "C1", "entity": "account", "view_id": "{{viewId}}", "chart_id": "{{chartId}}", "column": 1, "rowspan": 8 },
+              { "kind": "chart", "label": "C2", "entity": "account", "view_id": "{{viewId}}", "chart_id": "{{chartId}}", "column": 2, "rowspan": 8 },
+              { "kind": "chart", "label": "C3", "entity": "account", "view_id": "{{viewId}}", "chart_id": "{{chartId}}", "column": 3, "rowspan": 8 },
+              { "kind": "view",  "label": "V1", "entity": "account", "view_id": "{{viewId}}", "column": 1 },
+              { "kind": "view",  "label": "V2", "entity": "account", "view_id": "{{viewId}}", "column": 2 },
+              { "kind": "view",  "label": "V3", "entity": "account", "view_id": "{{viewId}}", "column": 3 }
+            ]
+            """).RootElement;
+
+            var xml = DashboardXmlBuilder.Build("3_column_regular", tiles, "standard");
+            var doc = System.Xml.Linq.XDocument.Parse(xml);
+            var columns = doc.Descendants("column").ToList();
+            Assert.AreEqual(1, columns.Count);
+            Assert.AreEqual("100%", columns[0].Attribute("width")?.Value);
+
+            var section = columns[0].Descendants("section").Single();
+            Assert.AreEqual("111", section.Attribute("columns")?.Value);
+
+            var rows = section.Element("rows")!.Elements("row").ToList();
+            Assert.AreEqual(20, rows.Count);
+            Assert.AreEqual(3, rows[0].Elements("cell").Count());
+            Assert.IsTrue(rows[0].Elements("cell").All(c => c.Attribute("colspan")?.Value == "1" && c.Attribute("rowspan")?.Value == "8"));
+            Assert.IsTrue(rows[0].Descendants("control").All(c => c.Attribute("indicationOfSubgrid")?.Value == "true"));
+            Assert.IsTrue(rows.Skip(1).Take(7).All(r => !r.HasElements));
+
+            Assert.AreEqual(3, rows[8].Elements("cell").Count());
+            Assert.IsTrue(rows[8].Elements("cell").All(c => c.Attribute("colspan")?.Value == "1" && c.Attribute("rowspan")?.Value == "12"));
+            Assert.IsTrue(rows[8].Descendants("control").All(c => c.Attribute("indicationOfSubgrid")?.Value == "true"));
+            Assert.IsTrue(rows.Skip(9).Take(11).All(r => !r.HasElements));
+        }
+
+        [TestMethod]
+        public async Task DashboardXmlBuilder_OutOfRangeColumn_RejectsInsteadOfClamping()
+        {
+            var viewId = Guid.NewGuid();
+            foreach (var badCol in new[] { 0, 4, -1 })
+            {
+                var tiles = JsonDocument.Parse($$"""
+                [
+                  { "kind": "view", "label": "Bad Col", "entity": "account", "view_id": "{{viewId}}", "column": {{badCol}} }
+                ]
+                """).RootElement;
+
+                var ex = Assert.Throws<InvalidOperationException>(() =>
+                    DashboardXmlBuilder.Build("3_column_regular", tiles, "standard"));
+                StringAssert.Contains(ex.Message, "1-based");
+                StringAssert.Contains(ex.Message, "1 and 3");
+            }
+
+            using var fake = new FakeSdkClient();
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "create",
+                name: "Bad Column Dashboard",
+                payload: new JsonObject
+                {
+                    ["layout"] = "3_column_regular",
+                    ["tiles"] = new JsonArray(
+                        new JsonObject { ["kind"] = "view", ["entity"] = "account", ["view_id"] = viewId.ToString("D"), ["column"] = 0 })
+                });
+
+            Assert.IsTrue(res.IsError == true);
+            StringAssert.Contains(GetText(res), "1-based");
         }
 
         [TestMethod]
@@ -346,6 +436,105 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             var data = res.StructuredContent!.Value;
             Assert.AreEqual("created_publish_failed", data.GetProperty("status").GetString());
             Assert.IsFalse(data.GetProperty("published").GetBoolean());
+        }
+
+        [TestMethod]
+        public void DashboardXmlBuilder_EnableChartPickerAndEnableViewPicker_RespectFlagsAndDefaults()
+        {
+            var viewId = Guid.NewGuid();
+            var chartId = Guid.NewGuid();
+            var tiles = JsonDocument.Parse($$"""
+            [
+              { "kind": "chart", "label": "Chart Pickers Off", "entity": "account", "view_id": "{{viewId}}", "chart_id": "{{chartId}}", "column": 1, "enable_chart_picker": false, "enable_view_picker": false },
+              { "kind": "chart", "label": "Chart Defaults", "entity": "account", "view_id": "{{viewId}}", "chart_id": "{{chartId}}", "column": 2 },
+              { "kind": "view",  "label": "View Defaults", "entity": "account", "view_id": "{{viewId}}", "column": 1 },
+              { "kind": "view",  "label": "View Chart Picker On", "entity": "account", "view_id": "{{viewId}}", "column": 2, "enable_chart_picker": true, "enable_view_picker": false }
+            ]
+            """).RootElement;
+
+            var xml = DashboardXmlBuilder.Build("2_column_regular", tiles, "standard");
+            var doc = System.Xml.Linq.XDocument.Parse(xml);
+            var controls = doc.Descendants("control").ToList();
+            Assert.AreEqual(4, controls.Count);
+
+            // Tile 0: chart with enable_chart_picker=false, enable_view_picker=false
+            Assert.AreEqual("false", controls[0].Element("parameters")!.Element("EnableChartPicker")!.Value);
+            Assert.AreEqual("false", controls[0].Element("parameters")!.Element("EnableViewPicker")!.Value);
+
+            // Tile 1: chart defaults (chart picker true, view picker false)
+            Assert.AreEqual("true", controls[1].Element("parameters")!.Element("EnableChartPicker")!.Value);
+            Assert.AreEqual("false", controls[1].Element("parameters")!.Element("EnableViewPicker")!.Value);
+
+            // Tile 2: view defaults (chart picker false, view picker true)
+            Assert.AreEqual("false", controls[2].Element("parameters")!.Element("EnableChartPicker")!.Value);
+            Assert.AreEqual("true", controls[2].Element("parameters")!.Element("EnableViewPicker")!.Value);
+
+            // Tile 3: view with enable_chart_picker=true, enable_view_picker=false
+            Assert.AreEqual("true", controls[3].Element("parameters")!.Element("EnableChartPicker")!.Value);
+            Assert.AreEqual("false", controls[3].Element("parameters")!.Element("EnableViewPicker")!.Value);
+        }
+
+        [TestMethod]
+        public async Task ManageDashboard_Update_AcceptsLayoutAndTilesWithPickerFlags()
+        {
+            using var fake = new FakeSdkClient();
+            var dashboardId = Guid.NewGuid();
+            var viewId = Guid.NewGuid();
+            var chartId = Guid.NewGuid();
+            var updatedEntities = new List<Entity>();
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe && qe.EntityName == "systemform")
+                {
+                    return new EntityCollection([new Entity("systemform", dashboardId)
+                    {
+                        ["name"] = "Sales Overview",
+                        ["type"] = new OptionSetValue(0),
+                        ["isdefault"] = false,
+                        ["ismanaged"] = false,
+                        ["formxml"] = "<form><tabs /></form>"
+                    }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnUpdate = e => updatedEntities.Add(e);
+            fake.OnExecute = req => req switch
+            {
+                WhoAmIRequest => new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } },
+                PublishXmlRequest => new PublishXmlResponse(),
+                _ => new OrganizationResponse()
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "dashboard",
+                action: "update",
+                id: dashboardId.ToString("D"),
+                payload: new JsonObject
+                {
+                    ["layout"] = "2_column_regular",
+                    ["tiles"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["kind"] = "chart",
+                            ["label"] = "Locked Chart",
+                            ["entity"] = "account",
+                            ["view_id"] = viewId.ToString("D"),
+                            ["chart_id"] = chartId.ToString("D"),
+                            ["column"] = 1,
+                            ["enable_chart_picker"] = false,
+                            ["enable_view_picker"] = false
+                        })
+                });
+
+            Assert.IsFalse(res.IsError == true, GetText(res));
+            Assert.AreEqual(1, updatedEntities.Count);
+            var updatedXml = updatedEntities[0].GetAttributeValue<string>("formxml") ?? "";
+            StringAssert.Contains(updatedXml, "<EnableChartPicker>false</EnableChartPicker>");
+            StringAssert.Contains(updatedXml, "<EnableViewPicker>false</EnableViewPicker>");
         }
 
         private static string GetText(CallToolResult result) =>
