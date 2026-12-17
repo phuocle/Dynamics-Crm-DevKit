@@ -120,6 +120,7 @@ This downloads the original NuGet package bytes, including all DLLs, dependencie
 ### Actions
 - `list`: Filter by top-level `entity_name` and payload keys `status` (active/inactive/all), `include_microsoft` (default: false), and `max_records` (1-500).
 - `detail`: Pass top-level `name` (Display Name, unique name, or GUID) to inspect metadata, plugin binding, request parameters, and response properties.
+- `invoke`: Execute a Custom API via SDK `OrganizationRequest` with typed arguments and receive all declared `responseProperties` under `outputs`.
 
 ### Create
 
@@ -161,6 +162,20 @@ Live deletion fast-fails on managed APIs, APIs backing Power Fx functions, SDK d
 `update` and `delete` are blocked for managed APIs and APIs backing Power Fx functions. Power Fx function authoring through `resource='function'` is gated for all three actions.
 
 Changes involving multiple records run in one Dataverse transaction. Dry-run returns `status: "not_executed"` for the planned mutation.
+
+### Invoke
+
+Pass top-level `name` (Custom API unique name, Display Name, or GUID), optional `entity_name` (when needed to disambiguate a bound `Entity`/`EntityCollection` API), optional `payload.arguments_json` (object mapping `CustomAPIRequestParameter.uniquename` to typed values), optional `payload.record_id` (GUID, required when `bindingtype = Entity`), and optional `payload.redact_fields` (`true` to redact sensitive output fields by name, or an array of specific output property names to replace with `[REDACTED]`).
+
+```json
+{"resource":"custom_api","action":"invoke","name":"abiz_custom_api",
+ "payload":{"arguments_json":{"f":"NumberToVietnameseWords","input":"{\"number\":1000000}"}}}
+```
+
+- Missing required request parameters (`isoptional = false`) and unknown parameter names are rejected with the valid parameter list.
+- Supports all 13 parameter types: `Boolean`, `DateTime`, `Decimal`, `Float`, `Integer`, `String`, `StringArray`, `Guid`, `Picklist` (int or `{"value": n}`), `Money` (number or `{"value": n}`), `EntityReference` (`{"id","logicalName","name"}` or bare GUID when `logicalentityname` is declared), `Entity` (JSON object), and `EntityCollection` (array of Entity objects or `{"entities": [...]}`).
+- Returns `outputs` (all declared response properties), `uniqueName`, `bindingType`, `isFunction`, and `elapsedMs`.
+- Actions (`isfunction = false`) are blocked on dry-run connections (`status: "not_executed"`); functions (`isfunction = true`) execute read-only. Raw input and output values are never echoed in summary text or error messages.
 
 ### Key Fields Returned
 - uniqueName, displayName, bindingType (Global, Entity, EntityCollection)

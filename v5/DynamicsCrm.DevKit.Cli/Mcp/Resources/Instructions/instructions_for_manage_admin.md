@@ -214,10 +214,10 @@ Delete
 
 Both actions are read-only. Omit payload, entity_name and solution_name. List returns profile GUIDs, names, descriptions and managed flags. Detail uses a profile GUID and returns column permissions (including `canReadUnmasked`: `0` = Not Allowed, `1` = One Record, `3` = All Records) plus directly assigned users and teams, with full paging. Read/Create/Update permission values are 0 (Not Allowed) or 4 (Allowed). Missing or unfamiliar values have label Unknown and retain their raw value. These are profile grants. Effective access also depends on other profiles, team membership and administrator privileges.
 
-Create a profile with a name of up to 100 characters and optional description of up to 2000 characters.
+Create a profile with a name of up to 100 characters and optional description of up to 2000 characters. Pass optional top-level `solution_name` (unmanaged solution Display or unique name) to validate the solution before creating, add the created profile (component type `70`) via `AddSolutionComponentRequest` (`AddRequiredComponents=false`, `DoNotIncludeSubcomponents=true`), and verify membership in `solutioncomponent`. When `solution_name` is supplied, the response includes `solutionUniqueName` and `addedToSolution`.
 
 ```json
-{"resource":"field_security","action":"create","payload":{"name":"Finance","description":"Finance column grants"}}
+{"resource":"field_security","action":"create","solution_name":"MySolution","payload":{"name":"Finance","description":"Finance column grants"}}
 ```
 
 Update by profile GUID. Omitted fields keep their current values. An empty description clears it.
@@ -429,7 +429,7 @@ Use `resource='connection_ref'` with `action='list'` (default), `'detail'`, `'bi
 
 ## `solution_lifecycle` — Solution Lifecycle
 
-Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'add_component'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
 
 ```json
 {"resource":"solution","action":"create",
@@ -438,6 +438,13 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 
 - `list` returns unmanaged visible solutions by default (`payload.include_managed=true` includes managed).
 - `export` saves the `.zip` archive to `{workspace}/.devkit/{envId}/solution/` (or a workspace-scoped `payload.output_path`) and returns `savedPath`, `sizeBytes`, and `sha256`.
+- `add_component` adds an existing Dataverse component to an unmanaged custom solution. Pass the solution Display name, unique name, or GUID in `target` (or `solution_name`), and in `payload` pass `component_id` (GUID) and `component_type` (integer, e.g. `70` for Field Security Profile), plus optional `add_required_components` (bool, default `false`), `do_not_include_subcomponents` (bool, default `true`), and `included_component_settings_values` (string[]). Rejects managed and protected system solutions, returns `status: "no_changes"` if the component is already in the target solution, and supports server-level dry-run.
+
+```json
+{"resource":"solution","action":"add_component","target":"MySolution",
+ "payload":{"component_id":"11111111-1111-1111-1111-111111111111","component_type":70}}
+```
+
 - Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only, fast-fails if child patches exist (`parentsolutionid`), requires two-factor confirmation (`confirmDeleteSolution` + typing `unique_name` into `confirmSolutionName`), saves a fail-closed `.solution-manifest.json` backup (`backupPath`), and emits MCP progress notifications. Server-level dry-run previews without writing.
 
 ## `remove_active_layer` — Remove an unmanaged Active layer
