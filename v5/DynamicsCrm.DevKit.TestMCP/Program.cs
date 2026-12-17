@@ -80,7 +80,7 @@ internal static class Program
                     "Logging (test_mcp_logging, test_mcp_logging_level), Sampling (test_mcp_sampling), Roots (test_mcp_roots), " +
                     "Cancellation (test_mcp_cancellation), Annotations (test_mcp_annotations_*), " +
                     "Multimodal & Rich Content (test_mcp_image, test_mcp_audio, test_mcp_resource_blocks, test_mcp_content_annotations), " +
-                    "Output Schema (test_mcp_output_schema), Error Handling (test_mcp_error), " +
+                    "Output Schema & StructuredContent (test_mcp_output_schema, test_mcp_structured_content, test_mcp_structured_content_schema), Error Handling (test_mcp_error), " +
                     "Dynamic Tools (test_mcp_dynamic_tool), Resource Subscriptions (test_mcp_counter_bump), " +
                     "Icons (test_mcp_icons), MCP Tasks (test_mcp_task), MCP Skills (test-mcp-diagnostic), and " +
                     "Checklist Recording (test_mcp_record_result).";

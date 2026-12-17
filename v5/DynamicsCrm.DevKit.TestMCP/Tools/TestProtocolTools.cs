@@ -921,13 +921,76 @@ public static class TestProtocolTools
         string[] Tags,
         DateTime GeneratedAtUtc);
 
+    public sealed record StructuredContentProbe(
+        string Mode,
+        string SecretToken,
+        string[] Items,
+        string Note,
+        DateTime GeneratedAtUtc);
+
     [McpServerTool(
         Name = "test_mcp_output_schema",
         Title = "Test MCP OutputSchema",
         ReadOnly = true,
         UseStructuredContent = true,
         OutputSchemaType = typeof(OutputSchemaSample))]
-    [Description("Tests MCP tools/list outputSchema and structuredContent return values.")]
+    [Description("Tests MCP tools/list outputSchema and structuredContent return values (returns POCO, so SDK auto-populates both content[].text and structuredContent).")]
     public static OutputSchemaSample TestOutputSchema() =>
         new("ok", 3, ["mcp", "outputSchema", "structuredContent"], DateTime.UtcNow);
+
+    [McpServerTool(
+        Name = "test_mcp_structured_content",
+        Title = "Test MCP StructuredContent (No OutputSchema)",
+        ReadOnly = true)]
+    [Description("Tests whether the client passes CallToolResult.structuredContent to the model when the secret token is NOT duplicated in content[].text (no outputSchema declared). Modes: 'split' (short text summary + structuredContent) or 'structured_only' (empty content[] + structuredContent).")]
+    public static CallToolResult TestStructuredContent(
+        [Description("Mode: 'split' (default: short summary in content[].text, secretToken ONLY in structuredContent) or 'structured_only' (empty content[], secretToken ONLY in structuredContent).")] string mode = "split")
+    {
+        var isStructuredOnly = string.Equals(mode, "structured_only", StringComparison.OrdinalIgnoreCase);
+        var probe = new StructuredContentProbe(
+            Mode: isStructuredOnly ? "structured_only" : "split",
+            SecretToken: isStructuredOnly ? "SC-ONLY-TOKEN-9002" : "SC-SPLIT-TOKEN-9001",
+            Items: isStructuredOnly ? ["delta", "epsilon"] : ["alpha", "beta", "gamma"],
+            Note: isStructuredOnly
+                ? "content[] is empty; secretToken exists ONLY in structuredContent."
+                : "content[].text has only a short summary; secretToken exists ONLY in structuredContent.",
+            GeneratedAtUtc: DateTime.UtcNow);
+
+        return new CallToolResult
+        {
+            Content = isStructuredOnly
+                ? []
+                : [new TextContentBlock { Text = "[Summary] Text content has NO secret token. Read structuredContent.secretToken to verify structuredContent support." }],
+            StructuredContent = JsonSerializer.SerializeToElement(probe, JsonSerializerOptions.Web)
+        };
+    }
+
+    [McpServerTool(
+        Name = "test_mcp_structured_content_schema",
+        Title = "Test MCP StructuredContent (With OutputSchema)",
+        ReadOnly = true,
+        UseStructuredContent = true,
+        OutputSchemaType = typeof(StructuredContentProbe))]
+    [Description("Tests whether the client passes CallToolResult.structuredContent to the model when outputSchema IS declared in tools/list, while secretToken is NOT duplicated in content[].text. Modes: 'split' or 'structured_only'.")]
+    public static CallToolResult TestStructuredContentWithSchema(
+        [Description("Mode: 'split' (default: short summary in content[].text, secretToken ONLY in structuredContent) or 'structured_only' (empty content[], secretToken ONLY in structuredContent).")] string mode = "split")
+    {
+        var isStructuredOnly = string.Equals(mode, "structured_only", StringComparison.OrdinalIgnoreCase);
+        var probe = new StructuredContentProbe(
+            Mode: isStructuredOnly ? "structured_only_with_schema" : "split_with_schema",
+            SecretToken: isStructuredOnly ? "SC-SCHEMA-ONLY-TOKEN-9004" : "SC-SCHEMA-SPLIT-TOKEN-9003",
+            Items: isStructuredOnly ? ["three", "four"] : ["one", "two"],
+            Note: isStructuredOnly
+                ? "Tool declares outputSchema; content[] is empty; secretToken exists ONLY in structuredContent."
+                : "Tool declares outputSchema; content[].text has only a short summary; secretToken exists ONLY in structuredContent.",
+            GeneratedAtUtc: DateTime.UtcNow);
+
+        return new CallToolResult
+        {
+            Content = isStructuredOnly
+                ? []
+                : [new TextContentBlock { Text = "[Summary] Tool with outputSchema. Text content has NO secret token. Read structuredContent.secretToken to verify structuredContent support." }],
+            StructuredContent = JsonSerializer.SerializeToElement(probe, JsonSerializerOptions.Web)
+        };
+    }
 }

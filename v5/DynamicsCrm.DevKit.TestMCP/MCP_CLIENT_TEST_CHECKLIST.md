@@ -27,7 +27,7 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 | 14 | Resource Template | `đọc resource test://echo/hello-mcp` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
 | 15 | Elicitation (URL Mode) | `test mcp elicitation url` | Manual (URL prompt) | [x] | [ ] | [x] | [-] | [ ] | [-] |
 | 16 | Image Content Block | `test mcp image` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
-| 17 | Output Schema | `test mcp output schema` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 17 | Output Schema | `test mcp output schema` | Auto | [-] | [ ] | [x] | [x] | [ ] | [x] |
 | 18 | MCP App (Side Pane / Global) | `test mcp app pane` | Manual (Pane/Sidebar UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
 | 19 | Audio Content Block | `test mcp audio` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
 | 20 | Resource Link & Embedded | `test mcp resource blocks` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
@@ -159,10 +159,13 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
   Client: antigravity-client (v1.0.0)
   Nhận và hiển thị thành công TextContentBlock ("Returned a 64x64 PNG ImageContentBlock (mimeType: image/png).") và ImageContentBlock (64x64 PNG màu teal, mimeType: image/png).
   ```
-- [x] **Output Schema** (`test mcp output schema`)
+- [-] **Output Schema** (`test mcp output schema`)
   ```text
-  Kết quả gọi test_mcp_output_schema trên devkit_test-mcp:
-  Trả về JSON hợp lệ: {"status":"ok","itemCount":3,"tags":["mcp","outputSchema","structuredContent"],"generatedAtUtc":"2026-12-06T03:08:58.9871246Z"}.
+  Kết quả kiểm chứng lại với test_mcp_output_schema, test_mcp_structured_content và test_mcp_structured_content_schema trên devkit_test-mcp:
+  - test_mcp_output_schema (trả POCO): model nhận JSON {"status":"ok","itemCount":3,"tags":["mcp","outputSchema","structuredContent"],...} CHỈ vì ModelContextProtocol SDK tự duplicate JSON vào content[0].text (false positive).
+  - test_mcp_structured_content (mode="split"): model chỉ nhận "[Summary] Text content has NO secret token...", mất hoàn toàn structuredContent (không thấy SC-SPLIT-TOKEN-9001).
+  - test_mcp_structured_content (mode="structured_only", content=[]): model nhận chuỗi rỗng "", mất hoàn toàn structuredContent (không thấy SC-ONLY-TOKEN-9002).
+  - test_mcp_structured_content_schema (có outputSchema, mode="split" & "structured_only"): cùng kết quả — Antigravity bỏ qua hoàn toàn CallToolResult.structuredContent kể cả khi có outputSchema và/hoặc content=[].
   ```
 - [x] **MCP App (Side Pane / Global)** (`test mcp app pane`)
   ```text

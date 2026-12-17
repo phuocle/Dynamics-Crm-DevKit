@@ -6,6 +6,15 @@
         "mcp",
         "devkit-anti-v5"
       ]
+    },
+    "test-mcp": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--no-build",
+        "--project",
+        "D:\\github\\Dynamics-Crm-DevKit\\v5\\DynamicsCrm.DevKit.TestMCP\\DynamicsCrm.DevKit.TestMCP.csproj"
+      ]
     }
   }
 }
