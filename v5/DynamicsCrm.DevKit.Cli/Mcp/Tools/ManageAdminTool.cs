@@ -22,7 +22,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? UserSettingsConfirmation { get; init; }
         private static readonly string[] RoleKeys =
         [
-            "user_id", "team_id", "role_name", "business_unit_id",
+            "user_id", "team_id", "user_ids", "team_ids", "continue_on_error", "max_parallelism",
+            "role_name", "business_unit_id",
             "privileges", "backup_path", "max_records", "compare_role", "only_differences"
         ];
 
@@ -392,7 +393,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             {
                                 _envFolder = conn.EnvFolderName,
                                 _environmentHost = conn.EnvironmentHost,
-                                AskUser = InteractiveConfirmation.FormHandler(server)
+                                AskUser = InteractiveConfirmation.FormHandler(server),
+                                BatchUserIds = p.HasKey("user_ids") ? (p.GetStringArray("user_ids") ?? []) : null,
+                                BatchTeamIds = p.HasKey("team_ids") ? (p.GetStringArray("team_ids") ?? []) : null,
+                                ContinueOnError = p.GetBool("continue_on_error", true),
+                                MaxParallelism = p.GetInt("max_parallelism", 1)
                             }.manage_role(
                                 server,
                                 action ?? "",

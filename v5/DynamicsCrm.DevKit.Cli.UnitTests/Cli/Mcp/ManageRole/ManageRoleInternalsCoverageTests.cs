@@ -36,7 +36,7 @@ public class ManageRoleInternalsCoverageTests
 
         Assert.AreEqual("BusinessUnit", Invoke("NormalizeDepth", "bu"));
         Assert.AreEqual("Organization", Invoke("NormalizeDepth", "ORG"));
-        Assert.AreEqual("Parent:childbu", Invoke("NormalizeDepth", "parent:childbu"));
+        Assert.AreEqual("Parent:ChildBU", Invoke("NormalizeDepth", "parent:childbu"));
         Assert.AreEqual(0, Invoke("MaskToDepthValue", 1));
         Assert.AreEqual(1, Invoke("MaskToDepthValue", 2));
         Assert.AreEqual(2, Invoke("MaskToDepthValue", 4));

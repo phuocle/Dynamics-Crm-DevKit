@@ -31,6 +31,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
+        internal string[] BatchUserIds { get; init; }
+        internal string[] BatchTeamIds { get; init; }
+        internal bool ContinueOnError { get; init; } = true;
+        internal int MaxParallelism { get; init; } = 1;
 
         public ManageRoleTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -127,13 +131,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (normalizedAction is "update" or "delete" or "undo")
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken);
 
+                if ((BatchUserIds != null || BatchTeamIds != null) && normalizedAction is not ("assign" or "unassign"))
+                    return Error("user_ids and team_ids are only supported for 'assign' and 'unassign' actions.");
+
                 return normalizedAction switch
                 {
                     "list" => HandleList(role_name?.Trim(), business_unit_id?.Trim(), max_records),
                     "detail" => HandleDetail(role_id?.Trim(), role_name?.Trim(), entity_name?.Trim()),
                     "user" => HandleUser(user_id?.Trim(), entity_name?.Trim()),
-                    "assign" => HandleAssign(user_id?.Trim(), team_id?.Trim(), role_id?.Trim()),
-                    "unassign" => HandleUnassign(user_id?.Trim(), team_id?.Trim(), role_id?.Trim()),
+                    "assign" => await HandleAssignAsync(user_id?.Trim(), team_id?.Trim(), role_id?.Trim(), cancellationToken).ConfigureAwait(false),
+                    "unassign" => await HandleUnassignAsync(user_id?.Trim(), team_id?.Trim(), role_id?.Trim(), cancellationToken).ConfigureAwait(false),
                     "create" => HandleCreate(role_name?.Trim(), business_unit_id?.Trim(), solutionUniqueName),
                     "update" => HandleUpdate(role_id?.Trim(), role_name?.Trim(), privileges, solutionUniqueName),
                     "delete" => await HandleDeleteAsync(role_id?.Trim(), cancellationToken).ConfigureAwait(false),
@@ -253,7 +260,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return EntityFilterError(entityFilter, "detail", resolvedEntityFilter);
             entityFilter = resolvedEntityFilter?.Value.LogicalName;
 
-            var groups = GroupPrivilegesByEntity(privileges, entityFilter)
+            var matchedPrivilegeIds = string.IsNullOrWhiteSpace(entityFilter)
+                ? null
+                : GetPrivilegeIdsForEntity(entityFilter);
+            var groups = GroupPrivilegesByEntityWithIds(privileges, entityFilter, matchedPrivilegeIds)
                 .Select(g => new RolePrivilegeGroup
                 {
                     Entity = g.Key,
@@ -425,14 +435,254 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success($"User '{fullName}' ({userIdGuid}): {roleEntries.Count} {countWord} assigned{teamSuffix}.", structured);
         }
 
-        private CallToolResult HandleAssign(string userId, string teamId, string roleId)
+        private CallToolResult HandleAssign(string userId, string teamId, string roleId) =>
+            ApplyAssignment(userId, teamId, roleId, isAssign: true);
+
+        private CallToolResult HandleUnassign(string userId, string teamId, string roleId) =>
+            ApplyAssignment(userId, teamId, roleId, isAssign: false);
+
+        private Task<CallToolResult> HandleAssignAsync(string userId, string teamId, string roleId, CancellationToken cancellationToken)
         {
-            return ApplyAssignment(userId, teamId, roleId, isAssign: true);
+            return ApplyAssignmentAsync(userId, teamId, roleId, isAssign: true, cancellationToken);
         }
 
-        private CallToolResult HandleUnassign(string userId, string teamId, string roleId)
+        private Task<CallToolResult> HandleUnassignAsync(string userId, string teamId, string roleId, CancellationToken cancellationToken)
         {
-            return ApplyAssignment(userId, teamId, roleId, isAssign: false);
+            return ApplyAssignmentAsync(userId, teamId, roleId, isAssign: false, cancellationToken);
+        }
+
+        private async Task<CallToolResult> ApplyAssignmentAsync(string userId, string teamId, string roleId, bool isAssign, CancellationToken cancellationToken)
+        {
+            if (!string.IsNullOrWhiteSpace(userId) && BatchUserIds != null)
+                return Error("Cannot specify both 'user_id' and 'user_ids'. Use either 'user_id' (single) or 'user_ids' (batch).");
+            if (!string.IsNullOrWhiteSpace(teamId) && BatchTeamIds != null)
+                return Error("Cannot specify both 'team_id' and 'team_ids'. Use either 'team_id' (single) or 'team_ids' (batch).");
+
+            if (BatchUserIds != null || BatchTeamIds != null)
+                return await ApplyBatchAssignmentAsync(roleId, isAssign, cancellationToken).ConfigureAwait(false);
+
+            return ApplyAssignment(userId, teamId, roleId, isAssign);
+        }
+
+        private async Task<CallToolResult> ApplyBatchAssignmentAsync(string roleId, bool isAssign, CancellationToken cancellationToken)
+        {
+            var actionWord = isAssign ? "assign" : "unassign";
+            if (MaxParallelism < 1 || MaxParallelism > 8)
+                return Error($"Invalid max_parallelism '{MaxParallelism}'.", "Provide an integer between 1 and 8.");
+
+            var hasBlankUser = BatchUserIds != null && BatchUserIds.Any(string.IsNullOrWhiteSpace);
+            var hasBlankTeam = BatchTeamIds != null && BatchTeamIds.Any(string.IsNullOrWhiteSpace);
+            if (hasBlankUser || hasBlankTeam)
+                return Error("All entries in user_ids and team_ids must be non-empty strings.");
+
+            var uniqueUsers = (BatchUserIds ?? [])
+                .Select(s => s.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var uniqueTeams = (BatchTeamIds ?? [])
+                .Select(s => s.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (uniqueUsers.Count == 0 && uniqueTeams.Count == 0)
+                return Error($"user_ids (or team_ids) must contain at least one entry for batch '{actionWord}'.",
+                    "Pass an array of user GUIDs/emails in user_ids and/or team GUIDs/exact names in team_ids.");
+
+            if (string.IsNullOrWhiteSpace(roleId))
+                return Error($"role_id is required for '{actionWord}' action.",
+                    "Pass the role GUID or exact root role name. Use action='list' to find valid roles.");
+
+            var (role, resolveError) = ResolveRoleForMutation(roleId, actionWord);
+            if (resolveError != null)
+                return resolveError;
+            var roleGuid = role.Id;
+            var roleName = role.GetAttributeValue<string>("name") ?? "";
+
+            // Resolve selectors once and deduplicate by resolved principal GUID
+            var items = new List<BatchAssignmentItem>();
+            var resolvedTargets = new List<(bool IsTeam, Guid Id, string Name)>();
+            var seenUserGuids = new HashSet<Guid>();
+            var seenTeamGuids = new HashSet<Guid>();
+            var stoppedEarly = false;
+
+            foreach (var selector in uniqueUsers)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var userResult = GetUser(selector);
+                if (userResult.Error != null)
+                {
+                    items.Add(new BatchAssignmentItem { Id = selector, Name = null, Status = "failed", Error = userResult.Error });
+                    if (!ContinueOnError) { stoppedEarly = true; break; }
+                    continue;
+                }
+                var uid = userResult.User.GetAttributeValue<Guid>("systemuserid");
+                if (uid == Guid.Empty) uid = userResult.User.Id;
+                var uname = userResult.User.GetAttributeValue<string>("fullname") ?? "";
+                if (seenUserGuids.Add(uid))
+                    resolvedTargets.Add((false, uid, uname));
+            }
+
+            if (!stoppedEarly)
+            {
+                foreach (var selector in uniqueTeams)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var teamResult = ResolveTeam(selector);
+                    if (teamResult.Error != null)
+                    {
+                        items.Add(new BatchAssignmentItem { Id = selector, Name = null, Status = "failed", Error = teamResult.Error });
+                        if (!ContinueOnError) { stoppedEarly = true; break; }
+                        continue;
+                    }
+                    var tid = teamResult.Team.GetAttributeValue<Guid>("teamid");
+                    if (tid == Guid.Empty) tid = teamResult.Team.Id;
+                    var tname = teamResult.Team.GetAttributeValue<string>("name") ?? "";
+                    if (seenTeamGuids.Add(tid))
+                        resolvedTargets.Add((true, tid, tname));
+                }
+            }
+
+            if (!stoppedEarly && resolvedTargets.Count > 0)
+            {
+                var existingUsers = GetExistingAssignedIds("systemuserroles", "systemuserid", roleGuid, seenUserGuids);
+                var existingTeams = GetExistingAssignedIds("teamroles", "teamid", roleGuid, seenTeamGuids);
+
+                BatchAssignmentItem ProcessTarget((bool IsTeam, Guid Id, string Name) target)
+                {
+                    var alreadyAssigned = target.IsTeam
+                        ? existingTeams.Contains(target.Id)
+                        : existingUsers.Contains(target.Id);
+
+                    if ((isAssign && alreadyAssigned) || (!isAssign && !alreadyAssigned))
+                        return new BatchAssignmentItem { Id = target.Id.ToString("D"), Name = target.Name, Status = "skipped", Error = null };
+
+                    if (_options.DryRun)
+                        return new BatchAssignmentItem { Id = target.Id.ToString("D"), Name = target.Name, Status = "not_executed", Error = null };
+
+                    var targetLogical = target.IsTeam ? "team" : "systemuser";
+                    var relationship = target.IsTeam ? "teamroles_association" : "systemuserroles_association";
+                    try
+                    {
+                        if (isAssign)
+                            DataverseMutationExecutor.Associate(_context, _orgService,
+                                targetLogical, target.Id, new Relationship(relationship),
+                                new EntityReferenceCollection { new EntityReference("role", roleGuid) });
+                        else
+                            DataverseMutationExecutor.Disassociate(_context, _orgService,
+                                targetLogical, target.Id, new Relationship(relationship),
+                                new EntityReferenceCollection { new EntityReference("role", roleGuid) });
+                        return new BatchAssignmentItem { Id = target.Id.ToString("D"), Name = target.Name, Status = "succeeded", Error = null };
+                    }
+                    catch (System.ServiceModel.FaultException<OrganizationServiceFault> ex) when (IsIdempotentAssignmentFault(ex, isAssign))
+                    {
+                        return new BatchAssignmentItem { Id = target.Id.ToString("D"), Name = target.Name, Status = "skipped", Error = null };
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        return new BatchAssignmentItem { Id = target.Id.ToString("D"), Name = target.Name, Status = "failed", Error = ex.Message };
+                    }
+                }
+
+                if (MaxParallelism > 1 && ContinueOnError && _orgService is ServiceClient && !_options.DryRun)
+                {
+                    var results = new BatchAssignmentItem[resolvedTargets.Count];
+                    await Parallel.ForEachAsync(
+                        Enumerable.Range(0, resolvedTargets.Count),
+                        new ParallelOptions { MaxDegreeOfParallelism = MaxParallelism, CancellationToken = cancellationToken },
+                        (index, _) =>
+                        {
+                            results[index] = ProcessTarget(resolvedTargets[index]);
+                            return ValueTask.CompletedTask;
+                        }).ConfigureAwait(false);
+                    items.AddRange(results);
+                }
+                else
+                {
+                    foreach (var target in resolvedTargets)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var item = ProcessTarget(target);
+                        items.Add(item);
+                        if (item.Status == "failed" && !ContinueOnError)
+                            break;
+                    }
+                }
+            }
+
+            var succeeded = items.Count(i => i.Status == "succeeded");
+            var skipped = items.Count(i => i.Status == "skipped");
+            var failed = items.Count(i => i.Status == "failed");
+            var total = items.Count;
+            var payload = new
+            {
+                action = actionWord,
+                roleId = roleGuid.ToString("D"),
+                roleName,
+                total,
+                succeeded,
+                skipped,
+                failed,
+                items
+            };
+
+            if (_options.DryRun)
+            {
+                var planned = items.Count(i => i.Status == "not_executed");
+                return DryRun($"Would {actionWord.ToUpperInvariant()} role '{roleName}' ({roleGuid:D}): {planned} planned, {skipped} skipped, {failed} failed (total {total}).", payload);
+            }
+
+            var verb = isAssign ? "Assigned" : "Unassigned";
+            return Success($"{verb} role '{roleName}' ({roleGuid:D}): {succeeded} succeeded, {skipped} skipped, {failed} failed (total {total}).", payload);
+        }
+
+        private HashSet<Guid> GetExistingAssignedIds(string intersectEntity, string principalAttr, Guid roleId, HashSet<Guid> candidateIds)
+        {
+            var assigned = new HashSet<Guid>();
+            if (candidateIds.Count == 0)
+                return assigned;
+            try
+            {
+                var query = new QueryExpression(intersectEntity)
+                {
+                    ColumnSet = new ColumnSet(principalAttr)
+                };
+                query.Criteria.AddCondition("roleid", ConditionOperator.Equal, roleId);
+                query.Criteria.AddCondition(principalAttr, ConditionOperator.In, candidateIds.Cast<object>().ToArray());
+                var rows = _orgService.RetrieveMultiple(query)?.Entities;
+                if (rows != null)
+                {
+                    foreach (var row in rows)
+                    {
+                        var id = row.GetAttributeValue<Guid>(principalAttr);
+                        if (id != Guid.Empty)
+                            assigned.Add(id);
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to Associate/Disassociate fault handling if intersect query is unsupported.
+            }
+            return assigned;
+        }
+
+        private static bool IsIdempotentAssignmentFault(System.ServiceModel.FaultException<OrganizationServiceFault> ex, bool isAssign)
+        {
+            var code = ex.Detail?.ErrorCode ?? 0;
+            // 0x80040237 (-2147220937) = DuplicateRecord; 0x80040217 (-2147220969) = ObjectDoesNotExist
+            return isAssign ? code == unchecked((int)0x80040237) : code == unchecked((int)0x80040217);
+        }
+
+        private sealed class BatchAssignmentItem
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("id")]
+            public string Id { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("name")]
+            public string Name { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("status")]
+            public string Status { get; set; }
+            [System.Text.Json.Serialization.JsonPropertyName("error")]
+            public string Error { get; set; }
         }
 
         private CallToolResult ApplyAssignment(string userId, string teamId, string roleId, bool isAssign)
@@ -812,8 +1062,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] StandardRights =
             { "Create", "Read", "Write", "Delete", "Append", "AppendTo", "Assign", "Share" };
 
-        private static string GetPrivilegeEntityName(string entityLogical) =>
-            entityLogical is "activitypointer" or "email" ? "Activity" : entityLogical;
+        private static readonly Dictionary<string, string> EntityToPrivilegeSuffix = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["activitypointer"] = "Activity",
+            ["email"] = "Activity",
+            ["task"] = "Activity",
+            ["phonecall"] = "Activity",
+            ["appointment"] = "Activity",
+            ["letter"] = "Activity",
+            ["fax"] = "Activity",
+            ["systemuser"] = "User",
+            ["annotation"] = "Note",
+            ["savedquery"] = "Query",
+            ["template"] = "EmailTemplate",
+            ["kbarticle"] = "Article",
+            ["kbarticletemplate"] = "ArticleTemplate",
+            ["uom"] = "Unit",
+            ["uomschedule"] = "UnitGroup"
+        };
+
+        internal static string GetPrivilegeEntityName(string entityLogical) =>
+            !string.IsNullOrEmpty(entityLogical) && EntityToPrivilegeSuffix.TryGetValue(entityLogical, out var suffix)
+                ? suffix
+                : entityLogical;
 
         private (string Message, string Hint)? ApplyPrivilegeChange(
             Dictionary<string, PrivilegeInfo> current,
@@ -828,11 +1099,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var privilegeEntity = GetPrivilegeEntityName(entityLogical);
             var key = $"{privilegeEntity}|{right}";
+            var privilegeName = $"prv{right}{privilegeEntity}";
 
             if (isRemove)
             {
-                if (current.TryGetValue(key, out var existing) && current.Remove(key))
+                if (current.TryGetValue(key, out _) && current.Remove(key))
+                {
                     removed.Add($"{entityLogical}:{right}");
+                    return null;
+                }
+                var resolvedRemove = FindPrivilege(privilegeName, entityLogical, right);
+                if (resolvedRemove.HasValue)
+                {
+                    var matchKey = current.FirstOrDefault(kv => kv.Value.PrivilegeId == resolvedRemove.Value.Id).Key;
+                    if (matchKey != null && current.Remove(matchKey))
+                        removed.Add($"{entityLogical}:{right}");
+                }
                 return null;
             }
 
@@ -848,19 +1130,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return null;
             }
 
-            var privilegeName = $"prv{right}{privilegeEntity}";
-            var privId = FindPrivilegeId(privilegeName);
-            if (privId == null)
+            var resolved = FindPrivilege(privilegeName, entityLogical, right);
+            if (resolved == null)
                 return skipMissingPrivilege ? null : ($"No privilege found for right '{right}' on entity '{entityLogical}'.",
                     "Check the right value and entity name. Use action='detail' with entity_name to see privileges the role already has.");
+
+            var existingById = current.Values.FirstOrDefault(p => p.PrivilegeId == resolved.Value.Id);
+            if (existingById != null)
+            {
+                if (!string.Equals(existingById.Depth, depth, StringComparison.Ordinal))
+                {
+                    existingById.Depth = depth;
+                    existingById.DepthMask = -1;
+                    updatedList.Add($"{entityLogical}:{right}={depth}");
+                }
+                return null;
+            }
+
             current[key] = new PrivilegeInfo
             {
-                FullName = privilegeName,
+                FullName = resolved.Value.Name,
                 Right = right,
                 EntityName = privilegeEntity,
                 Depth = depth,
                 DepthMask = -1,
-                PrivilegeId = privId.Value
+                PrivilegeId = resolved.Value.Id
             };
             added.Add($"{entityLogical}:{right}={depth}");
             return null;
@@ -883,10 +1177,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return null;
         }
 
-        private static string NormalizeDepth(string depth) => depth.Trim().ToLowerInvariant() switch
+        internal static string NormalizeDepth(string depth) => depth.Trim().ToLowerInvariant() switch
         {
-            "bu" => "BusinessUnit",
-            "org" => "Organization",
+            "user" => "User",
+            "businessunit" or "bu" => "BusinessUnit",
+            "parent:childbu" => "Parent:ChildBU",
+            "organization" or "org" => "Organization",
+            "none" => "None",
             var d => char.ToUpperInvariant(d[0]) + d.Substring(1)
         };
 
@@ -899,17 +1196,103 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _ => 0
         };
 
-        private Guid? FindPrivilegeId(string privilegeName)
+        private Guid? FindPrivilegeId(string privilegeName) =>
+            FindPrivilege(privilegeName, null, null)?.Id;
+
+        private (Guid Id, string Name)? FindPrivilege(string privilegeName, string entityLogical, string right)
         {
+            if (_orgService == null)
+                return null;
             var query = new QueryExpression("privilege")
             {
-                ColumnSet = new ColumnSet("privilegeid"),
+                ColumnSet = new ColumnSet("privilegeid", "name"),
                 TopCount = 2
             };
             query.Criteria.AddCondition("name", ConditionOperator.Equal, privilegeName);
             var result = _orgService.RetrieveMultiple(query);
-            return result.Entities.Count == 1 ? result.Entities[0].GetAttributeValue<Guid>("privilegeid") : null;
+            if (result.Entities.Count == 1)
+            {
+                var e = result.Entities[0];
+                return (e.GetAttributeValue<Guid>("privilegeid"), e.GetAttributeValue<string>("name") ?? privilegeName);
+            }
+
+            if (!string.IsNullOrWhiteSpace(entityLogical) && !string.IsNullOrWhiteSpace(right))
+            {
+                var accessRightMask = RightToAccessRightMask(right);
+                if (accessRightMask > 0)
+                {
+                    try
+                    {
+                        var otcQuery = new QueryExpression("privilege")
+                        {
+                            ColumnSet = new ColumnSet("privilegeid", "name"),
+                            TopCount = 2
+                        };
+                        otcQuery.Criteria.AddCondition("accessright", ConditionOperator.Equal, accessRightMask);
+                        var link = otcQuery.AddLink("privilegeobjecttypecodes", "privilegeid", "privilegeid");
+                        link.LinkCriteria.AddCondition("objecttypecode", ConditionOperator.Equal, entityLogical);
+                        var otcResult = _orgService.RetrieveMultiple(otcQuery);
+                        if (otcResult.Entities.Count == 1)
+                        {
+                            var e = otcResult.Entities[0];
+                            var id = e.GetAttributeValue<Guid>("privilegeid");
+                            if (id == Guid.Empty) id = e.Id;
+                            return (id, e.GetAttributeValue<string>("name") ?? privilegeName);
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore if privilegeobjecttypecodes link query is unsupported in a mock/test double.
+                    }
+                }
+            }
+
+            return null;
         }
+
+        private HashSet<Guid> GetPrivilegeIdsForEntity(string entityLogical)
+        {
+            var ids = new HashSet<Guid>();
+            if (string.IsNullOrWhiteSpace(entityLogical))
+                return ids;
+            try
+            {
+                var query = new QueryExpression("privilegeobjecttypecodes")
+                {
+                    ColumnSet = new ColumnSet("privilegeid")
+                };
+                query.Criteria.AddCondition("objecttypecode", ConditionOperator.Equal, entityLogical);
+                var rows = _orgService.RetrieveMultiple(query)?.Entities;
+                if (rows != null)
+                {
+                    foreach (var row in rows)
+                    {
+                        var privRef = row.GetAttributeValue<EntityReference>("privilegeid");
+                        var id = privRef?.Id ?? row.GetAttributeValue<Guid>("privilegeid");
+                        if (id != Guid.Empty)
+                            ids.Add(id);
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to static entity-to-privilege suffix mapping.
+            }
+            return ids;
+        }
+
+        private static int RightToAccessRightMask(string right) => right.Trim().ToLowerInvariant() switch
+        {
+            "read" => (int)AccessRights.ReadAccess,
+            "write" => (int)AccessRights.WriteAccess,
+            "append" => (int)AccessRights.AppendAccess,
+            "appendto" => (int)AccessRights.AppendToAccess,
+            "create" => (int)AccessRights.CreateAccess,
+            "delete" => (int)AccessRights.DeleteAccess,
+            "share" => (int)AccessRights.ShareAccess,
+            "assign" => (int)AccessRights.AssignAccess,
+            _ => 0
+        };
 
         private sealed class PrivilegeChangeInput
         {
@@ -1638,12 +2021,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         };
 
         private static Dictionary<string, List<PrivilegeInfo>> GroupPrivilegesByEntity(
-            List<PrivilegeInfo> privileges, string entityFilter)
+            List<PrivilegeInfo> privileges, string entityFilter) =>
+            GroupPrivilegesByEntityWithIds(privileges, entityFilter, null);
+
+        private static Dictionary<string, List<PrivilegeInfo>> GroupPrivilegesByEntityWithIds(
+            List<PrivilegeInfo> privileges, string entityFilter, HashSet<Guid> matchedPrivilegeIds)
         {
             var query = privileges.AsEnumerable();
 
             if (!string.IsNullOrWhiteSpace(entityFilter))
-                query = query.Where(p => string.Equals(p.EntityName, entityFilter, StringComparison.OrdinalIgnoreCase));
+            {
+                var privEntity = GetPrivilegeEntityName(entityFilter);
+                query = query.Where(p =>
+                    string.Equals(p.EntityName, entityFilter, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(p.EntityName, privEntity, StringComparison.OrdinalIgnoreCase) ||
+                    (matchedPrivilegeIds != null && matchedPrivilegeIds.Contains(p.PrivilegeId)));
+            }
 
             return query
                 .GroupBy(p => p.EntityName)
@@ -1733,13 +2126,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _ => 0
         };
 
-        private static int ReverseDepthMask(string depth) => depth switch
+        internal static int ReverseDepthMask(string depth) => depth?.Trim().ToLowerInvariant() switch
         {
-            "User" => 0,
-            "BusinessUnit" => 1,
-            "Parent:ChildBU" => 2,
-            "Organization" => 3,
-            _ => 0
+            "user" => (int)PrivilegeDepth.Basic,
+            "businessunit" or "bu" => (int)PrivilegeDepth.Local,
+            "parent:childbu" => (int)PrivilegeDepth.Deep,
+            "organization" or "org" => (int)PrivilegeDepth.Global,
+            _ => (int)PrivilegeDepth.Basic
         };
 
         private static T GetAliasedValue<T>(Entity entity, string alias)

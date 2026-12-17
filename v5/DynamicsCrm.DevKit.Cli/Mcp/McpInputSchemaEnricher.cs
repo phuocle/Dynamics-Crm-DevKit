@@ -826,7 +826,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     {
                         ["profile"] = Str("Profile key."), ["target"] = Str("Destination user GUID, email or domain name.")
                     })),
-                    ["continue_on_error"] = Bool("user_setting bulk. Continue after individual validation or update failures.", false),
+                    ["continue_on_error"] = Bool("user_setting bulk (default false) or role batch assign/unassign (default true). Continue after individual validation or update failures.", false),
+                    ["max_parallelism"] = Int("role batch assign/unassign. Maximum concurrent operations (1-8, default 1).", 1),
                     ["include_identity"] = Bool("user_setting export or list_targets. Include email.", false),
                     ["overwrite"] = Bool("user_setting save_preset. Replace an existing custom preset after confirmation.", false),
                     ["overrides"] = UserSettingFields(true),
@@ -910,7 +911,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["job_name"] = Str("audit purge_logs or diagnostics cleanup. Optional asynchronous BulkDelete job name."),
                     ["target_type"] = StrEnum("diagnostics cleanup. Target log table.", ["plugin_traces", "system_jobs", "bulk_delete_jobs", "import_files"]),
                     ["status_filter"] = StrEnum("diagnostics cleanup or user_setting batch_detail.", ["completed_all", "succeeded", "canceled", .. Tools.Admin.UserSettingsRequest.Statuses]),
-                    ["user_ids"] = StrArray("team remove_members. Array of SystemUser GUIDs to remove from the team."),
+                    ["user_ids"] = StrArray("team remove_members (SystemUser GUIDs), or role assign/unassign (array of user GUIDs or emails for batch operation; do not combine with user_id)."),
+                    ["team_ids"] = StrArray("role assign/unassign. Array of team GUIDs or exact team names for batch operation (do not combine with team_id)."),
                     ["columns"] = StrArray("audit set_column or search_index set_find_columns. Column logical names."),
                     ["add_columns"] = StrArray("search_index set_find_columns. Columns to add."),
                     ["remove_columns"] = StrArray("search_index set_find_columns. Columns to remove."),
