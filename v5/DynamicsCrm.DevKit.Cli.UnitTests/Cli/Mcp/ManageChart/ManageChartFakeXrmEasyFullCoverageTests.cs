@@ -1062,7 +1062,8 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
             chart_name: "Monthly By Category", chart_type: "StackedColumn",
             group_by_column: "createdon", aggregate_column: "revenue", aggregate_type: "sum",
             confirmed: true,
-            secondary_group_by_column: "industrycode", date_grouping: "month");
+            secondary_group_by_column: "industrycode", date_grouping: "month",
+            series_colors: "#0078D4; #D13438; #107C10; #FFB900");
 
         Assert.IsFalse(result.IsError == true, Text(result));
         var created = _ctx.GetOrganizationService().RetrieveMultiple(new QueryExpression("savedqueryvisualization")
@@ -1072,11 +1073,33 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
         var dataXml = created.GetAttributeValue<string>("datadescription")!;
         var presXml = created.GetAttributeValue<string>("presentationdescription")!;
 
-        StringAssert.Contains(dataXml, "alias=\"_CRMAutoGen_groupby_column_Num_0\" name=\"createdon\" dategrouping=\"month\"");
-        StringAssert.Contains(dataXml, "alias=\"_CRMAutoGen_groupby_column_Num_1\" name=\"industrycode\"");
-        StringAssert.Contains(dataXml, "<category alias=\"_CRMAutoGen_groupby_column_Num_0\">");
-        StringAssert.Contains(dataXml, "<category alias=\"_CRMAutoGen_groupby_column_Num_1\">");
+        var dataDoc = System.Xml.Linq.XDocument.Parse(dataXml);
+        var groupByAttrs = dataDoc.Descendants("attribute")
+            .Where(a => string.Equals(a.Attribute("groupby")?.Value, "true", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Assert.AreEqual(2, groupByAttrs.Count, dataXml);
+        Assert.AreEqual("_CRMAutoGen_groupby_column_Num_0", groupByAttrs[0].Attribute("alias")?.Value);
+        Assert.AreEqual("createdon", groupByAttrs[0].Attribute("name")?.Value);
+        Assert.AreEqual("month", groupByAttrs[0].Attribute("dategrouping")?.Value);
+        Assert.AreEqual("_CRMAutoGen_groupby_column_Num_13", groupByAttrs[1].Attribute("alias")?.Value);
+        Assert.AreEqual("industrycode", groupByAttrs[1].Attribute("name")?.Value);
+
+        var categories = dataDoc.Descendants("categorycollection").SelectMany(c => c.Elements("category")).ToList();
+        Assert.AreEqual(1, categories.Count, $"Expected 1 <category> in <categorycollection>, got: {dataXml}");
+        Assert.AreEqual("_CRMAutoGen_groupby_column_Num_0", categories[0].Attribute("alias")?.Value);
+        Assert.AreEqual("_CRMAutoGen_aggregate_column_Num_0", categories[0].Descendants("measure").Single().Attribute("alias")?.Value);
+
         StringAssert.Contains(presXml, "ChartType=\"StackedColumn\"");
+        StringAssert.Contains(presXml, "Name=\"_CRMAutoGen_aggregate_column_Num_0\"");
+        StringAssert.Contains(presXml, "Palette=\"None\"");
+        StringAssert.Contains(presXml, "PaletteCustomColors=\"0, 120, 212; 209, 52, 56; 16, 124, 16; 255, 185, 0\"");
+
+        var sameColRes = await NewTool().manage_chart(null!, "create", "account",
+            chart_name: "Same Col", chart_type: "StackedColumn",
+            group_by_column: "statecode", secondary_group_by_column: "statecode",
+            aggregate_column: "revenue", aggregate_type: "sum", confirmed: true);
+        Assert.IsTrue(sameColRes.IsError == true);
+        StringAssert.Contains(Text(sameColRes), "must be different from group_by_column");
     }
 
     [TestMethod]

@@ -1187,9 +1187,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? DefaultPieAggregateType
                 : aggregateType.Trim().ToLowerInvariant();
 
-            const string aggregateAlias = "aggregate_column";
             var hasSecondary = !string.IsNullOrWhiteSpace(options?.SecondaryGroupByColumn);
+            if (hasSecondary && string.Equals(resolvedGroupBy, options.SecondaryGroupByColumn, StringComparison.OrdinalIgnoreCase))
+                return (null, null, $"secondary_group_by_column '{options.SecondaryGroupByColumn}' must be different from group_by_column '{resolvedGroupBy}'.",
+                    "Specify two distinct column logical names for primary and secondary grouping.");
+
+            var aggregateAlias = hasSecondary ? "_CRMAutoGen_aggregate_column_Num_0" : "aggregate_column";
             var primaryGroupAlias = hasSecondary ? "_CRMAutoGen_groupby_column_Num_0" : "groupby_column";
+            const string secondaryGroupAlias = "_CRMAutoGen_groupby_column_Num_13";
             var dateGroupingAttr = !string.IsNullOrWhiteSpace(options?.DateGrouping)
                 ? $" dategrouping=\"{options.DateGrouping}\""
                 : "";
@@ -1201,10 +1206,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             sb.Append("<fetchcollection>");
             sb.Append($"<fetch mapping=\"logical\" aggregate=\"true\"{countAttr}>");
             sb.Append($"<entity name=\"{targetEntity}\">");
-            sb.Append($"<attribute alias=\"{aggregateAlias}\" name=\"{resolvedAggregate}\" aggregate=\"{aggType}\" />");
-            sb.Append($"<attribute groupby=\"true\" alias=\"{primaryGroupAlias}\" name=\"{resolvedGroupBy}\"{dateGroupingAttr} />");
             if (hasSecondary)
-                sb.Append($"<attribute groupby=\"true\" alias=\"_CRMAutoGen_groupby_column_Num_1\" name=\"{options.SecondaryGroupByColumn}\" />");
+            {
+                sb.Append($"<attribute groupby=\"true\" alias=\"{primaryGroupAlias}\" name=\"{resolvedGroupBy}\"{dateGroupingAttr} />");
+                sb.Append($"<attribute groupby=\"true\" alias=\"{secondaryGroupAlias}\" name=\"{options.SecondaryGroupByColumn}\" />");
+                sb.Append($"<attribute alias=\"{aggregateAlias}\" name=\"{resolvedAggregate}\" aggregate=\"{aggType}\" />");
+            }
+            else
+            {
+                sb.Append($"<attribute alias=\"{aggregateAlias}\" name=\"{resolvedAggregate}\" aggregate=\"{aggType}\" />");
+                sb.Append($"<attribute groupby=\"true\" alias=\"{primaryGroupAlias}\" name=\"{resolvedGroupBy}\"{dateGroupingAttr} />");
+            }
             var filterFragment = BuildFilterFragment(conditions);
             if (filterFragment != null) sb.Append(filterFragment);
             if (countValue.HasValue)
@@ -1216,27 +1228,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             sb.Append("</fetch>");
             sb.Append("</fetchcollection>");
             sb.Append("<categorycollection>");
-            if (hasSecondary)
-            {
-                sb.Append($"<category alias=\"{primaryGroupAlias}\">");
-                sb.Append("<measurecollection>");
-                sb.Append($"<measure alias=\"{aggregateAlias}\" />");
-                sb.Append("</measurecollection>");
-                sb.Append("</category>");
-                sb.Append("<category alias=\"_CRMAutoGen_groupby_column_Num_1\">");
-                sb.Append("<measurecollection>");
-                sb.Append($"<measure alias=\"{aggregateAlias}\" />");
-                sb.Append("</measurecollection>");
-                sb.Append("</category>");
-            }
-            else
-            {
-                sb.Append("<category>");
-                sb.Append("<measurecollection>");
-                sb.Append($"<measure alias=\"{aggregateAlias}\" />");
-                sb.Append("</measurecollection>");
-                sb.Append("</category>");
-            }
+            sb.Append(hasSecondary ? $"<category alias=\"{primaryGroupAlias}\">" : "<category>");
+            sb.Append("<measurecollection>");
+            sb.Append($"<measure alias=\"{aggregateAlias}\" />");
+            sb.Append("</measurecollection>");
+            sb.Append("</category>");
             sb.Append("</categorycollection>");
             sb.Append("</datadefinition>");
 
@@ -1265,7 +1261,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var resolvedGroupBy = groupByCol.Trim().ToLowerInvariant();
             var aliases = measures.Select(m => m.Alias).ToList();
             var hasSecondary = !string.IsNullOrWhiteSpace(options?.SecondaryGroupByColumn);
+            if (hasSecondary && string.Equals(resolvedGroupBy, options.SecondaryGroupByColumn, StringComparison.OrdinalIgnoreCase))
+                return (null, null, $"secondary_group_by_column '{options.SecondaryGroupByColumn}' must be different from group_by_column '{resolvedGroupBy}'.",
+                    "Specify two distinct column logical names for primary and secondary grouping.");
+
             var primaryGroupAlias = hasSecondary ? "_CRMAutoGen_groupby_column_Num_0" : "groupby_column";
+            const string secondaryGroupAlias = "_CRMAutoGen_groupby_column_Num_13";
             var dateGroupingAttr = !string.IsNullOrWhiteSpace(options?.DateGrouping)
                 ? $" dategrouping=\"{options.DateGrouping}\""
                 : "";
@@ -1281,7 +1282,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 sb.Append($"<attribute alias=\"{m.Alias}\" name=\"{m.Column}\" aggregate=\"{m.AggregateType}\" />");
             sb.Append($"<attribute groupby=\"true\" alias=\"{primaryGroupAlias}\" name=\"{resolvedGroupBy}\"{dateGroupingAttr} />");
             if (hasSecondary)
-                sb.Append($"<attribute groupby=\"true\" alias=\"_CRMAutoGen_groupby_column_Num_1\" name=\"{options.SecondaryGroupByColumn}\" />");
+                sb.Append($"<attribute groupby=\"true\" alias=\"{secondaryGroupAlias}\" name=\"{options.SecondaryGroupByColumn}\" />");
             var filterFragment = BuildFilterFragment(conditions);
             if (filterFragment != null) sb.Append(filterFragment);
             if (countValue.HasValue && aliases.Count > 0)
@@ -1293,31 +1294,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             sb.Append("</fetch>");
             sb.Append("</fetchcollection>");
             sb.Append("<categorycollection>");
-            if (hasSecondary)
+            sb.Append(hasSecondary ? $"<category alias=\"{primaryGroupAlias}\">" : "<category>");
+            foreach (var alias in aliases)
             {
-                foreach (var catAlias in new[] { primaryGroupAlias, "_CRMAutoGen_groupby_column_Num_1" })
-                {
-                    sb.Append($"<category alias=\"{catAlias}\">");
-                    foreach (var alias in aliases)
-                    {
-                        sb.Append("<measurecollection>");
-                        sb.Append($"<measure alias=\"{alias}\" />");
-                        sb.Append("</measurecollection>");
-                    }
-                    sb.Append("</category>");
-                }
+                sb.Append("<measurecollection>");
+                sb.Append($"<measure alias=\"{alias}\" />");
+                sb.Append("</measurecollection>");
             }
-            else
-            {
-                sb.Append("<category>");
-                foreach (var alias in aliases)
-                {
-                    sb.Append("<measurecollection>");
-                    sb.Append($"<measure alias=\"{alias}\" />");
-                    sb.Append("</measurecollection>");
-                }
-                sb.Append("</category>");
-            }
+            sb.Append("</category>");
             sb.Append("</categorycollection>");
             sb.Append("</datadefinition>");
 
@@ -1917,7 +1901,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (!string.IsNullOrWhiteSpace(dataXml))
             {
-                try { XDocument.Parse(dataXml); }
+                try
+                {
+                    var dataDoc = XDocument.Parse(dataXml);
+                    var groupByCount = dataDoc.Descendants("attribute")
+                        .Count(a => string.Equals(a.Attribute("groupby")?.Value, "true", StringComparison.OrdinalIgnoreCase));
+                    if (groupByCount > 2)
+                        errors.Add($"datadescription cannot contain more than two groupby='true' attributes (found {groupByCount}).");
+                    var categoryCount = dataDoc.Descendants("categorycollection").Elements("category").Count();
+                    if (categoryCount > 1)
+                        errors.Add($"datadescription categorycollection must contain at most one <category> element (found {categoryCount}).");
+                }
                 catch (XmlException ex) { errors.Add($"datadescription XML Syntax Error: {ex.Message}"); }
             }
 
