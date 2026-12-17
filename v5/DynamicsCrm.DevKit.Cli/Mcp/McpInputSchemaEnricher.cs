@@ -675,11 +675,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["outputs"] = FunctionParameters("Declared outputs."),
                         ["tableReferences"] = StrArray("Referenced table logical names.")
                     }),
-                    ["arguments_json"] = ObjectWith("function invoke. Map declared input names to argument values.", new JsonObject
+                    ["arguments_json"] = ObjectWith("custom_api or function invoke. Map declared input names to argument values.", new JsonObject
                     {
-                        ["inputName"] = TypedValue("Example key. Use the real input name and type from function detail.")
+                        ["inputName"] = TypedValue("Example key. Use the real input name and type from detail.")
                     }),
-                    ["record_id"] = Str("function invoke. Bound record GUID for an entity-bound function."),
+                    ["record_id"] = Str("custom_api or function invoke. Bound record GUID when bindingtype is Entity."),
+                    ["redact_fields"] = TypedValue("custom_api invoke. Optional boolean (true redacts sensitive output fields by name) or array of output property names to redact."),
                     ["max_records"] = Int("custom_api or function list. Limit results. Defaults to 100 and 50, respectively."),
                     ["include_managed"] = Bool("function list. Include managed functions.", false),
                     ["backup_path"] = Str("custom_api, flow, workflow, or business_rule undo. Path to the Envelope v2 backup file."),
@@ -794,7 +795,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "list_currencies", "list_languages", "list_locales", "export",
                         "bulk_set", "bulk_copy", "list_presets", "apply_preset", "save_preset", "delete_preset", "reset_regional", "preview",
                         .. Tools.Admin.UserSettingsRequest.Actions,
-                        "import", "clone_patch", "clone_solution", "remove_active_layer", "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
+                        "import", "clone_patch", "clone_solution", "add_component", "remove_active_layer", "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
                         "set_org", "set_table", "set_column", "delete_record_history", "purge_logs", "cleanup",
                         "remove_members", "set_find_columns", "publish"
                     ]
@@ -864,7 +865,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_global_optionset"] = Bool("publish. Include global choices."),
                     ["include_sitemap"] = Bool("publish. Include the sitemap."),
                     ["appmodules"] = Str("publish. Comma-separated Model-driven app GUIDs, display names, or unique names."),
-                    ["component_type"] = Int("solution remove_active_layer. Solution component type code."),
+                    ["component_id"] = Str("solution add_component. Component object GUID to add to the unmanaged solution."),
+                    ["component_type"] = Int("solution remove_active_layer or add_component. Solution component type code (e.g. 70 for Field Security Profile)."),
+                    ["add_required_components"] = Bool("solution add_component. Include required dependent components.", false),
+                    ["do_not_include_subcomponents"] = Bool("solution add_component. Exclude subcomponents when adding.", true),
+                    ["included_component_settings_values"] = StrArray("solution add_component. Optional component setting values to include."),
                     ["unique_name"] = Str("publisher or solution. Unique name when creating. Use top-level target to select an existing publisher or solution."),
                     ["prefix"] = Str("publisher create only. Customization prefix (immutable on update)."),
                     ["option_value_prefix"] = Int("publisher create or update. Numeric choice value prefix."),

@@ -80,5 +80,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("backupPath")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string BackupPath { get; set; }
+
+        [JsonPropertyName("bindingType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string BindingType { get; set; }
+
+        [JsonPropertyName("boundEntity")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string BoundEntity { get; set; }
+
+        [JsonPropertyName("isFunction")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsFunction { get; set; }
+
+        [JsonPropertyName("invoked")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Invoked { get; set; }
+
+        [JsonPropertyName("recordId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RecordId { get; set; }
+
+        [JsonPropertyName("elapsedMs")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public long? ElapsedMs { get; set; }
+
+        [JsonPropertyName("outputs")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, object> Outputs { get; set; }
+
+        [JsonPropertyName("warnings")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> Warnings { get; set; }
     }
 }

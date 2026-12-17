@@ -1,5 +1,6 @@
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
 using System;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
@@ -40,7 +41,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             int componentType,
             string solutionUniqueName,
             bool addRequiredComponents = false,
-            bool doNotIncludeSubcomponents = false)
+            bool doNotIncludeSubcomponents = false,
+            string[] includedComponentSettingsValues = null)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
 
@@ -66,14 +68,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             try
             {
-                service.Execute(new AddSolutionComponentRequest
+                var request = new AddSolutionComponentRequest
                 {
                     AddRequiredComponents = addRequiredComponents,
                     DoNotIncludeSubcomponents = doNotIncludeSubcomponents,
                     ComponentType = componentType,
                     ComponentId = componentId,
                     SolutionUniqueName = trimmedSolutionName
-                });
+                };
+                if (includedComponentSettingsValues != null)
+                    request.IncludedComponentSettingsValues = includedComponentSettingsValues;
+
+                service.Execute(request);
 
                 return new SolutionComponentCreateResult
                 {
@@ -94,6 +100,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     AddToSolutionWarning = ex.Message
                 };
             }
+        }
+
+        internal static bool IsComponentInSolution(
+            IOrganizationService service,
+            Guid solutionId,
+            Guid componentId,
+            int componentType)
+        {
+            if (service == null || solutionId == Guid.Empty || componentId == Guid.Empty)
+                return false;
+
+            var query = new QueryExpression("solutioncomponent")
+            {
+                ColumnSet = new ColumnSet("solutioncomponentid"),
+                TopCount = 1
+            };
+            query.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId);
+            query.Criteria.AddCondition("objectid", ConditionOperator.Equal, componentId);
+            query.Criteria.AddCondition("componenttype", ConditionOperator.Equal, componentType);
+            return service.RetrieveMultiple(query)?.Entities?.Count > 0;
         }
 
         public static void RemoveExistingComponent(

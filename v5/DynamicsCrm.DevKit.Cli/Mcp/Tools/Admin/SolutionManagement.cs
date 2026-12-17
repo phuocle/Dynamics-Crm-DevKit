@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,9 +37,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo" or "add_component"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'undo', 'remove_active_layer'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'add_component', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'undo', 'remove_active_layer'.");
 
             try
             {
@@ -49,6 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "detail" => HandleDetail(connection.OrgService, target, payload),
                     "create" => HandleCreate(connection, payload),
                     "update" => HandleUpdate(connection, target, payload),
+                    "add_component" => HandleAddComponent(connection, target, payload),
                     "export" => await HandleExportAsync(connection, target, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
                     "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_patch" => await HandleCloneAsync(connection, target, payload, isPatch: true, askUser, cancellationToken).ConfigureAwait(false),
@@ -318,6 +320,102 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     solutionId = solution.Id,
                     uniqueName = solution.GetAttributeValue<string>("uniquename"),
                     changes
+                });
+        }
+
+        private static CallToolResult HandleAddComponent(ConnectionBundle connection, string? target, McpPayload payload)
+        {
+            var selector = target?.Trim();
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error("target (or solution_name) is required for solution add_component.",
+                    "Pass the unmanaged solution GUID, unique name, or display name in target or solution_name.");
+
+            var componentIdRaw = payload.GetJsonElement("component_id");
+            if (componentIdRaw is not { ValueKind: JsonValueKind.String } ||
+                !Guid.TryParse(componentIdRaw.Value.GetString(), out var componentId) || componentId == Guid.Empty)
+                return McpToolResults.Error("payload.component_id must be a non-empty GUID string.");
+
+            var componentTypeRaw = payload.GetJsonElement("component_type");
+            if (componentTypeRaw is not { ValueKind: JsonValueKind.Number } ||
+                !componentTypeRaw.Value.TryGetInt32(out var componentType) || componentType <= 0)
+                return McpToolResults.Error("payload.component_type must be a positive 32-bit integer.");
+
+            var addRequiredComponents = payload.GetBool("add_required_components", false);
+            var doNotIncludeSubcomponents = payload.GetBool("do_not_include_subcomponents", true);
+            var includedComponentSettingsValues = payload.GetStringArray("included_component_settings_values");
+
+            var (solution, error) = ResolveSolution(connection.OrgService, selector);
+            if (error != null)
+                return error;
+
+            var guardError = EnsureMutableUnmanagedCustomSolution(solution!, "add_component");
+            if (guardError != null)
+                return guardError;
+
+            var uniqueName = solution!.GetAttributeValue<string>("uniquename") ?? "";
+            if (SolutionComponentCreateHelper.IsComponentInSolution(connection.OrgService, solution.Id, componentId, componentType))
+            {
+                return McpToolResults.Success(
+                    $"Component {componentId:D} (type {componentType}) is already in solution '{uniqueName}'.",
+                    new
+                    {
+                        action = "add_component",
+                        status = "no_changes",
+                        solutionId = solution.Id,
+                        solutionUniqueName = uniqueName,
+                        componentId,
+                        componentType,
+                        addedToSolution = false
+                    });
+            }
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would add component {componentId:D} (type {componentType}) to unmanaged solution '{uniqueName}'.",
+                    new
+                    {
+                        action = "add_component",
+                        status = "not_executed",
+                        solutionId = solution.Id,
+                        solutionUniqueName = uniqueName,
+                        componentId,
+                        componentType,
+                        addRequiredComponents,
+                        doNotIncludeSubcomponents,
+                        includedComponentSettingsValues,
+                        addedToSolution = false
+                    });
+            }
+
+            var addResult = SolutionComponentCreateHelper.AddExistingComponent(
+                connection.Context,
+                connection.OrgService,
+                componentId,
+                componentType,
+                uniqueName,
+                addRequiredComponents,
+                doNotIncludeSubcomponents,
+                includedComponentSettingsValues);
+
+            if (!addResult.IsAddToSolution)
+                return McpToolResults.Error(
+                    $"Failed to add component {componentId:D} (type {componentType}) to solution '{uniqueName}': {addResult.AddToSolutionWarning}");
+
+            return McpToolResults.Success(
+                $"Added component {componentId:D} (type {componentType}) to solution '{uniqueName}'.",
+                new
+                {
+                    action = "add_component",
+                    status = "added",
+                    solutionId = solution.Id,
+                    solutionUniqueName = uniqueName,
+                    componentId,
+                    componentType,
+                    addRequiredComponents,
+                    doNotIncludeSubcomponents,
+                    includedComponentSettingsValues,
+                    addedToSolution = true
                 });
         }
 

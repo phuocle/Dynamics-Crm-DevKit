@@ -6,10 +6,12 @@ using ModelContextProtocol.Server;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.CustomApi;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
@@ -193,18 +195,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string status = "active",
             int max_records = 100,
             CancellationToken cancellationToken = default,
-            string backup_path = "")
+            string backup_path = "",
+            string arguments_json = "",
+            string record_id = "",
+            string redact_fields = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo', 'invoke'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
                 return normalizedAction switch
                 {
                     "list" => HandleList(entity_name, include_microsoft, status, max_records),
                     "detail" => HandleDetail(api_name),
+                    "invoke" => HandleInvoke(api_name, entity_name, arguments_json, record_id, redact_fields),
                     "create" => HandleCreate(
                         api_name, display_name, description, binding_type, entity_name,
                         is_function, is_private, allowed_custom_processing_step_type,
@@ -216,7 +222,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         execute_privilege_name, request_parameters, response_properties, solution_name, cancellationToken).ConfigureAwait(false),
                     "delete" => await HandleDeleteAsync(api_name, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name),
-                    _ => Error($"Invalid action '{action.Trim()}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.")
+                    _ => Error($"Invalid action '{action.Trim()}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo', 'invoke'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -311,6 +317,181 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         : "Re-call with a more specific api_name value.");
 
             return BuildDetail(apiResult.CanonicalName);
+        }
+
+        private CallToolResult HandleInvoke(string apiName, string entityName, string argumentsJson, string recordId, string redactFieldsJson)
+        {
+            if (string.IsNullOrWhiteSpace(apiName))
+                return Error("name is required for action='invoke'.",
+                    "Pass the Custom API unique name, display name, or GUID. Use manage_logic(resource='custom_api', action='list') to discover available Custom APIs.");
+
+            string resolvedEntity = null;
+            if (!string.IsNullOrWhiteSpace(entityName))
+            {
+                var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName.Trim(), "manage_logic(resource='custom_api')");
+                if (!entityResult.IsSuccess)
+                    return Error(
+                        entityResult.Error.Split("\r\n")[0],
+                        "Use inspect_metadata(resource='tables') to verify the bound entity logical name.");
+                resolvedEntity = entityResult.Value.LogicalName;
+            }
+
+            var trimmedName = apiName.Trim();
+            Guid customApiId;
+            var apiResult = ResolveCustomApi(trimmedName);
+            if (apiResult.IsSuccess)
+            {
+                customApiId = apiResult.Value.Id;
+            }
+            else if (apiResult.Status == ResolveStatus.Ambiguous && !string.IsNullOrWhiteSpace(resolvedEntity))
+            {
+                var candidateQuery = new QueryExpression("customapi")
+                {
+                    ColumnSet = new ColumnSet("customapiid", "uniquename", "displayname", "name", "boundentitylogicalname")
+                };
+                candidateQuery.Criteria.AddCondition("boundentitylogicalname", ConditionOperator.Equal, resolvedEntity);
+                var matches = _orgService.RetrieveMultiple(candidateQuery).Entities
+                    .Where(e =>
+                        string.Equals(e.GetAttributeValue<string>("uniquename"), trimmedName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(e.GetAttributeValue<string>("displayname"), trimmedName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(e.GetAttributeValue<string>("name"), trimmedName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (matches.Count != 1)
+                    return Error(
+                        apiResult.Error.Split("\r\n")[0],
+                        "Re-call with the Custom API unique name or GUID.");
+                customApiId = matches[0].Id;
+            }
+            else
+            {
+                return Error(
+                    apiResult.Error.Split("\r\n")[0],
+                    apiResult.Status == ResolveStatus.NotFound
+                        ? "Use manage_logic(resource='custom_api', action='list') to list available Custom APIs."
+                        : "Pass entity_name to disambiguate a bound Custom API, or use the unique name or GUID.");
+            }
+
+            var api = _orgService.Retrieve("customapi", customApiId, new ColumnSet(
+                "customapiid", "uniquename", "displayname", "bindingtype",
+                "boundentitylogicalname", "isfunction", "statecode", "statuscode"));
+
+            if (api == null)
+                return Error($"Custom API '{trimmedName}' not found.");
+
+            var uniqueName = api.GetAttributeValue<string>("uniquename") ?? trimmedName;
+            var stateCode = api.GetAttributeValue<OptionSetValue>("statecode")?.Value ?? 0;
+            if (stateCode == 1)
+                return Error($"Custom API '{uniqueName}' is inactive and cannot be invoked.");
+
+            var bindingValue = api.GetAttributeValue<OptionSetValue>("bindingtype")?.Value ?? 0;
+            var bindingType = BindingTypeMap.TryGetValue(bindingValue, out var bt) ? bt : bindingValue.ToString();
+            var boundEntity = NullIfEmpty(api.GetAttributeValue<string>("boundentitylogicalname"));
+            var isFunction = api.GetAttributeValue<bool>("isfunction");
+
+            if (!string.IsNullOrWhiteSpace(resolvedEntity) && bindingValue is 1 or 2 &&
+                !string.IsNullOrWhiteSpace(boundEntity) &&
+                !boundEntity.Equals(resolvedEntity, StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Custom API '{uniqueName}' is bound to '{boundEntity}', not '{resolvedEntity}'.",
+                    "Pass the matching entity_name or omit it to use the API's declared binding.");
+            }
+
+            var requestParams = FetchActiveChildRecords("customapirequestparameter", customApiId, includeIsOptional: true);
+            var responseProps = FetchActiveChildRecords("customapiresponseproperty", customApiId, includeIsOptional: false);
+
+            CustomApiInvoker.InvocationPlan plan;
+            CustomApiInvoker.RedactionPolicy redaction;
+            try
+            {
+                plan = CustomApiInvoker.BuildPlan(
+                    uniqueName,
+                    bindingType,
+                    boundEntity ?? resolvedEntity,
+                    requestParams,
+                    argumentsJson,
+                    recordId);
+                redaction = CustomApiInvoker.ParseRedactionPolicy(redactFieldsJson);
+            }
+            catch (ArgumentException ex)
+            {
+                return Error(ex.Message, "Read the signature with manage_logic(resource='custom_api', action='detail') and align payload.arguments_json with it.");
+            }
+
+            if (!isFunction && (_options.DryRun || _context.MutationsBlocked))
+            {
+                return DryRun(
+                    $"Would invoke Custom API action '{uniqueName}' with {plan.ConvertedArguments.Count} argument(s).",
+                    new ManageCustomApiResult
+                    {
+                        Action = "invoke",
+                        Status = "not_executed",
+                        CustomApiId = customApiId.ToString("D"),
+                        UniqueName = uniqueName,
+                        BindingType = bindingType,
+                        BoundEntity = plan.BoundEntity,
+                        IsFunction = false,
+                        Invoked = false,
+                        RecordId = plan.TargetRecordId?.ToString("D"),
+                        Warnings = plan.Warnings.Count > 0 ? plan.Warnings : null
+                    });
+            }
+
+            var request = CustomApiInvoker.BuildRequest(plan);
+            var stopwatch = Stopwatch.StartNew();
+            OrganizationResponse response;
+            try
+            {
+                response = isFunction
+                    ? _orgService.Execute(request)
+                    : DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
+            catch (TimeoutException)
+            {
+                return Error(
+                    $"Invocation of '{uniqueName}' timed out. The first attempt may already have committed server-side.",
+                    "Do not retry automatically — inspect Dataverse before invoking again.");
+            }
+            stopwatch.Stop();
+
+            var outputs = CustomApiInvoker.MapResponse(response, responseProps, redaction);
+            var structured = new ManageCustomApiResult
+            {
+                Action = "invoke",
+                Status = "executed",
+                CustomApiId = customApiId.ToString("D"),
+                UniqueName = uniqueName,
+                BindingType = bindingType,
+                BoundEntity = plan.BoundEntity,
+                IsFunction = isFunction,
+                Invoked = true,
+                RecordId = plan.TargetRecordId?.ToString("D"),
+                ElapsedMs = stopwatch.ElapsedMilliseconds,
+                Outputs = outputs,
+                Warnings = plan.Warnings.Count > 0 ? plan.Warnings : null
+            };
+
+            var kind = isFunction ? "function" : "action";
+            var summary = $"Invoked Custom API {kind} '{uniqueName}'" +
+                          (plan.ConvertedArguments.Count > 0 ? $" with {plan.ConvertedArguments.Count} argument(s)" : "") +
+                          $" in {stopwatch.ElapsedMilliseconds} ms" +
+                          (outputs.Count > 0 ? $"; outputs: {string.Join(", ", outputs.Keys)}." : "; no outputs.");
+            return Success(summary, structured);
+        }
+
+        private List<Entity> FetchActiveChildRecords(string childEntityName, Guid customApiId, bool includeIsOptional)
+        {
+            var query = new QueryExpression(childEntityName)
+            {
+                ColumnSet = new ColumnSet("uniquename", "name", "type", "logicalentityname", "statecode")
+            };
+            if (includeIsOptional)
+                query.ColumnSet.AddColumn("isoptional");
+            query.Criteria.AddCondition("customapiid", ConditionOperator.Equal, customApiId);
+
+            return _orgService.RetrieveMultiple(query).Entities
+                .Where(e => (e.GetAttributeValue<OptionSetValue>("statecode")?.Value ?? 0) == 0)
+                .ToList();
         }
 
         private CallToolResult HandleCreate(

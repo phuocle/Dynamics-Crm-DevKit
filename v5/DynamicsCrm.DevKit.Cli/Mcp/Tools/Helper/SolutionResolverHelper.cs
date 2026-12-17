@@ -81,7 +81,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     optionValuePrefix,
                     publisherRef.Id,
                     sol.GetAttributeValue<string>("uniquename"),
-                    sol.GetAttributeValue<string>("friendlyname"));
+                    sol.GetAttributeValue<string>("friendlyname"),
+                    sol.Id);
             }
             catch (Exception ex)
             {
@@ -101,6 +102,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// <summary>Publisher record id for components that require publisherid.</summary>
         public Guid PublisherId { get; private set; }
 
+        /// <summary>Solution record id.</summary>
+        public Guid SolutionId { get; private set; }
+
         /// <summary>Solution unique name (logical name).</summary>
         public string UniqueName { get; private set; }
 
@@ -119,14 +123,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// <summary>Resolver candidates when the failure was ambiguous; null otherwise.</summary>
         public List<ResolveCandidate> Candidates { get; private set; }
 
-        internal static SolutionResolveResult Ok(string prefix, int optionValuePrefix, Guid publisherId, string uniqueName, string friendlyName) =>
+        internal static SolutionResolveResult Ok(string prefix, int optionValuePrefix, Guid publisherId, string uniqueName, string friendlyName, Guid solutionId = default) =>
             new()
             {
                 Prefix = prefix,
                 OptionValuePrefix = optionValuePrefix,
                 PublisherId = publisherId,
                 UniqueName = uniqueName,
-                FriendlyName = friendlyName
+                FriendlyName = friendlyName,
+                SolutionId = solutionId
             };
 
         internal static SolutionResolveResult Fail(string error, ResolveStatus? status = null, List<ResolveCandidate> candidates = null) =>

@@ -20,7 +20,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "display_name", "description", "binding_type", "is_function", "is_private",
             "allowed_custom_processing_step_type", "workflow_sdk_step_enabled",
             "execute_privilege_name", "request_parameters", "response_properties",
-            "include_microsoft", "status", "max_records", "backup_path"
+            "include_microsoft", "status", "max_records", "backup_path",
+            "arguments_json", "record_id", "redact_fields"
         ];
 
         private static readonly string[] FunctionKeys =
@@ -41,7 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage Custom API definitions, Dataverse Power Fx functions, and automation activation.\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'custom_api': list | detail | create | update | delete | undo\n" +
+            "- 'custom_api': list | detail | create | update | delete | undo | invoke\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n" +
             "- 'flow' | 'workflow' | 'business_rule': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
             "- 'bpf': activate | deactivate | delete (JSON backup only; undo not supported due to backing-entity lifecycle)\n\n" +
@@ -54,7 +55,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Target name: api_name or function_name (Display Name, unique name, or GUID).")] string? name = null,
             [Description("custom_api only: bound entity Display or logical name.")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object. For custom_api, supply request_parameters and response_properties as arrays of objects. For function, supply definition_json and arguments_json as objects.")] JsonObject? payload = null,
+            [Description("Resource-specific JSON object. For custom_api, supply request_parameters and response_properties as arrays of objects, or arguments_json/record_id for invoke. For function, supply definition_json and arguments_json as objects.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             [Description("Automation only: workflowid (definition GUID) for flow, workflow, business_rule, or bpf. Omit name, entity_name, and solution_name.")] string? id = null,
             McpServer? server = null,
@@ -148,7 +149,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("status", "active"),
                             p.GetInt("max_records", 100),
                             cancellationToken,
-                            backup_path: p.GetString("backup_path")).ConfigureAwait(false);
+                            backup_path: p.GetString("backup_path"),
+                            arguments_json: p.GetJsonString("arguments_json"),
+                            record_id: p.GetString("record_id"),
+                            redact_fields: p.GetJsonString("redact_fields")).ConfigureAwait(false);
                     }
 
                     return new ManageFunctionTool(conn.OrgService, conn.Options, conn.Context).manage_function(

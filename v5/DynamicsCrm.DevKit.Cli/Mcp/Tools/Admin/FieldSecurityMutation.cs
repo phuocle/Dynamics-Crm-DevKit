@@ -91,17 +91,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             return new Request(name, description, dryRun, permissions.ToArray());
         }
 
+        private const int FieldSecurityProfileComponentType = 70;
+
         internal static CallToolResult Run(ConnectionBundle connection, string action, Guid profileId, Request request,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, string? solutionName = null)
         {
             var orgService = connection.OrgService;
             var applied = false;
             var changes = new List<object>();
-            object Details(string status) => new { resource = "field_security", action, status, profileId,
-                env = connection.EnvFolderName, changes = changes.ToArray() };
+            string? solutionUniqueName = null;
+            var addedToSolution = false;
+            object Details(string status) => solutionUniqueName == null
+                ? new { resource = "field_security", action, status, profileId,
+                    env = connection.EnvFolderName, changes = changes.ToArray() }
+                : new { resource = "field_security", action, status, profileId,
+                    env = connection.EnvFolderName, solutionUniqueName, addedToSolution, changes = changes.ToArray() };
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                SolutionResolveResult? resolvedSolution = null;
+                if (action == "create" && !string.IsNullOrWhiteSpace(solutionName))
+                {
+                    resolvedSolution = SolutionResolverHelper.Resolve(orgService, solutionName, requireUnmanaged: true);
+                    if (!resolvedSolution.IsSuccess)
+                        return McpToolResults.Error(resolvedSolution.Error,
+                            "Use inspect_metadata(resource='solution_components') to find an unmanaged solution.");
+                    solutionUniqueName = resolvedSolution.UniqueName;
+                }
                 Entity? profile = null;
                 if (action != "create")
                 {
@@ -168,7 +184,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 if (transaction.Requests.Count == 0)
                     return McpToolResults.Success("The profile already matches the requested configuration.", Details("no_changes"));
                 if (request.DryRun || connection.Options.DryRun || connection.Context.MutationsBlocked)
-                    return McpToolResults.DryRun("Would apply the displayed profile changes.", Details("not_executed"));
+                    return McpToolResults.DryRun(
+                        solutionUniqueName != null
+                            ? $"Would apply the displayed profile changes and add the profile to solution '{solutionUniqueName}'."
+                            : "Would apply the displayed profile changes.",
+                        Details("not_executed"));
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate) return gate;
                 cancellationToken.ThrowIfCancellationRequested();
                 DataverseMutationExecutor.Execute(connection.Context, orgService, transaction);
@@ -178,6 +198,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     var after = orgService.Retrieve(target.LogicalName, target.Id, new ColumnSet(target.Attributes.Keys.ToArray()));
                     if (target.Attributes.Any(pair => !Matches(pair.Key, pair.Value, after.GetAttributeValue<object>(pair.Key))))
                         return McpToolResults.Partial("The transaction completed but readback differed from the requested configuration.", Details("updated_readback_mismatch"));
+                }
+                if (resolvedSolution != null)
+                {
+                    var addResult = SolutionComponentCreateHelper.AddExistingComponent(
+                        connection.Context,
+                        orgService,
+                        profileId,
+                        FieldSecurityProfileComponentType,
+                        resolvedSolution.UniqueName,
+                        addRequiredComponents: false,
+                        doNotIncludeSubcomponents: true);
+                    if (!addResult.IsAddToSolution)
+                        return McpToolResults.Partial(
+                            $"Created the Field Security Profile, but could not add it to solution '{resolvedSolution.UniqueName}': {addResult.AddToSolutionWarning}",
+                            Details("created_solution_add_failed"));
+                    if (!SolutionComponentCreateHelper.IsComponentInSolution(orgService, resolvedSolution.SolutionId, profileId, FieldSecurityProfileComponentType))
+                        return McpToolResults.Partial(
+                            $"Created the Field Security Profile and requested adding it to solution '{resolvedSolution.UniqueName}', but the solutioncomponent record was not found on readback.",
+                            Details("created_solution_verify_failed"));
+                    addedToSolution = true;
+                    return McpToolResults.Success(
+                        $"Created and verified the Field Security Profile and added it to solution '{resolvedSolution.UniqueName}'.",
+                        Details("created"));
                 }
                 return McpToolResults.Success("Applied and verified the profile configuration.", Details(action == "create" ? "created" : "updated"));
             }

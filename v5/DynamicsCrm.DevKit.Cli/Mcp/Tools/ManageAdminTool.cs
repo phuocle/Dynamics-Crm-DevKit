@@ -39,6 +39,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
 
         private static readonly string[] RemoveActiveLayerKeys = ["component_type"];
+        private static readonly string[] AddComponentKeys =
+        [
+            "component_id", "component_type", "add_required_components",
+            "do_not_include_subcomponents", "included_component_settings_values"
+        ];
         private static readonly string[] PublisherKeys =
         [
             "unique_name", "display_name", "description", "prefix", "option_value_prefix", "max_records", "include_microsoft", "backup_path"
@@ -85,13 +90,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse administration, security, and deployment operations: security roles & privileges, field security, environment variables, environment settings, personal user settings, publishers, solutions, and PublishXml / PublishAll.\n\n" +
             "RESOURCES & ACTIONS:\n" +
             "- 'role': list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | undo\n" +
-            "- 'field_security': list (default) | detail (profile GUID in target; includes canReadUnmasked) | create | update | set_permissions (can_read/can_create/can_update + optional can_read_unmasked) | assign | unassign | delete | undo\n" +
+            "- 'field_security': list (default) | detail (profile GUID in target; includes canReadUnmasked) | create (optional solution_name) | update | set_permissions (can_read/can_create/can_update + optional can_read_unmasked) | assign | unassign | delete | undo\n" +
             "- 'masking_rule': list (default) | detail | create | update | delete (Elicitation) | test (local regex preview) | bind (alias assign_column) | unbind (alias unassign_column, Elicitation) | list_bindings | undo\n" +
             "- 'env_var': list | detail | create | update | delete | clear | undo\n" +
             "- 'env_setting': list (default) | detail (setting key, 'orgdb_raw', or 'setting:<UniqueName>') | set (typed value) | list_definitions (overridable settingdefinition catalog) | undo (payload.backup_path)\n" +
             "- 'user_setting': detail (default, alias list) | set (payload.settings or setting + value) | copy / compare (explicit target, payload.source_user, optional groups and setting_names) | list_timezones / list_currencies / list_languages / list_locales (filter, max_records) | bulk_set / bulk_copy (targets, team_id, business_unit_id, role_id, role_name or fetch_xml) | export / import | list_presets / apply_preset / save_preset / delete_preset | reset_regional (optional locale_id, groups, setting_names) | preview (operation) | list_targets / bulk_compare / validate | prepare_batch / apply_batch / batch_status / resume_batch / batch_detail / history | undo (backup_path). Use prepare_batch for all_users or over 100 users. Omit target for self on detail/set/reset_regional. Use a GUID, email or domain name for another user. Changing is_send_as_allowed requires SysAdmin + Elicitation.\n" +
             "- 'publisher': list (default) | detail | create | update | delete | undo\n" +
-            "- 'solution': list (default) | detail | create | update | export | import (file_path .zip, Elicitation) | clone_patch | clone_solution | delete | undo | remove_active_layer (component GUID in target, Elicitation)\n" +
+            "- 'solution': list (default) | detail | create | update | add_component (payload.component_id + component_type) | export | import (file_path .zip, Elicitation) | clone_patch | clone_solution | delete | undo | remove_active_layer (component GUID in target, Elicitation)\n" +
             "- 'connection_ref': list (default, optional solution_name/unbound_only) | detail | bind (payload.connection_id) | delete | undo\n" +
             "- 'audit': status (default) | set_org | set_table | set_column (Elicitation when disabling audit) | delete_record_history (GDPR DeleteRecordChangeHistoryRequest, SysAdmin + 2FA) | purge_logs (BulkDeleteRequest on audit older than cutoff, preview=true default, SysAdmin + 2FA)\n" +
             "- 'diagnostics': cleanup (BulkDeleteRequest for old plugin_traces, completed system_jobs, completed bulk_delete_jobs, or import_files; preview=true default, SysAdmin + Elicitation)\n" +
@@ -107,7 +112,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
             [Description("Primary target: field_security profile GUID, role GUID/name, env_var schema name, env_setting key ('orgdb_raw', curated key, or 'setting:<UniqueName>'), user_setting user GUID/email/domain name (default current caller), publisher GUID/name/prefix, solution GUID/name (or component GUID for solution remove_active_layer), connection_ref GUID/name, team GUID, audit/search_index table name, diagnostics target_type, or comma-separated entities for publish.")] string? target = null,
             [Description("role (detail/user/effective_privileges/compare), audit (set_table/set_column/status), search_index (status/set_table/set_find_columns), or publish (fallback entity list when target is empty).")] string? entity_name = null,
-            [Description("Unmanaged solution Display or unique name (role create/update/copy/undo, env_var list/create/undo, connection_ref list/undo, solution fallback target).")] string? solution_name = null,
+            [Description("Unmanaged solution Display or unique name (role create/update/copy/undo, field_security create, env_var list/create/undo, connection_ref list/undo, solution fallback target).")] string? solution_name = null,
             [Description("Resource-specific JSON object (see payload schema properties for the selected resource).")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
@@ -168,7 +173,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     _ => Array.Empty<string>()
                 },
                 "publisher" => PublisherKeys,
-                "solution" => normalizedAction == "remove_active_layer" ? RemoveActiveLayerKeys : SolutionLifecycleKeys,
+                "solution" => normalizedAction switch
+                {
+                    "remove_active_layer" => RemoveActiveLayerKeys,
+                    "add_component" => AddComponentKeys,
+                    _ => SolutionLifecycleKeys
+                },
                 "connection_ref" => ConnectionRefKeys,
                 "audit" => AuditKeys,
                 "diagnostics" => DiagnosticsKeys,
@@ -204,8 +214,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var readAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
                 if (readAction is not ("list" or "detail" or "create" or "update" or "set_permissions" or "assign" or "unassign" or "delete" or "undo"))
                     return Task.FromResult(Error("field_security supports 'list', 'detail', 'create', 'update', 'set_permissions', 'assign', 'unassign', 'delete', and 'undo'."));
-                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
-                    return Task.FromResult(Error("Field security inspection uses target only. Omit entity_name and solution_name."));
+                if (!string.IsNullOrWhiteSpace(entity_name))
+                    return Task.FromResult(Error("Field security operations do not accept entity_name."));
+                if (!string.IsNullOrWhiteSpace(solution_name) && readAction != "create")
+                    return Task.FromResult(Error("solution_name is only supported for field_security create."));
                 if (readAction == "undo")
                 {
                     return McpToolInvocation.InvokeAsync(connections, env, conn =>
@@ -245,7 +257,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         var request = FieldSecurityMutation.Parse(readAction, payload);
                         return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
-                            FieldSecurityMutation.Run(conn, readAction, profileId, request, cancellationToken)), cancellationToken);
+                            FieldSecurityMutation.Run(conn, readAction, profileId, request, cancellationToken,
+                                readAction == "create" ? solution_name : null)), cancellationToken);
                     }
                     catch (ArgumentException ex) { return Task.FromResult(Error(ex.Message)); }
                 }
