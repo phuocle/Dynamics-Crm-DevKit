@@ -23,8 +23,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         public bool IsOk { get; set; }
         public Guid SolutionId { get; set; }
         public string SolutionPrefix { get; set; }
-        private string DataSourceSchemaName { get; set; }
-        private string DataSourceLogicalName { get; set; }
+        internal string DataSourceSchemaName { get; private set; }
+        internal string DataSourceLogicalName { get; private set; }
 
         private DeploymentService _deploymentService;
         private DeploymentService Deployment => _deploymentService ??= new DeploymentService(OrgServiceAsync);
@@ -64,19 +64,67 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 SpectreLog.ActionError("'pluralname' can only contain alpha-numeric and underscore characters.");
                 return false;
             }
+            var identifierRegex = new Regex("^[a-zA-Z][a-zA-Z0-9_]*$");
+            if (!string.IsNullOrWhiteSpace(Json.schemaname) && !identifierRegex.IsMatch(Json.schemaname.Trim()))
+            {
+                SpectreLog.ActionError("'schemaname' can only contain alpha-numeric and underscore characters and must start with a letter.");
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(Json.logicalname) && !identifierRegex.IsMatch(Json.logicalname.Trim()))
+            {
+                SpectreLog.ActionError("'logicalname' can only contain alpha-numeric and underscore characters and must start with a letter.");
+                return false;
+            }
             (IsOk, SolutionId, SolutionPrefix) = await Deployment.IsExistSolutionAsync(Json.solution);
             if (!IsOk)
             {
                 SpectreLog.ActionError($"solution '{Json.solution}' not exist");
                 return false;
             }
-            (DataSourceSchemaName, DataSourceLogicalName) = DataverseNamer.Resolve(Json.displayname, SolutionPrefix.TrimEnd('_'));
+            (DataSourceSchemaName, DataSourceLogicalName) = ResolveDataSourceNames(Json, SolutionPrefix);
             if (await Metadata.IsExistDataSourceAsync(DataSourceLogicalName))
             {
                 SpectreLog.ActionError($"name '{DataSourceLogicalName}' exist");
                 return false;
             }
             return true;
+        }
+
+        internal static (string SchemaName, string LogicalName) ResolveDataSourceNames(JsonDataSource json, string solutionPrefix)
+        {
+            var cleanPrefix = (solutionPrefix ?? string.Empty).Trim().TrimEnd('_');
+            var hasSchema = !string.IsNullOrWhiteSpace(json?.schemaname);
+            var hasLogical = !string.IsNullOrWhiteSpace(json?.logicalname);
+
+            if (!hasSchema && !hasLogical)
+                return DataverseNamer.Resolve(json.displayname, cleanPrefix);
+
+            if (hasSchema && hasLogical)
+            {
+                var schema = ApplyPrefix(json.schemaname, cleanPrefix);
+                var logical = ApplyPrefix(json.logicalname, cleanPrefix).ToLowerInvariant();
+                return (schema, logical);
+            }
+
+            if (hasSchema)
+            {
+                var schema = ApplyPrefix(json.schemaname, cleanPrefix);
+                return (schema, schema.ToLowerInvariant());
+            }
+
+            var resolvedLogical = ApplyPrefix(json.logicalname, cleanPrefix).ToLowerInvariant();
+            return (resolvedLogical, resolvedLogical);
+        }
+
+        private static string ApplyPrefix(string value, string cleanPrefix)
+        {
+            var trimmed = value.Trim();
+            if (string.IsNullOrEmpty(cleanPrefix))
+                return trimmed;
+            var prefixWithUnderscore = $"{cleanPrefix}_";
+            return trimmed.StartsWith(prefixWithUnderscore, StringComparison.OrdinalIgnoreCase)
+                ? trimmed
+                : $"{prefixWithUnderscore}{trimmed}";
         }
 
         public async Task RunAsync()
@@ -102,13 +150,20 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             var propertyFalse = new BooleanManagedProperty(false);
             var propertyTrue = new BooleanManagedProperty(true);
             var primaryAttributeDisplayName = $"{Json.displayname} Name";
+            var hasExplicitName = !string.IsNullOrWhiteSpace(Json?.schemaname) || !string.IsNullOrWhiteSpace(Json?.logicalname);
+            var useLowerSuffix = hasExplicitName &&
+                !string.IsNullOrEmpty(DataSourceSchemaName) &&
+                string.Equals(DataSourceSchemaName, DataSourceSchemaName.ToLowerInvariant(), StringComparison.Ordinal);
+            var primaryIdExternalName = useLowerSuffix ? $"{DataSourceSchemaName}id" : $"{DataSourceSchemaName}Id";
+            var primaryNameSchemaName = useLowerSuffix ? $"{DataSourceSchemaName}name" : $"{DataSourceSchemaName}Name";
+            var primaryNameLogicalName = primaryNameSchemaName.ToLowerInvariant();
 
             var request = new CreateEntityRequest
             {
                 HasActivities = false,
                 PrimaryAttribute = new StringAttributeMetadata
                 {
-                    SchemaName = $"{DataSourceSchemaName}Name",
+                    SchemaName = primaryNameSchemaName,
                     RequiredLevel = new AttributeRequiredLevelManagedProperty(AttributeRequiredLevel.None),
                     MaxLength = 100,
                     DisplayName = new Label(primaryAttributeDisplayName, languageCode),
@@ -178,7 +233,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             };
             XrmHelper.COUNT_ExecuteAsync++;
             var attributeMetadataId = ((RetrieveAttributeResponse)await OrgServiceAsync.ExecuteAsync(requestId)).AttributeMetadata;
-            attributeMetadataId.ExternalName = $"{DataSourceSchemaName}Id";
+            attributeMetadataId.ExternalName = primaryIdExternalName;
             var updateRequestId = new UpdateAttributeRequest()
             {
                 Attribute = attributeMetadataId,
@@ -190,11 +245,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             var requestName = new RetrieveAttributeRequest()
             {
                 EntityLogicalName = entityMetadata.LogicalName,
-                LogicalName = string.Format("{0}name", DataSourceLogicalName)
+                LogicalName = primaryNameLogicalName
             };
             XrmHelper.COUNT_ExecuteAsync++;
             var attributeMetadataName = ((RetrieveAttributeResponse)await OrgServiceAsync.ExecuteAsync(requestName)).AttributeMetadata;
-            attributeMetadataName.ExternalName = $"{DataSourceSchemaName}Name";
+            attributeMetadataName.ExternalName = primaryNameSchemaName;
             var updateRequestName = new UpdateAttributeRequest()
             {
                 Attribute = attributeMetadataName,

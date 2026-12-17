@@ -278,4 +278,160 @@ public sealed class TaskDataSourceCoverageTests
         Assert.IsNotNull(lastAttribute);
         Assert.AreEqual("dev_weathersourcename", lastAttribute!.LogicalName);
     }
+
+    [TestMethod]
+    public async Task ResolveNames_NeitherSet_PreservesLegacyDisplayNameBehavior()
+    {
+        CreateEntityRequest? createReq = null;
+        var updates = new List<UpdateAttributeRequest>();
+        A.CallTo(() => _service.ExecuteAsync(A<OrganizationRequest>.Ignored))
+            .Invokes(call =>
+            {
+                if (call.Arguments[0] is CreateEntityRequest c) createReq = c;
+                else if (call.Arguments[0] is UpdateAttributeRequest u) updates.Add(u);
+            })
+            .ReturnsLazily(call => Task.FromResult(OnExecute((OrganizationRequest)call.Arguments[0])));
+
+        var task = NewTask(new JsonDataSource
+        {
+            solution = "DevKit",
+            displayname = "Weather Source",
+            pluralname = "Weather Sources"
+        });
+
+        Assert.IsTrue(await task.IsValidAsync());
+        Assert.AreEqual("dev_WeatherSource", task.DataSourceSchemaName);
+        Assert.AreEqual("dev_weathersource", task.DataSourceLogicalName);
+
+        await task.RegisterDataSourceAsync();
+        Assert.IsNotNull(createReq);
+        Assert.AreEqual("dev_WeatherSource", createReq!.Entity.SchemaName);
+        Assert.AreEqual("dev_WeatherSourceName", createReq.PrimaryAttribute.SchemaName);
+        Assert.AreEqual("DevKit", createReq.Parameters["SolutionUniqueName"]);
+        Assert.AreEqual(2, updates.Count);
+        Assert.AreEqual("dev_WeatherSourceId", updates[0].Attribute.ExternalName);
+        Assert.AreEqual("dev_WeatherSourceName", updates[1].Attribute.ExternalName);
+    }
+
+    [TestMethod]
+    [DataRow("dev_union_hub_data_source", "dev_union_hub_data_source")]
+    [DataRow("union_hub_data_source", "dev_union_hub_data_source")]
+    public async Task ResolveNames_SchemaNameOnly_SnakeCaseDerivesLogicalAndLowercaseColumnNames(
+        string inputSchema, string expected)
+    {
+        CreateEntityRequest? createReq = null;
+        var retrieveAttrs = new List<RetrieveAttributeRequest>();
+        var updates = new List<UpdateAttributeRequest>();
+        A.CallTo(() => _service.ExecuteAsync(A<OrganizationRequest>.Ignored))
+            .Invokes(call =>
+            {
+                if (call.Arguments[0] is CreateEntityRequest c) createReq = c;
+                else if (call.Arguments[0] is RetrieveAttributeRequest r) retrieveAttrs.Add(r);
+                else if (call.Arguments[0] is UpdateAttributeRequest u) updates.Add(u);
+            })
+            .ReturnsLazily(call => Task.FromResult(OnExecute((OrganizationRequest)call.Arguments[0])));
+
+        var task = NewTask(new JsonDataSource
+        {
+            solution = "DevKit",
+            displayname = "Abiz UnionHub DataSource",
+            pluralname = "Abiz UnionHub DataSources",
+            schemaname = inputSchema
+        });
+
+        Assert.IsTrue(await task.IsValidAsync());
+        Assert.AreEqual(expected, task.DataSourceSchemaName);
+        Assert.AreEqual(expected, task.DataSourceLogicalName);
+
+        await task.RegisterDataSourceAsync();
+        Assert.IsNotNull(createReq);
+        Assert.AreEqual(expected, createReq!.Entity.SchemaName);
+        Assert.AreEqual($"{expected}name", createReq.PrimaryAttribute.SchemaName);
+        Assert.AreEqual("DevKit", createReq.Parameters["SolutionUniqueName"]);
+        Assert.IsTrue(retrieveAttrs.Any(r => r.LogicalName == $"{expected}name"));
+        Assert.AreEqual(2, updates.Count);
+        Assert.AreEqual($"{expected}id", updates[0].Attribute.ExternalName);
+        Assert.AreEqual($"{expected}name", updates[1].Attribute.ExternalName);
+    }
+
+    [TestMethod]
+    [DataRow("dev_union_hub_data_source", "dev_union_hub_data_source")]
+    [DataRow("Union_Hub_Data_Source", "dev_union_hub_data_source")]
+    public async Task ResolveNames_LogicalNameOnly_UsesLowercasedLogicalNameForBoth(
+        string inputLogical, string expected)
+    {
+        CreateEntityRequest? createReq = null;
+        A.CallTo(() => _service.ExecuteAsync(A<OrganizationRequest>.Ignored))
+            .Invokes(call => { if (call.Arguments[0] is CreateEntityRequest c) createReq = c; })
+            .ReturnsLazily(call => Task.FromResult(OnExecute((OrganizationRequest)call.Arguments[0])));
+
+        var task = NewTask(new JsonDataSource
+        {
+            solution = "DevKit",
+            displayname = "Abiz UnionHub DataSource",
+            pluralname = "Abiz UnionHub DataSources",
+            logicalname = inputLogical
+        });
+
+        Assert.IsTrue(await task.IsValidAsync());
+        Assert.AreEqual(expected, task.DataSourceSchemaName);
+        Assert.AreEqual(expected, task.DataSourceLogicalName);
+
+        await task.RegisterDataSourceAsync();
+        Assert.IsNotNull(createReq);
+        Assert.AreEqual(expected, createReq!.Entity.SchemaName);
+        Assert.AreEqual($"{expected}name", createReq.PrimaryAttribute.SchemaName);
+    }
+
+    [TestMethod]
+    public async Task ResolveNames_BothSchemaAndLogicalProvided_ExplicitValuesWin()
+    {
+        CreateEntityRequest? createReq = null;
+        var updates = new List<UpdateAttributeRequest>();
+        A.CallTo(() => _service.ExecuteAsync(A<OrganizationRequest>.Ignored))
+            .Invokes(call =>
+            {
+                if (call.Arguments[0] is CreateEntityRequest c) createReq = c;
+                else if (call.Arguments[0] is UpdateAttributeRequest u) updates.Add(u);
+            })
+            .ReturnsLazily(call => Task.FromResult(OnExecute((OrganizationRequest)call.Arguments[0])));
+
+        var task = NewTask(new JsonDataSource
+        {
+            solution = "DevKit",
+            displayname = "Abiz UnionHub DataSource",
+            pluralname = "Abiz UnionHub DataSources",
+            schemaname = "dev_Union_Hub_Data_Source",
+            logicalname = "dev_union_hub_data_source"
+        });
+
+        Assert.IsTrue(await task.IsValidAsync());
+        Assert.AreEqual("dev_Union_Hub_Data_Source", task.DataSourceSchemaName);
+        Assert.AreEqual("dev_union_hub_data_source", task.DataSourceLogicalName);
+
+        await task.RegisterDataSourceAsync();
+        Assert.IsNotNull(createReq);
+        Assert.AreEqual("dev_Union_Hub_Data_Source", createReq!.Entity.SchemaName);
+        Assert.AreEqual("dev_Union_Hub_Data_SourceName", createReq.PrimaryAttribute.SchemaName);
+        Assert.AreEqual("dev_Union_Hub_Data_SourceId", updates[0].Attribute.ExternalName);
+        Assert.AreEqual("dev_Union_Hub_Data_SourceName", updates[1].Attribute.ExternalName);
+    }
+
+    [TestMethod]
+    [DataRow("bad-schema!", null)]
+    [DataRow("1starts_with_digit", null)]
+    [DataRow(null, "bad logical")]
+    [DataRow(null, "9invalid")]
+    public async Task IsValid_InvalidSchemaOrLogicalNameCharacters_Fails(string? schema, string? logical)
+    {
+        var task = NewTask(new JsonDataSource
+        {
+            solution = "DevKit",
+            displayname = "Weather",
+            pluralname = "Weathers",
+            schemaname = schema,
+            logicalname = logical
+        });
+        Assert.IsFalse(await task.IsValidAsync());
+    }
 }
