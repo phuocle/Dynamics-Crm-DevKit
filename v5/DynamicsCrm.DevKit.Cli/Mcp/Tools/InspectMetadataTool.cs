@@ -6,6 +6,8 @@ using ModelContextProtocol.Server;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -143,17 +145,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private Task<CallToolResult> InspectComponentAsync(string resource, McpPayload options, string? env, CancellationToken cancellationToken)
         {
-            long? componentType;
-            try
-            {
-                componentType = options.GetNullableLong("component_type");
-            }
-            catch (ArgumentException)
-            {
-                componentType = null;
-            }
-
-            if (componentType is not (>= 1 and <= int.MaxValue))
+            if (!options.TryGetNode("component_type", out var node) || !TryReadComponentCode(node, out var componentType))
                 return Task.FromResult(Error("options.component_type must be a positive 32-bit integer.",
                     "Use the Dataverse solution component type, e.g. 1 for a table or 61 for a web resource."));
 
@@ -163,7 +155,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (resource == "component_layers")
                 return McpToolInvocation.InvokeAsync(connections, env, conn =>
-                    Task.FromResult(SolutionLayerInspector.Inspect(conn.OrgService, (int)componentType.Value, objectId, cancellationToken)),
+                    Task.FromResult(SolutionLayerInspector.Inspect(conn.OrgService, componentType, objectId, cancellationToken)),
                     cancellationToken);
 
             var mode = options.GetString("mode", "for_delete").Trim().ToLowerInvariant();
@@ -172,8 +164,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Valid options.mode values: 'for_delete' (default), 'dependent', 'required'."));
 
             return McpToolInvocation.InvokeAsync(connections, env, conn =>
-                Task.FromResult(DependencyInspector.Inspect(conn.OrgService, (int)componentType.Value, objectId, mode)),
+                Task.FromResult(DependencyInspector.Inspect(conn.OrgService, componentType, objectId, mode)),
                 cancellationToken);
+        }
+
+        private static bool TryParseComponentText(string text, out int code)
+        {
+            var digits = text.AsSpan().Trim();
+            if (digits.StartsWith("+")) digits = digits[1..];
+            code = 0;
+            return !digits.ContainsAnyExceptInRange('0', '9') &&
+                int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out code) && code > 0;
+        }
+
+        private static bool TryReadComponentCode(JsonNode? node, out int code)
+        {
+            code = 0;
+            if (node is not JsonValue value) return false;
+            if (value.TryGetValue<string>(out var text)) return TryParseComponentText(text, out code);
+            if (value.TryGetValue<int>(out code)) return code > 0;
+            // JSON Schema integers include 1.0 and 1e0. Parse the original number directly
+            // so fractional values cannot round to a valid code through double conversion.
+            return value.GetValueKind() == JsonValueKind.Number &&
+                int.TryParse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out code) && code > 0;
         }
 
         private (int[]? Types, CallToolResult? Error) ParseComponentTypeFilter(McpPayload options)
@@ -185,82 +198,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "options.component_type must be a positive 32-bit integer (or comma-separated list / array of positive integers).",
                 "Use Dataverse solution component type codes, e.g. 1 for Entity, 60 for SystemForm, or 61 for WebResource.");
 
-            var values = new List<int>();
-            static bool TryAddPositiveLong(long value, List<int> list)
+            var distinct = new SortedSet<int>();
+            if (node is JsonArray items)
             {
-                if (value is not (>= 1 and <= int.MaxValue))
-                    return false;
-                list.Add((int)value);
-                return true;
-            }
-
-            static bool TryAddStringTokens(string? raw, List<int> list)
-            {
-                if (string.IsNullOrWhiteSpace(raw))
-                    return false;
-                var parts = raw.Split(',', StringSplitOptions.TrimEntries);
-                foreach (var part in parts)
+                if (items.Count == 0) return (null, Invalid());
+                foreach (var item in items)
                 {
-                    if (!long.TryParse(part, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ||
-                        !TryAddPositiveLong(parsed, list))
-                        return false;
-                }
-                return list.Count > 0;
-            }
-
-            if (node is JsonValue v)
-            {
-                if (v.TryGetValue<int>(out var i))
-                {
-                    if (!TryAddPositiveLong(i, values)) return (null, Invalid());
-                }
-                else if (v.TryGetValue<long>(out var l))
-                {
-                    if (!TryAddPositiveLong(l, values)) return (null, Invalid());
-                }
-                else if (v.TryGetValue<string>(out var s))
-                {
-                    if (!TryAddStringTokens(s, values)) return (null, Invalid());
-                }
-                else
-                {
-                    return (null, Invalid());
+                    if (!TryReadComponentCode(item, out var code)) return (null, Invalid());
+                    distinct.Add(code);
                 }
             }
-            else if (node is JsonArray arr)
+            else if (node is JsonValue value && value.TryGetValue<string>(out var csv))
             {
-                if (arr.Count == 0)
-                    return (null, Invalid());
-                foreach (var item in arr)
+                foreach (var part in csv.Split(','))
                 {
-                    if (item is not JsonValue iv)
-                        return (null, Invalid());
-                    if (iv.TryGetValue<int>(out var i))
-                    {
-                        if (!TryAddPositiveLong(i, values)) return (null, Invalid());
-                    }
-                    else if (iv.TryGetValue<long>(out var l))
-                    {
-                        if (!TryAddPositiveLong(l, values)) return (null, Invalid());
-                    }
-                    else if (iv.TryGetValue<string>(out var s))
-                    {
-                        if (!long.TryParse(s?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ||
-                            !TryAddPositiveLong(parsed, values))
-                            return (null, Invalid());
-                    }
-                    else
-                    {
-                        return (null, Invalid());
-                    }
+                    if (!TryParseComponentText(part, out var code)) return (null, Invalid());
+                    distinct.Add(code);
                 }
             }
             else
             {
-                return (null, Invalid());
+                if (!TryReadComponentCode(node, out var code)) return (null, Invalid());
+                distinct.Add(code);
             }
 
-            var distinct = new SortedSet<int>(values);
             var result = new int[distinct.Count];
             distinct.CopyTo(result);
             return (result, null);

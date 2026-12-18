@@ -44,6 +44,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             if (minimum.HasValue) obj["minimum"] = minimum.Value;
             return obj;
         }
+        private static JsonObject ComponentTypeFilter()
+        {
+            // JSON Schema maximum does not apply to strings. For ten significant digits,
+            // follow the prefix of 2147483647 until the first smaller digit.
+            const string positiveInt32 = @"(?:[1-9][0-9]{0,8}|1[0-9]{9}|20[0-9]{8}|21[0-3][0-9]{7}|" +
+                @"214[0-6][0-9]{6}|2147[0-3][0-9]{5}|21474[0-7][0-9]{4}|214748[0-2][0-9]{3}|" +
+                @"2147483[0-5][0-9]{2}|21474836[0-3][0-9]|214748364[0-7])";
+            const string code = "0*" + positiveInt32 + @"\s*";
+            return new JsonObject
+            {
+                ["type"] = new JsonArray("integer", "string", "array", "null"),
+                ["description"] = "component_layers/dependencies: one integer. solution_components: optional code, CSV or array (1=Entity, 60=SystemForm, 61=WebResource).",
+                ["minimum"] = 1,
+                ["maximum"] = int.MaxValue,
+                // After a comma and optional sign, the word boundary requires another digit.
+                // This keeps the range in the CSV pattern once, without lookaround.
+                ["pattern"] = $@"^\s*\+?(?:{code}(?:,\s*\+?\b|$))+$",
+                ["minItems"] = 1,
+                ["items"] = new JsonObject
+                {
+                    ["type"] = new JsonArray("integer", "string"),
+                    ["minimum"] = 1,
+                    ["maximum"] = int.MaxValue,
+                    ["pattern"] = $@"^\s*\+?{code}$"
+                }
+            };
+        }
+
         private static JsonObject UserSettingFields(bool overrides)
         {
             var desc = overrides
@@ -207,7 +235,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["table_type"] = StrEnum("tables. Filter by table type.", ["standard", "virtual", "elastic", "activity"]),
                     ["include_active_layers"] = Bool("solution_components or env_diff. Inspect unmanaged active layers.", false),
                     ["active_layers_only"] = Bool("solution_components. Return only components with an active layer.", false),
-                    ["component_type"] = Int("solution_components (optional filter; also accepts comma-separated string or integer array), component_layers, or dependencies. Positive component type code (e.g. 1=Entity, 60=SystemForm, 61=WebResource).", minimum: 1),
+                    ["component_type"] = ComponentTypeFilter(),
                     ["object_id"] = Str("component_layers or dependencies. Component GUID."),
                     ["mode"] = StrEnum("dependencies. Dependency inspection mode.", ["for_delete", "dependent", "required"], "for_delete"),
                     ["name_match"] = StrEnum("custom_controls. How to match a PCF control name.", ["contains", "prefix", "exact"], "contains"),
@@ -994,6 +1022,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 objParam.Remove("default");
                 objParam["additionalProperties"] = true;
                 objParam["properties"] = spec.ObjectProperties.DeepClone();
+            }
+
+            if (protocolTool.Name == "inspect_metadata")
+            {
+                // The resource selector is a sibling of options. Omission defaults to tables.
+                root["if"] = new JsonObject
+                {
+                    ["required"] = new JsonArray("resource"),
+                    ["properties"] = new JsonObject { ["resource"] = new JsonObject { ["const"] = "solution_components" } }
+                };
+                root["else"] = new JsonObject
+                {
+                    ["properties"] = new JsonObject
+                    {
+                        ["options"] = new JsonObject
+                        {
+                            ["properties"] = new JsonObject { ["component_type"] = new JsonObject { ["type"] = "integer" } }
+                        }
+                    }
+                };
             }
 
             if (protocolTool.Name == "execute_webapi")

@@ -152,6 +152,19 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Assert.IsFalse(lastComponentQuery!.Criteria.Conditions.Any(c => c.AttributeName == "componenttype"));
             Assert.IsFalse(GetStructured(res4).TryGetProperty("componentTypes", out _));
             Assert.IsFalse(GetText(res4).Contains("filtered by component_type", StringComparison.Ordinal));
+
+            // JSON Schema treats numbers with no fractional part as integers.
+            foreach (var json in new[] { "1.0", "10e-1", "0.01e2", """[1, 1.0, 1e0, "+001"]""" })
+            {
+                var result = await tool.InvokeAsync("solution_components", "abiz_union_hub",
+                    options: new JsonObject { ["component_type"] = JsonNode.Parse(json) });
+                Assert.IsFalse(result.IsError == true, GetText(result));
+                Assert.AreEqual("[1]", GetStructured(result).GetProperty("componentTypes").GetRawText());
+            }
+            var boundary = await tool.InvokeAsync("solution_components", "abiz_union_hub",
+                options: JsonNode.Parse("""{"component_type":[2147483647.0,"+002147483647"]}""")!.AsObject());
+            Assert.IsFalse(boundary.IsError == true, GetText(boundary));
+            Assert.AreEqual(int.MaxValue, GetStructured(boundary).GetProperty("componentTypes")[0].GetInt32());
         }
 
         [TestMethod]
@@ -165,6 +178,13 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 JsonValue.Create(0),
                 JsonValue.Create(-1),
                 JsonValue.Create(3_000_000_000L),
+                JsonNode.Parse("2147483648.0"),
+                JsonNode.Parse("1.00000000000000000000000000001"),
+                JsonNode.Parse("[1, 6.15e1]"),
+                JsonNode.Parse("""["9999999999"]"""),
+                JsonValue.Create("2147483648"),
+                JsonValue.Create("1,3000000000"),
+                JsonValue.Create("1.0"),
                 JsonValue.Create("abc"),
                 JsonValue.Create("1,"),
                 JsonValue.Create("   "),
@@ -184,6 +204,38 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 StringAssert.Contains(GetText(res), "options.component_type");
             }
             Assert.IsFalse(resolveCalled, "Invalid component_type should fail before resolving Dataverse connection.");
+        }
+
+        [TestMethod]
+        [DataRow("component_layers")]
+        [DataRow("dependencies")]
+        public async Task InspectMetadata_SingleComponent_AcceptsIntegralJsonNumbers(string resource)
+        {
+            var tool = new InspectMetadataTool(new ThrowingResolver(() => Assert.Fail("Unexpected connection")));
+            foreach (var json in new[] { "61.0", "61e0", "2147483647.0" })
+            {
+                var result = await tool.InvokeAsync(resource, options: new JsonObject { ["component_type"] = JsonNode.Parse(json) });
+                // The missing object_id is checked only after component_type has passed.
+                StringAssert.Contains(GetText(result), "options.object_id");
+            }
+        }
+
+        [TestMethod]
+        [DataRow("component_layers")]
+        [DataRow("dependencies")]
+        public async Task InspectMetadata_SingleComponent_RejectsListsBeforeConnecting(string resource)
+        {
+            var tool = new InspectMetadataTool(new ThrowingResolver(() => Assert.Fail("Unexpected connection")));
+            foreach (var value in new JsonNode[] { "1,60", new JsonArray(1, 60) })
+            {
+                var result = await tool.InvokeAsync(resource, options: new JsonObject
+                {
+                    ["component_type"] = value,
+                    ["object_id"] = Guid.NewGuid().ToString()
+                });
+                Assert.IsTrue(result.IsError);
+                StringAssert.Contains(GetText(result), "options.component_type");
+            }
         }
 
         [TestMethod]

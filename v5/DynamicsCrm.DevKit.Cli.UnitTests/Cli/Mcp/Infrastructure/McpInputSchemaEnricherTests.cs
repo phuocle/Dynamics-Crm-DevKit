@@ -16,6 +16,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -236,6 +237,46 @@ public sealed class McpInputSchemaEnricherTests
         }
         if (schema["items"] is JsonObject items)
             AssertPopulatedObjects(items, $"{path}[]");
+    }
+
+    [TestMethod]
+    public void InspectMetadata_ComponentType_AdvertisesPositiveCodesAndOptionalSolutionFilter()
+    {
+        var schema = ParseSchema(BuildEnrichedTools()["inspect_metadata"]);
+        var filter = schema["properties"]!["options"]!["properties"]!["component_type"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "integer", "string", "array", "null" }, GetStringArray(filter, "type"));
+        Assert.AreEqual(1, filter["minItems"]!.GetValue<int>());
+        var item = filter["items"]!.AsObject();
+        CollectionAssert.AreEquivalent(new[] { "integer", "string" }, GetStringArray(item, "type"));
+        foreach (var (code, acceptsCsv) in new[] { (filter, true), (item, false) })
+        {
+            Assert.AreEqual(1, code["minimum"]!.GetValue<int>());
+            Assert.AreEqual(int.MaxValue, code["maximum"]!.GetValue<int>());
+            var pattern = new Regex(code["pattern"]!.GetValue<string>());
+            Assert.IsTrue(pattern.IsMatch(" 61 "));
+            Assert.IsTrue(pattern.IsMatch("+001"));
+            foreach (var valid in new[] { "999999999", "1999999999", "2099999999", "2139999999", "2146999999",
+                "2147399999", "2147479999", "2147482999", "2147483599", "2147483639", " +0002147483647 " })
+                Assert.IsTrue(pattern.IsMatch(valid), valid);
+            foreach (var invalid in new[] { "", "0", "-1", "1,", "1,,60", "1,0", "abc", "1.0", "2147483648",
+                "+002147483648", "2147483650", "2147483700", "3000000000", "9999999999", "10000000000",
+                "1,3000000000", "2147483648,1", "1, 2147483648, 60", "1, ", "1,+", "1,++1", "1 +2" })
+                Assert.IsFalse(pattern.IsMatch(invalid), invalid);
+            Assert.AreEqual(acceptsCsv, pattern.IsMatch("61, 1, 61"));
+            Assert.AreEqual(acceptsCsv, pattern.IsMatch("2147483647, +0001, 2147483647"));
+        }
+    }
+
+    [TestMethod]
+    public void InspectMetadata_ComponentType_OnlyAllowsListsForExplicitSolutionComponents()
+    {
+        var schema = ParseSchema(BuildEnrichedTools()["inspect_metadata"]);
+        var condition = schema["if"] as JsonObject;
+        Assert.IsNotNull(condition);
+        CollectionAssert.AreEqual(new[] { "resource" }, GetStringArray(condition, "required"));
+        Assert.AreEqual("solution_components", condition["properties"]!["resource"]!["const"]!.GetValue<string>());
+        var single = schema["else"]!["properties"]!["options"]!["properties"]!["component_type"]!;
+        Assert.AreEqual("integer", single["type"]!.GetValue<string>());
     }
 
     [TestMethod]
