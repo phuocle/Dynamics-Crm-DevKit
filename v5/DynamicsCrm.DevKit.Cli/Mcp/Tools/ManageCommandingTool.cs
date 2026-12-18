@@ -43,16 +43,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- Use resource='command' (modern appaction) ONLY when the user EXPLICITLY asks for modern command bar, Power Fx command, appaction, or Command Designer. When in doubt, use 'ribbon'.\n" +
             "- Before wiring JS handlers (function/enable_function or javascript_function), inspect the JS file/webresource to verify the functions exist and map exact parameters/enable_parameters/javascript_parameters (pass [] for 0-arg functions; do not rely on defaults blindly).\n\n" +
             "RESOURCES & ACTIONS:\n" +
-            "- 'ribbon': list | buttons | detail | update | undo\n" +
+            "- 'ribbon': list | buttons | detail | update | undo (entity ribbons & global ApplicationRibbon via entity_name='applicationribbon', static & dynamic flyouts via add_flyout_dynamic)\n" +
             "- 'command': list | detail | create | update | delete | revert | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_ribbon | sections: update=operation_contract\n" +
+            "- docs://instructions_for_manage_ribbon | sections: update=operation_contract; dynamic_flyout\n" +
             "- docs://instructions_for_manage_command | sections: create, update, revert, delete; dependencies_publishing, visibility, flyout_split")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             [Description("Required: 'ribbon' (classic RibbonDiffXml — DEFAULT for buttons) or 'command' (modern Power Fx appaction ONLY when explicitly requested).")] string? resource = null,
             [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Entity Display or logical name (e.g. 'account').")] string? entity_name = null,
+            [Description("Entity Display or logical name (e.g. 'account'), or 'applicationribbon' (alias 'global') for the global ApplicationRibbon (ribbon only).")] string? entity_name = null,
             [Description("command only: appaction GUID (command_id).")] string? id = null,
             [Description("command only: unmanaged solution Display or unique name.")] string? solution_name = null,
             [Description("Resource-specific JSON object (see payload schema properties).")] JsonObject? payload = null,

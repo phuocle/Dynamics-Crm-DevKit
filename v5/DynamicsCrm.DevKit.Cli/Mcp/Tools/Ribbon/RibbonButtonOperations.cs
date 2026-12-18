@@ -98,14 +98,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 if (imgError != null) return (imgError, "Use manage_assets(resource='webresource', action='list') to find valid image web resources (e.g. svg).", null);
             }
 
+            var idScope = RibbonXmlHelpers.ResolveIdScope(entityName);
             var slug = RibbonXmlHelpers.GenerateSlug(label);
             var btnSurfaceSuffix = surface == "form" ? "Form" : surface == "main_grid" ? "HomepageGrid" : "SubGrid";
-            var customActionId = $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.CustomAction";
-            var buttonId = $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.Button";
-            var commandId = $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.Command";
-            var enableRuleId = $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.EnableRule";
+            var customActionId = $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.CustomAction";
+            var buttonId = $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.Button";
+            var commandId = $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.Command";
+            var enableRuleId = $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.EnableRule";
 
-            var location = RibbonXmlHelpers.SurfaceLocationMap[surface].Replace("{entity}", entityName);
+            var location = RibbonXmlHelpers.ResolveLocation(entityName, surface, op);
+            var templateAlias = RibbonXmlHelpers.ResolveTemplateAlias(op);
 
             RibbonXmlHelpers.RemoveCustomActionByInnerElementId(ribbonDoc.Root, buttonId);
             RibbonXmlHelpers.RemoveById(ribbonDoc.Root, "CommandDefinitions", "CommandDefinition", commandId);
@@ -113,7 +115,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var customActionsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CustomActions");
             var effectiveTooltipTitleAttr = !string.IsNullOrWhiteSpace(tooltipTitle) || (ttTitleTranslations?.Count > 0) ? "1" : null;
             var effectiveTooltipDescAttr = !string.IsNullOrWhiteSpace(tooltipDesc) || (ttDescTranslations?.Count > 0) ? "1" : null;
-            var buttonEl = RibbonXmlHelpers.BuildButtonElement(buttonId, commandId, effectiveTooltipTitleAttr, sequence, modernImage, effectiveTooltipDescAttr);
+            var buttonEl = RibbonXmlHelpers.BuildButtonElement(buttonId, commandId, effectiveTooltipTitleAttr, sequence, modernImage, effectiveTooltipDescAttr, templateAlias);
 
             customActionsEl.Add(new XElement("CustomAction",
                 new XAttribute("Id", customActionId),
@@ -131,14 +133,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(clickParams)) jsFunctionEl.Add(p);
 
             var selectionEnableRuleIdForCleanup = surface is "main_grid" or "sub_grid"
-                ? $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.EnableRuleSelectCount"
+                ? $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.EnableRuleSelectCount"
                 : null;
             var selectionEnableRuleId = selectionOptions.hasRule ? selectionEnableRuleIdForCleanup : null;
             var legacySelectionEnableRuleId = surface == "sub_grid"
-                ? $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.SelectionEnableRule"
+                ? $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.SelectionEnableRule"
                 : null;
-            var structuredEnableRuleId = $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.StructuredEnableRule";
-            var structuredDisplayRuleId = $"devkit.{entityName}.{slug}.{btnSurfaceSuffix}.StructuredDisplayRule";
+            var structuredEnableRuleId = $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.StructuredEnableRule";
+            var structuredDisplayRuleId = $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.StructuredDisplayRule";
 
             var displayRulesInCommand = new XElement("DisplayRules");
             var enableRulesInCommand = new XElement("EnableRules");
@@ -256,8 +258,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 buttonId = labelResolution.buttonId;
                 if (string.IsNullOrWhiteSpace(buttonId))
                 {
+                    var idScope = RibbonXmlHelpers.ResolveIdScope(entityName);
                     var slug = RibbonXmlHelpers.GenerateSlug(labelHint);
-                    buttonId = $"devkit.{entityName}.{slug}.Button";
+                    buttonId = $"devkit.{idScope}.{slug}.Button";
                 }
             }
 
@@ -482,7 +485,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     return ($"CommandDefinition '{commandId}' not found for button '{buttonId}'.",
                             "Use manage_commanding(resource='ribbon', action='buttons') to verify the Button Id.", null);
 
-                var alwaysDisabledRuleId = $"devkit.{entityName}.AlwaysDisabled.EnableRule";
+                var idScope = RibbonXmlHelpers.ResolveIdScope(entityName);
+                var alwaysDisabledRuleId = $"devkit.{idScope}.AlwaysDisabled.EnableRule";
 
                 var enableRulesInCmd = RibbonXmlHelpers.GetOrCreateElement(commandDefEl, "EnableRules");
                 if (!enableRulesInCmd.Elements("EnableRule").Any(e =>
@@ -547,7 +551,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     ?.Elements("CommandDefinition")
                     .FirstOrDefault(e => string.Equals(e.Attribute("Id")?.Value, commandId, StringComparison.OrdinalIgnoreCase));
 
-                var alwaysDisabledRuleId = $"devkit.{entityName}.AlwaysDisabled.EnableRule";
+                var idScope = RibbonXmlHelpers.ResolveIdScope(entityName);
+                var alwaysDisabledRuleId = $"devkit.{idScope}.AlwaysDisabled.EnableRule";
 
                 commandDefEl?.Element("EnableRules")
                     ?.Elements("EnableRule")
@@ -620,6 +625,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     {
                         var cmd = (string)ctrl.Attribute("Command");
                         if (!string.IsNullOrWhiteSpace(cmd)) candidateCommands.Add(cmd);
+                        var populateCmd = (string)ctrl.Attribute("PopulateQueryCommand");
+                        if (!string.IsNullOrWhiteSpace(populateCmd)) candidateCommands.Add(populateCmd);
                         foreach (var attr in ctrl.Attributes())
                         {
                             var val = attr.Value;
@@ -636,7 +643,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             var stillUsedCommands = new HashSet<string>(
                 root.Element("CustomActions")?.Descendants()
-                    .Select(d => (string)d.Attribute("Command"))
+                    .SelectMany(d => new[] { (string)d.Attribute("Command"), (string)d.Attribute("PopulateQueryCommand") })
                     .Where(c => !string.IsNullOrWhiteSpace(c)) ?? Enumerable.Empty<string>(),
                 StringComparer.OrdinalIgnoreCase);
 

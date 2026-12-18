@@ -27,6 +27,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return (null, Error("entity_name is required.",
                     "Provide entity_name, e.g. entity_name='account'. Use inspect_metadata(resource='tables') to find valid entity names."));
             var trimmed = entityName.Trim();
+            if (RibbonXmlHelpers.IsApplicationRibbon(trimmed))
+                return (RibbonXmlHelpers.ApplicationRibbonTarget, null);
             var result = DisplayNameFirstResolver.ResolveEntity(_orgService, trimmed, "manage_commanding(resource='ribbon')", withNotFoundTip: false);
             if (result.IsSuccess)
                 return (result.Value.LogicalName, null);
@@ -232,6 +234,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static bool IsWebResourceOperationProperty(string propertyName) =>
             string.Equals(propertyName, "library", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(propertyName, "enable_library", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(propertyName, "populate_library", StringComparison.OrdinalIgnoreCase) ||
             propertyName == RibbonJavaScript.DependencyLibrariesField ||
             string.Equals(propertyName, "modern_image", StringComparison.OrdinalIgnoreCase);
 
@@ -308,9 +311,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (ribbonDoc?.Root == null)
                 return signatures;
 
+            var populateCommandIds = new HashSet<string>(
+                ribbonDoc.Root.Element("CustomActions")?.Descendants("FlyoutAnchor")
+                    .Select(f => f.Attribute("PopulateQueryCommand")?.Value)
+                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
             foreach (var commandDef in ribbonDoc.Root.Element("CommandDefinitions")?.Elements("CommandDefinition") ?? Enumerable.Empty<XElement>())
             {
                 var commandId = commandDef.Attribute("Id")?.Value ?? "";
+                var role = populateCommandIds.Contains(commandId) ? "populate" : "click";
                 foreach (var jsFunction in commandDef.Element("Actions")?.Elements("JavaScriptFunction") ?? Enumerable.Empty<XElement>())
                 {
                     var functionName = jsFunction.Attribute("FunctionName")?.Value;
@@ -320,7 +330,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var parameters = GetCrmParameterValues(jsFunction);
                     signatures.Add(new RibbonFunctionSignature
                     {
-                        Role = "click",
+                        Role = role,
                         Surface = InferSignatureSurface(commandId, parameters),
                         FunctionName = functionName,
                         Library = jsFunction.Attribute("Library")?.Value,

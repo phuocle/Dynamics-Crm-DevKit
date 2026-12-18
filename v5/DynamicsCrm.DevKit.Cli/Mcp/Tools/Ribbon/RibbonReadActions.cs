@@ -110,40 +110,69 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var allSurfaces = new List<RibbonSurfaceButtons>();
 
+            var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
             var reporter = McpProgressContext.Current;
-            var totalSteps = SurfaceRibbonMap.Count + 1;
+            var totalSteps = isApplicationRibbon ? 2 : SurfaceRibbonMap.Count + 1;
             reporter.Report(1, totalSteps, $"Loading DevKit ribbon metadata for '{entityName}'...", force: true);
 
-            // Load hidden buttons and LocLabels from read-only ribbon layer (falling back to solution export if needed)
-            LoadDevKitRibbonData(entityName, out var hiddenBySurface, out var locLabels);
+            // Load hidden buttons, custom buttons (including custom groups), and LocLabels from read-only ribbon layer
+            LoadDevKitRibbonData(entityName, out var hiddenBySurface, out var customBySurface, out var locLabels);
             var managedLabels = RibbonLayerReader.ReadManagedLocLabels(_orgService, entityName);
             foreach (var (k, v) in managedLabels)
                 locLabels.TryAdd(k, v);
             var provenance = RibbonLayerReader.ReadManagedProvenance(_orgService, entityName);
 
+            string appRibbonXml = null;
+            if (isApplicationRibbon)
+            {
+                reporter.Report(2, totalSteps, "Inspecting ApplicationRibbon controls...", force: true);
+                var appResponse = _orgService.Execute(new RetrieveApplicationRibbonRequest()) as RetrieveApplicationRibbonResponse;
+                var compressedApp = appResponse?.CompressedApplicationRibbonXml;
+                appRibbonXml = compressedApp is { Length: > 0 } ? UnzipApplicationRibbonXml(compressedApp) : null;
+            }
+
+            var entityToken = RibbonXmlHelpers.ResolveLocationEntityToken(entityName);
             var surfaceIndex = 0;
             foreach (var (surface, (filter, groupSuffix)) in SurfaceRibbonMap)
             {
                 surfaceIndex++;
-                reporter.Report(1 + surfaceIndex, totalSteps, $"Inspecting '{surface}' ribbon buttons for '{entityName}' ({surfaceIndex}/{SurfaceRibbonMap.Count})...", force: true);
+                if (!isApplicationRibbon)
+                    reporter.Report(1 + surfaceIndex, totalSteps, $"Inspecting '{surface}' ribbon buttons for '{entityName}' ({surfaceIndex}/{SurfaceRibbonMap.Count})...", force: true);
                 try
                 {
                     var surfaceResult = new RibbonSurfaceButtons { Surface = surface };
                     hiddenBySurface.TryGetValue(surface, out var hiddenForSurface);
                     hiddenForSurface ??= [];
+                    customBySurface.TryGetValue(surface, out var customForSurface);
+                    customForSurface ??= [];
 
-                    var request = new RetrieveEntityRibbonRequest
+                    string xml;
+                    if (isApplicationRibbon)
                     {
-                        EntityName = entityName,
-                        RibbonLocationFilter = filter
-                    };
-                    var response = _orgService.Execute(request) as RetrieveEntityRibbonResponse;
-                    var compressed = response?.CompressedEntityXml;
-                    var xml = compressed is { Length: > 0 } ? UnzipRibbonXml(compressed) : null;
+                        xml = appRibbonXml;
+                    }
+                    else
+                    {
+                        var request = new RetrieveEntityRibbonRequest
+                        {
+                            EntityName = entityName,
+                            RibbonLocationFilter = filter
+                        };
+                        var response = _orgService.Execute(request) as RetrieveEntityRibbonResponse;
+                        var compressed = response?.CompressedEntityXml;
+                        xml = compressed is { Length: > 0 } ? UnzipRibbonXml(compressed) : null;
+                    }
 
                     surfaceResult.Items = xml == null
                         ? []
-                        : ParseButtonsFromRibbonWithProvenance(xml, entityName, groupSuffix, locLabels, provenance);
+                        : ParseButtonsFromRibbonWithProvenance(xml, entityToken, groupSuffix, locLabels, provenance);
+
+                    // Append custom controls placed in non-default groups (e.g. ExportData, Management) that weren't in the default group
+                    foreach (var customBtn in customForSurface)
+                    {
+                        if (!surfaceResult.Items.Any(b => string.Equals(b.Id, customBtn.Id, StringComparison.OrdinalIgnoreCase)))
+                            surfaceResult.Items.Add(customBtn);
+                    }
 
                     // Append hidden buttons that no longer appear in the merged ribbon XML
                     foreach (var hiddenBtn in hiddenForSurface)
@@ -152,7 +181,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             surfaceResult.Items.Add(hiddenBtn);
                     }
 
-                    // Re-sort after appending hidden buttons
+                    // Re-sort after appending custom/hidden buttons
                     surfaceResult.Items = surfaceResult.Items.OrderBy(b => b.Sequence).ThenBy(b => b.IsHide ? 1 : 0).ToList();
 
                     allSurfaces.Add(surfaceResult);
@@ -178,9 +207,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private void LoadDevKitRibbonData(string entityName,
             out Dictionary<string, List<RibbonButtonInfo>> hiddenBySurface,
+            out Dictionary<string, List<RibbonButtonInfo>> customBySurface,
             out Dictionary<string, string> locLabels)
         {
             hiddenBySurface = new Dictionary<string, List<RibbonButtonInfo>>(StringComparer.OrdinalIgnoreCase);
+            customBySurface = new Dictionary<string, List<RibbonButtonInfo>>(StringComparer.OrdinalIgnoreCase);
             locLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             var (layerReadOk, ribbonDiffXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
@@ -204,6 +235,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var desc = (string)locLabelEl.Descendants("Title").FirstOrDefault()?.Attribute("description") ?? "";
                 if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(desc))
                     locLabels[id] = desc;
+            }
+
+            // CustomAction: capture top-level custom Button/FlyoutAnchor/SplitButton controls (covers custom groups like ExportData/Management)
+            foreach (var caEl in doc.Descendants("CustomAction"))
+            {
+                var location = (string)caEl.Attribute("Location") ?? "";
+                var surface = DetectSurfaceFromButtonId(location, entityName);
+                if (surface == null) continue;
+
+                var uiDef = caEl.Element("CommandUIDefinition");
+                if (uiDef == null) continue;
+
+                foreach (var ctrl in uiDef.Elements())
+                {
+                    var tagName = ctrl.Name.LocalName;
+                    if (tagName != "Button" && tagName != "FlyoutAnchor" && tagName != "SplitButton")
+                        continue;
+
+                    var id = (string)ctrl.Attribute("Id") ?? "";
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+
+                    var seqStr = (string)ctrl.Attribute("Sequence") ?? (string)caEl.Attribute("Sequence") ?? "0";
+                    if (!int.TryParse(seqStr, out var seq)) seq = 0;
+
+                    var labelText = (string)ctrl.Attribute("LabelText") ?? "";
+                    var label = ResolveLabel(labelText, id, locLabels);
+
+                    if (!customBySurface.ContainsKey(surface))
+                        customBySurface[surface] = [];
+
+                    customBySurface[surface].Add(new RibbonButtonInfo
+                    {
+                        Id = id,
+                        Sequence = seq,
+                        Label = label,
+                        IsOob = false,
+                        IsCustom = true,
+                        IsHide = false,
+                        Origin = "custom"
+                    });
+                }
             }
 
             // HideCustomAction: Location = hidden button ID
@@ -232,15 +304,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static string DetectSurfaceFromButtonId(string buttonId, string entityName)
         {
-            // e.g. "Mscrm.Form.v4_mcp.Activate" → form
+            // e.g. "Mscrm.Form.v4_mcp.Activate" or "Mscrm.Form.{!EntityLogicalName}.MainTab.ExportData.Controls._children" → form
             // "Mscrm.HomepageGrid.v4_mcp.xxx" → main_grid
             // "Mscrm.SubGrid.v4_mcp.xxx" → sub_grid
             if (buttonId.StartsWith($"Mscrm.Form.{entityName}.", StringComparison.OrdinalIgnoreCase) ||
-                buttonId.StartsWith($"Mscrm.Form.", StringComparison.OrdinalIgnoreCase))
+                buttonId.StartsWith("Mscrm.Form.", StringComparison.OrdinalIgnoreCase) ||
+                buttonId.IndexOf(".Form.", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "form";
-            if (buttonId.StartsWith($"Mscrm.HomepageGrid.", StringComparison.OrdinalIgnoreCase))
+            if (buttonId.StartsWith("Mscrm.HomepageGrid.", StringComparison.OrdinalIgnoreCase) ||
+                buttonId.IndexOf(".HomepageGrid.", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "main_grid";
-            if (buttonId.StartsWith($"Mscrm.SubGrid.", StringComparison.OrdinalIgnoreCase))
+            if (buttonId.StartsWith("Mscrm.SubGrid.", StringComparison.OrdinalIgnoreCase) ||
+                buttonId.IndexOf(".SubGrid.", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "sub_grid";
 
             return null;
@@ -376,6 +451,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return reader.ReadToEnd();
         }
 
+        private static string UnzipApplicationRibbonXml(byte[] data)
+        {
+            using var memStream = new MemoryStream(data);
+            using var zip = new ZipArchive(memStream, ZipArchiveMode.Read);
+            var entry = zip.GetEntry("RibbonXml.xml") ??
+                        zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
+            if (entry == null)
+                return null;
+            using var strm = entry.Open();
+            using var reader = new StreamReader(strm, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+
         private static List<(string Name, int ButtonCount)> ExtractEntitiesFromSolution(byte[] zipBytes)
         {
             var result = new List<(string Name, int ButtonCount)>();
@@ -389,6 +477,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             using var stream = entry.Open();
             var doc = XDocument.Load(stream);
+
+            var rootRibbon = doc.Root?.Element("RibbonDiffXml");
+            if (rootRibbon != null)
+            {
+                var rootButtonCount = rootRibbon.Element("CustomActions")?.Elements("CustomAction").Count() ?? 0;
+                var rootHideCount = rootRibbon.Element("CustomActions")?.Elements("HideCustomAction").Count() ?? 0;
+                if (rootButtonCount > 0 || rootHideCount > 0)
+                    result.Add((RibbonXmlHelpers.ApplicationRibbonTarget, rootButtonCount));
+            }
 
             foreach (var entityNode in doc.Descendants("Entity"))
             {

@@ -35,6 +35,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
         public string ValidateEntityExists(string entityName)
         {
+            if (RibbonXmlHelpers.IsApplicationRibbon(entityName))
+                return null;
+
             try
             {
                 var fetch = $@"<fetch top='1'>
@@ -172,17 +175,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
         {
             try
             {
-                var filter = DetectRibbonFilter(buttonId);
-                var request = new RetrieveEntityRibbonRequest
+                byte[] compressedXml;
+                if (RibbonXmlHelpers.IsApplicationRibbon(entityName))
                 {
-                    EntityName = entityName,
-                    RibbonLocationFilter = filter
-                };
-                var response = (RetrieveEntityRibbonResponse)_orgService.Execute(request);
+                    var appResponse = (RetrieveApplicationRibbonResponse)_orgService.Execute(new RetrieveApplicationRibbonRequest());
+                    compressedXml = appResponse?.CompressedApplicationRibbonXml;
+                }
+                else
+                {
+                    var filter = DetectRibbonFilter(buttonId);
+                    var request = new RetrieveEntityRibbonRequest
+                    {
+                        EntityName = entityName,
+                        RibbonLocationFilter = filter
+                    };
+                    var response = (RetrieveEntityRibbonResponse)_orgService.Execute(request);
+                    compressedXml = response?.CompressedEntityXml;
+                }
 
-                using var ms = new MemoryStream(response.CompressedEntityXml);
+                if (compressedXml == null || compressedXml.Length == 0)
+                    return true;
+
+                using var ms = new MemoryStream(compressedXml);
                 using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
-                var entry = zip.GetEntry("RibbonXml.xml");
+                var entry = zip.GetEntry("RibbonXml.xml") ??
+                            zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
+                if (entry == null) return true;
                 using var strm = entry.Open();
                 var doc = XDocument.Load(strm);
 

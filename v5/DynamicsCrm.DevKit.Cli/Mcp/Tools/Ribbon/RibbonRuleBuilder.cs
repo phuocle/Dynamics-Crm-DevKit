@@ -178,7 +178,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                         new XAttribute("PrivilegeDepth", depth));
                     if (!string.IsNullOrWhiteSpace(targetEntity))
                         el.Add(new XAttribute("EntityName", targetEntity));
-                    else if (!string.IsNullOrWhiteSpace(entityName))
+                    else if (!string.IsNullOrWhiteSpace(entityName) && !RibbonXmlHelpers.IsApplicationRibbon(entityName))
                         el.Add(new XAttribute("EntityName", entityName));
 
                     var (appliesTo, appErr, appHint) = ReadAppliesTo(ruleObj, path, AppliesToAll);

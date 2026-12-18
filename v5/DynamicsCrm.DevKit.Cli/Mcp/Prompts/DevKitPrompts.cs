@@ -87,5 +87,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
             "2. Only if payload details are missing, choose the relevant keys from the tool's guide index. Read table and column separately, e.g. read_instruction(name='schema_tools_guide', section='table') or read_instruction(name='schema_tools_guide', section='column').\n" +
             "3. Propose the schema (tables, columns, choices, relationships, alternate keys) and wait for confirmation before creating.\n" +
             "4. Create schema -> configure views & forms -> wire into Model-Driven App SiteMap -> configure security role privileges -> publish targeted customizations.";
+
+        [McpServerPrompt(Name = "dynamic_ribbon_flyout", Title = "Build a dynamic Ribbon FlyoutAnchor (Entity or Global ApplicationRibbon)")]
+        [Description("Guide end-to-end creation of a dynamic PopulateDynamically FlyoutAnchor (with UCI SourceControlId JS scoping) on a specific table or global ApplicationRibbon.")]
+        public static string DynamicRibbonFlyout(
+            [Description("Target entity logical/display name (e.g. 'account') or 'applicationribbon' for a global multi-table flyout.")] string entity_name,
+            [Description("JavaScript web resource name hosting the enable, populate, and click handlers.")] string webresource_name,
+            [Description("Optional Model-Driven App unique name when scoping an ApplicationRibbon flyout to one app.")] string? app_unique_name = null)
+        {
+            var appScopeStep = string.IsNullOrWhiteSpace(app_unique_name)
+                ? ""
+                : $" Scope visibility to app '{app_unique_name}' via Xrm.Utility.getGlobalContext().getCurrentAppProperties().";
+
+            return
+                $"Configure a dynamic Ribbon FlyoutAnchor on '{entity_name}' using JS web resource '{webresource_name}':\n" +
+                "1. Call read_instruction(name='docs://instructions_for_manage_ribbon', section='dynamic_flyout') to follow the UCI golden pattern (fallback <Menu>, 3-part SourceControlId prefix, CommandValueId, and FormStateRule Create+invert for Inactive records).\n" +
+                $"2. Inspect JS web resource '{webresource_name}' (local file or manage_assets(resource='webresource', action='detail')) to verify exact enable, populate, and click function names, parameters, and matching run_command_id.{appScopeStep}\n" +
+                $"3. Call manage_commanding(resource='ribbon', action='detail', entity_name='{entity_name}') to inspect existing unmanaged customizations.\n" +
+                $"4. Call manage_commanding(resource='ribbon', action='update', entity_name='{entity_name}') with add_flyout_dynamic operation(s) (specify group such as 'ExportData'/'Management' when placing in OOB groups; template_alias auto-defaults to 'o1').\n" +
+                "5. Wait for the returned PublishAll async job via inspect_diagnostics(resource='system_jobs', record_id=...) before running readback verification.";
+        }
     }
 }

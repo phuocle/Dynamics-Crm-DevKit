@@ -32,7 +32,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
                 };
                 query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
-                query.Criteria.AddCondition("entity", ConditionOperator.NotNull);
                 // Avoid sorting by picklist 'difftype' (0x80040250).
                 query.AddOrder("entity", OrderType.Ascending);
                 query.AddOrder("diffid", OrderType.Ascending);
@@ -40,8 +39,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 foreach (var row in RetrieveAll(orgService, query))
                 {
-                    var entity = row.GetAttributeValue<string>("entity")?.Trim();
-                    if (string.IsNullOrWhiteSpace(entity)) continue;
+                    var rawEntity = row.GetAttributeValue<string>("entity")?.Trim();
+                    var entity = string.IsNullOrWhiteSpace(rawEntity)
+                        ? RibbonXmlHelpers.ApplicationRibbonTarget
+                        : rawEntity;
 
                     counts.TryAdd(entity, 0);
 
@@ -84,13 +85,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             try
             {
+                var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+
                 var diffsQuery = new QueryExpression("ribbondiffs")
                 {
                     NoLock = true,
                     ColumnSet = new ColumnSet("diffid", "difftype", "rdx", "sequence"),
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
                 };
-                diffsQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
+                if (isApplicationRibbon)
+                    diffsQuery.Criteria.AddCondition("entity", ConditionOperator.Null);
+                else
+                    diffsQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
                 diffsQuery.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
                 // Dataverse rejects sorting by picklist 'difftype' (0x80040250); sort by sequence, diffid instead.
                 diffsQuery.AddOrder("sequence", OrderType.Ascending);
@@ -102,7 +108,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     ColumnSet = new ColumnSet("command", "commanddefinition"),
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
                 };
-                commandsQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
+                if (isApplicationRibbon)
+                    commandsQuery.Criteria.AddCondition("entity", ConditionOperator.Null);
+                else
+                    commandsQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
                 commandsQuery.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
                 commandsQuery.AddOrder("command", OrderType.Ascending);
 
@@ -112,7 +121,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     ColumnSet = new ColumnSet("ruleid", "ruletype", "ruledefinition"),
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
                 };
-                rulesQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
+                if (isApplicationRibbon)
+                    rulesQuery.Criteria.AddCondition("entity", ConditionOperator.Null);
+                else
+                    rulesQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
                 rulesQuery.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
                 rulesQuery.AddOrder("ruleid", OrderType.Ascending);
 
@@ -200,9 +212,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     ColumnSet = new ColumnSet("rdx"),
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
                 };
-                var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
-                entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
-                entityFilter.AddCondition("entity", ConditionOperator.Null);
+                var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+                if (isApplicationRibbon)
+                {
+                    query.Criteria.AddCondition("entity", ConditionOperator.Null);
+                }
+                else
+                {
+                    var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
+                    entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
+                    entityFilter.AddCondition("entity", ConditionOperator.Null);
+                }
                 query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, true);
                 query.Criteria.AddCondition("difftype", ConditionOperator.Equal, 3);
                 query.AddOrder("solutionid", OrderType.Ascending);
@@ -230,7 +250,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                         if (string.IsNullOrWhiteSpace(desc)) continue;
 
                         result.TryAdd(id!, desc!);
-                        if (id!.Contains(EntityToken, StringComparison.Ordinal))
+                        if (!isApplicationRibbon && id!.Contains(EntityToken, StringComparison.Ordinal))
                             result.TryAdd(id.Replace(EntityToken, entityName, StringComparison.Ordinal), desc!);
                     }
                 }
@@ -257,9 +277,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     ColumnSet = new ColumnSet("rdx", "solutionid"),
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
                 };
-                var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
-                entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
-                entityFilter.AddCondition("entity", ConditionOperator.Null);
+                var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+                if (isApplicationRibbon)
+                {
+                    query.Criteria.AddCondition("entity", ConditionOperator.Null);
+                }
+                else
+                {
+                    var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
+                    entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
+                    entityFilter.AddCondition("entity", ConditionOperator.Null);
+                }
                 query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, true);
                 query.Criteria.AddCondition("difftype", ConditionOperator.LessEqual, 1);
                 query.AddOrder("solutionid", OrderType.Ascending);
@@ -291,7 +319,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                         if (string.IsNullOrWhiteSpace(id)) continue;
 
                         AddControlSolution(controlSolutions, id!, solId);
-                        if (id!.Contains(EntityToken, StringComparison.Ordinal))
+                        if (!isApplicationRibbon && id!.Contains(EntityToken, StringComparison.Ordinal))
                             AddControlSolution(controlSolutions, id.Replace(EntityToken, entityName, StringComparison.Ordinal), solId);
                         solutionIds.Add(solId);
                     }

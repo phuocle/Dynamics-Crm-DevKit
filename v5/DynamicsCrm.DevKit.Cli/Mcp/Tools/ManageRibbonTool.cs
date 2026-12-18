@@ -31,7 +31,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "After the third inspect_diagnostics(resource='system_jobs') poll, if the PublishAll system job is not Succeeded or no result is returned, stop waiting, do not call manage_commanding(resource='ribbon', buttons/detail), and report the ribbon result to the user with a note that Dataverse publish is still running or did not complete successfully and the user must wait/check the job.";
         private const string OperationsDescription =
             "update: non-empty JSON array serialized as a string. Each object has an action and action-specific fields. " +
-            "The optional dependency_libraries field (string[]) preloads JS web resources in order on add_button, update_button, and the main action of add_split_button and update_split_button. " +
+            "The optional dependency_libraries field (string[]) preloads JS web resources in order on add_button, update_button, add_flyout_dynamic, update_flyout_dynamic, and the main action of add_split_button and update_split_button. " +
             "It is also accepted on each item in add_split_button, update_split_button, add_flyout_static, and update_flyout_static. " +
             "On update, omit it to keep the existing dependencies or pass [] to clear them. Call read_instruction(name='docs://instructions_for_manage_ribbon', section='operation_contract') for the complete contract and examples.";
 
@@ -57,7 +57,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             "WHEN TO USE:\n" +
             "- classic/legacy ribbon & button customization — 'ribbon', 'classic', 'legacy', 'button', 'custom button', 'action button', 'JavaScript button', 'sub_grid/homepage grid button', or generic button\n" +
-            "- the 10 operations: add_button, update_button, hide_button, show_button, add_split_button, update_split_button, add_flyout_static, update_flyout_static, hide_flyout_item, show_flyout_item\n" +
+            "- the 13 operations: add_button, update_button, hide_button, show_button, uncustomise_button, add_split_button, update_split_button, add_flyout_static, update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item\n" +
+            "- supports both entity ribbons (e.g. entity_name='account') and the global ApplicationRibbon (entity_name='applicationribbon' or 'global', using {!EntityLogicalName} locations and component type 50)\n" +
             "- update_button identifies by 'button_id' (then 'label' = new value) or by 'label' (then 'new_label' = new value)\n" +
             "- add_button requires surface (form/main_grid/sub_grid), label, library, function, enable_library, enable_function. Optional: modern_image, tooltip_title, tooltip_description, sequence; grid buttons also support selection_min/selection_max.\n" +
             "- add_split_button requires those same fields plus non-empty items; add_flyout_static requires surface, label, items. Each item requires label, library, function, enable_library, enable_function. hide/show_button require button_id. hide/show_flyout_item require item_label and flyout_id or flyout_label.\n" +
@@ -73,7 +74,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
             [Description("'list', 'buttons', 'detail', 'update', or 'undo'.")] string action = "",
-            [Description("Entity Display Name or logical name. Required: detail/update/undo/buttons.")] string entity_name = "",
+            [Description("Entity Display Name or logical name, or 'applicationribbon' (alias 'global') for the global ApplicationRibbon. Required: detail/update/undo/buttons.")] string entity_name = "",
             [Description(OperationsDescription)] string operations = "",
             [Description("undo: backup file path from result.backupPath. update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
@@ -89,7 +90,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public async Task<CallToolResult> manage_ribbon(
             McpServer server,
             [Description("'list', 'buttons', 'detail', 'update', or 'undo'.")] string action = "",
-            [Description("Entity Display Name or logical name. Required: detail/update/undo/buttons.")] string entity_name = "",
+            [Description("Entity Display Name or logical name, or 'applicationribbon' (alias 'global') for the global ApplicationRibbon. Required: detail/update/undo/buttons.")] string entity_name = "",
             [Description(OperationsDescription)] string operations = "",
             [Description("update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
             [Description("undo only: .ribbon.json backup file path returned by a previous update.")] string backup_path = "")

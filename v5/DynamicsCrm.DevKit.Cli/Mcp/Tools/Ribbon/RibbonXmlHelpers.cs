@@ -12,12 +12,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 {
     internal static class RibbonXmlHelpers
     {
+        internal const string ApplicationRibbonTarget = "applicationribbon";
+        internal const string ApplicationRibbonEntityToken = "{!EntityLogicalName}";
+        internal const string ApplicationRibbonIdScope = "App";
+
         internal static readonly Dictionary<string, string> SurfaceLocationMap = new()
         {
             ["form"]      = "Mscrm.Form.{entity}.MainTab.Save.Controls._children",
             ["main_grid"] = "Mscrm.HomepageGrid.{entity}.MainTab.Actions.Controls._children",
             ["sub_grid"]  = "Mscrm.SubGrid.{entity}.MainTab.Actions.Controls._children",
         };
+
+        internal static bool IsApplicationRibbon(string entityName)
+        {
+            if (string.IsNullOrWhiteSpace(entityName))
+                return false;
+            var normalized = entityName.Trim();
+            return normalized.Equals("applicationribbon", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.Equals("application_ribbon", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.Equals("application ribbon", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.Equals("global", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string ResolveLocationEntityToken(string entityName) =>
+            IsApplicationRibbon(entityName) ? ApplicationRibbonEntityToken : entityName;
+
+        internal static string ResolveIdScope(string entityName) =>
+            IsApplicationRibbon(entityName) ? ApplicationRibbonIdScope : entityName;
+
+        internal static string ResolveLocation(string entityName, string surface, JsonElement op)
+        {
+            var entityToken = ResolveLocationEntityToken(entityName);
+            var explicitLocation = GetJsonString(op, "location")?.Trim();
+            if (!string.IsNullOrWhiteSpace(explicitLocation))
+                return explicitLocation.Replace("{entity}", entityToken, StringComparison.OrdinalIgnoreCase);
+
+            var group = GetJsonString(op, "group")?.Trim();
+            if (!string.IsNullOrWhiteSpace(group))
+            {
+                var surfacePrefix = surface switch
+                {
+                    "form" => $"Mscrm.Form.{entityToken}",
+                    "main_grid" => $"Mscrm.HomepageGrid.{entityToken}",
+                    "sub_grid" => $"Mscrm.SubGrid.{entityToken}",
+                    _ => $"Mscrm.Form.{entityToken}"
+                };
+
+                var trimmedGroup = group.Trim('.');
+                if (trimmedGroup.EndsWith(".Controls._children", StringComparison.OrdinalIgnoreCase))
+                    return trimmedGroup.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase)
+                        ? trimmedGroup.Replace("{entity}", entityToken, StringComparison.OrdinalIgnoreCase)
+                        : $"{surfacePrefix}.{trimmedGroup}";
+
+                return trimmedGroup.Contains('.')
+                    ? $"{surfacePrefix}.{trimmedGroup}.Controls._children"
+                    : $"{surfacePrefix}.MainTab.{trimmedGroup}.Controls._children";
+            }
+
+            return SurfaceLocationMap[surface].Replace("{entity}", entityToken);
+        }
+
+        internal static string ResolveTemplateAlias(JsonElement op, string defaultAlias = "isv")
+        {
+            var alias = GetJsonString(op, "template_alias")?.Trim();
+            if (!string.IsNullOrWhiteSpace(alias))
+                return alias;
+
+            var group = GetJsonString(op, "group")?.Trim().Trim('.');
+            const string controlsSuffix = ".Controls._children";
+            if (!string.IsNullOrWhiteSpace(group) && group.EndsWith(controlsSuffix, StringComparison.OrdinalIgnoreCase))
+                group = group.Substring(0, group.Length - controlsSuffix.Length);
+            if (!string.IsNullOrWhiteSpace(group) &&
+                !group.Equals("Save", StringComparison.OrdinalIgnoreCase) &&
+                !group.Equals("Actions", StringComparison.OrdinalIgnoreCase) &&
+                !group.EndsWith(".Save", StringComparison.OrdinalIgnoreCase) &&
+                !group.EndsWith(".Actions", StringComparison.OrdinalIgnoreCase))
+            {
+                return "o1";
+            }
+
+            return defaultAlias;
+        }
 
         internal static string GetEmptyRibbonDiffXml() =>
             @"<RibbonDiffXml>
@@ -41,14 +116,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             return customActions.Elements("CustomAction").Count();
         }
 
-        internal static XElement BuildButtonElement(string buttonId, string commandId, string tooltipTitle, int sequence, string modernImage, string tooltipDesc)
+        internal static XElement BuildButtonElement(string buttonId, string commandId, string tooltipTitle, int sequence, string modernImage, string tooltipDesc, string templateAlias = "isv")
         {
             var el = new XElement("Button",
                 new XAttribute("Command", commandId),
                 new XAttribute("Id", buttonId),
                 new XAttribute("LabelText", $"$LocLabels:{buttonId}.LabelText"),
                 new XAttribute("Sequence", sequence),
-                new XAttribute("TemplateAlias", "isv"));
+                new XAttribute("TemplateAlias", string.IsNullOrWhiteSpace(templateAlias) ? "isv" : templateAlias));
 
             if (!string.IsNullOrWhiteSpace(tooltipTitle))
                 el.Add(new XAttribute("ToolTipTitle", $"$LocLabels:{buttonId}.ToolTipTitle"));

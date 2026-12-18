@@ -142,26 +142,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!op.TryGetProperty("action", out var actionProp))
                     return Error("Each operation must have an 'action' field.",
                         "Add \"action\":\"<operation>\". Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
-                        "add_split_button, update_split_button, add_flyout_static, update_flyout_static, hide_flyout_item, show_flyout_item.");
+                        "add_split_button, update_split_button, add_flyout_static, update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item.");
 
                 var opAction = actionProp.GetString()?.Trim().ToLowerInvariant();
                 (string error, string hint, string summary) result = opAction switch
                 {
-                    "add_button"           => btnOps.ExecuteAddButton(ribbonDoc, entityName, op),
-                    "update_button"        => btnOps.ExecuteUpdateButton(ribbonDoc, entityName, op),
-                    "hide_button"          => btnOps.ExecuteHideButton(ribbonDoc, entityName, op),
-                    "show_button"          => btnOps.ExecuteShowButton(ribbonDoc, entityName, op),
-                    "uncustomise_button"   => btnOps.ExecuteUncustomiseButton(ribbonDoc, entityName, op),
-                    "add_split_button"     => flyoutOps.ExecuteAddSplitButton(ribbonDoc, entityName, op),
-                    "update_split_button"  => flyoutOps.ExecuteUpdateSplitButton(ribbonDoc, entityName, op),
-                    "add_flyout_static"    => flyoutOps.ExecuteAddFlyoutStatic(ribbonDoc, entityName, op),
-                    "update_flyout_static" => flyoutOps.ExecuteUpdateFlyoutStatic(ribbonDoc, entityName, op),
-                    "hide_flyout_item"     => flyoutOps.ExecuteHideFlyoutItem(ribbonDoc, entityName, op),
-                    "show_flyout_item"     => flyoutOps.ExecuteShowFlyoutItem(ribbonDoc, entityName, op),
+                    "add_button"            => btnOps.ExecuteAddButton(ribbonDoc, entityName, op),
+                    "update_button"         => btnOps.ExecuteUpdateButton(ribbonDoc, entityName, op),
+                    "hide_button"           => btnOps.ExecuteHideButton(ribbonDoc, entityName, op),
+                    "show_button"           => btnOps.ExecuteShowButton(ribbonDoc, entityName, op),
+                    "uncustomise_button"    => btnOps.ExecuteUncustomiseButton(ribbonDoc, entityName, op),
+                    "add_split_button"      => flyoutOps.ExecuteAddSplitButton(ribbonDoc, entityName, op),
+                    "update_split_button"   => flyoutOps.ExecuteUpdateSplitButton(ribbonDoc, entityName, op),
+                    "add_flyout_static"     => flyoutOps.ExecuteAddFlyoutStatic(ribbonDoc, entityName, op),
+                    "update_flyout_static"  => flyoutOps.ExecuteUpdateFlyoutStatic(ribbonDoc, entityName, op),
+                    "add_flyout_dynamic"    => flyoutOps.ExecuteAddFlyoutDynamic(ribbonDoc, entityName, op),
+                    "update_flyout_dynamic" => flyoutOps.ExecuteUpdateFlyoutDynamic(ribbonDoc, entityName, op),
+                    "hide_flyout_item"      => flyoutOps.ExecuteHideFlyoutItem(ribbonDoc, entityName, op),
+                    "show_flyout_item"      => flyoutOps.ExecuteShowFlyoutItem(ribbonDoc, entityName, op),
                     _ => ($"Unknown action '{opAction}'.",
                           "Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
                           "add_split_button, update_split_button, add_flyout_static, " +
-                          "update_flyout_static, hide_flyout_item, show_flyout_item", null)
+                          "update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item", null)
                 };
 
                 if (result.error != null) return Error(result.error, result.hint);
@@ -405,6 +407,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             inputMs.CopyTo(outputMs);
             outputMs.Position = 0;
 
+            var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+
             using (var archive = new ZipArchive(outputMs, ZipArchiveMode.Update, leaveOpen: true))
             {
                 // Modify solution.xml
@@ -412,10 +416,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (solutionEntry != null)
                 {
                     var solutionXml = ReadEntryText(solutionEntry);
-                    // Replace entity placeholder
-                    solutionXml = solutionXml
-                        .Replace("v4_mcp", entityName)
-                        .Replace("v4_MCP", entityName);
+                    if (isApplicationRibbon)
+                    {
+                        var solDoc = XDocument.Parse(solutionXml);
+                        var rootComponents = solDoc.Root?.Element("SolutionManifest")?.Element("RootComponents");
+                        if (rootComponents != null)
+                        {
+                            rootComponents.RemoveNodes();
+                            rootComponents.Add(new XElement("RootComponent",
+                                new XAttribute("type", "50"),
+                                new XAttribute("schemaName", ":RibbonDiffXml"),
+                                new XAttribute("behavior", "0")));
+                        }
+                        solutionXml = solDoc.Declaration != null
+                            ? solDoc.Declaration.ToString() + "\n" + solDoc.Root.ToString()
+                            : solDoc.Root.ToString();
+                    }
+                    else
+                    {
+                        // Replace entity placeholder
+                        solutionXml = solutionXml
+                            .Replace("v4_mcp", entityName)
+                            .Replace("v4_MCP", entityName);
+                    }
                     WriteEntryText(solutionEntry, solutionXml);
                 }
 
@@ -425,26 +448,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var customDoc = XDocument.Parse(ReadEntryText(customizationsEntry));
 
-                    var entityNode = customDoc.Descendants("Entity").FirstOrDefault();
-                    if (entityNode != null)
+                    if (isApplicationRibbon)
                     {
-                        // Update entity name
-                        var nameEl = entityNode.Element("Name");
-                        if (nameEl != null)
+                        var entitiesNode = customDoc.Root?.Element("Entities");
+                        entitiesNode?.RemoveNodes();
+
+                        var existingRootRibbon = customDoc.Root?.Element("RibbonDiffXml");
+                        if (existingRootRibbon != null)
                         {
-                            nameEl.Value = entityName;
-                            nameEl.SetAttributeValue("LocalizedName", entityName);
-                            nameEl.SetAttributeValue("OriginalName", entityName);
+                            existingRootRibbon.ReplaceWith(new XElement(ribbonDiffXml));
                         }
+                        else if (entitiesNode != null)
+                        {
+                            entitiesNode.AddAfterSelf(new XElement(ribbonDiffXml));
+                        }
+                        else
+                        {
+                            customDoc.Root?.Add(new XElement(ribbonDiffXml));
+                        }
+                    }
+                    else
+                    {
+                        var entityNode = customDoc.Descendants("Entity").FirstOrDefault();
+                        if (entityNode != null)
+                        {
+                            // Update entity name
+                            var nameEl = entityNode.Element("Name");
+                            if (nameEl != null)
+                            {
+                                nameEl.Value = entityName;
+                                nameEl.SetAttributeValue("LocalizedName", entityName);
+                                nameEl.SetAttributeValue("OriginalName", entityName);
+                            }
 
-                        var entityInfoEl = entityNode.Element("EntityInfo")?.Element("entity");
-                        if (entityInfoEl != null)
-                            entityInfoEl.SetAttributeValue("Name", entityName);
+                            var entityInfoEl = entityNode.Element("EntityInfo")?.Element("entity");
+                            if (entityInfoEl != null)
+                                entityInfoEl.SetAttributeValue("Name", entityName);
 
-                        // Replace RibbonDiffXml
-                        var ribbonEl = entityNode.Element("RibbonDiffXml");
-                        if (ribbonEl != null)
-                            ribbonEl.ReplaceWith(ribbonDiffXml);
+                            // Replace RibbonDiffXml
+                            var ribbonEl = entityNode.Element("RibbonDiffXml");
+                            if (ribbonEl != null)
+                                ribbonEl.ReplaceWith(ribbonDiffXml);
+                        }
                     }
 
                     WriteEntryText(customizationsEntry, customDoc.Declaration != null
@@ -501,6 +546,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             using var stream = entry.Open();
             var doc = XDocument.Load(stream);
+
+            if (RibbonXmlHelpers.IsApplicationRibbon(entityName))
+                return doc.Root?.Element("RibbonDiffXml")?.ToString();
 
             var entityNode = doc.Descendants("Entity")
                 .FirstOrDefault(e =>
