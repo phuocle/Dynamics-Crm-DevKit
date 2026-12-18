@@ -14,14 +14,20 @@ Use tool-level `action='update'` and a non-empty JSON array in `payload.operatio
  "dependency_libraries":["prefix_/shared.js"]}]}]}}
 ```
 
-`surface` is `form`, `main_grid`, or `sub_grid`. JS `library` and `enable_library` are web resource names; `function` is the click handler and `enable_function` is the enable-rule handler. Resource names resolve by display name first, then logical/unique/schema name; ambiguous matches fail.
+`surface` is `form`, `main_grid`, or `sub_grid`. Optional placement overrides supported on `add_button`, `add_split_button`, `add_flyout_static`, and `add_flyout_dynamic`: `group` (e.g. `"ExportData"`, `"Management"`, `"Save"`, `"Actions"`, or `"MainTab.ExportData"`), `location` (exact RibbonDiffXml Location string; `{entity}` expands to the entity name or `{!EntityLogicalName}` for ApplicationRibbon), and `template_alias` (defaults to `"isv"` for `Save`/`Actions`, and automatically defaults to `"o1"` for other OOB groups such as `ExportData` or `Management`).
+
+For complete JSON + JavaScript examples of `add_flyout_dynamic` (both **entity scope** and **global `ApplicationRibbon`**), read section `dynamic_flyout`.
+
+JS `library`, `populate_library`, and `enable_library` are web resource names; `function` is the click handler, `populate_function` builds dynamic flyout XML, and `enable_function` is the enable-rule handler. Resource names resolve by display name first, then logical/unique/schema name; ambiguous matches fail.
 
 - `add_button`: required `surface`, `label`, `library`, `function`, and either `enable_library`+`enable_function` or at least one structured/platform rule (`enable_rules`, `display_rules`, `platform_enable_rules`). Optional `parameters` (click JS parameter list), `enable_parameters` (CustomRule parameter list; defaults to click `parameters`), `translations` (e.g. `{"1033":"Approve","1066":"Duyệt"}`), `tooltip_title_translations`, `tooltip_description_translations`, `dependency_libraries`, `modern_image` (image web resource), `tooltip_title`, `tooltip_description`, `sequence` (integer; default 85). On `main_grid` or `sub_grid` only, `selection_min` and `selection_max` are optional nonnegative integers for a selection count rule; minimum must not exceed maximum. These selection fields are supported on add, not update.
 - `update_button`: identify a custom button using `button_id` or `label`. With `button_id`, `label` is the new label; when using `label` to identify it, use `new_label` to rename. Supply at least one of the new label, `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `library`, `function`, `parameters`, `enable_library`, `enable_function`, `enable_parameters`, `enable_rules`, `display_rules`, `platform_enable_rules`, `dependency_libraries`, `modern_image`, `tooltip_title`, `tooltip_description`, or `sequence`. Updating OOB buttons is unsupported.
 - `hide_button`, `show_button`: require `button_id` from `buttons`; work with OOB or custom buttons. For custom buttons hide uses an always-disabled enable rule; for OOB it adds a HideCustomAction.
 - `uncustomise_button`: requires `button_id`. Removes any unmanaged `HideCustomAction` or `CustomAction` for that button along with unreferenced `CommandDefinition`, `EnableRule`/`DisplayRule`, and `LocLabel` entries (restoring OOB behavior cleanly; idempotent).
 - `add_split_button`: required `surface`, `label`, `library`, `function`, non-empty `items` array, and either `enable_library`+`enable_function` or at least one structured/platform rule (`enable_rules`, `display_rules`, `platform_enable_rules`). The handler fields describe the split button's main action. Each item requires `label`, `library`, `function`, and either `enable_library`+`enable_function` or structured/platform rules; optional item fields are `parameters`, `enable_parameters`, `enable_rules`, `display_rules`, `platform_enable_rules`, `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `dependency_libraries`, `modern_image`, `tooltip_title`, `tooltip_description`, `sequence`. Parent optional fields are `parameters`, `enable_parameters`, `enable_rules`, `display_rules`, `platform_enable_rules`, `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `dependency_libraries`, `modern_image`, `tooltip_title`, `tooltip_description`, and `sequence` (default 85).
-- `add_flyout_static`: required `surface`, `label`, and non-empty `items` array. Each item has the same required and optional fields as an `add_split_button` item. Parent optional fields: `enable_rules`, `display_rules`, `platform_enable_rules`, `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `modern_image`, `tooltip_title`, `tooltip_description`, `sequence` (default 85).
+- `add_flyout_static`: required `surface`, `label`, and non-empty `items` array. Each item has the same required and optional fields as an `add_split_button` item. Parent optional fields: `enable_rules`, `display_rules`, `platform_enable_rules`, `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `modern_image`, `tooltip_title`, `tooltip_description`, `sequence` (default 85), `group`, `location`, `template_alias`.
+- `add_flyout_dynamic`: dynamic `FlyoutAnchor` (`PopulateDynamically="true"` + `PopulateQueryCommand`) with an automatic UCI fallback `<Menu>` button registering the click command so Unified Interface enables dynamically generated items. Required: `surface`, `label`, `populate_library`, `populate_function` (populates `CommandProperties.PopulationXML`), `library`, `function` (runs when a generated menu item is clicked). Optional: `enable_library`+`enable_function` (paired), `enable_default` (boolean for CustomRule `Default`), `enable_parameters`, `populate_parameters` (default `["CommandProperties","PrimaryControl","PrimaryEntityTypeName"]` on `form`, `["CommandProperties","SelectedControl","SelectedEntityTypeName"]` on grids), `parameters` (click params; default `["CommandProperties","PrimaryControl","PrimaryEntityTypeName","PrimaryItemIds"]` on `form`, `["CommandProperties","SelectedControl","SelectedEntityTypeName","SelectedControlSelectedItemIds"]` on grids), `enable_rules`, `display_rules`, `platform_enable_rules`, `dependency_libraries` (preloaded on enable rule, populate command, and click command), `populate_only_once` (boolean; default `false`), `run_command_id` (optional explicit click command ID; default `devkit.<scope>.<slug>.<surface>.Run.Command`), `group`, `location`, `template_alias`, `modern_image`, `tooltip_title`, `tooltip_description`, `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `sequence` (default 85). **UCI note**: in `populate_function`, prefix each dynamic `<Button Command="...">` with the 3-part UCI scope prefix from `commandProperties.SourceControlId` (`parts[0]|parts[1]|parts[2]|<run_command_id>`), otherwise UCI marks generated items hidden.
+- `update_flyout_dynamic`: identify an existing dynamic flyout by `flyout_id` or `label`. With `flyout_id`, `label` is the new label; when identifying by `label`, use `new_label` to rename. Accepts `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `modern_image`, `tooltip_title`, `tooltip_description`, `sequence`, `template_alias`, `populate_only_once`, `populate_library`, `populate_function`, `populate_parameters`, `library`, `function`, `parameters`, `enable_library`, `enable_function`, `enable_parameters`, `enable_rules`, `display_rules`, `platform_enable_rules`, and `dependency_libraries`.
 - `update_split_button`: identify by `split_button_id` or `label`; `update_flyout_static`: identify by `flyout_id` or `label`. With an ID, `label` is the new label; when identifying by label, use `new_label` to rename. Both accept `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `enable_rules`, `display_rules`, `platform_enable_rules`, `modern_image`, `tooltip_title`, `tooltip_description`, `sequence`, and `items` updates. The split button also accepts `library`, `function`, `parameters`, `enable_library`, `enable_function`, `enable_parameters`, and `dependency_libraries` for its main action. Each item update identifies an existing item by `item_label` and can set `label` (new label), `translations`, `tooltip_title_translations`, `tooltip_description_translations`, `enable_rules`, `display_rules`, `platform_enable_rules`, `modern_image`, `tooltip_title`, `tooltip_description`, `sequence`, `library`, `function`, `parameters`, `enable_library`, `enable_function`, `enable_parameters`, or `dependency_libraries`. These item updates do not add new items.
 - `hide_flyout_item`, `show_flyout_item`: require `item_label` and either `flyout_id` or `flyout_label` for an existing flyout anchor. These operations target the item's generated button and toggle its always-disabled rule.
 
@@ -55,3 +61,87 @@ Set `dependency_libraries` to an ordered array of existing JavaScript web resour
 On updates, supplying `dependency_libraries` replaces the current preload list. Omit the field to keep that list, or supply `[]` to clear it.
 
 The tool validates XSD and pre-publish semantic rules (empty rules, invalid `OrRule`, invalid JS identifiers, bare `$webresource:`, invalid `Url` parameters), backs up, imports (with automatic retry on `0x8004f00e` customization locks), then always executes `PublishAll` asynchronously (on both `update` and `undo`, unless `payload.publish=false` for deferred batching); follow the returned wait/poll instructions using `inspect_diagnostics(resource='system_jobs')` before reading back with `buttons` or `detail`. Pass the returned `backupPath` in `payload.backup_path` for `action='undo'` (cross-environment backups are hard-blocked). On update, `payload.ribbonxml` accepts inline RibbonDiffXml or a file path and preserves existing elements absent from the patch. `payload.operations` takes precedence when both are supplied. `list`, `buttons`, `detail`, and `dry_run` read published `ribbondiffs`/`ribboncommands`/`ribbonrules` without mutating the org and enrich OOB buttons with managed `$LocLabels:` and `managedSolutionName` provenance.
+
+## `dynamic_flyout` — Dynamic FlyoutAnchor and Global ApplicationRibbon
+
+`add_flyout_dynamic` and `update_flyout_dynamic` work identically on **any single entity** (`entity_name="account"`, `"cr_invoice"`, etc. — default choice for table-specific dynamic menus) **and** on the **global `ApplicationRibbon`** (`entity_name="applicationribbon"` or `"global"` — use when one dynamic menu should appear across multiple tables, e.g. Dynamic Reports).
+
+### Global ApplicationRibbon (`entity_name="applicationribbon"`)
+
+- Uses solution component type `50` (`schemaName=":RibbonDiffXml"`, `behavior="0"`) and root `<ImportExportXml><RibbonDiffXml>` with empty `<Entities />`.
+- Locations automatically expand to `{!EntityLogicalName}` (e.g. `Mscrm.Form.{!EntityLogicalName}.MainTab.ExportData.Controls._children`), while generated IDs use scope `App` (`devkit.App.<Slug>.<Surface>.*`).
+- Always scope global buttons via `enable_library` + `enable_function` (checking `Xrm.Utility.getGlobalContext().getCurrentAppProperties().uniqueName`) so the button only renders in the intended Model-Driven App(s).
+- On Form, to show the button on **Inactive / Read-only** records too, use `display_rules: [{"kind":"FormStateRule","state":"Create","invert":true}]` instead of `state:"Existing"`.
+- Passing a non-default OOB `group` (`ExportData`, `Management`, `Collaborate`, `Workflow`) automatically defaults `template_alias` to `"o1"` (default `Save`/`Actions` keep `"isv"`).
+
+### Why no hidden dummy button is needed
+
+Unified Interface (UCI) only loads `CommandDefinition` entries referenced by a static control at page load. `add_flyout_dynamic` automatically embeds a static fallback `<Menu><Button Command="<run_command_id>" /></Menu>` inside `<FlyoutAnchor PopulateDynamically="true">`, which registers `run_command_id` cleanly in UCI's Command Catalog and is completely replaced at runtime by `PopulationXML`.
+
+### JSON Example (works for entity `"account"` or `"applicationribbon"`)
+
+```json
+{
+  "resource": "ribbon",
+  "action": "update",
+  "entity_name": "applicationribbon",
+  "payload": {
+    "operations": [
+      {
+        "action": "add_flyout_dynamic",
+        "surface": "form",
+        "label": "Reports",
+        "group": "ExportData",
+        "sequence": 35,
+        "modern_image": "prefix_/images/report.svg",
+        "dependency_libraries": ["prefix_/lib/shared.js"],
+        "enable_library": "prefix_/lib/shared.js",
+        "enable_function": "Shared.CanShowDynamicReports",
+        "enable_default": false,
+        "enable_parameters": ["PrimaryControl", "PrimaryEntityTypeName", { "string": "form" }],
+        "display_rules": [{ "kind": "FormStateRule", "state": "Create", "invert": true }],
+        "populate_library": "prefix_/lib/shared.js",
+        "populate_function": "Shared.PopulateDynamicReports",
+        "populate_parameters": ["CommandProperties", "PrimaryControl", "PrimaryEntityTypeName", { "string": "form" }],
+        "library": "prefix_/lib/shared.js",
+        "function": "Shared.ClickDynamicReport",
+        "parameters": ["CommandProperties", "PrimaryControl", "PrimaryEntityTypeName", "PrimaryItemIds", { "string": "form" }],
+        "run_command_id": "prefix.App.Reports.Form.Run.Command"
+      }
+    ]
+  }
+}
+```
+
+On `main_grid`, add `"enable_rules": [{"kind":"SelectionCountRule","applies_to":"SelectedEntity","minimum":1,"maximum":1}]` (evaluated before the async JS enable rule for fast short-circuit) and pass `SelectedControl`, `SelectedEntityTypeName`, `SelectedControlSelectedItemIds`.
+
+### JavaScript UCI Golden Pattern (`SourceControlId` + `CommandValueId`)
+
+In `populate_function`, every dynamic `<Button Command="...">` **MUST** include the 3-part UCI scope prefix from `commandProperties.SourceControlId` (`parts[0]|parts[1]|parts[2]|<run_command_id>`), otherwise UCI marks all generated items `(hidden)` and hangs on `Loading...`:
+
+```javascript
+async function canShowDynamic(control, entityName, surface) {
+  const app = await Xrm.Utility.getGlobalContext().getCurrentAppProperties();
+  if (app?.uniqueName?.toLowerCase() !== "my_app_unique_name") return false;
+  const items = await loadItemsForEntity(entityName);
+  return items.length > 0; // warm short cache so populate is instant
+}
+
+function populateDynamic(commandProperties, control, entityName, surface) {
+  const baseCmd = "prefix.App.Reports.Form.Run.Command"; // matches run_command_id (or default devkit.<scope>.<slug>.<surface>.Run.Command)
+  const parts = String(commandProperties?.SourceControlId || "").split("|");
+  const scopedCmd = parts.length > 3 ? `${parts[0]}|${parts[1]}|${parts[2]}|${baseCmd}` : baseCmd;
+  return loadItemsForEntity(entityName).then(items => {
+    const btns = items.map((it, i) =>
+      `<Button Id="prefix.Dyn.${i}" Command="${scopedCmd}" CommandValueId="${it.id}" LabelText="${escapeXml(it.name)}" Sequence="${(i + 1) * 10}" />`
+    ).join("");
+    commandProperties.PopulationXML = `<Menu Id="prefix.Dyn.Menu"><MenuSection Id="prefix.Dyn.Sec" Sequence="10" DisplayMode="Menu16"><Controls Id="prefix.Dyn.Ctrls">${btns}</Controls></MenuSection></Menu>`;
+  });
+}
+
+function clickDynamic(commandProperties, control, entityName, selectedIds, surface) {
+  const itemId = commandProperties?.CommandValueId;
+  const recordId = (control?.data?.entity?.getId?.() || selectedIds?.[0] || "").replace(/[{}]/g, "");
+  // Execute action using itemId + recordId
+}
+```
