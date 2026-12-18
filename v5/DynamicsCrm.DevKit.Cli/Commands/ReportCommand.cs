@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Tasks;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
@@ -21,7 +22,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.OrdinalIgnoreCase)
         {
             ["dataset"] = new[] { "file", "action", "name", "new-name", "fetchxml", "fetchxml-file", "prefilter", "force" },
-            ["upload"] = new[] { "file", "report", "reportid", "language", "create", "solution" },
+            ["upload"] = new[] { "file", "report", "reportid", "language", "create", "solution", "visibility", "entities" },
             ["download"] = Array.Empty<string>(),
         };
 
@@ -54,6 +55,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             ValidateOptionsForType(settings, type);
             ValidateReportIdRules(settings, type);
             ValidateCreateRules(settings, type);
+            ValidateCategorizationRules(settings, type);
             return await base.IsValidAsync(settings);
         }
 
@@ -81,8 +83,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 throw new DevKitValidationException("--reportid: not valid for --type download (valid: --json, --profile).");
             if (!Guid.TryParse(settings.ReportId.Trim(), out _))
                 throw new DevKitValidationException($"--reportid '{settings.ReportId}': not a valid GUID.");
-            if (string.IsNullOrEmpty(settings.File) && string.IsNullOrEmpty(settings.Solution))
-                throw new DevKitValidationException("--reportid: requires --file (deploy that single file straight to the report id) or --solution (register the existing report in an unmanaged solution).");
+            if (string.IsNullOrEmpty(settings.File) && string.IsNullOrEmpty(settings.Solution) &&
+                settings.Visibility == null && settings.Entities == null)
+                throw new DevKitValidationException("--reportid: requires --file (deploy that single file straight to the report id), --solution (register the existing report in an unmanaged solution), --visibility, or --entities.");
             if (!string.IsNullOrEmpty(settings.Report))
                 throw new DevKitValidationException("use only one: pass either --report or --reportid, not both.");
         }
@@ -102,11 +105,27 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             ValidateOptionsForType(settings, type);
             ValidateReportIdRules(settings, type);
             ValidateCreateRules(settings, type);
+            ValidateCategorizationRules(settings, type);
             switch (type)
             {
                 case "dataset": await RunDatasetAsync(settings); break;
                 case "upload": await RunUploadAsync(settings); break;
                 case "download": await RunDownloadAsync(settings); break;
+            }
+        }
+
+        internal static void ValidateCategorizationRules(ReportCommandArgs settings, string type)
+        {
+            if (type != "upload" || settings == null) return;
+            if (settings.Visibility != null)
+            {
+                var (ok, _, error) = ReportCategorizationHelper.ParseVisibility(settings.Visibility);
+                if (!ok) throw new DevKitValidationException($"--visibility: {error}");
+            }
+            if (settings.Entities != null)
+            {
+                var (ok, _, error) = ReportCategorizationHelper.ParseRelatedEntities(settings.Entities);
+                if (!ok) throw new DevKitValidationException($"--entities: {error}");
             }
         }
 
@@ -128,6 +147,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (!string.IsNullOrEmpty(settings?.Language)) rows.Add(new[] { "           --language", settings.Language });
             if (settings?.Create == true) rows.Add(new[] { "           --create", "yes" });
             if (!string.IsNullOrEmpty(settings?.Solution)) rows.Add(new[] { "           --solution", settings.Solution });
+            if (settings?.Visibility != null) rows.Add(new[] { "           --visibility", settings.Visibility });
+            if (settings?.Entities != null) rows.Add(new[] { "           --entities", settings.Entities });
             return rows;
         }
 
@@ -166,6 +187,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 new("language", !string.IsNullOrEmpty(settings.Language)),
                 new("create", settings.Create),
                 new("solution", !string.IsNullOrEmpty(settings.Solution)),
+                new("visibility", settings.Visibility != null),
+                new("entities", settings.Entities != null),
             };
             foreach (var (option, isProvided) in provided)
             {
@@ -229,7 +252,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 ReportId = Guid.TryParse(settings.ReportId?.Trim(), out var reportId) ? reportId : null,
                 Language = settings.Language,
                 CreateReport = settings.Create,
-                Solution = settings.Solution
+                Solution = settings.Solution,
+                Visibility = settings.Visibility,
+                Entities = settings.Entities
             };
             var task = new TaskUploadReport(args, profile);
             await task.RunAsync();

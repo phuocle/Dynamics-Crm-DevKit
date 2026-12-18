@@ -69,5 +69,15 @@ namespace DynamicsCrm.DevKit.Shared.Models
         /// Runtime carrier — target unmanaged solution for 'devkit report --type upload --create'.
         /// </summary>
         public string Solution { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — comma-separated report visibility values for 'devkit report --type upload'.
+        /// </summary>
+        public string Visibility { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — comma-separated related entity logical names for 'devkit report --type upload'.
+        /// </summary>
+        public string Entities { get; set; }
     }
 }

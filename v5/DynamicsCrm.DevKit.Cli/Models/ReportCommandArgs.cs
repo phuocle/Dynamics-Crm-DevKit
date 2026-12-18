@@ -65,5 +65,13 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [CommandOption("--solution|-s")]
         [Description("upload --create or --reportid: target unmanaged solution unique or display name to register the report in")]
         public string Solution { get; set; }
+
+        [CommandOption("--visibility|--display-in")]
+        [Description("upload: Display In locations, comma-separated (reports_area|1, form|2, list|3, or none to clear)")]
+        public string Visibility { get; set; }
+
+        [CommandOption("--entities|--related-entities")]
+        [Description("upload: Related Record Types, comma-separated table logical names (or none to clear)")]
+        public string Entities { get; set; }
     }
 }

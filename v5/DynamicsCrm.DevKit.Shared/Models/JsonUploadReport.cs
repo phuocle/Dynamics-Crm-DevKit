@@ -6,5 +6,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
     {
         public string solution { get; set; }
         public List<string> languages { get; set; }
+        public List<string> visibility { get; set; }
+        public List<string> entities { get; set; }
     }
 }

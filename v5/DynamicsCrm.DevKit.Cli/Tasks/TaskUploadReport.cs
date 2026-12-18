@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using DynamicsCrm.DevKit.Shared.Services;
@@ -116,6 +117,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             else if (await IsValidAsync())
             {
+                if (!TryResolveCategorizationTargets(out var batchVisibility, out var batchEntities))
+                    return;
                 var hadErrors = false;
                 foreach (var language in Json.languages)
                 {
@@ -155,6 +158,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                                     await Deployment.DeployReportAsync(report.ObjectId, file);
                                     SpectreLog.ActionWithLevel1(CliAction.DEPLOYED, $"{language} report", " .." + file.Substring(CurrentDirectory.Length), $"to {fileName} report file name");
                                 }
+                                if (batchVisibility != null || batchEntities != null)
+                                    await SyncReportCategorizationAsync(report.ObjectId, fileName, batchVisibility, batchEntities);
                             }
                         }
                     }
@@ -187,6 +192,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 Fail($"Invalid RDL file '{file}': {rdlError}. Fix the RDL XML and retry.");
                 return;
             }
+            if (!TryResolveCategorizationTargets(out var targetVisibility, out var targetEntities))
+                return;
 
             var languageCode = await Deployment.GetLanguageCodeAsync(Arg.Language);
             if (languageCode == null)
@@ -247,6 +254,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 if (!await EnsureReportInSolutionAsync(createdId, reportName, targetSolutionUniqueName))
                     return;
             }
+            if (targetVisibility != null || targetEntities != null)
+                await SyncReportCategorizationAsync(createdId, reportName, targetVisibility, targetEntities);
 
             var createdReport = new DeployReport
             {
@@ -289,6 +298,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         private async Task RunFastDeployAsync()
         {
             var hasFile = !string.IsNullOrWhiteSpace(Arg.File);
+            if (!TryResolveCategorizationTargets(out var targetVisibility, out var targetEntities))
+                return;
             string file = null;
             string bodyText = null;
             if (hasFile)
@@ -388,11 +399,78 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 if (!await EnsureReportInSolutionAsync(report.ReportId, report.ReportName, targetSolutionUniqueName))
                     return;
             }
+            if (targetVisibility != null || targetEntities != null)
+                await SyncReportCategorizationAsync(report.ReportId, report.ReportName, targetVisibility, targetEntities);
             if (hasFile)
             {
                 await SaveReportMappingAsync(file, report);
             }
             IsOk = true;
+        }
+
+        private bool TryResolveCategorizationTargets(out List<int> visibility, out List<string> entities)
+        {
+            visibility = null;
+            entities = null;
+            if (Arg.Visibility != null)
+            {
+                var (ok, codes, err) = ReportCategorizationHelper.ParseVisibility(Arg.Visibility);
+                if (!ok) { Fail(err); return false; }
+                visibility = codes;
+            }
+            else if (Json?.visibility != null)
+            {
+                var (ok, codes, err) = ReportCategorizationHelper.ParseVisibility(Json.visibility);
+                if (!ok) { Fail(err); return false; }
+                visibility = codes;
+            }
+
+            if (Arg.Entities != null)
+            {
+                var (ok, list, err) = ReportCategorizationHelper.ParseRelatedEntities(Arg.Entities);
+                if (!ok) { Fail(err); return false; }
+                entities = list;
+            }
+            else if (Json?.entities != null)
+            {
+                var (ok, list, err) = ReportCategorizationHelper.ParseRelatedEntities(Json.entities);
+                if (!ok) { Fail(err); return false; }
+                entities = list;
+            }
+            return true;
+        }
+
+        private async Task SyncReportCategorizationAsync(Guid reportId, string reportName, List<int> visibility, List<string> entities)
+        {
+            if (visibility != null)
+            {
+                var visRes = await ReportCategorizationHelper.SyncVisibilityAsync(
+                    OrgServiceAsync,
+                    reportId,
+                    visibility,
+                    async e => { XrmHelper.COUNT_CreateAsync++; await OrgServiceAsync.CreateAsync(e); },
+                    async (name, id) => { XrmHelper.COUNT_DeleteAsync++; await OrgServiceAsync.DeleteAsync(name, id); });
+                if (visRes.Changed)
+                {
+                    var labels = ReportCategorizationHelper.FormatVisibilityCodes(visibility);
+                    SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"report '{reportName}'", $" ({reportId:D})",
+                        $"visibility=[{string.Join(", ", labels)}] (+{visRes.Added}/-{visRes.Removed})");
+                }
+            }
+            if (entities != null)
+            {
+                var entRes = await ReportCategorizationHelper.SyncRelatedEntitiesAsync(
+                    OrgServiceAsync,
+                    reportId,
+                    entities,
+                    async e => { XrmHelper.COUNT_CreateAsync++; await OrgServiceAsync.CreateAsync(e); },
+                    async (name, id) => { XrmHelper.COUNT_DeleteAsync++; await OrgServiceAsync.DeleteAsync(name, id); });
+                if (entRes.Changed)
+                {
+                    SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"report '{reportName}'", $" ({reportId:D})",
+                        $"relatedEntities=[{string.Join(", ", entities)}] (+{entRes.Added}/-{entRes.Removed})");
+                }
+            }
         }
 
         /// <summary>
