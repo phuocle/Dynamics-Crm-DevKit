@@ -26,6 +26,42 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
 public sealed class Phase1TableCapabilitiesAndKeysTests
 {
     [TestMethod]
+    [DataRow("enable_capabilities", "table_options", "has_notes")]
+    [DataRow("delete", "table_delete", "confirmDeleteTable")]
+    public async Task TableArgumentErrorPointsToActionSpecificGuide(string action, string section, string marker)
+    {
+        using var fake = new FakeSdkClient();
+        const string table = "ctr_contract";
+        const string message = "Invalid metadata argument";
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse
+            {
+                Results = { ["EntityMetadata"] = new[] { new EntityMetadata { LogicalName = table } } }
+            },
+            RetrieveEntityRequest => throw new ArgumentException(message),
+            _ => throw new InvalidOperationException(request.RequestName)
+        };
+        var router = new ManageSchemaTool(new SingleResolver(CreateBundle(fake, dryRun: true)));
+        var result = await router.InvokeAsync(resource: "table", action: action, entity_name: table,
+            payload: action == "enable_capabilities" ? new JsonObject { ["has_notes"] = true } : null);
+
+        Assert.IsTrue(result.IsError == true);
+        var error = result.StructuredContent!.Value;
+        Assert.AreEqual(message, error.GetProperty("error").GetString());
+        const string guide = "docs://schema_tools_guide";
+        var expected = $"read_instruction(name='{guide}', section='{section}')";
+        StringAssert.Contains(error.GetProperty("hint").GetString(), expected);
+        StringAssert.Contains(((TextContentBlock)result.Content[0]).Text, expected);
+
+        var read = await new ReadInstructionTool().read_instruction(guide, section);
+        Assert.IsFalse(read.IsError == true);
+        var content = read.StructuredContent!.Value.GetProperty("content").GetString();
+        StringAssert.Contains(content, $"\"action\":\"{action}\"");
+        StringAssert.Contains(content, marker);
+    }
+
+    [TestMethod]
     public async Task EnableCapabilitiesRejectsFalseAndRequiresElicitation()
     {
         MetadataOperationWaitHelper.WaitScalePercent = 0;

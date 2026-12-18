@@ -8,6 +8,10 @@ Use `resource='user_setting'`. Optionally select the connection with `env`. Omit
 - `set` writes all changes in one update. Supply a nonempty `payload.settings` object or `payload.setting` plus typed `payload.value`. Dataverse checks permissions. Changing another user's settings also requires direct System Administrator.
 - `undo` uses `payload.backup_path` from set, copy, import, apply_preset or bulk writes. The backup selects the user. Host and organization must match. Only bulk manifests accept optional `payload.targets`. Review current values on conflict.
 
+Use `user_setting_regional` for date, time, locale, language, number, currency and calendar values. For preview, `bulk_set` or `bulk_copy` see `user_setting_bulk`. For export, import, presets or `reset_regional` see `user_setting_profiles`.
+
+For list_targets, bulk_compare, validate, history and prepare_batch through resume_batch, read the `user_setting_batches` section. Use a prepared plan for organization-wide writes or more than 100 users.
+
 ### Compare and copy
 
 Specify one `target` and a different `payload.source_user` in the same environment. Both rows must be readable. Supply `payload.groups`, `payload.setting_names` or both as nonempty string arrays. Their union replaces the defaults. Send As and read-only fields are excluded.
@@ -36,6 +40,37 @@ Omit user selectors. All four actions accept optional `payload.filter` and a pos
 
 | Setting | Accepted input |
 |---|---|
+| `paging_limit` | Integer 25, 50, 75, 100 or 250. |
+| `default_pane`, `default_tab` | Homepage area/subarea string (`""` allowed). |
+| `advanced_find_mode` | `1` (Simple) or `2` (Detailed). |
+| `default_search_experience` | `0` (Relevance), `1` (Categorized), `2` (Use last search) or `3` (Custom). |
+| `enable_high_contrast` | Boolean (inverted `useimagestrips`). |
+| `country_code_prefixing_enabled` | Boolean for personal country/region code prefixing. |
+| `default_country_code` | String up to 10 chars (`""` to clear). |
+| `report_script_errors` | `1` (Ask), `2` (Automatically send) or `3` (Never send). |
+| `is_send_as_allowed` | Boolean allowing others to send email as this user. Changes and undo require direct System Administrator even for self, plus separate confirmation under server policy. |
+
+Team roles alone never satisfy the admin check. Dry runs and no-ops skip confirmation. Declining Send As cancels the entire update. Avoid direct record, bulk and Web API writes to `usersettings`.
+
+Examples
+
+- `{"resource":"user_setting"}`
+- `{"resource":"user_setting","action":"list_timezones","payload":{"filter":"+07:00"}}`
+- `{"resource":"user_setting","action":"compare","target":"newuser@example.com","payload":{"source_user":"template@example.com","groups":["regional","timezone"],"setting_names":["paging_limit"]}}`
+- `{"resource":"user_setting","action":"copy","target":"newuser@example.com","payload":{"source_user":"template@example.com","groups":["regional","timezone"],"setting_names":["paging_limit"]}}`
+- `{"resource":"user_setting","action":"list_currencies","payload":{"filter":"VND"}}`
+- `{"resource":"user_setting","action":"list_languages","payload":{"filter":"1066"}}`
+- `{"resource":"user_setting","action":"list_locales","payload":{"filter":"vi-VN"}}`
+- `{"resource":"user_setting","action":"undo","payload":{"backup_path":"<backupPath from set>"}}`
+
+No-ops and server `--dry-run` write no records or files. Live set/copy saves a v2 backup in `.devkit/{env}/user_setting/`. If verification fails, check `detail` and `backupPath` before retrying. For `details.status=update_failed`, keep `details.backupPath` and check `detail` too. A timed-out write may have succeeded.
+
+## `user_setting_regional` — Personal date, language, currency, number and calendar settings
+
+For `resource='user_setting'`, use `action='set'` with `payload.settings` or `payload.setting` plus `payload.value`. Changing another user's settings requires direct System Administrator. See `user_setting` for user selection, lookups and undo. For `reset_regional` see `user_setting_profiles`.
+
+| Setting | Accepted input |
+|---|---|
 | `time_zone` | Active integer code, standard name, city or offset string such as `"+7 GMT"` or `"UTC+07:00"`. |
 | `date_format_string` | Case-sensitive short date pattern for the current or supplied `locale_id`. Sets `date_format_code` automatically. Unsupported patterns fail before writing. Supply a compatible locale or use `apply_preset`. `validate` flags incompatible patterns as US018. |
 | `date_format_code` | Zero-based index in the locale's Short Date Format list. For en-US (1033), `M/d/yyyy` is 2. For `dd/MM/yyyy`, en-GB (2057) uses 2 and vi-VN (1066) uses 1. If supplying both, the code must match the pattern (`validate` flags mismatches as US017). |
@@ -46,14 +81,6 @@ Omit user selectors. All four actions accept optional `payload.filter` and a pos
 | `am_symbol`, `pm_symbol` | AM/PM string (`""` allowed for 24-hour locales). |
 | `locale_id` | Specific Windows LCID such as 1066. |
 | `ui_language_id`, `help_language_id` | Provisioned language LCIDs. |
-| `paging_limit` | Integer 25, 50, 75, 100 or 250. |
-| `default_pane`, `default_tab` | Homepage area/subarea string (`""` allowed). |
-| `advanced_find_mode` | `1` (Simple) or `2` (Detailed). |
-| `default_search_experience` | `0` (Relevance), `1` (Categorized), `2` (Use last search) or `3` (Custom). |
-| `enable_high_contrast` | Boolean (inverted `useimagestrips`). |
-| `country_code_prefixing_enabled` | Boolean for personal country/region code prefixing. |
-| `default_country_code` | String up to 10 chars (`""` to clear). |
-| `report_script_errors` | `1` (Ask), `2` (Automatically send) or `3` (Never send). |
 | `currency_format_code` | `0`–`3` (`$123`, `123$`, `$ 123`, `123 $`). |
 | `currency_decimal_precision` | Integer `0`–`4`. |
 | `negative_currency_format_code` | Integer `0`–`15` (Windows/Dataverse layout). |
@@ -64,28 +91,15 @@ Omit user selectors. All four actions accept optional `payload.filter` and a pos
 | `workday_start_time`, `workday_stop_time` | Same-day 24-hour `HH:mm` (start < stop). |
 | `show_week_number` | Boolean for calendar week numbers. |
 | `default_calendar_view` | `0` (Day), `1` (Week) or `2` (Month). |
-| `is_send_as_allowed` | Boolean allowing others to send email as this user. Changes and undo require direct System Administrator even for self, plus separate confirmation under server policy. |
 
-Team roles alone never satisfy the admin check. Dry runs and no-ops skip confirmation. Declining Send As cancels the entire update. Avoid direct record, bulk and Web API writes to `usersettings`.
-
-Examples
-
-- `{"resource":"user_setting"}`
 - `{"resource":"user_setting","action":"set","target":"abc@gmail.com","payload":{"settings":{"date_format_string":"dd/MM/yyyy"}}}`
-- `{"resource":"user_setting","action":"list_timezones","payload":{"filter":"+07:00"}}`
 - `{"resource":"user_setting","action":"set","payload":{"setting":"time_zone","value":"Hanoi"}}`
 - `{"resource":"user_setting","action":"set","payload":{"settings":{"transaction_currency_id":"VND","number_separator":".","decimal_symbol":",","paging_limit":100}}}`
 - `{"resource":"user_setting","action":"set","payload":{"settings":{"workday_start_time":"08:00","workday_stop_time":"17:00","show_week_number":true}}}`
-- `{"resource":"user_setting","action":"compare","target":"newuser@example.com","payload":{"source_user":"template@example.com","groups":["regional","timezone"],"setting_names":["paging_limit"]}}`
-- `{"resource":"user_setting","action":"copy","target":"newuser@example.com","payload":{"source_user":"template@example.com","groups":["regional","timezone"],"setting_names":["paging_limit"]}}`
-- `{"resource":"user_setting","action":"list_currencies","payload":{"filter":"VND"}}`
-- `{"resource":"user_setting","action":"list_languages","payload":{"filter":"1066"}}`
-- `{"resource":"user_setting","action":"list_locales","payload":{"filter":"vi-VN"}}`
-- `{"resource":"user_setting","action":"undo","payload":{"backup_path":"<backupPath from set>"}}`
 
-No-ops and server `--dry-run` write no records or files. Live set/copy saves a v2 backup in `.devkit/{env}/user_setting/`. If verification fails, check `detail` and `backupPath` before retrying. For `details.status=update_failed`, keep `details.backupPath` and check `detail` too. A timed-out write may have succeeded.
+## `user_setting_bulk` — Preview and bulk operations
 
-### Preview and bulk operations
+Use `resource='user_setting'`. See `user_setting` for copy groups and field selection, `user_setting_profiles` for import and presets. Use `user_setting_batches` for all users or more than 100 users.
 
 For `preview`, pass the intended arguments and set `payload.operation` to `set`, `copy`, `bulk_set`, `bulk_copy`, `apply_preset`, `reset_regional`, `import` or `undo`. Review `counts`, `items` and `failures`. Preview writes nothing, reserves no values and cannot confirm write access. Submit the action separately. Server `--dry-run` still applies. Only individual set and its undo support Send As.
 
@@ -95,7 +109,16 @@ For `preview`, pass the intended arguments and set `payload.operation` to `set`,
 - All users are validated before writing. Processing stops on error unless `continue_on_error=true` allows other eligible users to proceed. Systemic errors always block execution. Writes run sequentially in chunks of 20. Earlier writes may succeed.
 - Check `counts` and up to 20 inline items. Changes produce `manifest.json`, individual v2 backups and a final `result.json`. After interruption or partial success, preview undo using the manifest and review uncertain writes. Undo checks host, organization, checksums, current values and permissions. Conflicts block the selected undo. Use `targets` to restrict recovery within the original batch and environment.
 
-### Portable profiles and presets
+Examples of arguments for manage_admin
+
+- `{"resource":"user_setting","action":"preview","payload":{"operation":"bulk_set","targets":["an@example.com","binh@example.com"],"settings":{"time_zone":"Hanoi","paging_limit":100}}}`
+- `{"resource":"user_setting","action":"bulk_set","payload":{"targets":["an@example.com","binh@example.com"],"settings":{"time_zone":"Hanoi","paging_limit":100}}}`
+- `{"resource":"user_setting","action":"bulk_copy","payload":{"source_user":"template@example.com","team_id":"11111111-1111-1111-1111-111111111111","groups":["regional","timezone"]}}`
+- `{"resource":"user_setting","action":"undo","payload":{"backup_path":".devkit/dev/user_setting/bulk/20261214-143000-a8f325b186bd4551ade019fb9b3db9a1/manifest.json","targets":["an@example.com"]}}`
+
+## `user_setting_profiles` — Portable profiles, presets and regional reset
+
+Use `resource='user_setting'`. For field selection see `user_setting`. Check `user_setting_bulk` for selectors, permissions and recovery, or `user_setting_batches` for prepared plans.
 
 - `export` accepts one target (default self) or a bulk selector. Select fields as for copy. Set `output_path` to a new workspace JSON file (default folder `.devkit/{env}/user_setting/exports/`). Profiles use keys like `user-001`. Emails require `include_identity=true` and, for bulk exports, confirmation.
 - `import` requires confirmation and a workspace `file_path` to a v1 `user_settings_export` (≤5 MB, ≤100 profiles). Backups and presets are invalid. Supply `profile` with an explicit target or bulk selector, or `user_mapping` with profile/target pairs. Destinations must be unique. Imported emails never select users. Narrow fields with `groups` or `setting_names`. The destination resolves active currency ISO codes and exact time zone standard names.
@@ -106,9 +129,6 @@ For `preview`, pass the intended arguments and set `payload.operation` to `set`,
 
 Examples of arguments for manage_admin
 
-- `{"resource":"user_setting","action":"preview","payload":{"operation":"bulk_set","targets":["an@example.com","binh@example.com"],"settings":{"time_zone":"Hanoi","paging_limit":100}}}`
-- `{"resource":"user_setting","action":"bulk_set","payload":{"targets":["an@example.com","binh@example.com"],"settings":{"time_zone":"Hanoi","paging_limit":100}}}`
-- `{"resource":"user_setting","action":"bulk_copy","payload":{"source_user":"template@example.com","team_id":"11111111-1111-1111-1111-111111111111","groups":["regional","timezone"]}}`
 - `{"resource":"user_setting","action":"export","target":"template@example.com","payload":{"output_path":"profiles/vietnam.json","groups":["regional","timezone","currency"]}}`
 - `{"resource":"user_setting","action":"import","env":"uat","target":"an@example.com","payload":{"file_path":"profiles/vietnam.json","profile":"user-001"}}`
 - `{"resource":"user_setting","action":"import","payload":{"file_path":"profiles/staff.json","user_mapping":[{"profile":"user-001","target":"an@example.com"},{"profile":"user-002","target":"binh@example.com"}]}}`
@@ -118,9 +138,6 @@ Examples of arguments for manage_admin
 - `{"resource":"user_setting","action":"reset_regional"}`
 - `{"resource":"user_setting","action":"reset_regional","target":"an@example.com","payload":{"locale_id":1066}}`
 - `{"resource":"user_setting","action":"delete_preset","payload":{"preset":"company-sales"}}`
-- `{"resource":"user_setting","action":"undo","payload":{"backup_path":".devkit/dev/user_setting/bulk/20261214-143000-a8f325b186bd4551ade019fb9b3db9a1/manifest.json","targets":["an@example.com"]}}`
-
-For list_targets, bulk_compare, validate, history and prepare_batch through resume_batch, read the `user_setting_batches` section. Use a prepared plan for organization-wide writes or more than 100 users.
 
 ## `user_setting_batches` — Advanced user selection and reports
 
@@ -289,6 +306,10 @@ Use `resource='env_setting'`. Call `list` without a target (optional `payload.fi
 
 > Environment-level auditing (`is_audit_enabled`, `is_user_access_audit_enabled`) is managed exclusively via `manage_admin(resource='audit', action='set_org')`. Dataverse Search indexing is managed via `manage_admin(resource='search_index')`. Deleted records / Recycle Bin is managed via `manage_data(resource='deleted')`.
 
+Server-level dry-run previews previous and requested values without writing or creating a backup. Live updates require System Administrator. Setting the same value returns `no_changes` without writing or creating a backup. Before mutating any environment setting, a JSON backup is saved to `.devkit/{envId}/env_setting/{yyyyMMddHHmmss}-{settingName}.json` (`backupPath` in `[Detail]`), followed by readback verification. For `date_format_string`, `date_separator`, `time_format_string`, and `locale_id`, individual users' Personal Options (`usersettings`) override org-level defaults if customized.
+
+For app experience, lookup limits, grid wildcards, flow TTL, Teams, Azure Maps and AI columns see `env_apps_teams_ai`. See `env_orgdb` for XML flags, `env_overrides` for setting definitions and form fill assistance, and `env_mcp_clients` for allowed clients or PPAC limits.
+
 ### Direct `organization` columns
 
 | Setting key | JSON value |
@@ -331,6 +352,13 @@ Use `resource='env_setting'`. Call `list` without a target (optional `payload.fi
 | `create_flows_in_solutions` | Boolean. Create new cloud flows in Dataverse solutions (`enableflowsinsolutionbydefault`). |
 | `append_help_url_parameters` | Boolean. Append parameters to custom help URL (`globalappendurlparametersenabled`). |
 | `share_reassigned_records_with_original_owner` | Boolean. Share reassigned records with original owner (`sharetopreviousowneronassign`). |
+
+## `env_apps_teams_ai` — App experience, Teams and AI
+
+Direct `organization` columns for `resource='env_setting'`. Use `target` for the key and `payload.value` for `set`. Live changes require System Administrator. See `env_settings` for backup and readback. For setting definitions see `env_overrides`.
+
+| Setting key | JSON value |
+|---|---|
 | `app_release_channel` | String. `"auto"` (`0`), `"monthly"` (`1`), `"inner"` (`2`), or `"semi_annual"` (`3`) (`releasechannel`). |
 | `load_static_content_from_cdn` | Boolean. Load default static content from Content Delivery Network (`servestaticresourcesfromazurecdn`). |
 | `lookup_min_chars_for_typeahead` | Integer `>= 0`. Minimum characters to trigger lookup typeahead search (`lookupcharactercountbeforeresolve`). |
@@ -367,7 +395,9 @@ Use `resource='env_setting'`. Call `list` without a target (optional `payload.fi
 | `copilot_studio_cross_geo_viva_insights` | Boolean. Cross-geo Viva Insights analytics sharing (`enablecopilotstudiocrossgeosharedatawithvivainsights`). |
 | `block_copilot_author_authentication` | Boolean. Block maker-provided credentials in Copilot Studio (`blockcopilotauthorauthentication`). |
 
-### Curated `OrgDBOrgSettings` XML flags
+## `env_orgdb` — Curated `OrgDBOrgSettings` XML flags
+
+Use `resource='env_setting'` with the curated key in `target`. Live changes require System Administrator. See `env_settings` for the write contract and backup.
 
 Stored in `organization.orgdborgsettings`. Writes are restricted to curated keys (preserving all other XML elements); use `action='detail', target='orgdb_raw'` for read-only inspection of all XML keys present in the environment.
 
@@ -382,7 +412,9 @@ Stored in `organization.orgdborgsettings`. Writes are restricted to curated keys
 | `enable_ownership_across_business_units` | `EnableOwnershipAcrossBusinessUnits` | Boolean (default `false`). Publish customizations after changing. |
 | `search_and_copilot_index_mode` | `SearchAndCopilotIndexMode` | Integer `0..2` (default `0`). Dataverse Search & Copilot indexing mode. |
 
-### Environment `settingdefinition` overrides (`SaveSettingValue`)
+## `env_overrides` — Environment `settingdefinition` overrides (`SaveSettingValue`)
+
+Use `resource='env_setting'`. Live changes require System Administrator. See `env_settings` for backup and readback.
 
 Curated aliases:
 - `form_fill_assistance`: `"on"`, `"off"`, or `"default"` (updates all 4 Form Fill Assistance settings atomically, saves a backup, and supports `action='undo'`).
@@ -394,13 +426,6 @@ Generic access for any environment-overridable `settingdefinition`:
 - `{"resource":"env_setting","action":"detail","target":"setting:EnableGenerativePages"}`
 - `{"resource":"env_setting","action":"set","target":"setting:EnableGenerativePages","payload":{"value":false}}`
 
-Server-level dry-run previews previous and requested values without writing or creating a backup. Live updates require System Administrator. Setting the same value returns `no_changes` without writing or creating a backup. Before mutating any environment setting, a JSON backup is saved to `.devkit/{envId}/env_setting/{yyyyMMddHHmmss}-{settingName}.json` (`backupPath` in `[Detail]`), followed by readback verification. For `date_format_string`, `date_separator`, `time_format_string`, and `locale_id`, individual users' Personal Options (`usersettings`) override org-level defaults if customized.
-
-### Allowed MCP clients (`allowedmcpclient`) & Out-of-scope PPAC toggles
-
-- **Allowed MCP clients list:** Manage Dataverse `allowedmcpclient` records directly with `query_data` (read) and `manage_data(resource='record', entity_name='allowedmcpclient', action='create'|'update'|'delete')` (`name`, `uniquename`, `applicationid`, `isenabled`).
-- **Control-plane only (not in Dataverse API):** Block unmanaged customizations (use `Set-AdminPowerAppEnvironment`), Anthropic/Mistral/Preview AI models, Dataverse MCP server GA/Preview master toggles, Power Apps Code Apps, TDS user-level access control toggle, Work IQ, and Prompt/Formula AI control-plane toggles must be configured in Power Platform Admin Center / M365 Admin Center.
-
 Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), Off (1) and On (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
 
 ```json
@@ -408,6 +433,11 @@ Form fill assistance uses setting definitions and environment overrides. List ad
 ```
 
 Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/manage-auto-save), [MDA feature settings](https://learn.microsoft.com/en-us/power-platform/admin/settings-features), and the [Organization columns and ranges](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/organization). Environment setting overrides use the [setting override API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue) and respect [app-level settings](https://learn.microsoft.com/en-us/power-apps/user/form-filling-assistance).
+
+## `env_mcp_clients` — Allowed MCP clients (`allowedmcpclient`) and PPAC limits
+
+- **Allowed MCP clients list:** Manage Dataverse `allowedmcpclient` records directly with `query_data` (read) and `manage_data(resource='record', entity_name='allowedmcpclient', action='create'|'update'|'delete')` (`name`, `uniquename`, `applicationid`, `isenabled`).
+- **Control-plane only (not in Dataverse API):** Block unmanaged customizations (use `Set-AdminPowerAppEnvironment`), Anthropic/Mistral/Preview AI models, Dataverse MCP server GA/Preview master toggles, Power Apps Code Apps, TDS user-level access control toggle, Work IQ, and Prompt/Formula AI control-plane toggles must be configured in Power Platform Admin Center / M365 Admin Center.
 
 ## `publisher` — Publisher
 

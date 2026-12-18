@@ -256,7 +256,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             {
                 return McpToolResults.Error(
                     ex.Message,
-                    "Check payload types and retry. Call read_instruction(name='docs://schema_tools_guide', section='table') for table usage.");
+                    "Check payload types and retry. Call read_instruction(name='docs://schema_tools_guide', section='table_delete') for table deletion requirements and examples.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

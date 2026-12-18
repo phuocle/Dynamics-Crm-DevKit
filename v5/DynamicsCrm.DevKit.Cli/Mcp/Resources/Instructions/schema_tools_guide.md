@@ -22,6 +22,8 @@ Use the integer `typeId` and component `objectId` from `solution_components` as 
 
 ## `table` — manage_schema(resource='table')
 
+For optional flags and `enable_capabilities` see `table_options`. Use `table_virtual_events` for external events and `table_delete` for deletion checks. For `status_transitions` use `update` on existing tables, never `create`. See `column_status`.
+
 ### Three-Field Name Model
 - `payload.display_name` and `payload.display_collection_name` are human labels, required on create and mutable on update.
 - Top-level `name` (fallback `entity_name`) selects the table by logical name. On create, omit it or use the lowercase schema name.
@@ -86,7 +88,9 @@ Use `table_type="Virtual"` to create a Virtual Table backed by an external data 
 - Pass `solution_name` to associate the update with an unmanaged solution. The tool publishes the table after applying changes.
 - Omit create-only inputs on update. The tool can warn about explicit inputs that it ignores.
 
-### Table options
+## `table_options` — Table options and irreversible capabilities
+
+Use `resource='table'`. See `table` for create and update selectors. Use `enable_capabilities` for one-way changes.
 
 Optional booleans accept `true` or `false`. On update, omit an option or pass `null` to preserve its current value. Omitted settings on create use Dataverse defaults, subject to the requirements of the selected table type.
 
@@ -108,7 +112,18 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). Applied synchronously on update via an in-memory minimal unmanaged solution ZIP (`devkit_temp` / `DEVKIT_TEMP`, reusing the existing `devkit` publisher or creating it if absent) + `ImportSolutionRequest` + auto-delete of `devkit_temp` + publish (preserving all existing `statuscode` options, colors, labels, descriptions, and `solution_name` membership), followed by live readback verification. When `true`, every Active (`state=0`) status must have at least one transition path to an Inactive (`state=1`) status (validated before import). |
 | `status_transitions` | Use `action='update'` for existing tables. The batch rejects `create`. One `devkit_temp` import and publish covers all entries. See `column_status`. Each item: `{"entity_name":"...","enforce_state_transitions":true,"update_options":[{"value":1,"allowed_transitions":[2]}]}`. |
 
-### Virtual table events (`virtual_events`)
+### Irreversible Table Settings (`enable_capabilities`)
+One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
+
+```json
+{"resource":"table","action":"enable_capabilities","entity_name":"prefix_ticket","solution_name":"MySolution",
+ "payload":{"has_notes":true,"change_tracking":true}}
+```
+
+- Live execution requires System Administrator and follows the MCP Elicitation confirmation policy. Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
+- `execute_webapi` allows writes to verified row CRUD endpoints and virtual table external event actions (`POST` `<entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted`) only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
+
+## `table_virtual_events` — Virtual table events (`resource='table'`, `action='virtual_events'`)
 
 Use `manage_schema` with a virtual table's display or logical name in `entity_name`. The table must have a data provider. For example, to enable update notifications only on a new configuration, call
 
@@ -130,18 +145,7 @@ Use `manage_schema` with a virtual table's display or logical name in `entity_na
 
 Register plug-ins on these messages only as **Asynchronous Post-Operation**, or use Power Automate triggers. This configuration does not enable synchronous Create, Update or Delete plug-ins. The external system must call the enabled message to notify Dataverse of each change; agents can live-test notifications via `execute_webapi(method='POST', url='<entitySet>/Microsoft.Dynamics.CRM.OnExternalUpdated', body={"Target":{"@odata.type":"Microsoft.Dynamics.CRM.<virtual_table>", ...}})` (collection-bound to the virtual table's entity set, with `@odata.type` serialized first in `Target`). See [Microsoft's virtual table event guide](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/virtual-entities/enable-virtual-table-event-support).
 
-### Irreversible Table Settings (`enable_capabilities`)
-One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
-
-```json
-{"resource":"table","action":"enable_capabilities","entity_name":"prefix_ticket","solution_name":"MySolution",
- "payload":{"has_notes":true,"change_tracking":true}}
-```
-
-- Live execution requires System Administrator and follows the MCP Elicitation confirmation policy. Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
-- `execute_webapi` allows writes to verified row CRUD endpoints and virtual table external event actions (`POST` `<entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted`) only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
-
-### Delete
+## `table_delete` — Delete a table
 
 ```json
 {"resource":"table","action":"delete","name":"prefix_legacyticket"}

@@ -454,6 +454,50 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
+    [DataRow("instructions_for_manage_admin", "env_settings", "env_apps_teams_ai", "allow_leading_wildcards_in_grid_search", "ms_teams_enabled")]
+    [DataRow("instructions_for_manage_admin", "env_settings", "env_orgdb", "disable_empty_address_record_creation", "preserving all other XML elements")]
+    [DataRow("instructions_for_manage_admin", "env_settings", "env_overrides", "form_fill_assistance", "setting:EnableGenerativePages")]
+    [DataRow("instructions_for_manage_admin", "env_settings", "env_mcp_clients", "allowedmcpclient", "Set-AdminPowerAppEnvironment")]
+    [DataRow("instructions_for_manage_admin", "user_setting", "user_setting_regional", "vi-VN (1066) uses 1", "US017")]
+    [DataRow("instructions_for_manage_admin", "user_setting", "user_setting_bulk", "Above 20 affected users", "manifest.json")]
+    [DataRow("instructions_for_manage_admin", "user_setting", "user_setting_profiles", "list_presets", "Destinations must be unique")]
+    [DataRow("schema_tools_guide", "table", "table_options", "is_retention_enabled", "batch rejects `create`")]
+    [DataRow("schema_tools_guide", "table", "table_virtual_events", "on_external_created", "Asynchronous Post-Operation")]
+    [DataRow("schema_tools_guide", "table", "table_delete", "confirmDeleteTable", "RetrieveDependenciesForDelete")]
+    [DataRow("instructions_for_manage_ribbon", "operation_contract", "ribbon_js", "PrimaryControl", "ask the user")]
+    [DataRow("instructions_for_manage_ribbon", "operation_contract", "dynamic_flyout", "populate_only_once", "update_flyout_dynamic")]
+    [DataRow("instructions_for_manage_ribbon", "operation_contract", "ribbon_rules", "SelectionCountRule", "FormStateRule")]
+    [DataRow("instructions_for_manage_ribbon", "operation_contract", "ribbon_dependencies", "isNaN", "supply `[]` to clear")]
+    public async Task SplitGuides_LinkToFocusedSectionsWithoutRepeatingTheirDetails(
+        string guide, string root, string key, string marker, string guard)
+    {
+        var main = await CallAsync(guide, root);
+        var detail = await CallAsync(guide, key);
+        Assert.IsFalse(main.IsError ?? false, Text(main));
+        Assert.IsFalse(detail.IsError ?? false, Text(detail));
+        var index = Structured(main)["content"]!.GetValue<string>();
+        var content = Structured(detail)["content"]!.GetValue<string>();
+        StringAssert.Contains(index, $"`{key}`");
+        Assert.IsFalse(index.Contains(marker, StringComparison.Ordinal), marker);
+        StringAssert.Contains(content, marker);
+        StringAssert.Contains(content, guard);
+    }
+
+    [TestMethod]
+    [DataRow("instructions_for_manage_admin", "env_settings", "is_auto_save_enabled", "Live updates require System Administrator")]
+    [DataRow("instructions_for_manage_admin", "user_setting", "same user", "is_send_as_allowed")]
+    [DataRow("schema_tools_guide", "table", "derived name collision", "status_transitions")]
+    [DataRow("instructions_for_manage_ribbon", "operation_contract", "add_flyout_static", "backupPath")]
+    public async Task SplitGuides_KeepCoreActionsAndSafeguardsOnOriginalKeys(string guide, string root, string action, string guard)
+    {
+        var result = await CallAsync(guide, root);
+        Assert.IsFalse(result.IsError ?? false, Text(result));
+        var content = Structured(result)["content"]!.GetValue<string>();
+        StringAssert.Contains(content, action);
+        StringAssert.Contains(content, guard);
+    }
+
+    [TestMethod]
     public async Task ColumnSection_KeepsTypeAndDeletionGuidanceForExistingHints()
     {
         var result = await CallAsync("schema_tools_guide", "column");
