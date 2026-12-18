@@ -27,12 +27,23 @@ details a{overflow-wrap:anywhere}
 #ab33,#tools35,#measure33{scroll-margin-top:80px}#p33 :is(#samples33,#actual33) tr:last-child{font-weight:bold;background:#edf8f6}#p33 h2:not(:first-of-type){margin-top:24px}#samples33 td:nth-child(2){text-align:left}@media(max-width:760px){#samples33 td:nth-child(2){grid-column:1/-1}}
 @media(max-width:760px){.abtotals :is(th,td):nth-child(n+5){display:none}.mobile-pairs{display:block}:is(#ab,#post) .nums :is(th,td){font-size:.8rem;padding:8px 5px}:is(#ab,#post) .nums th{white-space:normal}:is(#ab,#post) .nums :is(th,td):first-child{min-width:85px}:is(#ab,#post) .nums td:first-child code{font-size:.72rem}}
 </style></head><body>
-<header><div class="wrap"><div class="tag"><span>DynamicsCrm.DevKit &nbsp; / &nbsp; CLI · MCP</span><span>18.12.2026 &nbsp; · &nbsp; P3.3 + P3.5 · nền d8a000267</span></div>
+<header><div class="wrap"><div class="tag"><span>DynamicsCrm.DevKit &nbsp; / &nbsp; CLI · MCP</span><span>Đã đóng &nbsp; · &nbsp; 18.12.2026</span></div>
 <h1>Chi phí token của DevKit MCP</h1>
 <p><strong>Hai tùy chọn mới giảm 73,81% dung lượng kết quả mẫu của view và health check.</strong> Trên Codex CLI, tổng đầu vào của hai lượt thử tăng 0,60%. Chưa đủ dữ liệu để kết luận chi phí mỗi lượt giảm.</p>
 <div class="cards"><div><b>2.837 → 743</b><span>token trước và sau khi chọn dữ liệu cần đọc</span></div><div><b>19.093</b><span>token cho 14 tool, thấp hơn giới hạn 907 token</span></div><div><b>6.198 / 6.198</b><span>unit test MCP đã qua</span></div></div></div></header>
-<nav><div class="wrap"><a href="#p33" style="color:var(--sea)">P3.3</a><a href="#ab33">A/B</a><a href="#p35">P3.5 · CI</a><a href="#p32">P3.2</a><a href="#p31">P3.1</a><a href="#review22">P2.2</a><a href="#labels">35 nhãn</a><a href="#p21">P2.1</a><a href="#usage">Mỗi lượt</a><a href="#review">Test MCP</a><a href="#must-do">P0 + P1</a><a href="#turn">Mô phỏng</a><a href="#cost">Cấu phần</a><a href="#tools35">14 tool</a><a href="#fields">Tham số</a><a href="#guides">Hướng dẫn</a><a href="#measure33">Cách đo</a></div></nav>
+<nav><div class="wrap"><a href="#closure" style="color:var(--sea)">Kết luận</a><a href="#p33">P3.3</a><a href="#ab33">A/B</a><a href="#p35">P3.5 · CI</a><a href="#p32">P3.2</a><a href="#p31">P3.1</a><a href="#review22">P2.2</a><a href="#labels">35 nhãn</a><a href="#p21">P2.1</a><a href="#usage">Mỗi lượt</a><a href="#review">Test MCP</a><a href="#must-do">P0 + P1</a><a href="#turn">Mô phỏng</a><a href="#cost">Cấu phần</a><a href="#tools35">14 tool</a><a href="#fields">Tham số</a><a href="#guides">Hướng dẫn</a><a href="#measure33">Cách đo</a></div></nav>
 <main>
+<section id="closure">
+<div class="num">Quyết định ngày 18.12.2026</div>
+<h2>Đã đóng MCP Token Optimization</h2>
+<p>Đã hoàn thành P0, P1, P2.1, P2.2, P3.1, P3.2, P3.3 và P3.5. <a href="#p35">CI tiếp tục theo dõi</a> chi phí theo tác vụ và giới hạn catalog ở 20.000 token.</p>
+<div class="grid">
+<div class="panel"><h3>Hoãn P3.4 · Giảm số lần gọi tool</h3>
+<p>Các mẫu <a href="#ab32">A/B P3.2</a> và <a href="#ab33">A/B P3.3</a> chưa cho thấy tình trạng gọi lặp đáng kể. Chỉ xem xét lại khi log thực tế cho thấy client thường xuyên đọc thừa hướng dẫn hoặc phải gọi lại tool.</p></div>
+<div class="panel"><h3>Hoãn P4 · Nạp schema theo nhu cầu</h3>
+<p>Chi phí mỗi lượt phụ thuộc vào cách client nạp tool và dùng cache. Chỉ xem xét đổi kiến trúc khi số đo trên các client mục tiêu cho thấy việc nạp toàn bộ catalog thường xuyên làm tăng chi phí.</p></div>
+</div>
+</section>
 <section id="p33">
 <div class="num">P3.3 &nbsp; / &nbsp; 18.12.2026 · Dữ liệu trả về</div>
 <h2>Năm tác vụ có thể lấy ít dữ liệu hơn</h2>
