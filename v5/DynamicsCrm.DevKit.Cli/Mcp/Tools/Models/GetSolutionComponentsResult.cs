@@ -12,6 +12,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("totalComponents")]
         public int TotalComponents { get; set; }
 
+        [JsonPropertyName("componentTypes")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<int> ComponentTypes { get; set; }
+
         [JsonPropertyName("includeActiveLayers")]
         public bool IncludeActiveLayers { get; set; }
 

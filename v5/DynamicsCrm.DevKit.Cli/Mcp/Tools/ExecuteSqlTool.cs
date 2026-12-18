@@ -74,12 +74,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string export_format,
             bool include_id,
             System.Threading.CancellationToken cancellationToken = default,
-            bool preserve_createdon = false)
+            bool preserve_createdon = false,
+            string detail_level = null)
         {
             try
             {
                 if (!Helper.QueryExportHelper.TryNormalizeExportFormat(export_format, out var normalizedExport, out var exportError))
                     return Error(exportError, "Valid export_format values: 'auto' (default, exports JSON when >500 rows), 'none', 'csv', 'json', or 'import_json'.");
+
+                var normalizedDetail = string.IsNullOrWhiteSpace(detail_level)
+                    ? "full"
+                    : detail_level.Trim().ToLowerInvariant();
+                if (normalizedDetail is not ("compact" or "full"))
+                    return Error($"Invalid detail_level '{detail_level.Trim()}'.", "Valid detail_level values for sql: 'full' (default, preserves OData annotations) or 'compact' (strips @OData/@Microsoft.Dynamics.CRM annotations and @odata.etag).");
 
                 if (string.IsNullOrWhiteSpace(sql))
                     return Error("sql is required.",
@@ -175,7 +182,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     entitySetName = entityMetadata.EntitySetName;
                 }
 
+                var rawRows = new List<Dictionary<string, object>>();
                 var rows = new List<Dictionary<string, object>>();
+                var isCompact = normalizedDetail == "compact";
                 var requestUrl = $"{entitySetName ?? "accounts"}?sql={Uri.EscapeDataString(sql)}";
                 var truncated = false;
                 var pageSize = Math.Min(max_records, 5000);
@@ -223,9 +232,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         foreach (var row in value.EnumerateArray())
                         {
                             if (rows.Count >= max_records) { truncated = true; break; }
+                            var rawDict = new Dictionary<string, object>();
                             var dict = new Dictionary<string, object>();
                             foreach (var prop in row.EnumerateObject())
-                                dict[prop.Name] = prop.Value.Clone();
+                            {
+                                var cloned = prop.Value.Clone();
+                                rawDict[prop.Name] = cloned;
+                                var normalizedKey = NormalizeSqlColumnKey(prop.Name);
+                                if (isCompact && normalizedKey.Contains('@', StringComparison.Ordinal))
+                                    continue;
+                                var targetKey = !string.Equals(normalizedKey, prop.Name, StringComparison.Ordinal) && !dict.ContainsKey(normalizedKey)
+                                    ? normalizedKey
+                                    : prop.Name;
+                                dict[targetKey] = cloned;
+                            }
+                            rawRows.Add(rawDict);
                             rows.Add(dict);
                         }
                     }
@@ -279,7 +300,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         effectiveFormat is "import_json" or "csv" &&
                         await Helper.QueryExportHelper.SupportsOverriddenCreatedOnAsync(_metadataService, null, fromEntity).ConfigureAwait(false);
                     var exportObjectRows = effectiveFormat == "import_json"
-                        ? Helper.QueryExportHelper.BuildImportReadyRowsFromSql(rows, fromEntity, include_id, canPreserveCreatedOn)
+                        ? Helper.QueryExportHelper.BuildImportReadyRowsFromSql(rawRows, fromEntity, include_id, canPreserveCreatedOn)
                         : rows.ConvertAll(r => new Dictionary<string, object>(r, StringComparer.OrdinalIgnoreCase));
                     if (effectiveFormat == "csv" && canPreserveCreatedOn)
                         exportObjectRows = Helper.QueryExportHelper.ApplyPreserveCreatedOnToObjectRows(exportObjectRows);
@@ -310,6 +331,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return ThrowExceptionFriendly(ex);
             }
         }
+
+        private static string NormalizeSqlColumnKey(string key) =>
+            string.IsNullOrEmpty(key) || !key.Contains("_x002e_", StringComparison.OrdinalIgnoreCase)
+                ? key
+                : key.Replace("_x002e_", ".", StringComparison.OrdinalIgnoreCase);
 
         private static bool ContainsSemicolonOutsideLiteral(string sql)
         {

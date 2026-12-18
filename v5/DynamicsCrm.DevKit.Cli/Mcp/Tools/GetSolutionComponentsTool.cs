@@ -59,7 +59,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public CallToolResult get_solution_components(
             [Description("Solution unique/display name; multiple matches return choices.")] string solution_name = "",
             [Description("Add ActiveLayer (Yes/No) via msdyn_componentlayer. Active = unmanaged customization exists.")] bool include_active_layers = false,
-            [Description("Show only active-layer components; implies include_active_layers.")] bool active_layers_only = false)
+            [Description("Show only active-layer components; implies include_active_layers.")] bool active_layers_only = false,
+            IReadOnlyList<int> component_types = null)
         {
             try
             {
@@ -104,8 +105,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Use inspect_metadata(resource='solution_components') with a more specific solution_name.");
                 }
 
+                var normalizedTypes = component_types is { Count: > 0 }
+                    ? component_types.Distinct().OrderBy(t => t).ToList()
+                    : null;
+
                 var solution = solutionResult.Value;
-                var (components, fullEntityNames) = LoadComponents(solution.Id);
+                var (components, fullEntityNames) = LoadComponents(solution.Id, normalizedTypes);
                 var definitions = components.Any(c => c.GetAttributeValue<OptionSetValue>("componenttype")?.Value >= SolutionComponentDefinitions.FirstDynamicComponentType)
                     ? SolutionComponentDefinitions.Get(_orgService)
                     : null;
@@ -116,9 +121,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     activeLayers = CheckActiveLayers(components, definitions);
 
                 var structured = BuildStructuredResult(solution, components, fullEntityNames, activeLayers, active_layers_only, definitions);
-                return Success(
-                    BuildSummaryText(solution, components, activeLayers, active_layers_only),
-                    structured);
+                if (normalizedTypes != null)
+                    structured.ComponentTypes = normalizedTypes;
+                var summaryText = BuildSummaryText(solution, components, activeLayers, active_layers_only);
+                if (normalizedTypes != null && summaryText.EndsWith(".", StringComparison.Ordinal))
+                    summaryText = summaryText.Substring(0, summaryText.Length - 1) + $" (filtered by component_type: {string.Join(", ", normalizedTypes)}).";
+                return Success(summaryText, structured);
             }
             catch (Exception ex)
             {
@@ -181,7 +189,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         /// only resolves their logical names via a lightweight metadata query — does NOT expand into sub-components.
         /// Returns the component list and a dictionary of full-entity MetadataId → LogicalName.
         /// </summary>
-        private (List<Entity> Components, Dictionary<Guid, string> FullEntityNames) LoadComponents(Guid solutionId)
+        private (List<Entity> Components, Dictionary<Guid, string> FullEntityNames) LoadComponents(Guid solutionId, IReadOnlyList<int> componentTypes = null)
         {
             // 1) Fetch all direct solutioncomponent rows for this solution (paged — solutions can have >5000 components)
             var allComponents = new List<Entity>();
@@ -195,6 +203,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 },
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1, PagingCookie = null }
             };
+            if (componentTypes is { Count: 1 })
+                componentQuery.Criteria.AddCondition("componenttype", ConditionOperator.Equal, componentTypes[0]);
+            else if (componentTypes is { Count: > 1 })
+                componentQuery.Criteria.AddCondition("componenttype", ConditionOperator.In, componentTypes.Cast<object>().ToArray());
 
             while (true)
             {

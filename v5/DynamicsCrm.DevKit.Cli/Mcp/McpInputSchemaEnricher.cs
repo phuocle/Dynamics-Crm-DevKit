@@ -207,7 +207,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["table_type"] = StrEnum("tables. Filter by table type.", ["standard", "virtual", "elastic", "activity"]),
                     ["include_active_layers"] = Bool("solution_components or env_diff. Inspect unmanaged active layers.", false),
                     ["active_layers_only"] = Bool("solution_components. Return only components with an active layer.", false),
-                    ["component_type"] = Int("component_layers or dependencies. Positive component type code."),
+                    ["component_type"] = Int("solution_components (optional filter; also accepts comma-separated string or integer array), component_layers, or dependencies. Positive component type code (e.g. 1=Entity, 60=SystemForm, 61=WebResource).", minimum: 1),
                     ["object_id"] = Str("component_layers or dependencies. Component GUID."),
                     ["mode"] = StrEnum("dependencies. Dependency inspection mode.", ["for_delete", "dependent", "required"], "for_delete"),
                     ["name_match"] = StrEnum("custom_controls. How to match a PCF control name.", ["contains", "prefix", "exact"], "contains"),

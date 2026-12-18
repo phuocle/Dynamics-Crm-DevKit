@@ -4,6 +4,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -15,7 +16,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public sealed class InspectMetadataTool(IMcpConnectionResolver connections) : McpToolBase
     {
         private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type"];
-        private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only"];
+        private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
         private static readonly string[] ComponentLayerOptionKeys = ["component_type", "object_id"];
@@ -35,7 +36,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Inspect Dataverse static metadata catalogs. Always use resource='tables' for entity/attribute metadata (do NOT call execute_webapi with EntityDefinitions).\n\n" +
             "RESOURCES:\n" +
             "- 'tables' (default): list tables (name empty) or inspect attributes, relationships, keys, and formulas (detail_level='full'). Virtual table detail includes table.virtual_events when Virtual Entity Metadata exists.\n" +
-            "- 'solution_components': list solution components with optional ActiveLayer checks\n" +
+            "- 'solution_components': list solution components (optional options.component_type filter and ActiveLayer checks)\n" +
             "- 'component_layers': list solution layers for one component and identify unmanaged Active layer\n" +
             "- 'custom_controls': discover installed field/dataset PCF controls\n" +
             "- 'dependencies': inspect component dependencies (for_delete, dependent, required)\n" +
@@ -87,6 +88,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "env_diff")
                 return CrossEnvDiffTool.InspectAsync(connections, env, name, payload, cancellationToken);
 
+            int[]? solutionComponentTypes = null;
+            if (normalizedResource == "solution_components")
+            {
+                var (parsedTypes, typeError) = ParseComponentTypeFilter(payload);
+                if (typeError != null)
+                    return Task.FromResult(typeError);
+                solutionComponentTypes = parsedTypes;
+            }
+
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {
                 try
@@ -106,7 +116,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "solution_components" => new GetSolutionComponentsTool(conn.OrgService).get_solution_components(
                             name ?? "",
                             payload.GetBool("include_active_layers", false),
-                            payload.GetBool("active_layers_only", false)),
+                            payload.GetBool("active_layers_only", false),
+                            solutionComponentTypes),
 
                         "pages" => new GetPagesTool(conn.OrgService).get_pages(
                             name ?? "",
@@ -163,6 +174,96 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return McpToolInvocation.InvokeAsync(connections, env, conn =>
                 Task.FromResult(DependencyInspector.Inspect(conn.OrgService, (int)componentType.Value, objectId, mode)),
                 cancellationToken);
+        }
+
+        private (int[]? Types, CallToolResult? Error) ParseComponentTypeFilter(McpPayload options)
+        {
+            if (!options.TryGetNode("component_type", out var node) || node == null)
+                return (null, null);
+
+            CallToolResult Invalid() => Error(
+                "options.component_type must be a positive 32-bit integer (or comma-separated list / array of positive integers).",
+                "Use Dataverse solution component type codes, e.g. 1 for Entity, 60 for SystemForm, or 61 for WebResource.");
+
+            var values = new List<int>();
+            static bool TryAddPositiveLong(long value, List<int> list)
+            {
+                if (value is not (>= 1 and <= int.MaxValue))
+                    return false;
+                list.Add((int)value);
+                return true;
+            }
+
+            static bool TryAddStringTokens(string? raw, List<int> list)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                    return false;
+                var parts = raw.Split(',', StringSplitOptions.TrimEntries);
+                foreach (var part in parts)
+                {
+                    if (!long.TryParse(part, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ||
+                        !TryAddPositiveLong(parsed, list))
+                        return false;
+                }
+                return list.Count > 0;
+            }
+
+            if (node is JsonValue v)
+            {
+                if (v.TryGetValue<int>(out var i))
+                {
+                    if (!TryAddPositiveLong(i, values)) return (null, Invalid());
+                }
+                else if (v.TryGetValue<long>(out var l))
+                {
+                    if (!TryAddPositiveLong(l, values)) return (null, Invalid());
+                }
+                else if (v.TryGetValue<string>(out var s))
+                {
+                    if (!TryAddStringTokens(s, values)) return (null, Invalid());
+                }
+                else
+                {
+                    return (null, Invalid());
+                }
+            }
+            else if (node is JsonArray arr)
+            {
+                if (arr.Count == 0)
+                    return (null, Invalid());
+                foreach (var item in arr)
+                {
+                    if (item is not JsonValue iv)
+                        return (null, Invalid());
+                    if (iv.TryGetValue<int>(out var i))
+                    {
+                        if (!TryAddPositiveLong(i, values)) return (null, Invalid());
+                    }
+                    else if (iv.TryGetValue<long>(out var l))
+                    {
+                        if (!TryAddPositiveLong(l, values)) return (null, Invalid());
+                    }
+                    else if (iv.TryGetValue<string>(out var s))
+                    {
+                        if (!long.TryParse(s?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) ||
+                            !TryAddPositiveLong(parsed, values))
+                            return (null, Invalid());
+                    }
+                    else
+                    {
+                        return (null, Invalid());
+                    }
+                }
+            }
+            else
+            {
+                return (null, Invalid());
+            }
+
+            var distinct = new SortedSet<int>(values);
+            var result = new int[distinct.Count];
+            distinct.CopyTo(result);
+            return (result, null);
         }
     }
 }

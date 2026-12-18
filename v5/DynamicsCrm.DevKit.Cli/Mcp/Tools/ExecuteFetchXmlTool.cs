@@ -235,6 +235,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             dict[attr.Key] = QueryExportHelper.FormatUtcIso8601(aliasedDt);
                         else
                             dict[attr.Key] = DataverseValueFormatter.FormatValue(entity, attr.Key);
+
+                        var lookupRef = attr.Value as EntityReference
+                            ?? (attr.Value as AliasedValue)?.Value as EntityReference;
+                        if (lookupRef != null && lookupRef.Id != Guid.Empty)
+                        {
+                            var dot = attr.Key.LastIndexOf('.');
+                            var valueKey = dot >= 0
+                                ? $"{attr.Key.Substring(0, dot + 1)}_{attr.Key.Substring(dot + 1)}_value"
+                                : $"_{attr.Key}_value";
+                            dict.TryAdd(valueKey, lookupRef.Id.ToString("D"));
+                            if (!string.IsNullOrWhiteSpace(lookupRef.LogicalName))
+                            {
+                                var logicalKey = dot >= 0
+                                    ? $"{attr.Key.Substring(0, dot + 1)}_{attr.Key.Substring(dot + 1)}_logicalname"
+                                    : $"_{attr.Key}_logicalname";
+                                dict.TryAdd(logicalKey, lookupRef.LogicalName);
+                            }
+                        }
                     }
                     return dict;
                 })
