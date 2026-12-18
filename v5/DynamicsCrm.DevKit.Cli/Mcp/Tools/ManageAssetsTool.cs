@@ -22,7 +22,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ReportKeys =
         [
             "file_path", "description", "language", "name_filter", "max_records",
-            "dataset_name", "fetchxml", "entity_name", "output_folder", "prefilter", "backup_path"
+            "dataset_name", "fetchxml", "entity_name", "output_folder", "prefilter", "backup_path", "force"
         ];
 
         [McpServerTool(
@@ -36,8 +36,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Manage Dataverse web resources and SSRS reports, including local RDL datasets.\n" +
             "- 'webresource': list | detail | create | update | delete | undo\n" +
-            "- 'report': list | detail | create (local .rdl file only) | download | update | delete | undo | add_dataset (local .rdl only) | update_dataset (local .rdl only)\n" +
-            "Note: report create, add_dataset, and update_dataset operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n" +
+            "- 'report': list | detail | create (local .rdl file only) | download | update | delete | undo | list_datasets | validate_dataset | add_dataset | update_dataset | delete_dataset (dataset actions are local .rdl only)\n" +
+            "Note: report create and dataset actions operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_webresource | sections: list_detail; create, update, delete\n" +
             "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
@@ -133,7 +133,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         p.GetString("output_folder"),
                         p.GetBool("prefilter", true),
                         cancellationToken,
-                        backup_path: p.GetString("backup_path")).ConfigureAwait(false);
+                        backup_path: p.GetString("backup_path"),
+                        force: p.GetBool("force", false)).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {

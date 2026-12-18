@@ -11,7 +11,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string datasetName,
             string workspaceFolder,
             string envFolder = "default",
-            string environmentHost = null)
+            string environmentHost = null,
+            string backupAction = "update_dataset")
         {
             var baseName = FileColumnTransferHelper.SanitizeFolderName(Path.GetFileNameWithoutExtension(resolvedRdlPath));
             var safeDatasetName = FileColumnTransferHelper.SanitizeFolderName(datasetName);
@@ -22,7 +23,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 environmentHost: environmentHost,
                 tool: "manage_assets",
                 resource: "report",
-                action: "update_dataset",
+                action: string.IsNullOrWhiteSpace(backupAction) ? "update_dataset" : backupAction,
                 objectId: Guid.NewGuid(),
                 objectName: $"{baseName}-{safeDatasetName}",
                 undoSupported: true,

@@ -24,6 +24,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Lib;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using DynamicsCrm.DevKit.Shared.Services;
@@ -54,15 +55,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private const string DiscoverReportsHint = "Use manage_assets(resource='report', action='list') to discover reports.";
+        private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
         
         [Description(
-            "Manage Dataverse SSRS reports and local RDL files: list/detail/download read Dataverse; update/delete mutate an existing unmanaged report (no publish needed). create, add_dataset and update_dataset operate on local RDL files only. To create a new live unmanaged report in Dataverse from an RDL, run 'devkit report --type upload --create --file <path.rdl> [--report <name>] [--language <lcid>] [--solution <solution>]' (or VSIX).\n\n" +
-            "Before RDL or dataset work, read docs://instructions_for_manage_report for local paths, backups, FetchXML support, language selection and deployment behavior. Dataset actions require file_path, dataset_name and fetchxml; a system view name also requires entity_name.\n\n" +
+            "Manage Dataverse SSRS reports and local RDL files: list/detail/download read Dataverse; update/delete mutate an existing unmanaged report (no publish needed). create, list_datasets, validate_dataset, add_dataset, update_dataset and delete_dataset operate on local RDL files only. To create a new live unmanaged report in Dataverse from an RDL, run 'devkit report --type upload --create --file <path.rdl> [--report <name>] [--language <lcid>] [--solution <solution>]' (or VSIX).\n\n" +
+            "Before RDL or dataset work, read docs://instructions_for_manage_report for local paths, backups, FetchXML support, language selection and deployment behavior.\n\n" +
             "Use inspect_metadata(resource='solution_components') to find solutions and query_data(mode='fetchxml') to query report records.")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'add_dataset', 'update_dataset'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'list_datasets', 'validate_dataset', 'add_dataset', 'update_dataset', 'delete_dataset'.")] string action = "",
             [Description("Report identifier: GUID, report name, or .rdl file name. Required for detail/download/update/delete.")] string report_id = "",
             [Description("create/update: local .rdl file path. Relative paths resolve against the workspace folder (auto-resolved from MCP roots or server cwd). create: content source for the new local file — omit to use the embedded ReportTemplate.rdl.")] string file_path = "",
             [Description("create: report name, also used for the new local file name. Default: file_path file name without extension, or 'Report Template' when using the embedded template.")] string name = "",
@@ -92,7 +94,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public async Task<CallToolResult> manage_report(
             McpServer server,
-            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'add_dataset', 'update_dataset'.")] string action = "",
+            [Description("'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'list_datasets', 'validate_dataset', 'add_dataset', 'update_dataset', 'delete_dataset'.")] string action = "",
             [Description("Report identifier: GUID, report name, or .rdl file name. Required for detail/download/update/delete.")] string report_id = "",
             [Description("create/update: local .rdl file path. Relative paths resolve against the workspace folder (auto-resolved from MCP roots or server cwd). create: content source for the new local file — omit to use the embedded ReportTemplate.rdl.")] string file_path = "",
             [Description("create: report name, also used for the new local file name. Default: file_path file name without extension, or 'Report Template' when using the embedded template.")] string name = "",
@@ -107,14 +109,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("create/download: local folder to save the .rdl into instead of the default folder (.devkit/{envId}/report/ for create, .devkit/{envId}/report/downloads/{languageCode}/ for download). Relative paths resolve against the workspace folder. If the folder contains exactly one .rptproj, the saved .rdl is added to it as a Report item when missing.")] string output_folder = "",
             [Description("add_dataset/update_dataset: enable the VSIX-style pre-filter for the root entity. Linked entities are never pre-filtered.")] bool prefilter = true,
             CancellationToken cancellationToken = default,
-            string backup_path = "")
+            string backup_path = "",
+            bool force = false)
         {
             try
             {
+                const string validActions = "'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'list_datasets', 'validate_dataset', 'add_dataset', 'update_dataset', 'delete_dataset'";
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'add_dataset', 'update_dataset'.");
+                    return Error("action is required.", $"Valid values: {validActions}.");
                 var normalizedAction = action.Trim().ToLowerInvariant();
-                var workspaceFolder = normalizedAction is "create" or "download" or "update" or "delete" or "undo" or "add_dataset" or "update_dataset"
+                var workspaceFolder = normalizedAction is "create" or "download" or "update" or "delete" or "undo" or "list_datasets" or "validate_dataset" or "add_dataset" or "update_dataset" or "delete_dataset"
                     ? (!string.IsNullOrWhiteSpace(_workspaceFolder) ? _workspaceFolder : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false))
                     : "";
                 return normalizedAction switch
@@ -126,9 +130,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder),
                     "delete" => await HandleDeleteAsync(report_id, workspaceFolder, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name, workspaceFolder),
+                    "list_datasets" => HandleListDatasetsLocal(file_path, workspaceFolder),
+                    "validate_dataset" => await HandleValidateDatasetLocal(file_path, dataset_name, fetchxml, entity_name, workspaceFolder),
                     "add_dataset" or "update_dataset" =>
                         await HandleDatasetLocal(normalizedAction, file_path, dataset_name, fetchxml, entity_name, workspaceFolder, prefilter),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'download', 'update', 'delete', 'undo', 'add_dataset', 'update_dataset'.")
+                    "delete_dataset" =>
+                        await HandleDeleteDatasetLocal(file_path, dataset_name, force, workspaceFolder),
+                    _ => Error($"Invalid action '{action}'.", $"Valid values: {validActions}.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -368,7 +376,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (loadError != null || loaded == null)
                 return loadError!;
 
-            if (string.Equals(loaded.Envelope.Action, "update_dataset", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(loaded.Envelope.Action, "update_dataset", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(loaded.Envelope.Action, "delete_dataset", StringComparison.OrdinalIgnoreCase))
                 return HandleUndoLocalDataset(loaded);
 
             var data = loaded.Envelope.Data;
@@ -731,7 +740,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     RptprojStatus = dryRunRptproj.Status
                 });
             Directory.CreateDirectory(outputFolderPath);
-            await FileHelper.ForceWriteAllTextAsync(outputPath, bodyText);
+            if (createSource == "embedded_template")
+                await File.WriteAllTextAsync(outputPath, bodyText, Utf8NoBom);
+            else
+                await FileHelper.ForceWriteAllTextAsync(outputPath, bodyText);
             var sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bodyText))).ToLowerInvariant();
             var rptproj = useCustomOutputFolder ? SyncSingleRptProj(outputFolderPath, savedFileName, dryRun: false) : (null, null);
             var summary = $"[Success] Created local report file '{outputPath}' (source: {createSource}) — no Dataverse changes; deploy it with the VSIX report dialog or the CLI." +
@@ -857,6 +869,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var prefilteredFetch = EnsurePrefilter(reportRoot, source.Fetch, source.EntityLogicalName, reportNamespace, prefilter);
             var sourceDataSet = CreateRdlDataSetWithPrefilter(reportNamespace, prefilteredFetch, fields, prefilter);
             ApplyFetchParameters(reportRoot, sourceDataSet, source.Fetch, reportNamespace);
+            List<string> removedPrefilters = null;
             if (existingDataset == null)
                 datasets.Add(sourceDataSet);
             else
@@ -865,9 +878,221 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 existingDataset.Element(reportNamespace + "Fields")?.Remove();
                 existingDataset.Add(sourceDataSet.Element(reportNamespace + "Query"));
                 existingDataset.Add(sourceDataSet.Element(reportNamespace + "Fields"));
+                var cleaned = ReportDatasetService.CleanupOrphanedPrefilterArtifacts(reportRoot);
+                if (cleaned.Count > 0)
+                    removedPrefilters = cleaned;
             }
             return await SaveDatasetRdlAsync(document, resolvedPath, action, trimmedDatasetName,
-                fields.Select(f => (string)f.Attribute("Name")).ToList(), source.Fetch.ToString(SaveOptions.DisableFormatting), workspaceFolder);
+                fields.Select(f => (string)f.Attribute("Name")).ToList(), source.Fetch.ToString(SaveOptions.DisableFormatting), workspaceFolder,
+                removedPrefilters, bodyText);
+        }
+
+        private CallToolResult HandleListDatasetsLocal(string filePath, string workspaceFolder)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+                return Error("file_path is required for 'list_datasets'.", "Provide the local .rdl path to inspect.");
+            if (!filePath.Trim().EndsWith(".rdl", StringComparison.OrdinalIgnoreCase))
+                return Error($"File '{filePath}' is not an .rdl report definition.", "Provide a local file with the .rdl extension.");
+
+            var resolvedPath = ResolveFilePath(filePath, workspaceFolder);
+            if (!File.Exists(resolvedPath))
+                return Error($"File not found at path '{filePath}'.", "Provide a valid local .rdl path.");
+
+            ReportDatasetService service;
+            try
+            {
+                service = new ReportDatasetService(resolvedPath);
+            }
+            catch (Exception ex)
+            {
+                return Error($"Could not parse RDL file '{filePath}': {ex.Message}", "Fix the RDL XML in SSRS Designer, then retry.");
+            }
+
+            var datasets = service.List();
+            var items = datasets.Select(d => new
+            {
+                name = d.Name,
+                dataSourceName = d.DataSourceName,
+                rootEntityName = d.RootEntityName,
+                fieldCount = d.Fields.Count,
+                fieldNames = d.Fields.Select(f => f.Name).ToList(),
+                parameters = d.Parameters.Select(p => new
+                {
+                    fetchToken = p.FetchToken,
+                    reportParameterName = p.ReportParameterName,
+                    dataType = p.DataType,
+                    isMultiValue = p.IsMultiValue
+                }).ToList(),
+                preFilterSummary = d.PreFilterSummary,
+                referenceCount = d.ReferenceCount,
+                referencePaths = d.ReferencePaths,
+                warnings = d.Warnings.Count > 0 ? d.Warnings : null
+            }).ToList();
+
+            return Success($"Found {items.Count} dataset(s) in '{resolvedPath}'.", new ManageReportResult
+            {
+                Action = "list_datasets",
+                Status = "ok",
+                TotalCount = items.Count,
+                SavedPath = resolvedPath,
+                Datasets = items
+            });
+        }
+
+        private async Task<CallToolResult> HandleValidateDatasetLocal(
+            string filePath, string datasetName, string fetchXmlOrViewName, string entityName, string workspaceFolder)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+                return Error("file_path is required for 'validate_dataset'.", "Provide the local .rdl path.");
+            if (!filePath.Trim().EndsWith(".rdl", StringComparison.OrdinalIgnoreCase))
+                return Error($"File '{filePath}' is not an .rdl report definition.", "Provide a local file with the .rdl extension.");
+
+            var resolvedPath = ResolveFilePath(filePath, workspaceFolder);
+            if (!File.Exists(resolvedPath))
+                return Error($"File not found at path '{filePath}'.", "Provide a valid local .rdl path.");
+
+            var trimmedDatasetName = datasetName?.Trim() ?? "";
+            var effectiveFetch = fetchXmlOrViewName;
+            if (string.IsNullOrWhiteSpace(effectiveFetch))
+            {
+                if (string.IsNullOrWhiteSpace(trimmedDatasetName))
+                    return Error("fetchxml or dataset_name is required for 'validate_dataset'.",
+                        "Provide payload.fetchxml (or omit it and provide payload.dataset_name to re-validate an existing dataset).");
+
+                ReportDatasetService service;
+                try { service = new ReportDatasetService(resolvedPath); }
+                catch (Exception ex) { return Error($"Could not parse RDL file '{filePath}': {ex.Message}", "Fix the RDL XML and retry."); }
+
+                var current = service.Get(trimmedDatasetName);
+                if (current == null)
+                    return Error($"Dataset '{trimmedDatasetName}' was not found in '{filePath}'.", "Use action='list_datasets' to inspect available datasets.");
+                effectiveFetch = current.CommandText;
+            }
+
+            var source = await ResolveSimpleDatasetSourceAsync(effectiveFetch, entityName);
+            if (!source.IsSuccess)
+                return Error(source.Error, source.Hint);
+
+            XNamespace reportNamespace;
+            try
+            {
+                var doc = XDocument.Parse(await FileHelper.ReadAllTextAsync(resolvedPath), LoadOptions.PreserveWhitespace);
+                reportNamespace = doc.Root?.GetDefaultNamespace() ?? XNamespace.None;
+            }
+            catch (Exception ex)
+            {
+                return Error($"RDL file '{filePath}' is not well-formed XML: {ex.Message}", "Fix the RDL XML and retry.");
+            }
+
+            List<XElement> fields;
+            try { fields = await BuildDatasetFieldsAsync(source.Fetch, reportNamespace); }
+            catch (InvalidOperationException ex) { return Error(ex.Message, "Fix the FetchXML projection and retry."); }
+
+            var fieldNames = fields.Select(f => (string)f.Attribute("Name")).ToList();
+            return Success($"Dataset FetchXML is valid for entity '{source.EntityLogicalName}' ({fieldNames.Count} field(s)).", new ManageReportResult
+            {
+                Action = "validate_dataset",
+                Status = "valid",
+                TotalCount = 1,
+                DatasetName = string.IsNullOrWhiteSpace(trimmedDatasetName) ? null : trimmedDatasetName,
+                FieldNames = fieldNames,
+                SavedPath = resolvedPath
+            });
+        }
+
+        private async Task<CallToolResult> HandleDeleteDatasetLocal(
+            string filePath, string datasetName, bool force, string workspaceFolder)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+                return Error("file_path is required for 'delete_dataset'.",
+                    "Provide the local .rdl path; delete_dataset never modifies Dataverse.");
+            if (!filePath.Trim().EndsWith(".rdl", StringComparison.OrdinalIgnoreCase))
+                return Error($"File '{filePath}' is not an .rdl report definition.",
+                    "Provide a local file with the .rdl extension.");
+
+            var resolvedPath = ResolveFilePath(filePath, workspaceFolder);
+            if (!File.Exists(resolvedPath))
+                return Error($"File not found at path '{filePath}'.", "Provide a valid local .rdl path.");
+            if (string.IsNullOrWhiteSpace(datasetName))
+                return Error("dataset_name is required for 'delete_dataset'.",
+                    "Provide the RDL dataset name to delete.");
+            var trimmedDatasetName = datasetName.Trim();
+            if (!IsValidRdlName(trimmedDatasetName))
+                return Error($"dataset_name '{trimmedDatasetName}' is not a valid simple RDL name.",
+                    "Use letters, digits, and underscores, starting with a letter or underscore.");
+
+            string bodyText;
+            try { bodyText = await FileHelper.ReadAllTextAsync(resolvedPath); }
+            catch (Exception ex) { return Error($"Could not read RDL file '{resolvedPath}': {ex.Message}", "Ensure the file exists and is readable, then retry."); }
+
+            ReportDatasetService service;
+            try { service = new ReportDatasetService(resolvedPath); }
+            catch (Exception ex) { return Error($"Could not parse RDL file '{filePath}': {ex.Message}", "Fix the RDL XML in SSRS Designer, then retry."); }
+
+            var existingInfo = service.Get(trimmedDatasetName);
+            if (existingInfo == null)
+                return Error($"Dataset '{trimmedDatasetName}' was not found in '{filePath}'.",
+                    "Use action='list_datasets' to inspect available datasets.");
+
+            var references = service.FindReferences(trimmedDatasetName).ToList();
+            if (references.Count > 0 && !force)
+                return Error(
+                    $"Dataset '{trimmedDatasetName}' is still referenced by {references.Count} element(s): {string.Join(", ", references)}.",
+                    "Remove those references or pass payload.force=true to delete it anyway.");
+
+            if (_options.DryRun)
+                return DryRun(
+                    $"Would DELETE local RDL dataset '{trimmedDatasetName}' from '{resolvedPath}'" +
+                    (references.Count > 0 ? $" (force=true, {references.Count} reference(s))" : "") + " — no file written.",
+                    new ManageReportResult
+                    {
+                        Action = "delete_dataset",
+                        Status = "not_executed",
+                        TotalCount = 1,
+                        DatasetName = trimmedDatasetName,
+                        SavedPath = resolvedPath,
+                        References = references.Count > 0 ? references : null
+                    });
+
+            var document = XDocument.Parse(bodyText, LoadOptions.PreserveWhitespace);
+            var reportRoot = document.Root;
+            var ns = reportRoot.GetDefaultNamespace();
+            var target = reportRoot.Element(ns + "DataSets")?.Elements(ns + "DataSet")
+                .FirstOrDefault(d => string.Equals((string)d.Attribute("Name"), trimmedDatasetName, StringComparison.OrdinalIgnoreCase));
+            if (target?.PreviousNode is XText prevText && string.IsNullOrWhiteSpace(prevText.Value))
+                prevText.Remove();
+            target?.Remove();
+
+            var removedPrefilters = ReportDatasetService.CleanupOrphanedPrefilterArtifacts(reportRoot);
+
+            var backupPath = ReportBackupHelper.SaveBackup(
+                resolvedPath,
+                trimmedDatasetName,
+                workspaceFolder,
+                _envFolder,
+                McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host),
+                backupAction: "delete_dataset");
+
+            var output = SerializeRdlDocument(document, bodyText, ensureDeclaration: false);
+            await File.WriteAllTextAsync(resolvedPath, output, Utf8NoBom);
+
+            var cleanupSuffix = removedPrefilters.Count > 0
+                ? $" Cleaned orphaned pre-filter parameter(s): {string.Join(", ", removedPrefilters)}."
+                : "";
+            return Success(
+                $"Deleted local RDL dataset '{trimmedDatasetName}' from '{resolvedPath}'.{cleanupSuffix}",
+                new ManageReportResult
+                {
+                    Action = "delete_dataset",
+                    Status = "deleted_local",
+                    TotalCount = 1,
+                    DatasetName = trimmedDatasetName,
+                    SavedPath = resolvedPath,
+                    BackupPath = backupPath,
+                    Sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(output))).ToLowerInvariant(),
+                    References = references.Count > 0 ? references : null,
+                    RemovedPrefilterParameters = removedPrefilters.Count > 0 ? removedPrefilters : null
+                });
         }
 
         private async Task<(bool IsSuccess, string Error, string Hint, string EntityLogicalName, XDocument Fetch)> ResolveSimpleDatasetSourceAsync(
@@ -1361,7 +1586,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         };
 
         private async Task<CallToolResult> SaveDatasetRdlAsync(XDocument document, string resolvedPath,
-            string action, string datasetName, List<string> fieldNames, string fetchXml, string workspaceFolder)
+            string action, string datasetName, List<string> fieldNames, string fetchXml, string workspaceFolder,
+            List<string> removedPrefilters = null, string originalBodyText = null)
         {
             var placeholder = document.Descendants(document.Root.GetDefaultNamespace() + "DataSet")
                 .FirstOrDefault(d => (string)d.Attribute("Name") == "__DATASET_NAME__");
@@ -1372,8 +1598,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 workspaceFolder,
                 _envFolder,
                 McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host));
-            var output = document.ToString(SaveOptions.DisableFormatting);
-            await FileHelper.ForceWriteAllTextAsync(resolvedPath, output);
+            var output = SerializeRdlDocument(document, originalBodyText, ensureDeclaration: false);
+            await File.WriteAllTextAsync(resolvedPath, output, Utf8NoBom);
             return Success($"Local RDL dataset action '{action}' completed for '{datasetName}' (see savedPath).",
                 new ManageReportResult
                 {
@@ -1384,8 +1610,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     FieldNames = fieldNames,
                     SavedPath = resolvedPath,
                     BackupPath = backupPath,
-                    Sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(output))).ToLowerInvariant()
+                    Sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(output))).ToLowerInvariant(),
+                    RemovedPrefilterParameters = removedPrefilters
                 });
+        }
+
+        private static string SerializeRdlDocument(XDocument document, string originalText, bool ensureDeclaration)
+        {
+            var newline = (originalText ?? "").Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var hasOriginalDeclaration = !string.IsNullOrEmpty(originalText) &&
+                originalText.TrimStart('\uFEFF', ' ', '\t', '\r', '\n').StartsWith("<?xml", StringComparison.OrdinalIgnoreCase);
+            var rootXml = document.Root.ToString(SaveOptions.DisableFormatting);
+            if (ensureDeclaration || hasOriginalDeclaration || document.Declaration != null)
+            {
+                var declaration = hasOriginalDeclaration
+                    ? Regex.Match(originalText, @"<\?xml[^?]*\?>", RegexOptions.IgnoreCase).Value
+                    : "<?xml version=\"1.0\" encoding=\"utf-8\"?>";
+                return $"{declaration}{newline}{rootXml}";
+            }
+            return document.ToString(SaveOptions.DisableFormatting);
         }
 
         private static bool IsValidRdlName(string value) =>
@@ -1431,7 +1674,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // The Dataverse LCID remains authoritative; keep the template culture when .NET has no mapping.
             }
 
-            return document.ToString(SaveOptions.DisableFormatting);
+            var rdNamespace = XNamespace.Get("http://schemas.microsoft.com/SQLServer/reporting/reportdesigner");
+            var reportIdElement = document.Root.Element(rdNamespace + "ReportID");
+            if (reportIdElement != null)
+                reportIdElement.Value = Guid.NewGuid().ToString("D");
+
+            return SerializeRdlDocument(document, bodyText, ensureDeclaration: true);
         }
 
         private static void SetReportParameterDefault(XElement parameter, string value)

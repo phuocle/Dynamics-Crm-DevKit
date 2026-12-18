@@ -722,7 +722,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Enums: new(StringComparer.Ordinal)
                 {
                     ["resource"] = ["webresource", "report"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "download", "add_dataset", "update_dataset"]
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "download", "list_datasets", "validate_dataset", "add_dataset", "update_dataset", "delete_dataset"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()
@@ -741,6 +741,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["entity_name"] = Str("report dataset logical name"),
                     ["output_folder"] = Str("report: local"),
                     ["prefilter"] = Bool("report", true),
+                    ["force"] = Bool("report delete_dataset: delete even if referenced", false),
                     ["backup_path"] = Str("undo: v2 .meta.json or companion file"),
                     ["publish"] = Bool("webresource batch: false then manage_admin publish once", true),
                 }),
