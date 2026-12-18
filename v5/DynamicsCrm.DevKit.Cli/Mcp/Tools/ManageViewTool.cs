@@ -39,6 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private bool _publishOnUpdate = true;
         internal string _envFolder = "default";
         internal string _environmentHost;
+        internal bool IncludeViewDefinition { get; init; } = true;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
@@ -1640,7 +1641,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 (isSystem && view.GetAttributeValue<bool>("isdefault") ? ", default" : "") +
                 $", {(isActive ? "active" : "inactive")}" +
                 (columns != null ? $", {columns.Count} columns" + (hiddenCount > 0 ? $" ({hiddenCount} hidden)" : "") : "") +
-                ". fetchxml/layoutxml in structuredContent.";
+                (IncludeViewDefinition ? ". fetchxml/layoutxml in structuredContent." : ". View definition omitted.");
 
             return Success(text, new UpsertViewResult
             {
@@ -1657,11 +1658,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Source = isSystem ? "system" : "personal",
                 Description = string.IsNullOrWhiteSpace(description) ? null : description,
                 Columns = columns,
-                FetchXml = string.IsNullOrEmpty(fetchXml) ? null : fetchXml,
-                LayoutXml = string.IsNullOrEmpty(layoutXml) ? null : layoutXml,
-                LayoutJson = string.IsNullOrWhiteSpace(layoutJson) ? null : layoutJson,
+                FetchXml = !IncludeViewDefinition || string.IsNullOrEmpty(fetchXml) ? null : fetchXml,
+                LayoutXml = !IncludeViewDefinition || string.IsNullOrEmpty(layoutXml) ? null : layoutXml,
+                LayoutJson = !IncludeViewDefinition || string.IsNullOrWhiteSpace(layoutJson) ? null : layoutJson,
                 IncludeLayoutJson = includeLayoutJson,
-                ConditionalFormatting = string.IsNullOrWhiteSpace(conditionalFormatting) ? null : conditionalFormatting,
+                ConditionalFormatting = !IncludeViewDefinition || string.IsNullOrWhiteSpace(conditionalFormatting) ? null : conditionalFormatting,
                 QuickFindColumns = qt == 4 ? ExtractQuickFindColumns(fetchXml) : null
             });
         }

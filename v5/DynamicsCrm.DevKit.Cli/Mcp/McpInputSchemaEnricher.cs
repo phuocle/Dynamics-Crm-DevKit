@@ -314,6 +314,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["team_id"] = Str("record_access GUID"),
                     ["solution_name"] = Str("health_check: display/unique name"),
                     ["checks"] = StrEnumArray("health_check", ["active_layers", "missing_dependencies", "plugin_filtering", "env_vars", "audit_summary"]),
+                    ["include_findings"] = Bool("health_check: false for status and counts only", true),
                     ["severity_filter"] = StrEnum("health_check", ["all", "warning", "error"], "all"),
                 }),
 
@@ -474,7 +475,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectProperties: new()
                 {
                     ["form_type"] = IntEnum("form. 2 Main, 4 Preview, 5 Mobile, 6 Quick View, 7 Quick Create, 8 Dialog, 11 Card, 12 MainInteractive. Use dashboard for dashboards.", [2, 4, 5, 6, 7, 8, 11, 12]),
-                    ["include_formxml"] = Bool("form/dashboard: usually detail only"),
+                    ["include_formxml"] = Bool("form/dashboard: false for metadata only. Detail defaults true"),
                     ["formxml"] = Str("form/dashboard: inline"),
                     ["backup_path"] = Str("undo v2 file. View update: .fetchxml.xml"),
                     ["backup_path2"] = Str("view update undo: paired .layoutxml.xml"),
@@ -489,7 +490,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["fetchxml"] = Str("view"),
                     ["layoutxml"] = Str("view: checked against FetchXML. Omit for auto layout preserving existing grid/cell attributes. Undo needs both paths"),
                     ["cell_updates_json"] = CellUpdates(),
-                    ["include_layoutjson"] = Bool("view", false),
+                    ["include_layoutjson"] = Bool("view: include layout JSON in text", false),
+                    ["include_view_definition"] = Bool("view list/detail: false for columns without XML, layout JSON or formatting", true),
                     ["user_id"] = Str("view share/unshare: one principal GUID"),
                     ["team_id"] = Str("view share/unshare: one principal GUID"),
                     ["publish"] = Bool("form/view/table_grid/chart/dashboard/app/sitemap. Batch: false then manage_admin publish once", true),

@@ -50,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public Task<CallToolResult> InvokeAsync(
             string? resource = "tables",
             [Description("Table/solution/PCF/role")] string? name = null,
-            [Description("tables: attribute. impact: column display/logical name")] string? filter = null,
+            [Description("tables: limit attributes by prefix or comma-separated names. impact: column display/logical name")] string? filter = null,
             [Description("tables: default compact. standard adds options, lookup targets, maxLength, relationships")] string? detail_level = null,
             [Description("tables/pages: 1-500 (default 100)")] int? max_records = null,
             JsonObject? options = null,

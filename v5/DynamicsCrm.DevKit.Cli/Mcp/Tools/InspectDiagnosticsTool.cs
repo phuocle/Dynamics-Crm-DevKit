@@ -18,7 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] PluginTraceOptionKeys = ["type_name", "message_name", "mode"];
         private static readonly string[] SystemJobOptionKeys = ["status", "operation_type", "name_filter"];
         private static readonly string[] RecordAccessOptionKeys = ["user_id", "team_id"];
-        private static readonly string[] HealthCheckOptionKeys = ["solution_name", "checks", "severity_filter"];
+        private static readonly string[] HealthCheckOptionKeys = ["solution_name", "checks", "severity_filter", "include_findings"];
 
         [McpServerTool(
             Name = "inspect_diagnostics",

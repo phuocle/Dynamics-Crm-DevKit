@@ -41,7 +41,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
         private static readonly string[] ViewUndoKeys = ["backup_path", "backup_path2", "is_personal_view", "publish"];
 
-        private static readonly string[] ViewReadKeys = ["is_personal_view", "include_layoutjson"];
+        private static readonly string[] ViewReadKeys = ["is_personal_view", "include_layoutjson", "include_view_definition"];
 
         private static readonly string[] ViewDeleteKeys = ["is_personal_view", "publish"];
 
@@ -486,8 +486,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 backup_path: p.GetString("backup_path")).ConfigureAwait(false);
 
                         case "view":
+                            var includeDefinition = p.GetBool("include_view_definition", true);
+                            if (!includeDefinition && p.GetBool("include_layoutjson", false))
+                                return Error("include_layoutjson=true requires include_view_definition=true.",
+                                    "Omit include_layoutjson to request columns without the view definition.");
                             return await new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi)
                             {
+                                IncludeViewDefinition = includeDefinition,
                                 _envFolder = conn.EnvFolderName,
                                 _environmentHost = conn.EnvironmentHost,
                                 AskUser = InteractiveConfirmation.FormHandler(server)

@@ -20,6 +20,7 @@
 - Use `list` to find views that share a name, then pass the intended `id` in your next call. Each system view has its own `savedqueryid`.
 - List summaries include `modifiedOn` when Dataverse returns a modification timestamp for the view.
 - Use top-level `entity_name` for view actions other than `delete`, `share`, and `unshare`, where the GUID is sufficient. For `list` and `detail`, set `payload.is_personal_view=true` to inspect personal views or `payload.include_layoutjson=true` to include grid JSON in the text result when available.
+- For column names and widths only, use payload.include_view_definition=false on list/detail. This omits FetchXML, LayoutXML, layout JSON and conditional formatting from detail results. Do not combine it with include_layoutjson=true.
 - For `rename`, pass the view GUID as `id` and the new display name as `name`. For `set_default`, pass a public system view's `id` or unique `name`.
 
 ## `set_state` — Activate or deactivate a Public View

@@ -37,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("fetchxml/sql: page to max_records, default first page")] bool? get_all = null,
             [Description("search: CSV display/logical names. Empty: all")] string? entities = null,
             [Description("search: post-search OData")] string? filter = null,
-            [Description("sql: full (default) keeps annotations/etag, compact strips them. search/search_status: compact default, full saves .devkit/{envId}/search/")] string? detail_level = null,
+            [Description("sql: prefer compact for raw values. full (default) keeps annotations/etag. search/search_status: compact default, full saves .devkit/{envId}/search/")] string? detail_level = null,
             [Description("fetchxml/sql: auto saves JSON above 500 rows to .devkit/{envId}/exports/. import_json for manage_data bulk upsert")] string? export_format = null,
             [Description("fetchxml/sql export: keep GUID (default true)")] bool? include_id = null,
             [Description("csv/import_json: map createdon to overriddencreatedon where supported, always strip createdon")] bool? preserve_createdon = null,
