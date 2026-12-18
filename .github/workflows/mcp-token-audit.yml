@@ -35,21 +35,21 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: dotnet restore ../DynamicsCrm.DevKit.Cli.UnitTests.csproj --source https://api.nuget.org/v3/index.json
-      - name: Check MCP contracts and export enriched tools and embedded guides
+      - name: Check MCP contracts and export catalog, guides and result samples
         id: contracts
         run: |
-          # MSTest exports to the assembly directory. Never reuse another run's JSON.
+          # Isolate MSTest attachments from previous runs and unrelated build outputs.
           $dir = [IO.Directory]::CreateTempSubdirectory('devkit-audit-').FullName
           # Inspect the exports before propagating the native test exit code.
           $PSNativeCommandUseErrorActionPreference = $false
-          dotnet test ../DynamicsCrm.DevKit.Cli.UnitTests.csproj --no-restore --output "$dir" --filter "FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ReadInstructionToolTests|FullyQualifiedName~McpServerHostCoverageTests|FullyQualifiedName~Phase1RouterTests|FullyQualifiedName~Phase2RouterTests|FullyQualifiedName~InstructionResourcesTests|FullyQualifiedName~McpMultiConnectionTests"
+          dotnet test ../DynamicsCrm.DevKit.Cli.UnitTests.csproj --no-restore --results-directory "$dir/results" --logger "trx;LogFileName=audit.trx" --filter "FullyQualifiedName~McpResultAuditTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ReadInstructionToolTests|FullyQualifiedName~McpServerHostCoverageTests|FullyQualifiedName~Phase1RouterTests|FullyQualifiedName~Phase2RouterTests|FullyQualifiedName~InstructionResourcesTests|FullyQualifiedName~McpMultiConnectionTests"
           $testExitCode = $LASTEXITCODE
-          if ((Test-Path -LiteralPath "$dir/mcp-tools-list.json" -PathType Leaf) -and
-              (Test-Path -LiteralPath "$dir/mcp-guide-sections.json" -PathType Leaf)) {
-            "audit_dir=$dir" >> $env:GITHUB_OUTPUT
-          } elseif ($testExitCode -eq 0) {
-            throw 'MCP tests did not export both JSON files.'
+          foreach ($name in "mcp-tools-list.json", "mcp-guide-sections.json", "mcp-result-samples.json") {
+            $files = @(Get-ChildItem -LiteralPath "$dir/results" -Recurse -File -Filter $name)
+            if ($files.Count -ne 1) { throw "Expected one $name attachment, found $($files.Count)." }
+            Copy-Item -LiteralPath $files[0].FullName -Destination $dir
           }
+          "audit_dir=$dir" >> $env:GITHUB_OUTPUT
           exit $testExitCode
       - name: Measure tokens even if another contract test failed
         if: ${{ !cancelled() && steps.contracts.outputs.audit_dir != '' }}
