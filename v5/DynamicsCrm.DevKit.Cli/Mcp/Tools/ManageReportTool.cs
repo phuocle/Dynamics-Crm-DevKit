@@ -110,7 +110,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("add_dataset/update_dataset: enable the VSIX-style pre-filter for the root entity. Linked entities are never pre-filtered.")] bool prefilter = true,
             CancellationToken cancellationToken = default,
             string backup_path = "",
-            bool force = false)
+            bool force = false,
+            string[] visibility = null,
+            string[] related_entities = null)
         {
             try
             {
@@ -127,7 +129,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(report_id),
                     "create" => await HandleCreate(file_path, name, workspaceFolder, output_folder),
                     "download" => await HandleDownload(report_id, workspaceFolder, output_folder),
-                    "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder),
+                    "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder, visibility, related_entities),
                     "delete" => await HandleDeleteAsync(report_id, workspaceFolder, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name, workspaceFolder),
                     "list_datasets" => HandleListDatasetsLocal(file_path, workspaceFolder),
@@ -667,6 +669,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var createdBy = entity.GetAttributeValue<EntityReference>("createdby");
             entry.CreatedBy = createdBy != null ? (createdBy.Name ?? createdBy.Id.ToString()) : null;
             entry.CreatedOn = entity.GetAttributeValue<DateTime?>("createdon")?.ToString("yyyy-MM-dd HH:mm:ss");
+            entry.Visibility = ReportCategorizationHelper.FormatVisibilityCodes(
+                TryReadReportChildInts("reportvisibility", "visibilitycode", resolved.Id.Value));
+            entry.RelatedEntities = ReportCategorizationHelper.FormatRelatedEntities(
+                TryReadReportChildStrings("reportentity", "objecttypecode", resolved.Id.Value));
             var structured = new ManageReportResult
             {
                 Action = "detail",
@@ -1763,7 +1769,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
         }
 
-        private async Task<CallToolResult> HandleUpdate(string reportId, string filePath, string description, string language, string workspaceFolder)
+        private async Task<CallToolResult> HandleUpdate(string reportId, string filePath, string description, string language, string workspaceFolder,
+            string[] visibility = null, string[] relatedEntities = null)
         {
             if (string.IsNullOrWhiteSpace(reportId))
                 return Error("report_id is required for 'update'.",
@@ -1834,16 +1841,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                  "Provide a file with the .rdl extension.");
                 newBodyText = await FileHelper.ReadAllTextAsync(resolvedPath);
             }
+            List<int> targetVisibility = null;
+            if (visibility != null)
+            {
+                var (ok, codes, err) = ReportCategorizationHelper.ParseVisibility(visibility);
+                if (!ok) return Error(err, $"Valid values: {ReportCategorizationHelper.ValidVisibilityHint}.");
+                targetVisibility = codes;
+            }
+            List<string> targetEntities = null;
+            if (relatedEntities != null)
+            {
+                var (ok, list, err) = ReportCategorizationHelper.ParseRelatedEntities(relatedEntities);
+                if (!ok) return Error(err, "Provide Dataverse table logical names (e.g. ['account', 'contact']).");
+                targetEntities = list;
+            }
             var hasDescription = !string.IsNullOrWhiteSpace(description);
-            if (newBodyText == null && !hasDescription)
-                return Error("No fields to update.", "Provide at least one of: file_path, description.");
+            if (newBodyText == null && !hasDescription && targetVisibility == null && targetEntities == null)
+                return Error("No fields to update.", "Provide at least one of: file_path, description, visibility, related_entities.");
             // Dataverse extracts ReportFilter into report.defaultfilter only when the report is
             // created — bodytext updates never re-sync it, so a stale filter survives deploys and
             // keeps breaking the Edit Filter dialog. Sync it here from the RDL being uploaded.
             var newDefaultFilter = newBodyText != null ? ExtractDefaultFilter(newBodyText) : null;
             var defaultFilterChanged = newDefaultFilter != null
                 && !string.Equals(newDefaultFilter, existing.GetAttributeValue<string>("defaultfilter") ?? "", StringComparison.Ordinal);
-            if (newBodyText != null && !defaultFilterChanged && DynamicsCrm.DevKit.Shared.Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), newBodyText))
+            var bodyUnchanged = newBodyText != null && !defaultFilterChanged && DynamicsCrm.DevKit.Shared.Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), newBodyText);
+            if (bodyUnchanged && !hasDescription && targetVisibility == null && targetEntities == null)
                 return Success($"Report '{existing.GetAttributeValue<string>("name")}' ({id}) is up-to-date — bodytext identical, nothing to do.",
                     new ManageReportResult
                     {
@@ -1854,7 +1876,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     });
             var update = new Entity("report", id);
             var fieldsUpdated = 0;
-            if (newBodyText != null)
+            if (newBodyText != null && !bodyUnchanged)
             {
                 update["bodytext"] = newBodyText;
                 fieldsUpdated++;
@@ -1870,8 +1892,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 fieldsUpdated++;
             }
             var existingName = existing.GetAttributeValue<string>("name") ?? "";
+            var formattedVisibility = targetVisibility != null ? ReportCategorizationHelper.FormatVisibilityCodes(targetVisibility) : null;
             if (_options.DryRun)
-                return DryRun($"Would UPDATE report '{existingName}' ({id}), {fieldsUpdated} field(s). No publish needed for reports.", new ManageReportResult
+                return DryRun($"Would UPDATE report '{existingName}' ({id}), {fieldsUpdated} field(s)" +
+                    (formattedVisibility != null ? $", visibility=[{string.Join(", ", formattedVisibility)}]" : "") +
+                    (targetEntities != null ? $", relatedEntities=[{string.Join(", ", targetEntities)}]" : "") +
+                    ". No publish needed for reports.", new ManageReportResult
                 {
                     Action = "update",
                     Status = "not_executed",
@@ -1886,7 +1912,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             LanguageCode = existing.GetAttributeValue<int?>("languagecode"),
                             IsManaged = isManaged ?? false,
                             BodyTextSize = newBodyText?.Length,
-                            Description = hasDescription ? description.Trim() : null
+                            Description = hasDescription ? description.Trim() : null,
+                            Visibility = formattedVisibility,
+                            RelatedEntities = targetEntities
                         }
                     ]
                 });
@@ -1901,8 +1929,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 workspaceFolder,
                 _envFolder,
                 McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host));
-            DataverseMutationExecutor.Update(_context, _orgServiceAsync, update);
-            return Success($"Updated report '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}. Backup saved. No publish needed for reports.", new ManageReportResult
+            if (fieldsUpdated > 0)
+                DataverseMutationExecutor.Update(_context, _orgServiceAsync, update);
+            CategorizationSyncResult visSync = null;
+            if (targetVisibility != null)
+            {
+                visSync = await ReportCategorizationHelper.SyncVisibilityAsync(
+                    _orgServiceAsync, id, targetVisibility,
+                    e => { DataverseMutationExecutor.Create(_context, _orgServiceAsync, e); return Task.CompletedTask; },
+                    (name, rowId) => { DataverseMutationExecutor.Delete(_context, _orgServiceAsync, name, rowId); return Task.CompletedTask; });
+            }
+            CategorizationSyncResult entSync = null;
+            if (targetEntities != null)
+            {
+                entSync = await ReportCategorizationHelper.SyncRelatedEntitiesAsync(
+                    _orgServiceAsync, id, targetEntities,
+                    e => { DataverseMutationExecutor.Create(_context, _orgServiceAsync, e); return Task.CompletedTask; },
+                    (name, rowId) => { DataverseMutationExecutor.Delete(_context, _orgServiceAsync, name, rowId); return Task.CompletedTask; });
+            }
+            if (fieldsUpdated == 0 && visSync?.Changed != true && entSync?.Changed != true)
+                return Success($"Report '{existingName}' ({id}) is up-to-date — nothing to do.",
+                    new ManageReportResult
+                    {
+                        Action = "update",
+                        Status = "no_change",
+                        TotalCount = 1,
+                        BackupPath = backupPath,
+                        Reports =
+                        [
+                            new ReportEntry
+                            {
+                                ReportId = id.ToString(),
+                                Name = existingName,
+                                FileName = NullIfEmpty(existing.GetAttributeValue<string>("filename")),
+                                LanguageCode = existing.GetAttributeValue<int?>("languagecode"),
+                                IsManaged = isManaged ?? false,
+                                Visibility = formattedVisibility,
+                                RelatedEntities = targetEntities
+                            }
+                        ]
+                    });
+            var extraSummary = "";
+            if (visSync?.Changed == true) extraSummary += $", visibility (+{visSync.Added}/-{visSync.Removed})";
+            if (entSync?.Changed == true) extraSummary += $", relatedEntities (+{entSync.Added}/-{entSync.Removed})";
+            return Success($"Updated report '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}{extraSummary}. Backup saved. No publish needed for reports.", new ManageReportResult
             {
                 Action = "updated",
                 TotalCount = 1,
@@ -1917,7 +1987,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         LanguageCode = existing.GetAttributeValue<int?>("languagecode"),
                         IsManaged = isManaged ?? false,
                         BodyTextSize = newBodyText?.Length,
-                        Description = hasDescription ? description.Trim() : null
+                        Description = hasDescription ? description.Trim() : null,
+                        Visibility = formattedVisibility,
+                        RelatedEntities = targetEntities
                     }
                 ]
             });
