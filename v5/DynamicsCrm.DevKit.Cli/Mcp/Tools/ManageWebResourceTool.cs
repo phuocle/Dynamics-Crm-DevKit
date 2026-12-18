@@ -150,7 +150,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             int max_records = 50,
             bool include_content = false,
             CancellationToken cancellationToken = default,
-            string backup_path = "")
+            string backup_path = "",
+            bool include_managed = false)
         {
             try
             {
@@ -159,7 +160,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var normalizedAction = action.Trim().ToLowerInvariant();
                 return normalizedAction switch
                 {
-                    "list" => HandleList(name, type_filter, solution_name, max_records),
+                    "list" => HandleList(name, type_filter, solution_name, max_records, include_managed),
                     "detail" => HandleDetail(web_resource_id, include_content),
                     "create" => HandleCreate(name, display_name, description, file_path, type, solution_name),
                     "update" => HandleUpdate(web_resource_id, display_name, description, file_path),
@@ -174,7 +175,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private CallToolResult HandleList(string nameFilter, string typeFilter, string solutionName, int maxRecords)
+        private CallToolResult HandleList(string nameFilter, string typeFilter, string solutionName, int maxRecords, bool includeManaged = false)
         {
             if (!string.IsNullOrWhiteSpace(typeFilter) && !TypeFilterMap.ContainsKey(typeFilter.Trim()))
                 return Error($"Invalid type_filter '{typeFilter.Trim()}'.", $"Use: {string.Join(", ", TypeFilterMap.Keys)}.");
@@ -184,7 +185,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (maxRecords > 500) maxRecords = 500;
 
             var filters = new StringBuilder();
-            filters.AppendLine("      <condition attribute='ismanaged' operator='eq' value='0'/>");
+            if (!includeManaged)
+                filters.AppendLine("      <condition attribute='ismanaged' operator='eq' value='0'/>");
 
             if (!string.IsNullOrWhiteSpace(nameFilter))
             {
@@ -216,6 +218,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     </link-entity>";
             }
 
+            var filterXml = filters.Length > 0
+                ? $"\n    <filter type='and'>\n{filters}    </filter>"
+                : "";
             var fetchXml = $@"<fetch top='{maxRecords}'>
   <entity name='webresource'>
     <attribute name='webresourceid'/>
@@ -224,18 +229,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <attribute name='webresourcetype'/>
     <attribute name='ismanaged'/>
     <attribute name='modifiedon'/>
-    <attribute name='modifiedby'/>
-    <filter type='and'>
-{filters}    </filter>
+    <attribute name='modifiedby'/>{filterXml}
     <order attribute='name'/>{solutionJoin}
   </entity>
 </fetch>";
 
+            var managedNote = includeManaged ? "" : " (managed excluded; pass include_managed=true to include)";
             var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
             if (result.Entities.Count == 0)
             {
-                var emptyResult = new ManageWebResourceResult { Action = "list", TotalCount = 0 };
-                return Success("0 web resources found.", emptyResult);
+                var emptyResult = new ManageWebResourceResult { Action = "list", TotalCount = 0, IncludeManaged = includeManaged };
+                return Success($"0 web resources found.{managedNote}", emptyResult);
             }
 
             var entries = result.Entities.Select(MapEntry).ToList();
@@ -244,11 +248,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 Action = "list",
                 TotalCount = entries.Count,
+                IncludeManaged = includeManaged,
                 WebResources = entries
             };
 
             var countWord = entries.Count == 1 ? "web resource" : "web resources";
-            return Success($"{entries.Count} {countWord} found.", structured);
+            return Success($"{entries.Count} {countWord} found.{managedNote}", structured);
         }
 
         private CallToolResult HandleDetail(string webResourceId, bool includeContent)

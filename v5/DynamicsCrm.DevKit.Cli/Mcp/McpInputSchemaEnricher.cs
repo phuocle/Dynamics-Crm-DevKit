@@ -734,6 +734,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["type_filter"] = StrEnum("webresource list", ["html", "css", "js", "xml", "png", "jpg", "gif", "xap", "xsl", "ico", "svg", "resx"]),
                     ["max_records"] = Int(null, 50),
                     ["include_content"] = Bool("webresource detail", false),
+                    ["include_managed"] = Bool("webresource list", false),
                     ["language"] = Str("report"),
                     ["name_filter"] = Str("report"),
                     ["dataset_name"] = Str("report: RDL dataset"),

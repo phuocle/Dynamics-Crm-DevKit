@@ -16,7 +16,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] WebResourceKeys =
         [
-            "display_name", "description", "file_path", "type", "type_filter", "max_records", "include_content", "backup_path", "publish"
+            "display_name", "description", "file_path", "type", "type_filter", "max_records", "include_content", "include_managed", "backup_path", "publish"
         ];
 
         private static readonly string[] ReportKeys =
@@ -109,7 +109,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetInt("max_records", 50),
                             includeContent,
                             cancellationToken,
-                            backup_path: p.GetString("backup_path")).ConfigureAwait(false);
+                            backup_path: p.GetString("backup_path"),
+                            include_managed: p.GetBool("include_managed", false)).ConfigureAwait(false);
                     }
 
                     var nameFilter = p.HasKey("name_filter") ? p.GetString("name_filter") : effectiveName;

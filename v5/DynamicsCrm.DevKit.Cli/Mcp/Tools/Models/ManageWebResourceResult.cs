@@ -15,6 +15,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("totalCount")]
         public int TotalCount { get; set; }
 
+        [JsonPropertyName("includeManaged")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IncludeManaged { get; set; }
+
         [JsonPropertyName("webResources")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<WebResourceEntry> WebResources { get; set; }
