@@ -22,6 +22,7 @@ namespace DynamicsCrm.DevKit.Lib
     {
         private static readonly Regex SafeName = new Regex("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
         private static readonly Regex ParameterToken = new Regex("^@[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
+        private static readonly Regex PrefilterExpressionRef = new Regex(@"Parameters!\s*(CRM_Filtered[A-Za-z0-9_]+)\s*\.Value", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private readonly string filePath;
         private readonly Dictionary<string, EntityMetadata> metadataCache = new Dictionary<string, EntityMetadata>(StringComparer.OrdinalIgnoreCase);
         private XDocument document;
@@ -199,13 +200,19 @@ namespace DynamicsCrm.DevKit.Lib
             ReplaceOrAdd(existing, ns + "Query", replacement.Element(ns + "Query"));
             ReplaceOrAdd(existing, ns + "Fields", replacement.Element(ns + "Fields"));
             ApplyPrefilterAndParameters(root, existing, validation);
+            var cleanedPrefilters = CleanupOrphanedPrefilterArtifacts(root);
             var removedPrefilters = previousPrefilterParameters.Except(
                 validation.FetchEntities.Where(x => x.IsPreFiltered).Select(x => x.PrefilterParameterName),
                 StringComparer.OrdinalIgnoreCase).ToList();
-            if (removedPrefilters.Count > 0)
+            if (cleanedPrefilters.Count > 0)
                 validation.Warnings.Add(
-                    "Removed prefilter attributes and dataset QueryParameters; retained report-level artifacts conservatively: " +
-                    string.Join(", ", removedPrefilters) + ".");
+                    "Removed orphaned prefilter artifacts: " +
+                    string.Join(", ", cleanedPrefilters) + ".");
+            var stillReferencedPrefilters = removedPrefilters.Except(cleanedPrefilters, StringComparer.OrdinalIgnoreCase).ToList();
+            if (stillReferencedPrefilters.Count > 0)
+                validation.Warnings.Add(
+                    "Removed prefilter from this dataset; retained report-level artifacts still referenced by another dataset: " +
+                    string.Join(", ", stillReferencedPrefilters) + ".");
             var removedUserParameters = previousUserParameters.Except(
                 validation.Parameters.Select(x => x.ReportParameterName),
                 StringComparer.OrdinalIgnoreCase).ToList();
@@ -240,9 +247,173 @@ namespace DynamicsCrm.DevKit.Lib
             var existing = root.Element(ns + "DataSets")?.Elements(ns + "DataSet")
                 .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), name, StringComparison.OrdinalIgnoreCase));
             if (existing == null) throw new InvalidOperationException($"Dataset '{name}' was not found.");
-            existing.Remove();
+            RemoveElementWithLeadingWhitespace(existing);
+            CleanupOrphanedPrefilterArtifacts(root);
             document = working;
             IsDirty = true;
+        }
+
+        /// <summary>
+        /// Removes orphaned CRM_Filtered* ReportParameter elements, their matching
+        /// CellDefinition entries in ReportParametersLayout, and matching ReportEntity
+        /// entries inside CustomProperties/CustomProperty[Name='Custom'] (ReportFilter)
+        /// that are no longer referenced by any remaining DataSet in the report.
+        /// Other CRM_* parameters (e.g. CRM_UILanguageId, CRM_URL) are preserved.
+        /// </summary>
+        internal static List<string> CleanupOrphanedPrefilterArtifacts(XElement reportRoot)
+        {
+            var removed = new List<string>();
+            if (reportRoot == null) return removed;
+
+            var ns = reportRoot.GetDefaultNamespace();
+            var activePrefilters = CollectReferencedPrefilterParameters(reportRoot, ns);
+            var removedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void RecordRemoved(string paramName)
+            {
+                if (!string.IsNullOrWhiteSpace(paramName) && removedSet.Add(paramName))
+                    removed.Add(paramName);
+            }
+
+            // 1. Remove orphaned CRM_Filtered* <ReportParameter>
+            var reportParameters = reportRoot.Element(ns + "ReportParameters");
+            if (reportParameters != null)
+            {
+                foreach (var param in reportParameters.Elements(ns + "ReportParameter").ToList())
+                {
+                    var paramName = ((string)param.Attribute("Name"))?.Trim();
+                    if (IsPrefilterParameterName(paramName) && !activePrefilters.Contains(paramName))
+                    {
+                        RemoveElementWithLeadingWhitespace(param);
+                        RecordRemoved(paramName);
+                    }
+                }
+            }
+
+            // 2. Remove matching <CellDefinition> in <ReportParametersLayout>
+            var layout = reportRoot.Element(ns + "ReportParametersLayout");
+            if (layout != null)
+            {
+                foreach (var cell in layout.Descendants(ns + "CellDefinition").ToList())
+                {
+                    var paramName = cell.Element(ns + "ParameterName")?.Value?.Trim();
+                    if (IsPrefilterParameterName(paramName) && !activePrefilters.Contains(paramName))
+                    {
+                        RemoveElementWithLeadingWhitespace(cell);
+                        RecordRemoved(paramName);
+                    }
+                }
+            }
+
+            // 3. Remove matching <ReportEntity paramname="CRM_Filtered*"> in <CustomProperties> ReportFilter
+            var customProperties = reportRoot.Element(ns + "CustomProperties");
+            var custom = customProperties?.Elements(ns + "CustomProperty")
+                .FirstOrDefault(x => string.Equals(x.Element(ns + "Name")?.Value, "Custom", StringComparison.OrdinalIgnoreCase));
+            var customValue = custom?.Element(ns + "Value");
+            if (customValue != null && !string.IsNullOrWhiteSpace(customValue.Value))
+            {
+                try
+                {
+                    var mscrm = XDocument.Parse(customValue.Value);
+                    var reportFilterText = mscrm.Root?.Value;
+                    if (!string.IsNullOrWhiteSpace(reportFilterText))
+                    {
+                        var reportFilterDoc = XDocument.Parse(reportFilterText);
+                        var reportFilter = reportFilterDoc.Root;
+                        if (reportFilter != null && string.Equals(reportFilter.Name.LocalName, "ReportFilter", StringComparison.Ordinal))
+                        {
+                            var modified = false;
+                            foreach (var entityNode in reportFilter.Elements("ReportEntity").ToList())
+                            {
+                                var paramName = ((string)entityNode.Attribute("paramname"))?.Trim();
+                                if (IsPrefilterParameterName(paramName) && !activePrefilters.Contains(paramName))
+                                {
+                                    entityNode.Remove();
+                                    RecordRemoved(paramName);
+                                    modified = true;
+                                }
+                            }
+
+                            if (modified)
+                            {
+                                if (reportFilter.HasElements)
+                                {
+                                    var mscrmValue = new XElement(XNamespace.Get("mscrm") + "MSCRM",
+                                        new XText(reportFilter.ToString(SaveOptions.DisableFormatting)));
+                                    customValue.Value = mscrmValue.ToString(SaveOptions.DisableFormatting);
+                                }
+                                else
+                                {
+                                    RemoveElementWithLeadingWhitespace(custom);
+                                    if (!customProperties.HasElements)
+                                        RemoveElementWithLeadingWhitespace(customProperties);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (XmlException)
+                {
+                    // Leave malformed CustomProperties untouched rather than risking data loss.
+                }
+            }
+
+            return removed;
+        }
+
+        private static HashSet<string> CollectReferencedPrefilterParameters(XElement reportRoot, XNamespace ns)
+        {
+            var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var dataSets = reportRoot.Element(ns + "DataSets");
+            if (dataSets == null) return active;
+
+            foreach (var dataSet in dataSets.Elements(ns + "DataSet"))
+            {
+                var query = dataSet.Element(ns + "Query");
+                if (query == null) continue;
+
+                var queryParams = query.Element(ns + "QueryParameters");
+                if (queryParams != null)
+                {
+                    foreach (var qp in queryParams.Elements(ns + "QueryParameter"))
+                    {
+                        var qpName = ((string)qp.Attribute("Name"))?.Trim();
+                        if (IsPrefilterParameterName(qpName))
+                            active.Add(qpName);
+
+                        var qpValue = qp.Element(ns + "Value")?.Value;
+                        if (!string.IsNullOrEmpty(qpValue))
+                        {
+                            foreach (Match match in PrefilterExpressionRef.Matches(qpValue))
+                                active.Add(match.Groups[1].Value);
+                        }
+                    }
+                }
+
+                var commandText = query.Element(ns + "CommandText")?.Value;
+                if (!string.IsNullOrWhiteSpace(commandText))
+                {
+                    foreach (var fetchEntity in ReadFetchEntities(commandText))
+                    {
+                        if (fetchEntity.IsPreFiltered && IsPrefilterParameterName(fetchEntity.PrefilterParameterName))
+                            active.Add(fetchEntity.PrefilterParameterName.Trim());
+                    }
+                }
+            }
+
+            return active;
+        }
+
+        private static bool IsPrefilterParameterName(string name) =>
+            !string.IsNullOrWhiteSpace(name) &&
+            name.StartsWith("CRM_Filtered", StringComparison.OrdinalIgnoreCase);
+
+        private static void RemoveElementWithLeadingWhitespace(XElement element)
+        {
+            if (element == null) return;
+            if (element.PreviousNode is XText prevText && string.IsNullOrWhiteSpace(prevText.Value))
+                prevText.Remove();
+            element.Remove();
         }
 
         public async Task<string> SaveAsync(string solutionFolder, string envFolder = "default")

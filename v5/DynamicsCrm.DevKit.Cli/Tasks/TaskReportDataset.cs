@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Lib;
 using DynamicsCrm.DevKit.Lib.Models;
 using DynamicsCrm.DevKit.Shared;
@@ -132,7 +133,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             if (!validation.IsSuccess)
                 FailValidation(validation);
             service.Add(name, validation);
-            var backup = await service.SaveAsync(null);
+            var backup = await service.SaveAsync(ResolveBackupWorkspaceRoot(service.FilePath));
             SpectreLog.ActionWithLevel1(CliAction.CREATED, $"dataset {name}", $" {GetDisplayFile(service.FilePath)}", $"fields: {validation.Fields.Count}, parameters: {validation.Parameters.Count}");
             if (backup != null)
                 SpectreLog.ActionWithLevel0("Saved", $" backup: {backup}");
@@ -165,7 +166,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             var newName = string.IsNullOrWhiteSpace(Request.NewName) ? name : Request.NewName.Trim();
             service.Update(name, newName, validation);
-            var backup = await service.SaveAsync(null);
+            var backup = await service.SaveAsync(ResolveBackupWorkspaceRoot(service.FilePath));
             SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"dataset {newName}", $" {GetDisplayFile(service.FilePath)}", $"fields: {validation.Fields.Count}, parameters: {validation.Parameters.Count}");
             if (backup != null)
                 SpectreLog.ActionWithLevel0("Saved", $" backup: {backup}");
@@ -186,7 +187,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 throw new DevKitValidationException($"delete blocked: dataset '{name}' has {references.Count} reference(s).");
             }
             service.Delete(name);
-            var backup = await service.SaveAsync(null);
+            var backup = await service.SaveAsync(ResolveBackupWorkspaceRoot(service.FilePath));
             SpectreLog.ActionWithLevel1(CliAction.DELETED, $"dataset {name}", $" {GetDisplayFile(service.FilePath)}");
             if (backup != null)
                 SpectreLog.ActionWithLevel0("Saved", $" backup: {backup}");
@@ -280,6 +281,58 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             return fullFile.StartsWith(CurrentDirectory, StringComparison.OrdinalIgnoreCase)
                 ? ".." + fullFile.Substring(CurrentDirectory.Length)
                 : fullFile;
+        }
+
+        internal string ResolveBackupWorkspaceRoot(string rdlFilePath)
+        {
+            var rdlDir = Path.GetDirectoryName(Path.GetFullPath(rdlFilePath));
+            if (string.IsNullOrWhiteSpace(rdlDir))
+                return CurrentDirectory;
+
+            var gitRoot = WorkspaceFolderHelper.FindGitRepositoryRoot(rdlDir);
+            if (!string.IsNullOrWhiteSpace(gitRoot))
+                return gitRoot;
+
+            var devkitAncestor = FindAncestorWithDirectory(rdlDir, ".devkit");
+            if (!string.IsNullOrWhiteSpace(devkitAncestor))
+                return devkitAncestor;
+
+            if (!string.IsNullOrWhiteSpace(CurrentDirectory) && Directory.Exists(CurrentDirectory))
+            {
+                var cwdRoot = WorkspaceFolderHelper.ResolveFallbackDirectory(CurrentDirectory);
+                if (!string.IsNullOrWhiteSpace(cwdRoot) && IsSameOrSubDirectory(rdlDir, cwdRoot))
+                    return cwdRoot;
+            }
+
+            return rdlDir;
+        }
+
+        private static string FindAncestorWithDirectory(string startDirectory, string folderName)
+        {
+            try
+            {
+                var current = new DirectoryInfo(Path.GetFullPath(startDirectory));
+                while (current != null)
+                {
+                    if (Directory.Exists(Path.Combine(current.FullName, folderName)))
+                        return current.FullName;
+                    current = current.Parent;
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible paths and fall back.
+            }
+            return null;
+        }
+
+        private static bool IsSameOrSubDirectory(string candidatePath, string rootPath)
+        {
+            var normalizedCandidate = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedRoot = Path.GetFullPath(rootPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(normalizedCandidate, normalizedRoot, StringComparison.OrdinalIgnoreCase))
+                return true;
+            return normalizedCandidate.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
     }
 }
