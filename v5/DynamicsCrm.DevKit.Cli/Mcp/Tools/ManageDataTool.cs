@@ -59,25 +59,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Dataverse runtime data: single-record CRUD/associations/solutions/sharing, parallel bulk upsert, synchronous bulk delete (up to 100 explicit GUIDs), asynchronous BulkDelete jobs for large or filtered sets, file/image columns, soft-deleted records (Recycle Bin), and realistic demo data.\n\n" +
-            "RESOURCES & ACTIONS:\n" +
+            "Dataverse records, associations, sharing, bulk operations, files/images, Recycle Bin and demo data. Queries: query_data.\n" +
             "- 'record': create | read | update | delete (supports payload.partition_id for Elastic Tables) | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare | remove_from_access_team | remove_from_queue\n" +
-            "- 'bulk': upsert (default) — parallel create/update/upsert by GUID or alternate key (up to 5,000 rows). delete — synchronous row-version checked transactions for standard tables or DeleteMultiple for Elastic Tables (optional payload.partition_id), up to 100 explicit GUIDs. delete_job (alias async_delete) — preview or submit a confirmed native asynchronous BulkDeleteRequest for large or filtered sets without sending record GUID arrays. delete_job_status — read job progress and counts.\n" +
-            "- 'file': info | upload | download | delete | undo — Delete backs up the file or full-sized image locally before clearing the column. Undo takes payload.backup_path (.meta.json or companion binary) and restores to the original record on the same environment host.\n" +
-            "- 'deleted': list (default) | detail | undo | status | turn | set_retention (adjust retention_days 1-30 while ON) | empty (org-wide EmptyRecycleBin, SysAdmin + 2FA) — Recycle Bin / soft-deleted records\n" +
-            "- 'demo': generate (default) — generate realistic demo records with date distribution\n\n" +
+            "- 'bulk': upsert (default, GUID/alternate key, max 5000). delete (max 100 GUIDs, row-version checked or elastic DeleteMultiple). delete_job/async_delete: preview/confirm filtered BulkDelete without GUID arrays. delete_job_status: progress.\n" +
+            "- 'file': info | upload | download | delete | undo. Delete backs up file/full image locally. Restore same record and host.\n" +
+            "- 'deleted': list (default), detail, undo, status, turn, set_retention (ON), empty (org-wide, SysAdmin + 2FA)\n" +
+            "- 'demo': generate (default)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record_share; field_formats; bulk_upsert; bulk_delete; bulk_delete_job; file delete and undo=file_backup\n" +
-            "For read-only queries, use query_data.")]
+            "- docs://data_operations_guide | sections: record_share; field_formats; bulk_upsert; bulk_delete; bulk_delete_job; file delete and undo=file_backup")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'record', 'bulk', 'file', 'deleted', or 'demo'.")] string? resource = null,
-            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Table display or logical name. For bulk delete_job and async_delete, supply the exact table logical name. Omit (or pass 'queueitem') for record remove_from_queue; omit for record add_solution_component.")] string? entity_name = null,
-            [Description("Record GUID for record and file actions or deleted detail. File undo reads the target from the backup. For record remove_from_queue, supply the queueitem GUID; for record add_solution_component, supply the component GUID; for bulk delete_job_status, supply the job GUID.")]
-            string? record_id = null,
-            [Description("Unmanaged solution Display or unique name (for record solution actions).")] string? solution_name = null,
-            [Description("Options for the selected resource and action. Pass a field object in fields_json. For bulk upsert, choose inline rows in records_json or a local JSON or CSV file in records_file_path. For record sharing, provide either user_id or team_id. For file undo, provide backup_path.")] JsonObject? payload = null,
+            string? resource = null,
+            string? action = null,
+            [Description("Display/logical name. delete_job/async_delete: exact logical name. Omit for remove_from_queue or add_solution_component.")] string? entity_name = null,
+            [Description("Record/file/deleted GUID. remove_from_queue: queueitem. add_solution_component: component. delete_job_status: job. File undo: from backup.")] string? record_id = null,
+            [Description("record: unmanaged display/unique name")] string? solution_name = null,
+            [Description("Share: user_id or team_id. File undo: backup_path.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

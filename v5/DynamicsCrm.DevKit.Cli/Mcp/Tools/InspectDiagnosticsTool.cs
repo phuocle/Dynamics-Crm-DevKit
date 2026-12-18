@@ -29,25 +29,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Inspect Dataverse runtime diagnostics, execution traces, audit history, and pre-release health checks.\n\n" +
-            "RESOURCES:\n" +
-            "- 'audit': browse recent audit events or inspect field-level changes for one record (record_id + entity_name)\n" +
-            "- 'plugin_traces': list recent plugin trace logs or inspect one trace by record_id\n" +
-            "- 'system_jobs': list asynchronous system jobs (default status='failed') or inspect one job by record_id\n" +
-            "- 'record_access': inspect direct shares for entity_name + record_id and effective rights for one optional User or Team\n" +
-            "- 'poa_report': count Activity POA rows by type and access source\n" +
-            "- 'health_check': pre-release audit for active layers, missing dependencies, unfiltered Update plugins, empty env vars, and audit/trace summary\n\n" +
+            "Inspect Dataverse diagnostics, audit history and pre-release health.\n" +
+            "- 'audit': events or field changes (record_id + entity_name)\n" +
+            "- 'plugin_traces' and 'system_jobs': list or detail by record_id. Jobs default to failed.\n" +
+            "- 'record_access': direct shares and effective user/team rights\n" +
+            "- 'poa_report': Activity POA counts by type and source\n" +
+            "- 'health_check': active layers, dependencies, unfiltered Update plugins, empty env vars, audit/trace\n" +
+            "Cloud runs: inspect_automation flows. Audit config: manage_admin audit.\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record_access, poa_report\n" +
-            "Cross-refs: Cloud Flow runs -> inspect_automation(resource='flows', id='<guid>', options={action:'runs'}); Audit config -> manage_admin(resource='audit', action='status').")]
+            "- docs://data_operations_guide | sections: record_access, poa_report")]
         public Task<CallToolResult> InvokeAsync(
-            [Description("Required: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', or 'health_check'.")] string? resource = null,
-            [Description("Record/trace/job GUID. Required for record_access; optional detail selector for audit (+ entity_name), plugin_traces, system_jobs, or poa_report.")] string? record_id = null,
-            [Description("Entity Display/logical name (required for record_access and for audit with record_id). For poa_report, omit to include all Activity types.")] string? entity_name = null,
-            [Description("Lookback minutes (max 43200). Defaults: audit=1440, plugin_traces=60, system_jobs=1440.")] int? minutes_ago = null,
-            [Description("List cap (default 50; max: audit/system_jobs/record_access=500, plugin_traces=200).")] int? max_records = null,
+            string? resource = null,
+            [Description("Detail GUID: trace, job, poa_report or audit (+entity_name). Required for record_access")] string? record_id = null,
+            [Description("Display/logical name for record_access and audit detail. Omit for all POA activities")] string? entity_name = null,
+            [Description("Max 43200. Default 1440, plugin_traces 60")] int? minutes_ago = null,
+            [Description("Default 50. Max audit/system_jobs/record_access 500, plugin_traces 200")] int? max_records = null,
             [Description("GUID to trace one request across plugin_traces or system_jobs.")] string? correlation_id = null,
-            [Description("Resource-specific options JSON object (see options schema properties).")] JsonObject? options = null,
+            JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

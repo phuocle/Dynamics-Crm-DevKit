@@ -105,18 +105,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage model-driven app UI artifacts. Select a resource and its action.\n\n" +
+            "Manage model-driven app UI artifacts. Select a resource and its action.\n" +
+            "\n" +
             "| Resource | Actions | Top-level parameters by action |\n" +
             "| --- | --- | --- |\n" +
-            "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | Use entity_name for table forms and set_order. Use id alone for roles, set_state and delete. Copy uses id and payload.new_name. Detail accepts id or name. |\n" +
-            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | Use name for create, id or name for detail, and id for other item actions. Rename also takes the new name. For interactive_single create, omit entity_name for a global dashboard (objecttypecode='none', shown in the main Dashboards dropdown) or pass entity_name for a table-specific dashboard. |\n" +
-            "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | Use id or name for existing classic themes. apply_modern uses payload.webresource_name and may use solution_name. |\n" +
-            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | Use entity_name for list, create and standard editing. Create also takes name. Use id for copy, delete, sharing. Grid binding accepts id, or entity_name with name or payload.view_type (e.g. 'associated'). Detail accepts id or name. |\n" +
-            "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | Use entity_name for detail and grid binding. Table-level customcontroldefaultconfig applies to both Homepage Grid and Associated Grid unless overridden. |\n" +
-            "| chart | list, detail, create, update, rename, set_default, delete, undo | Use entity_name for list and create, plus name for create. Detail can select by id or name. Delete requires id. |\n" +
-            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, set_settings, reset_setting, validate, delete, undo | List can filter by name. Create takes solution_name and payload.display_name. Existing apps use id (GUID) or name. Component actions may also require entity_name. |\n" +
-            "| sitemap | delete | Delete an unmanaged, unreferenced, non-default SiteMap by GUID in id. |\n" +
-            "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | Create takes top-level name (optional solution_name, payload.description). Existing profiles use id or name. add_entity and remove_entity also require entity_name. |\n\n" +
+            "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name for table forms/order. id for roles, state, delete, copy (+payload.new_name). Detail by id/name. |\n" +
+            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | Create: name, omit entity_name for global interactive_single. Detail: id/name. Others: id (+name for rename). |\n" +
+            "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | Classic: id/name. Modern: payload.webresource_name, optional solution_name. |\n" +
+            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | entity_name for list, create (+name), edit. id for copy/delete/share. Detail: id/name. Grid: id or entity_name + name/payload.view_type. |\n" +
+            "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name. Homepage and Associated Grids unless overridden. |\n" +
+            "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name for list/create (+name). Detail: id/name. Delete: id. |\n" +
+            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, set_settings, reset_setting, validate, delete, undo | List filter: name. Create: solution_name + payload.display_name. Existing: id/name. Components may need entity_name. |\n" +
+            "| sitemap | delete | id of unmanaged, unreferenced, non-default SiteMap. |\n" +
+            "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | Create: name. Existing: id/name. Entity edits require entity_name. |\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_formxml | sections: create_form; read_roles, set_roles; set_order; set_state; delete_form; update=operation_contract, tabs_sections, tab_section_positioning; manage_fields, manage_subgrid; controls=form_webresource, form_pcf, related_navigation; libraries_events, specialized_controls; safety=backup, rollback; checks=verify_fields, before_changes, after_changes; naming_conventions, placement_rules; structure_reference, control_classids; dashboards\n" +
             "- docs://instructions_for_views | sections: fetchxml_query; quick_find; custom_icons; view_pcf; set_state; delete_view; share_personal_view; view_names; description_solution; structure, layoutxml, hidden_columns; safety=auto_backup, rollback, verify_fields, after_changes\n" +
@@ -125,13 +126,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "XML schemas via resources/read: schema://formxml, schema://layoutxml. Use manage_commanding for command bars; inspect_metadata(resource='pages'|'custom_controls') to discover Custom Pages & PCF controls.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'form', 'dashboard', 'theme', 'view', 'table_grid', 'chart', 'app', 'sitemap', or 'offline_profile'.")] string? resource = null,
-            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Table display or logical name. Use the logical name for form set_order.")] string? entity_name = null,
-            [Description("GUID of the existing UI artifact.")] string? id = null,
-            [Description("Artifact display or unique name, list filter, or new name for create and rename where supported.")] string? name = null,
+            string? resource = null,
+            string? action = null,
+            [Description("Display/logical name. set_order: logical")] string? entity_name = null,
+            [Description("Artifact GUID")] string? id = null,
+            [Description("Display/unique name, filter or new name")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Options for the selected resource and action. Keys from other actions may be rejected.")] JsonObject? payload = null,
+            [Description("Use only keys for this action")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

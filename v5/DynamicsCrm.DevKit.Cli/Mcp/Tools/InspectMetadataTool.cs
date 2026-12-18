@@ -35,26 +35,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Inspect Dataverse static metadata catalogs. Always use resource='tables' for entity/attribute metadata (do NOT call execute_webapi with EntityDefinitions).\n\n" +
-            "RESOURCES:\n" +
-            "- 'tables' (default): list tables (name empty) or inspect attributes, relationships, keys, and formulas (detail_level='full'). Virtual table detail includes table.virtual_events when Virtual Entity Metadata exists.\n" +
-            "- 'solution_components': list solution components (optional options.component_type filter and ActiveLayer checks)\n" +
-            "- 'component_layers': list solution layers for one component and identify unmanaged Active layer\n" +
-            "- 'custom_controls': discover installed field/dataset PCF controls\n" +
-            "- 'dependencies': inspect component dependencies (for_delete, dependent, required)\n" +
-            "- 'pages': discover Custom/Generative Pages and Canvas Apps (canvasapp)\n" +
-            "- 'impact': where-used blast radius for a table (name) or column (name + filter) across forms, views, formulas, plugins, workflows, keys, dependencies\n" +
-            "- 'env_diff': compare two .env orgs (options.compare_env, scope='solution'|'table'|'env_vars'|'roles')\n\n" +
+            "Inspect Dataverse metadata. For entities/attributes use resource='tables', never execute_webapi EntityDefinitions.\n" +
+            "- 'tables' (default): list or detail by name. Full includes formulas. Virtual detail includes table.virtual_events when configured.\n" +
+            "- 'solution_components': filter by options.component_type, check ActiveLayer\n" +
+            "- 'component_layers': layer order and unmanaged Active layer\n" +
+            "- 'custom_controls': field/dataset PCF\n" +
+            "- 'dependencies': component dependencies\n" +
+            "- 'pages': Custom/Generative Pages and Canvas Apps\n" +
+            "- 'impact': table (name) or column (name + filter) references\n" +
+            "- 'env_diff': compare two .env orgs via options.compare_env and scope\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: dependencies, component_layers; table; column\n" +
-            "Cross-refs: Global Choices/Alternate Keys -> manage_schema(resource='choice'|'key', action='list'|'detail'); Solutions list/detail -> manage_admin(resource='solution', action='list'|'detail').")]
+            "Choices/keys: manage_schema. Solutions: manage_admin.")]
         public Task<CallToolResult> InvokeAsync(
-            [Description("'tables' (default), 'solution_components', 'component_layers', 'custom_controls', 'dependencies', 'pages', 'impact', or 'env_diff'.")] string? resource = "tables",
-            [Description("Entity/solution/PCF/role name depending on resource.")] string? name = null,
-            [Description("tables: list/attribute filter. impact: optional column logical/display name.")] string? filter = null,
-            [Description("tables detail only: 'compact' (default), 'standard' (includes picklist options, lookupTargets, maxLength, relationships), or 'full'.")] string? detail_level = null,
-            [Description("tables/pages list cap: 1-500 (default 100).")] int? max_records = null,
-            [Description("Resource-specific options JSON object (see options schema properties).")] JsonObject? options = null,
+            string? resource = "tables",
+            [Description("Table/solution/PCF/role")] string? name = null,
+            [Description("tables: attribute. impact: column display/logical name")] string? filter = null,
+            [Description("tables: default compact. standard adds options, lookup targets, maxLength, relationships")] string? detail_level = null,
+            [Description("tables/pages: 1-500 (default 100)")] int? max_records = null,
+            JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

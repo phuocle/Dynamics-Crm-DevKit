@@ -34,23 +34,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage file-backed Dataverse assets: Web Resources (JS, HTML, CSS, XML, PNG, JPG, GIF, XAP, XSL, ICO, SVG, RESX) and SSRS Reports (including local RDL dataset authoring).\n\n" +
-            "RESOURCES & ACTIONS:\n" +
+            "Manage Dataverse web resources and SSRS reports, including local RDL datasets.\n" +
             "- 'webresource': list | detail | create | update | delete | undo\n" +
             "- 'report': list | detail | create (local .rdl file only) | download | update | delete | undo | add_dataset (local .rdl only) | update_dataset (local .rdl only)\n" +
-            "Note: report create, add_dataset, and update_dataset operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n\n" +
+            "Note: report create, add_dataset, and update_dataset operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_webresource | sections: list_detail; create, update, delete\n" +
             "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
             "- docs://instructions_for_views | sections: add_dataset=fetchxml_query")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'webresource' or 'report'.")] string? resource = null,
-            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Target selector: web_resource_id (GUID/Display/unique name) or report_id (GUID, name, or .rdl filename).")] string? id = null,
-            [Description("webresource: unique name (create) or contains filter (list); report: new report name (create) or name_filter (list).")] string? name = null,
+            string? resource = null,
+            string? action = null,
+            [Description("Web resource GUID/display/unique name or report GUID/name/.rdl filename")] string? id = null,
+            [Description("Create name (webresource: unique) or list substring")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Resource-specific JSON object (see payload schema properties).")] JsonObject? payload = null,
+            JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

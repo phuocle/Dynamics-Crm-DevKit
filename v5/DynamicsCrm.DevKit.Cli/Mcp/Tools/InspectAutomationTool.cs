@@ -35,28 +35,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Inspect Dataverse server-side logic and automation definitions.\n\n" +
-            "RESOURCES:\n" +
-            "- 'plugins': assemblies, types, steps, images, or download DLL/.nupkg (options.download=true)\n" +
-            "- 'workflows': classic background/realtime workflows (id set = detail with decompiled XAML)\n" +
-            "- 'flows': Power Automate cloud flows, definition (options.include_definition=true with id), and run history (options.action='runs' with id)\n" +
+            "Inspect Dataverse server logic and automation. Use id for definition detail, message name for SDK detail.\n" +
+            "- 'plugins': assemblies, types, steps, images, DLL/.nupkg download\n" +
+            "- 'workflows': classic, decompiled XAML\n" +
+            "- 'flows': Power Automate. With id: include_definition or options.action='runs'\n" +
             "- 'bpfs': Business Process Flows and stages\n" +
-            "- 'business_rules': client-side business rules for entity_name (decompiled DSL steps in detail)\n" +
-            "- 'slas': Service Level Agreements & SLA items (id set = detail)\n" +
-            "- 'duplicate_rules': Duplicate Detection Rules & conditions (id set = detail)\n" +
-            "- 'messages': SDK messages and legacy workflow Custom Actions (MIGRATION RULE: inspect/convert ONE custom action at a time in detail mode)\n\n" +
+            "- 'business_rules': client DSL for entity_name\n" +
+            "- 'slas': Service Level Agreements and items\n" +
+            "- 'duplicate_rules': detection rules and conditions\n" +
+            "- 'messages': SDK messages and legacy Custom Actions. Inspect/convert ONE action at a time in detail.\n" +
+            "Custom APIs and Power Fx: manage_logic.\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://server_logic_guide | sections: tool_overview, list_vs_detail; plugins, workflows, flows; bpfs, business_rules, messages\n" +
-            "Cross-ref: Custom APIs & Power Fx Functions -> manage_logic(resource='custom_api'|'function', action='list'|'detail').")]
+            "- docs://server_logic_guide | sections: tool_overview, list_vs_detail; plugins, workflows, flows; bpfs, business_rules, messages")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'plugins', 'workflows', 'flows', 'bpfs', 'business_rules', 'slas', 'duplicate_rules', or 'messages'.")] string? resource = null,
-            [Description("Entity Display/logical name filter (required for business_rules; 'none'/empty = global for messages).")] string? entity_name = null,
-            [Description("GUID for detail mode (workflow_id, flow_id, bpf_id, rule_id; or assembly_id for plugins download).")] string? id = null,
-            [Description("Name filter/selector (plugins: assembly_name; workflows/flows: name_filter; bpfs: bpf_name; messages: message_name → detail).")] string? name = null,
-            [Description("State filter. Defaults: workflows='active', flows='active', bpfs='all', business_rules='' (all).")] string? status = null,
+            string? resource = null,
+            [Description("Display/logical name. Required for business_rules. messages: none/empty for global")] string? entity_name = null,
+            [Description("Detail GUID or assembly GUID to download")] string? id = null,
+            [Description("Assembly, workflow/flow filter, BPF or message (detail)")] string? name = null,
+            [Description("Defaults active for workflows/flows, all for bpfs/business_rules")] string? status = null,
             [Description("List cap. Defaults: plugins/messages=100, others=50.")] int? max_records = null,
-            [Description("Resource-specific options JSON object (see options schema properties).")] JsonObject? options = null,
+            JsonObject? options = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

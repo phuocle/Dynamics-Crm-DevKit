@@ -51,32 +51,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             Destructive = true, ReadOnly = false, Idempotent = false,
             UseStructuredContent = true, OutputSchemaType = typeof(WebApiResult)),
         Description(
-            "Raw Dataverse Web API call. url is relative; SDK adds base URL. PUT/PATCH/DELETE destructive — confirm.\n\n" +
-
-            "WHEN TO USE:\n" +
-            "- Read endpoints not covered by a specialized tool, including $metadata. Writes are limited to verified Dataverse row CRUD endpoints and virtual table external event actions (POST <entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted). Batch requests, solution imports, and other raw write actions are blocked.\n" +
-            "- Metadata/system endpoints (forms, views, sitemap, schema, choice, webresource, roles, publish, env vars, deleted records, command bar) are BLOCKED/REDIRECTED at runtime to the dedicated tool named in the error\n\n" +
-
-            "RELATED TOOLS:\n" +
-            "- get_context(action='whoami') → current connection identity (GET WhoAmI is redirected here)\n" +
-            "- inspect_diagnostics(resource='system_jobs') → asyncoperations\n" +
-            "- inspect_automation(resource='workflows') → workflows / processes\n" +
-            "- inspect_metadata(resource='tables') / manage_schema → tables, columns, relationships, choices\n" +
-            "- manage_ui → forms, views, charts, model-driven apps & sitemap\n" +
-            "- manage_commanding → classic ribbon & modern command bar\n" +
-            "- manage_logic → Custom APIs & Power Fx functions\n" +
-            "- manage_assets → web resources & SSRS reports\n" +
-            "- manage_data → record CRUD, bulk upsert, file/image columns, deleted records, demo data\n" +
-            "- manage_admin → security roles, environment variables, publish customizations\n" +
-            "- query_data(mode='sql') → SQL SELECT queries; the ?sql= query option is BLOCKED/REDIRECTED to query_data(mode='sql')")]
+            "Dataverse Web API fallback. GET includes $metadata. Relative URLs. Confirm destructive PUT/PATCH/DELETE.\n" +
+            "Writes only to verified row CRUD endpoints or POST <entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted. No $batch, imports or other raw actions.\n" +
+            "Metadata/system routes redirect to dedicated tools. WhoAmI: get_context. asyncoperations: inspect_diagnostics. workflows: inspect_automation. SQL: query_data(mode='sql'), never ?sql=.")]
 #nullable enable
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
-            [Description("GET, POST, PUT, PATCH, or DELETE. Default GET.")] string? method = "GET",
-            [Description("Relative path, e.g. 'accounts', 'contacts(guid)', '$metadata', or '<entitySet>/Microsoft.Dynamics.CRM.OnExternalUpdated'. Writes require a verified Dataverse row CRUD endpoint or a virtual table external event action (POST <entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted). SDK adds base URL. Required.")] string? url = null,
+            string? method = "GET",
+            [Description("Relative path, e.g. accounts, contacts(guid), $metadata. SDK supplies base URL.")] string? url = null,
             [Description(BodyDescription)] JsonNode? body = null,
-            [Description("Extra HTTP headers: accepts a JSON object directly (e.g. {\"Prefer\":\"return=representation\"}) or a JSON string. Default empty.")] JsonNode? headers = null,
-            [Description("Include response headers in text output. Default false.")] bool? include_headers = null,
-            [Description("Truncate response body. Use 50 for large outputs ($metadata). Default 200 (also capped at 20,000 chars).")] int? max_response_lines = null,
+            [Description("JSON object/string")] JsonNode? headers = null,
+            [Description("In text output")] bool? include_headers = null,
+            [Description("Default 200, 20,000 chars max. Use 50 for $metadata.")] int? max_response_lines = null,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string? env = null,
             McpServer? server = null,
             System.Threading.CancellationToken cancellationToken = default)

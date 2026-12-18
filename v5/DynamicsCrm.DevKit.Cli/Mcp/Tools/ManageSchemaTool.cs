@@ -89,25 +89,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Create or update Dataverse schema metadata: tables, columns (including lookups, choices, autonumbers, alternate keys, Power Fx/Calculated/Rollup formulas), 1:N/N:N/polymorphic relationships, composite alternate keys, and global choices.\n\n" +
-            "RESOURCES & ACTIONS:\n" +
-            "- 'table': upsert (default — auto-detects create vs update by logical_name), create, update, delete (unmanaged custom tables; checks deletion dependencies + two-factor MCP Elicitation), or enable_capabilities (8 one-way flags: has_notes, has_activities, has_feedback, change_tracking, is_bpf_enabled, is_connections_enabled, is_queues_enabled, is_sending_email_enabled; MCP Elicitation)\n" +
-            "- 'table' virtual_events: set one or more of on_external_created, on_external_updated, on_external_deleted (boolean) for a virtual entity_name. Creating Virtual Entity Metadata requires solution_name. Publish defaults to true. OnExternalCreated, OnExternalUpdated and OnExternalDeleted support only asynchronous Post-Operation plug-ins and Power Automate triggers, no synchronous CUD plug-ins.\n" +
-            "- 'column': upsert (default — auto-detects create vs update), create, update, delete (unmanaged custom columns including lookup/customer; checks deletion dependencies + MCP Elicitation + enriched schema snapshot), or undo (restore deleted local choice options from delete-options.column.json)\n" +
+            "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, alternate keys and global choices.\n" +
+            "- 'table': upsert (default), create, update, delete (custom unmanaged, dependency check + two-factor MCP Elicitation), enable_capabilities (one-way, MCP Elicitation), virtual_events (on_external_created/updated/deleted, solution_name for new metadata, asynchronous Post-Operation plugins or Power Automate only).\n" +
+            "- 'column': upsert (default), create, update, delete (custom unmanaged including lookup/customer, dependencies + MCP Elicitation + snapshot), undo (deleted local choice options)\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | undo | reactivate\n" +
-            "- 'choice': list | detail | create | update | delete | undo (unmanaged custom global choices or removed options)\n\n" +
+            "- 'choice': list | detail | create | update | delete | undo (unmanaged custom global choices or removed options)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: table, table_options, table_virtual_events, table_delete; column, column_formula; column_status; column_autonumber; relationship, key, choice\n" +
             "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
         public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'table', 'column', 'relationship', 'key', or 'choice'.")] string? resource = null,
-            [Description("Action for the selected resource (see tool description and schema enum).")] string? action = null,
-            [Description("Table display or logical name. Required for column, key and table virtual_events (or pass name for virtual_events).")] string? entity_name = null,
-            [Description("Target name: table logical_name, column logical_name, relationship_name, key logical_name, or global choice optionset_name.")] string? name = null,
-            [Description("Unmanaged solution Display or unique name (required for creates and label-only choice adds).")] string? solution_name = null,
-            [Description("Resource-specific metadata properties JSON object.")] JsonObject? payload = null,
+            string? resource = null,
+            string? action = null,
+            [Description("Display/logical name for column, key, virtual_events (or name for events)")] string? entity_name = null,
+            [Description("Target logical name, relationship name or global optionset_name")] string? name = null,
+            [Description("Unmanaged display/unique name for creates and label-only choice adds")] string? solution_name = null,
+            JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

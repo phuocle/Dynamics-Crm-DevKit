@@ -20,28 +20,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Read-only Dataverse data queries via FetchXML, SQL SELECT, or Dataverse Relevance Search.\n\n" +
-            "MODES:\n" +
-            "- 'fetchxml': deterministic FetchXML query (single-page or bounded auto-paging)\n" +
-            "- 'sql': Dataverse Web API SQL SELECT subset (JOINs, aggregates, WHERE, ORDER BY; no SELECT *)\n" +
-            "- 'search': keyword relevance search across searchable tables (detail_level='full' saves raw payload under .devkit/{envId}/search/)\n" +
-            "- 'search_status': diagnose Dataverse Search provisioning and entity index readiness (for table/Quick Find index config, use manage_admin(resource='search_index', action='status'))\n\n" +
+            "Read-only Dataverse queries.\n" +
+            "- 'fetchxml': FetchXML with bounded paging\n" +
+            "- 'sql': Web API SQL SELECT with JOINs, aggregates, WHERE, ORDER BY. No SELECT *\n" +
+            "- 'search': keyword relevance\n" +
+            "- 'search_status': provisioning and index readiness. Configure via manage_admin search_index.\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://data_operations_guide | sections: fetchxml_query; search_syntax\n" +
             "- docs://instructions_for_sql | sections: inspect_schema, column_types, paging_limits, conversion_cheat_sheet\n" +
             "XML schema via resources/read: schema://fetchxml")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
-            [Description("Required: 'fetchxml', 'sql', 'search', or 'search_status'.")] string? mode = null,
-            [Description("Required for fetchxml (<fetch>...), sql (SELECT ...), or search (1-100 chars keyword query). Omit for search_status. (For fetchxml, do NOT put top, count, page, or paging-cookie attributes inside <fetch>; use max_records and get_all instead.)")] string? query = null,
-            [Description("Max rows. Defaults: fetchxml 5000 (1-5000), sql 5000 (1-50000), search 50 (1-100).")] int? max_records = null,
-            [Description("fetchxml/sql only: true = auto-page until max_records; false (default) = first page only.")] bool? get_all = null,
-            [Description("search only: comma-separated Display Names or logical names (e.g. 'Account,contact'). Empty = all searchable.")] string? entities = null,
-            [Description("search only: OData filter applied after search, e.g. 'statecode eq 0'.")] string? filter = null,
-            [Description("sql/search/search_status: 'full' (sql default, preserves OData annotations/etag; search saves raw payload under .devkit/{envId}/search/) or 'compact' (search default; sql strips @OData/@Microsoft.Dynamics.CRM annotations and @odata.etag).")] string? detail_level = null,
-            [Description("fetchxml/sql export: 'auto' (default, saves JSON to .devkit/{envId}/exports/ when >500 rows), 'none', 'csv', 'json', or 'import_json' (exact syntax for manage_data bulk upsert).")] string? export_format = null,
-            [Description("fetchxml/sql export: true (default) preserves record GUID (<entity>id) for migration; false omits primary key GUID.")] bool? include_id = null,
-            [Description("fetchxml/sql export (import_json/csv): true maps source 'createdon' to writable 'overriddencreatedon' (ISO 8601 UTC) when the table supports it, while still stripping read-only 'createdon'. Default false.")] bool? preserve_createdon = null,
+            string? mode = null,
+            [Description("FetchXML (no top/count/page/paging-cookie), SQL SELECT or search keywords (1-100 chars). Omit for search_status.")] string? query = null,
+            [Description("Default/max: fetchxml 5000/5000, sql 5000/50000, search 50/100")] int? max_records = null,
+            [Description("fetchxml/sql: page to max_records, default first page")] bool? get_all = null,
+            [Description("search: CSV display/logical names. Empty: all")] string? entities = null,
+            [Description("search: post-search OData")] string? filter = null,
+            [Description("sql: full (default) keeps annotations/etag, compact strips them. search/search_status: compact default, full saves .devkit/{envId}/search/")] string? detail_level = null,
+            [Description("fetchxml/sql: auto saves JSON above 500 rows to .devkit/{envId}/exports/. import_json for manage_data bulk upsert")] string? export_format = null,
+            [Description("fetchxml/sql export: keep GUID (default true)")] bool? include_id = null,
+            [Description("csv/import_json: map createdon to overriddencreatedon where supported, always strip createdon")] bool? preserve_createdon = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
