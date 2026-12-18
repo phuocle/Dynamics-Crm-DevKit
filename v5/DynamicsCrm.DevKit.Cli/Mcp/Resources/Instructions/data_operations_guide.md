@@ -222,6 +222,11 @@ Functions: count, sum, avg, min, max. Use groupby='true' for grouping.
 - DO NOT use top/count/page/paging-cookie in <fetch> -- use the max_records parameter instead (the tool rejects these fetch attributes)
 - For advanced syntax, read schema://fetchxml
 
+### Output Shape and Lookup Fields
+- `query_data(mode='fetchxml')` returns rows under `records` (each row includes `_entity` and `_id`, plus flattened join keys such as `u.fullname`). By contrast, `query_data(mode='sql')` returns rows under `rows` (see `docs://instructions_for_sql`).
+- Lookup and polymorphic fields (`EntityReference`, including `link-entity` aliased lookups) keep their display/formatted text under `<field>` and emit companion keys `_<field>_value` (target GUID in `D` format) and `_<field>_logicalname` (target entity logical name, when present) in inline JSON output, JSON/auto exports, and CSV exports. For aliased lookups (`alias.field`), the companion keys are `alias._field_value` and `alias._field_logicalname`.
+- `export_format='import_json'` reads raw entities directly and continues emitting `<field>@<logicalname>: "<guid>"` for `manage_data(resource='bulk', action='upsert')`.
+
 ---
 
 ## `search_syntax` — query_data(mode='search') -- Search Syntax
