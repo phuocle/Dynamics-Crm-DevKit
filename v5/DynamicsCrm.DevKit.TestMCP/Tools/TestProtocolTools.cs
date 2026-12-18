@@ -348,6 +348,169 @@ public static class TestProtocolTools
         }
     }
 
+    [McpServerTool(Name = "test_mcp_confirm_dialog", Title = "Test MCP Confirmation Dialog (Elicitation)", ReadOnly = true)]
+    [Description("Tests whether the client can show a blocking user confirmation dialog via MCP Elicitation (elicitation/create), matching the InteractiveConfirmation pattern in DevKit CLI. Modes: 'simple' (checkbox), 'two_factor' (checkbox + type expectedText), or 'message_only' (no input fields). Measures elapsedMs to help detect instant auto-decline without UI (e.g. Codex App).")]
+    public static async Task<string> TestConfirmDialogAsync(
+        McpServer server,
+        [Description("Confirmation mode: 'simple' (default: single required boolean checkbox), 'two_factor' (checkbox + typed confirmation text), or 'message_only' (empty schema, message + client Accept/Decline buttons only).")] string mode = "simple",
+        [Description("Optional custom confirmation message shown in the dialog.")] string? message = null,
+        [Description("Expected confirmation text when mode is 'two_factor' (default: 'DELETE').")] string expectedText = "DELETE",
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedMode = mode.Trim().ToLowerInvariant() switch
+        {
+            "two_factor" or "2fa" => "two_factor",
+            "message_only" or "empty" => "message_only",
+            _ => "simple"
+        };
+
+        var supportsForm = server.ClientCapabilities?.Elicitation?.Form != null;
+        var supportsMcpAppUi = server.ClientCapabilities?.Extensions?.ContainsKey("io.modelcontextprotocol/ui") == true;
+        var properties = new Dictionary<string, ElicitRequestParams.PrimitiveSchemaDefinition>();
+        var required = new List<string>();
+
+        if (normalizedMode is "simple" or "two_factor")
+        {
+            properties["confirm"] = new ElicitRequestParams.BooleanSchema
+            {
+                Title = "Confirm action",
+                Description = "Check this box to confirm you want to proceed (safe no-op test).",
+                Default = false
+            };
+            required.Add("confirm");
+        }
+
+        if (normalizedMode == "two_factor")
+        {
+            var token = string.IsNullOrWhiteSpace(expectedText) ? "DELETE" : expectedText.Trim();
+            expectedText = token;
+            properties["confirmText"] = new ElicitRequestParams.StringSchema
+            {
+                Title = $"Type '{token}' to confirm",
+                Description = $"Enter '{token}' (case-insensitive) to verify two-factor confirmation.",
+                MinLength = 1
+            };
+            required.Add("confirmText");
+        }
+
+        var defaultMessage = normalizedMode switch
+        {
+            "two_factor" => $"[TestMCP Confirm Dialog - 2FA] Safe no-op test. Check confirm and type '{expectedText}' to approve.",
+            "message_only" => "[TestMCP Confirm Dialog - Message Only] Safe no-op test. Accept or Decline this confirmation prompt.",
+            _ => "[TestMCP Confirm Dialog - Simple] Safe no-op test. Do you confirm proceeding with this action?"
+        };
+
+        var request = new ElicitRequestParams
+        {
+            Mode = "form",
+            Message = string.IsNullOrWhiteSpace(message) ? defaultMessage : message,
+            RequestedSchema = new ElicitRequestParams.RequestSchema
+            {
+                Properties = properties,
+                Required = required
+            }
+        };
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var elicitResult = await server.ElicitAsync(request, cancellationToken);
+            sw.Stop();
+
+            var action = elicitResult.Action;
+            var isAccepted = elicitResult.IsAccepted;
+            var content = elicitResult.Content;
+            var likelyAutoDeclined =
+                (string.Equals(action, "decline", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(action, "cancel", StringComparison.OrdinalIgnoreCase)) &&
+                sw.ElapsedMilliseconds < 500;
+
+            var checkboxChecked = content != null &&
+                                  content.TryGetValue("confirm", out var confirmVal) &&
+                                  confirmVal.ValueKind == JsonValueKind.True;
+            var typedText = content != null &&
+                            content.TryGetValue("confirmText", out var textVal) &&
+                            textVal.ValueKind == JsonValueKind.String
+                ? textVal.GetString()?.Trim()
+                : null;
+            var textMatched = normalizedMode == "two_factor" &&
+                              !string.IsNullOrWhiteSpace(typedText) &&
+                              string.Equals(typedText, expectedText, StringComparison.OrdinalIgnoreCase);
+
+            var confirmed = normalizedMode switch
+            {
+                "message_only" => isAccepted,
+                "two_factor" => isAccepted && checkboxChecked && textMatched,
+                _ => isAccepted && checkboxChecked
+            };
+
+            string? note = null;
+            if (likelyAutoDeclined)
+            {
+                note = supportsMcpAppUi
+                    ? $"Client returned '{action}' in {sw.ElapsedMilliseconds}ms (<500ms) — likely auto-declined without showing a dialog (known Codex App behavior). Try 'test_mcp_app' for an iframe dialog fallback."
+                    : $"Client returned '{action}' in {sw.ElapsedMilliseconds}ms (<500ms) — likely auto-declined without showing a dialog.";
+            }
+            else if (confirmed)
+            {
+                note = "User confirmed the dialog via MCP Elicitation (blocking).";
+            }
+            else if (isAccepted && normalizedMode == "two_factor" && checkboxChecked && !textMatched)
+            {
+                note = $"Accepted, but confirmText '{typedText ?? ""}' did not match expected '{expectedText}'.";
+            }
+            else if (isAccepted && !checkboxChecked && normalizedMode != "message_only")
+            {
+                note = "Form was accepted, but the 'confirm' checkbox was left unchecked (not confirmed).";
+            }
+
+            return JsonSerializer.Serialize(new
+            {
+                test = "confirm-dialog",
+                mode = normalizedMode,
+                client = new { name = server.ClientInfo?.Name, version = server.ClientInfo?.Version },
+                capabilities = new
+                {
+                    elicitationForm = supportsForm,
+                    mcpAppUi = supportsMcpAppUi
+                },
+                supported = true,
+                elapsedMs = sw.ElapsedMilliseconds,
+                action,
+                isAccepted,
+                likelyAutoDeclined,
+                confirmed,
+                expectedText = normalizedMode == "two_factor" ? expectedText : null,
+                textMatched = normalizedMode == "two_factor" ? (bool?)textMatched : null,
+                content,
+                note
+            }, JsonOptions);
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            return JsonSerializer.Serialize(new
+            {
+                test = "confirm-dialog",
+                mode = normalizedMode,
+                client = new { name = server.ClientInfo?.Name, version = server.ClientInfo?.Version },
+                capabilities = new
+                {
+                    elicitationForm = supportsForm,
+                    mcpAppUi = supportsMcpAppUi
+                },
+                supported = false,
+                elapsedMs = sw.ElapsedMilliseconds,
+                confirmed = false,
+                errorType = ex.GetType().Name,
+                error = ex.Message,
+                note = supportsMcpAppUi
+                    ? "MCP Elicitation failed; this client declares io.modelcontextprotocol/ui, so you can test 'test_mcp_app' instead."
+                    : "MCP Elicitation failed and this client does not declare io.modelcontextprotocol/ui."
+            }, JsonOptions);
+        }
+    }
+
     [McpServerTool(Name = "test_mcp_logging", Title = "Test MCP Logging", ReadOnly = true)]
     [Description("Tests MCP logging notifications (notifications/message) across Debug, Info, Warning, and Error levels.")]
     public static async Task<string> TestLoggingAsync(

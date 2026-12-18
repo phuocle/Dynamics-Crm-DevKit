@@ -75,7 +75,7 @@ internal static class Program
                     $"[TESTMCP_INSTRUCTIONS_TOKEN={TestServerState.InstructionsToken}] " +
                     "Use this server to test MCP features across AI clients: " +
                     "Capabilities (test_mcp_capabilities), Progress (test_mcp_process), " +
-                    "Elicitation Form/URL/Advanced (test_mcp_elicitation, test_mcp_elicitation_url, test_mcp_elicitation_advanced, test_mcp_elicitation_url_required), " +
+                    "Elicitation Form/URL/Advanced/Confirm (test_mcp_elicitation, test_mcp_elicitation_url, test_mcp_elicitation_advanced, test_mcp_elicitation_url_required, test_mcp_confirm_dialog), " +
                     "MCP App (test_mcp_app, test_mcp_app_pane, test_mcp_app_file, test_mcp_app_last_result), " +
                     "Logging (test_mcp_logging, test_mcp_logging_level), Sampling (test_mcp_sampling), Roots (test_mcp_roots), " +
                     "Cancellation (test_mcp_cancellation), Annotations (test_mcp_annotations_*), " +

@@ -51,7 +51,7 @@ public static class TestResources
             {
                 "capabilities (test_mcp_capabilities)",
                 "progress (test_mcp_process)",
-                "elicitation form/url/advanced (test_mcp_elicitation, test_mcp_elicitation_url, test_mcp_elicitation_advanced, test_mcp_elicitation_url_required)",
+                "elicitation form/url/advanced/confirm (test_mcp_elicitation, test_mcp_elicitation_url, test_mcp_elicitation_advanced, test_mcp_elicitation_url_required, test_mcp_confirm_dialog)",
                 "mcp-app (test_mcp_app, test_mcp_app_pane, test_mcp_app_file, test_mcp_app_last_result)",
                 "logging & setLevel (test_mcp_logging, test_mcp_logging_level)",
                 "sampling (test_mcp_sampling)",
