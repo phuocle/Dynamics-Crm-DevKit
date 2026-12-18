@@ -280,6 +280,23 @@ public sealed class McpInputSchemaEnricherTests
     }
 
     [TestMethod]
+    public void ResultOptions_AdvertiseFullResultsByDefault()
+    {
+        var tools = BuildEnrichedTools();
+        foreach (var (name, container, key) in new[]
+        {
+            ("manage_ui", "payload", "include_view_definition"),
+            ("inspect_diagnostics", "options", "include_findings")
+        })
+        {
+            var option = ParseSchema(tools[name])["properties"]![container]!["properties"]![key]!;
+            Assert.AreEqual("boolean", option["type"]!.GetValue<string>(), key);
+            Assert.IsTrue(option["default"]!.GetValue<bool>(), key);
+            StringAssert.Contains(option["description"]!.GetValue<string>(), "false");
+        }
+    }
+
+    [TestMethod]
     public void CompactCatalog_KeepsRoutingAndDestructiveActionGuards()
     {
         var tools = BuildEnrichedTools();
