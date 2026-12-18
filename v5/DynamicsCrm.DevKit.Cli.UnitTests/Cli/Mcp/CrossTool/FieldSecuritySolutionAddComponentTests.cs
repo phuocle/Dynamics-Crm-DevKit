@@ -140,7 +140,8 @@ public sealed class FieldSecuritySolutionAddComponentTests
         Assert.IsTrue(firstData.GetProperty("addedToSolution").GetBoolean());
         Assert.AreEqual(1, env.AddComponentRequests.Count);
         Assert.AreEqual(false, env.AddComponentRequests[0].AddRequiredComponents);
-        Assert.AreEqual(true, env.AddComponentRequests[0].DoNotIncludeSubcomponents);
+        Assert.AreEqual(false, env.AddComponentRequests[0].DoNotIncludeSubcomponents);
+        Assert.IsFalse(firstData.GetProperty("doNotIncludeSubcomponents").GetBoolean());
         CollectionAssert.AreEqual(new[] { "settingA" }, env.AddComponentRequests[0].IncludedComponentSettingsValues);
 
         // Second call using solution_name fallback is idempotent
@@ -202,6 +203,41 @@ public sealed class FieldSecuritySolutionAddComponentTests
         Assert.AreEqual("not_executed", data.GetProperty("status").GetString());
         Assert.IsFalse(data.GetProperty("addedToSolution").GetBoolean());
         Assert.AreEqual(0, env.AddComponentRequests.Count);
+    }
+
+    [TestMethod]
+    [DataRow(1, null, true)]
+    [DataRow(70, null, false)]
+    [DataRow(183, null, false)]
+    [DataRow(1, false, false)]
+    [DataRow(1, true, true)]
+    [DataRow(70, true, true)]
+    [DataRow(70, false, false)]
+    [DataRow(183, true, true)]
+    public async Task SolutionAddComponent_DefaultsDoNotIncludeSubcomponentsOnlyForEntity(
+        int componentType,
+        bool? explicitValue,
+        bool expected)
+    {
+        using var env = new TestEnv();
+        var payload = new JsonObject
+        {
+            ["component_id"] = Guid.NewGuid().ToString("D"),
+            ["component_type"] = componentType
+        };
+        if (explicitValue.HasValue)
+            payload["do_not_include_subcomponents"] = explicitValue.Value;
+
+        var result = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "add_component",
+            target: "CoreApp",
+            payload: payload);
+
+        Assert.IsFalse(result.IsError == true, Raw(result));
+        Assert.AreEqual(1, env.AddComponentRequests.Count);
+        Assert.AreEqual(expected, env.AddComponentRequests[0].DoNotIncludeSubcomponents);
+        Assert.AreEqual(expected, Data(result).GetProperty("doNotIncludeSubcomponents").GetBoolean());
     }
 
     private static string Raw(CallToolResult r) => r.StructuredContent?.GetRawText() ?? "";

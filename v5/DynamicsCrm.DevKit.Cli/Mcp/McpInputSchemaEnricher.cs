@@ -896,7 +896,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["component_id"] = Str("solution add_component. Component object GUID to add to the unmanaged solution."),
                     ["component_type"] = Int("solution remove_active_layer or add_component. Solution component type code (e.g. 70 for Field Security Profile)."),
                     ["add_required_components"] = Bool("solution add_component. Include required dependent components.", false),
-                    ["do_not_include_subcomponents"] = Bool("solution add_component. Exclude subcomponents when adding.", true),
+                    ["do_not_include_subcomponents"] = Bool("solution add_component. Exclude subcomponents when adding. Defaults to true for Entity (component_type 1) and false for all other component types."),
                     ["included_component_settings_values"] = StrArray("solution add_component. Optional component setting values to include."),
                     ["unique_name"] = Str("publisher or solution. Unique name when creating. Use top-level target to select an existing publisher or solution."),
                     ["prefix"] = Str("publisher create only. Customization prefix (immutable on update)."),

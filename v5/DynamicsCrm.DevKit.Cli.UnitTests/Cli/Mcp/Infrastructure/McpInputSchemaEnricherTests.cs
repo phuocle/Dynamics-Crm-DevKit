@@ -457,6 +457,19 @@ public sealed class McpInputSchemaEnricherTests
     }
 
     [TestMethod]
+    public void ManageAdmin_DoNotIncludeSubcomponents_DocumentsConditionalDefaultWithoutFixedDefault()
+    {
+        var tools = BuildEnrichedTools();
+        var schema = ParseSchema(tools["manage_admin"]);
+        var prop = schema["properties"]!["payload"]!["properties"]!["do_not_include_subcomponents"]!.AsObject();
+
+        Assert.IsFalse(prop.ContainsKey("default"), "Conditional default should not publish a fixed JSON Schema default.");
+        var desc = prop["description"]!.GetValue<string>();
+        StringAssert.Contains(desc, "component_type 1");
+        StringAssert.Contains(desc, "false");
+    }
+
+    [TestMethod]
     public async Task ManageUi_ViewUpdate_AcceptsPublishPayloadKey()
     {
         var tool = new ManageUiTool(null!);

@@ -341,7 +341,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.Error("payload.component_type must be a positive 32-bit integer.");
 
             var addRequiredComponents = payload.GetBool("add_required_components", false);
-            var doNotIncludeSubcomponents = payload.GetBool("do_not_include_subcomponents", true);
+            var doNotIncludeSubcomponents = payload.GetBool("do_not_include_subcomponents", componentType == 1);
             var includedComponentSettingsValues = payload.GetStringArray("included_component_settings_values");
 
             var (solution, error) = ResolveSolution(connection.OrgService, selector);
