@@ -240,6 +240,59 @@ public sealed class McpInputSchemaEnricherTests
     }
 
     [TestMethod]
+    public void CompactCatalog_RoutesAreDiscoverableWithoutRepeatingSelectors()
+    {
+        foreach (var (name, tool) in BuildEnrichedTools())
+        {
+            var properties = ParseSchema(tool)["properties"]!.AsObject();
+            var selector = name == "query_data" ? "mode" : "resource";
+            if (properties[selector] is not JsonObject field) continue;
+
+            Assert.IsFalse(field.ContainsKey("description"), name);
+            foreach (var resource in GetStringArray(field, "enum"))
+                StringAssert.Contains(tool.Description!, resource, name);
+
+            if (!name.StartsWith("manage_", StringComparison.Ordinal)) continue;
+            var action = properties["action"]!.AsObject();
+            Assert.IsFalse(action.ContainsKey("description"), name);
+            Assert.IsTrue(GetStringArray(action, "enum").Length > 0, name);
+        }
+    }
+
+    [TestMethod]
+    public void CompactCatalog_OmittingProseKeepsDescriptionFieldsAndTypedDefaults()
+    {
+        var tools = BuildEnrichedTools();
+        JsonObject Payload(string name) => ParseSchema(tools[name])["properties"]!["payload"]!["properties"]!.AsObject();
+        foreach (var name in new[] { "manage_admin", "manage_schema", "manage_ui", "manage_assets" })
+        {
+            var field = Payload(name)["description"]!.AsObject();
+            Assert.AreEqual("string", field["type"]!.GetValue<string>(), name);
+            Assert.IsFalse(field.ContainsKey("description"), name);
+        }
+
+        var schema = Payload("manage_schema");
+        Assert.IsTrue(schema["publish"]!["default"]!.GetValue<bool>());
+        Assert.AreEqual("integer", schema["options"]!["items"]!["properties"]!["value"]!["type"]!.GetValue<string>());
+        Assert.AreEqual("boolean", Payload("manage_ui")["enable_filtering"]!["type"]!.GetValue<string>());
+        Assert.IsTrue(Payload("manage_data")["preview"]!["default"]!.GetValue<bool>());
+        Assert.IsTrue(Payload("manage_admin")["settings"]!["additionalProperties"]!.GetValue<bool>());
+    }
+
+    [TestMethod]
+    public void CompactCatalog_KeepsRoutingAndDestructiveActionGuards()
+    {
+        var tools = BuildEnrichedTools();
+        StringAssert.Contains(tools["manage_commanding"].Description!, "DEFAULT to resource='ribbon'");
+        StringAssert.Contains(tools["manage_commanding"].Description!, "resource='command' ONLY");
+        StringAssert.Contains(tools["manage_admin"].Description!, "prepare_batch for all_users or over 100 users");
+        StringAssert.Contains(tools["manage_schema"].Description!, "two-factor MCP Elicitation");
+        StringAssert.Contains(tools["manage_data"].Description!, "SysAdmin + 2FA");
+        StringAssert.Contains(tools["execute_webapi"].Description!, "verified row CRUD");
+        StringAssert.Contains(tools["query_data"].Description!, "No SELECT *");
+    }
+
+    [TestMethod]
     public void InspectMetadata_ComponentType_AdvertisesPositiveCodesAndOptionalSolutionFilter()
     {
         var schema = ParseSchema(BuildEnrichedTools()["inspect_metadata"]);
