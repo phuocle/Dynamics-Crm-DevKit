@@ -409,6 +409,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <attribute name='sourcetype'/>
     <attribute name='ismanaged'/>
     <attribute name='managedidentityid'/>
+    <attribute name='modifiedon'/>
     <filter type='and'>
       <condition attribute='ishidden' operator='eq' value='false'/>{nameCondition}
     </filter>
@@ -729,6 +730,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Mappers ────────────────────────────────────────────────────────
 
+        private static string FormatIsoUtc(DateTime? value)
+        {
+            if (!value.HasValue) return null;
+            var utc = value.Value.Kind == DateTimeKind.Local
+                ? value.Value.ToUniversalTime()
+                : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc);
+            return utc.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         private static PluginAssemblyEntry MapAssemblyEntry(Entity e, Dictionary<Guid, int> typeCounts)
         {
             var isoValue = e.GetAttributeValue<OptionSetValue>("isolationmode")?.Value ?? 0;
@@ -746,6 +756,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsManaged = e.GetAttributeValue<bool>("ismanaged"),
                 HasManagedIdentity = hasManagedIdentity,
                 PackageName = NullIfEmpty(GetAliasedString(e, "pkg.name")),
+                ModifiedOn = FormatIsoUtc(e.GetAttributeValue<DateTime?>("modifiedon")),
                 TypeCount = typeCount
             };
 

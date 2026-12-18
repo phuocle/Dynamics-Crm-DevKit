@@ -34,6 +34,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string PackageName { get; set; }
 
+        [JsonPropertyName("modifiedOn")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ModifiedOn { get; set; }
+
         [JsonPropertyName("typeCount")]
         public int TypeCount { get; set; }
 
