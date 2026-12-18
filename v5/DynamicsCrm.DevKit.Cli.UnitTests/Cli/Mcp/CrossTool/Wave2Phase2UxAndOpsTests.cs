@@ -67,10 +67,10 @@ public sealed class Wave2Phase2UxAndOpsTests
     public void WU2_05_PromptCatalog_ExposesSixStandardPlaybooks()
     {
         var prompts = McpServerHost.GetPromptCatalog();
-        Assert.AreEqual(6, prompts.Count);
+        Assert.AreEqual(7, prompts.Count);
         var names = prompts.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         CollectionAssert.AreEquivalent(
-            new[] { "debug_plugin_error", "entity_erd", "impact_analysis", "pre_release_audit", "scaffold_mda_module", "security_troubleshoot" },
+            new[] { "debug_plugin_error", "dynamic_ribbon_flyout", "entity_erd", "impact_analysis", "pre_release_audit", "scaffold_mda_module", "security_troubleshoot" },
             names.ToArray());
 
         StringAssert.Contains(DevKitPrompts.ImpactAnalysis("account", "cr_price"), "resource='impact'");
@@ -85,6 +85,10 @@ public sealed class Wave2Phase2UxAndOpsTests
         Assert.IsFalse(secPrompt.Contains("url=..."), "SecurityTroubleshoot must use input=..., not url=...");
         StringAssert.Contains(DevKitPrompts.EntityErd("account,contact"), "erDiagram");
         StringAssert.Contains(DevKitPrompts.ScaffoldMdaModule("Tickets", "CoreSol"), "CoreSol");
+        var dynPrompt = DevKitPrompts.DynamicRibbonFlyout("applicationribbon", "abiz_/lib/shared.js", "abiz_union_hub");
+        StringAssert.Contains(dynPrompt, "add_flyout_dynamic");
+        StringAssert.Contains(dynPrompt, "dynamic_flyout");
+        StringAssert.Contains(dynPrompt, "abiz_union_hub");
     }
 
     [TestMethod]

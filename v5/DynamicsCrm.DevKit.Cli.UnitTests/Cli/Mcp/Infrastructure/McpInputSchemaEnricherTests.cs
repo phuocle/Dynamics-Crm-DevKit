@@ -601,9 +601,11 @@ public sealed class McpInputSchemaEnricherTests
 
         var cmdPayload = ParseSchema(tools["manage_commanding"])["properties"]!["payload"]!["properties"]!.AsObject();
         var ribbonOpActions = GetStringArray(cmdPayload["operations"]!["items"]!["properties"]!["action"]!.AsObject(), "enum");
-        Assert.AreEqual(11, ribbonOpActions.Length);
+        Assert.AreEqual(13, ribbonOpActions.Length);
         CollectionAssert.Contains(ribbonOpActions, "uncustomise_button");
         CollectionAssert.Contains(ribbonOpActions, "add_button");
+        CollectionAssert.Contains(ribbonOpActions, "add_flyout_dynamic");
+        CollectionAssert.Contains(ribbonOpActions, "update_flyout_dynamic");
         CollectionAssert.Contains(ribbonOpActions, "show_flyout_item");
         var flyoutItemProps = cmdPayload["items"]!["items"]!["properties"]!.AsObject();
         Assert.IsTrue(flyoutItemProps.ContainsKey("sequence"), "manage_commanding.payload.items[] should declare 'sequence'.");
