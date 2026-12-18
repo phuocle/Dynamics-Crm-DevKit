@@ -231,19 +231,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                 {
                     SolutionUniqueName = solutionUniqueName
                 });
-                var rows = (IEnumerable<Entity>?)resp.EntityCollection?.Entities ?? Array.Empty<Entity>();
-                foreach (var row in rows.Take(50))
+                var rows = ((IEnumerable<Entity>?)resp.EntityCollection?.Entities ?? Array.Empty<Entity>()).Take(50).ToList();
+                var resolved = MissingDependencyResolver.Resolve(orgService, rows);
+                foreach (var row in rows)
                 {
                     var reqType = row.GetAttributeValue<OptionSetValue>("requiredcomponenttype")?.Value;
                     var reqId = row.GetAttributeValue<Guid?>("requiredcomponentobjectid");
-                    var reqSchema = row.GetAttributeValue<string>("requiredcomponentschemaname");
-                    var depSchema = row.GetAttributeValue<string>("dependentcomponentschemaname");
+                    var reqInfo = resolved.GetComponent(reqType, reqId);
+                    var reqTypeName = resolved.ResolveTypeName(row, "requiredcomponenttype", reqType);
+                    var reqDisplayName = reqInfo?.DisplayName;
+                    var reqSchema = NullIfWhiteSpace(row.GetAttributeValue<string>("requiredcomponentschemaname")) ?? reqInfo?.SchemaName;
+
+                    var depType = row.GetAttributeValue<OptionSetValue>("dependentcomponenttype")?.Value;
+                    var depId = row.GetAttributeValue<Guid?>("dependentcomponentobjectid");
+                    var depInfo = resolved.GetComponent(depType, depId);
+                    var depTypeName = resolved.ResolveTypeName(row, "dependentcomponenttype", depType);
+                    var depDisplayName = depInfo?.DisplayName;
+                    var depSchema = NullIfWhiteSpace(row.GetAttributeValue<string>("dependentcomponentschemaname")) ?? depInfo?.SchemaName;
+
+                    var isManaged = reqInfo?.IsManaged ?? resolved.GetBaseSolutionManaged(row, "requiredcomponentbasesolutionid");
+
+                    var reqLabel = FormatComponentLabel(reqDisplayName, reqSchema, reqId?.ToString("D") ?? "unknown");
+                    var depLabel = FormatComponentLabel(depDisplayName, depSchema, depId?.ToString("D") ?? "solution component");
+                    var typeLabel = reqTypeName != null ? $"{reqTypeName} ({reqType})" : $"type {reqType}";
+                    var managedSuffix = isManaged.HasValue ? (isManaged.Value ? ", managed" : ", unmanaged") : "";
+
                     findings.Add(new HealthFinding(
                         "missing_dependencies",
                         "error",
-                        $"Missing dependency: {reqSchema ?? reqId?.ToString("D") ?? "unknown"}",
-                        $"Required by '{depSchema ?? "solution component"}' (required type {reqType}).",
-                        new { requiredComponentType = reqType, requiredObjectId = reqId, requiredSchemaName = reqSchema, dependentSchemaName = depSchema }));
+                        $"Missing dependency: {reqLabel}",
+                        $"Required by '{depLabel}' ({typeLabel}{managedSuffix}).",
+                        new
+                        {
+                            requiredComponentType = reqType,
+                            requiredComponentTypeName = reqTypeName,
+                            requiredObjectId = reqId,
+                            requiredDisplayName = reqDisplayName,
+                            requiredSchemaName = reqSchema,
+                            dependentComponentType = depType,
+                            dependentComponentTypeName = depTypeName,
+                            dependentObjectId = depId,
+                            dependentDisplayName = depDisplayName,
+                            dependentSchemaName = depSchema,
+                            isManaged
+                        }));
                 }
             }
             catch (Exception ex)
@@ -419,5 +450,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
             return list?.FirstOrDefault(e => string.Equals(e.GetAttributeValue<string>("uniquename"), name, StringComparison.OrdinalIgnoreCase))
                    ?? list?.FirstOrDefault();
         }
+
+        private static string FormatComponentLabel(string? displayName, string? schemaName, string fallback)
+        {
+            if (displayName != null && schemaName != null && !string.Equals(displayName, schemaName, StringComparison.OrdinalIgnoreCase))
+                return $"{displayName} ({schemaName})";
+            return displayName ?? schemaName ?? fallback;
+        }
+
+        private static string? NullIfWhiteSpace(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 }

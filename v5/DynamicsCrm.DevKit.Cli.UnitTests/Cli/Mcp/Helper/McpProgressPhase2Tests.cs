@@ -291,6 +291,134 @@ public class McpProgressPhase2Tests
         StringAssert.Contains(json, "\"severityFilter\":\"error\"");
     }
 
+    [TestMethod]
+    public void HealthCheckInspector_EnrichesMissingDependenciesWithResolvedNamesTypesAndManagedState()
+    {
+        using var fake = new FakeSdkClient();
+        var fspId = Guid.NewGuid();
+        var formId = Guid.NewGuid();
+        var dataSourceId = Guid.NewGuid();
+        var virtualTableId = Guid.NewGuid();
+        var managedBaseSolId = Guid.NewGuid();
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            if (query is not QueryExpression qe)
+                return new EntityCollection();
+
+            return qe.EntityName switch
+            {
+                "solution" when qe.ColumnSet.Columns.Contains("uniquename") => new EntityCollection(new[]
+                {
+                    new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "abiz_union_hub", ["friendlyname"] = "Union Hub" }
+                }),
+                "solution" => new EntityCollection(new[]
+                {
+                    new Entity("solution", managedBaseSolId) { ["ismanaged"] = true }
+                }),
+                "fieldsecurityprofile" => new EntityCollection(new[]
+                {
+                    new Entity("fieldsecurityprofile", fspId) { ["name"] = "Union Hub Admins", ["ismanaged"] = false }
+                }),
+                "systemform" => new EntityCollection(new[]
+                {
+                    new Entity("systemform", formId) { ["name"] = "Member Main Form", ["objecttypecode"] = "abiz_member", ["ismanaged"] = false }
+                }),
+                "solutioncomponentdefinition" => new EntityCollection(new[]
+                {
+                    new Entity("solutioncomponentdefinition", Guid.NewGuid())
+                    {
+                        ["solutioncomponenttype"] = 183,
+                        ["name"] = "EntityDataSource",
+                        ["primaryentityname"] = "entitydatasource"
+                    }
+                }),
+                "entitydatasource" => qe.ColumnSet.Columns.Contains("ismanaged")
+                    ? throw new InvalidOperationException("entitydatasource does not have ismanaged")
+                    : new EntityCollection(new[]
+                    {
+                        new Entity("entitydatasource", dataSourceId) { ["name"] = "Legacy SQL Source", ["entityname"] = "abiz_legacysql" }
+                    }),
+                _ => new EntityCollection()
+            };
+        };
+
+        fake.OnExecute = req => req switch
+        {
+            RetrieveMissingDependenciesRequest => new RetrieveMissingDependenciesResponse
+            {
+                Results =
+                {
+                    ["EntityCollection"] = new EntityCollection(new[]
+                    {
+                        new Entity("dependency", Guid.NewGuid())
+                        {
+                            ["requiredcomponenttype"] = new OptionSetValue(70),
+                            ["requiredcomponentobjectid"] = fspId,
+                            ["dependentcomponenttype"] = new OptionSetValue(60),
+                            ["dependentcomponentobjectid"] = formId
+                        },
+                        new Entity("dependency", Guid.NewGuid())
+                        {
+                            ["requiredcomponenttype"] = new OptionSetValue(183),
+                            ["requiredcomponentobjectid"] = dataSourceId,
+                            ["requiredcomponentbasesolutionid"] = managedBaseSolId,
+                            ["dependentcomponenttype"] = new OptionSetValue(1),
+                            ["dependentcomponentobjectid"] = virtualTableId,
+                            ["dependentcomponentschemaname"] = "abiz_virtualmember"
+                        }
+                    })
+                }
+            },
+            _ => new OrganizationResponse()
+        };
+
+        var result = HealthCheckInspector.Inspect(fake.Client,
+            McpPayload.From(new JsonObject
+            {
+                ["solution_name"] = "abiz_union_hub",
+                ["checks"] = new JsonArray("missing_dependencies")
+            }), CancellationToken.None);
+
+        Assert.IsFalse(result.IsError == true, HealthCheckText(result));
+        var root = result.StructuredContent!.Value;
+        var details = root.TryGetProperty("details", out var d) ? d : root;
+        var findings = details.GetProperty("findings");
+        Assert.AreEqual(2, findings.GetArrayLength());
+
+        var first = findings[0];
+        StringAssert.Contains(first.GetProperty("title").GetString(), "Union Hub Admins");
+        StringAssert.Contains(first.GetProperty("detail").GetString(), "abiz_member / Member Main Form");
+        StringAssert.Contains(first.GetProperty("detail").GetString(), "unmanaged");
+        var m0 = first.GetProperty("metadata");
+        Assert.AreEqual(70, m0.GetProperty("requiredComponentType").GetInt32());
+        Assert.AreEqual("FieldSecurityProfile", m0.GetProperty("requiredComponentTypeName").GetString());
+        Assert.AreEqual(fspId, m0.GetProperty("requiredObjectId").GetGuid());
+        Assert.AreEqual("Union Hub Admins", m0.GetProperty("requiredDisplayName").GetString());
+        Assert.AreEqual("Union Hub Admins", m0.GetProperty("requiredSchemaName").GetString());
+        Assert.AreEqual(60, m0.GetProperty("dependentComponentType").GetInt32());
+        Assert.AreEqual("SystemForm", m0.GetProperty("dependentComponentTypeName").GetString());
+        Assert.AreEqual(formId, m0.GetProperty("dependentObjectId").GetGuid());
+        Assert.AreEqual("abiz_member / Member Main Form", m0.GetProperty("dependentDisplayName").GetString());
+        Assert.AreEqual("Member Main Form", m0.GetProperty("dependentSchemaName").GetString());
+        Assert.IsFalse(m0.GetProperty("isManaged").GetBoolean());
+
+        var second = findings[1];
+        StringAssert.Contains(second.GetProperty("title").GetString(), "Legacy SQL Source");
+        StringAssert.Contains(second.GetProperty("detail").GetString(), "managed");
+        var m1 = second.GetProperty("metadata");
+        Assert.AreEqual(183, m1.GetProperty("requiredComponentType").GetInt32());
+        Assert.AreEqual("EntityDataSource", m1.GetProperty("requiredComponentTypeName").GetString());
+        Assert.AreEqual(dataSourceId, m1.GetProperty("requiredObjectId").GetGuid());
+        Assert.AreEqual("Legacy SQL Source", m1.GetProperty("requiredDisplayName").GetString());
+        Assert.AreEqual("abiz_legacysql", m1.GetProperty("requiredSchemaName").GetString());
+        Assert.AreEqual(1, m1.GetProperty("dependentComponentType").GetInt32());
+        Assert.AreEqual("Entity", m1.GetProperty("dependentComponentTypeName").GetString());
+        Assert.AreEqual(virtualTableId, m1.GetProperty("dependentObjectId").GetGuid());
+        Assert.AreEqual("abiz_virtualmember", m1.GetProperty("dependentSchemaName").GetString());
+        Assert.IsTrue(m1.GetProperty("isManaged").GetBoolean());
+    }
+
     private static string HealthCheckText(CallToolResult result) =>
         string.Join("\n", result.Content.OfType<TextContentBlock>().Select(block => block.Text));
 
