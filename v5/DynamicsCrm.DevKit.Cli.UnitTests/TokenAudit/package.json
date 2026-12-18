@@ -2,7 +2,7 @@
   "name": "devkit-mcp-token-audit",
   "private": true,
   "scripts": {
-    "test": "node --test audit.test.mjs column-tasks.test.mjs",
+    "test": "node --test audit.test.mjs column-tasks.test.mjs client-ab.test.mjs",
     "measure": "node audit.mjs"
   },
   "dependencies": {
