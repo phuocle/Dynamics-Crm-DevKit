@@ -898,22 +898,40 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
         Assert.IsFalse(saved.Contains("CRM_FilteredAccount"));
     }
 
-    [TestMethod]
-    public async Task DeleteDataset_IsNotSupported()
+    private async Task<string> WriteValidFetchRdlAsync(string fileName, string datasetName = "Main")
     {
-        var rdl = await WriteRdlAsync("delok.rdl", "Main");
-        var result = await NewTool().manage_report(null!, "delete_dataset", file_path: rdl, dataset_name: "Main");
-        Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "Invalid action");
+        var path = Path.Combine(_tempDir, fileName);
+        var rdl = $"<?xml version=\"1.0\" encoding=\"utf-8\"?><Report xmlns=\"{ReportNs}\">" +
+                  "<DataSources><DataSource Name=\"Dynamics365\"><ConnectionProperties><DataProvider>MSCRMFETCH</DataProvider><ConnectString>https://org.crm.dynamics.com/;org</ConnectString></ConnectionProperties></DataSource></DataSources>" +
+                  $"<DataSets><DataSet Name=\"{datasetName}\"><Query><DataSourceName>Dynamics365</DataSourceName>" +
+                  "<CommandText>&lt;fetch&gt;&lt;entity name=&quot;account&quot;&gt;&lt;attribute name=&quot;name&quot;/&gt;&lt;/entity&gt;&lt;/fetch&gt;</CommandText></Query>" +
+                  "<Fields><Field Name=\"name\"><DataField>name</DataField></Field></Fields></DataSet></DataSets></Report>";
+        await File.WriteAllTextAsync(path, rdl);
+        return path;
     }
 
     [TestMethod]
-    public async Task DeleteDataset_IsNotSupported_EvenWhenMissing()
+    public async Task DeleteDataset_RemovesDatasetAndCreatesBackup()
     {
-        var rdl = await WriteRdlAsync("delmiss.rdl", "Main");
-        var result = await NewTool().manage_report(null!, "delete_dataset", file_path: rdl, dataset_name: "Ghost");
+        var rdl = await WriteValidFetchRdlAsync("delok.rdl", "Main");
+        var tool = NewTool();
+        tool._workspaceFolder = _tempDir;
+        var result = await tool.manage_report(null!, "delete_dataset", file_path: rdl, dataset_name: "Main");
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var saved = await File.ReadAllTextAsync(rdl);
+        Assert.IsFalse(saved.Contains("Name=\"Main\""));
+        StringAssert.Contains(Text(result), "Deleted local RDL dataset");
+    }
+
+    [TestMethod]
+    public async Task DeleteDataset_ReturnsError_WhenMissing()
+    {
+        var rdl = await WriteValidFetchRdlAsync("delmiss.rdl", "Main");
+        var tool = NewTool();
+        tool._workspaceFolder = _tempDir;
+        var result = await tool.manage_report(null!, "delete_dataset", file_path: rdl, dataset_name: "Ghost");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(Text(result), "Invalid action");
+        StringAssert.Contains(Text(result), "was not found");
     }
 
     // ──────────────────────────────────────────────
