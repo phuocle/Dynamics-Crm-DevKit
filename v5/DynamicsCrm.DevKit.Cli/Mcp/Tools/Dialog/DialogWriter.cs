@@ -2,7 +2,6 @@ using Microsoft.Crm.Sdk.Messages;
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Xrm.Sdk;
-using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
@@ -15,7 +14,7 @@ using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dialog;
 
-/// <summary>Not exposed by the router until targeted publishing and draft reads are verified on a sandbox.</summary>
+/// <summary>Executes native dialog writes and verifies draft and published state by ID.</summary>
 internal sealed partial class DialogWriter(ConnectionBundle connection, CancellationToken ct)
 {
     private readonly DialogRecords records = new(connection, ct);
@@ -92,21 +91,7 @@ internal sealed partial class DialogWriter(ConnectionBundle connection, Cancella
             new { action = receipt.Action, status = "write_unknown", writeState = "unknown", uniqueName = unique, formType = 8, candidates, published = false, runtimeVerified = false });
     }
 
-    private bool Member(Guid id, Guid? solution)
-    {
-        var q = new QueryExpression("solutioncomponent") { ColumnSet = new("objectid", "solutionid"), TopCount = 1 };
-        q.Criteria.AddCondition("componenttype", ConditionOperator.Equal, 60);
-        q.Criteria.AddCondition("objectid", ConditionOperator.Equal, id);
-        if (solution.HasValue) q.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solution.Value);
-        else
-        {
-            var link = q.AddLink("solution", "solutionid", "solutionid");
-            link.LinkCriteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
-            link.LinkCriteria.AddCondition("uniquename", ConditionOperator.NotIn, "Default", "Active");
-        }
-        return records.Read(q).Entities.Any(e => e.GetAttributeValue<Guid>("objectid") == id &&
-            (!solution.HasValue || e.GetAttributeValue<Guid>("solutionid") == solution.Value));
-    }
+    private bool Member(Guid id, Guid? solution) => records.Member(id, solution);
 
     private Entity? Single(Guid id, bool draft)
     {

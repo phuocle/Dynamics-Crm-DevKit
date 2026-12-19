@@ -59,7 +59,8 @@ internal sealed class DialogPlan(ConnectionBundle connection, CancellationToken 
                     draft.GetAttributeValue<BooleanManagedProperty>("iscustomizable")?.Value != true ||
                     Existing.GetAttributeValue<string>("uniquename") != spec.UniqueName || Existing.Id != id || draft.Id != id || !DialogRecords.IsDialog(Existing) || !DialogRecords.IsDialog(draft) ||
                     Existing.GetAttributeValue<bool?>("ismanaged") != false || draft.GetAttributeValue<bool?>("ismanaged") != false ||
-                    (permittedDraft == null ? DialogRecords.Version(Existing) != version || DialogRecords.Digest(Existing) != DialogRecords.Digest(draft)
+                    (permittedDraft == null ? string.IsNullOrWhiteSpace(Existing.RowVersion) || Existing.RowVersion != version ||
+                        draft.RowVersion != version || DialogRecords.Digest(Existing) != DialogRecords.Digest(draft)
                     : DialogRecords.Version(draft) != version || DialogRecords.Digest(draft) != permittedDraft))
                     Block("D8_CONFLICT", "/id", "Form is managed, stale, or has unpublished changes.");
             }
@@ -95,6 +96,8 @@ internal sealed class DialogPlan(ConnectionBundle connection, CancellationToken 
             {
                 DialogCompiler.Validate(spec);
                 Check(spec, name, solution, id, version);
+                if (Issues.Count == 0 && !records.Member(id.Value, Solution!.Id))
+                    Issues.Add(new("D8_SOLUTION", "/solution_name", "The dialog is not a member of the selected solution."));
                 if (Existing != null && !Issues.Any(i => i.Code == "D8_CONFLICT"))
                     form = DialogCompiler.Replacement(Existing, spec, records);
             }
@@ -107,8 +110,6 @@ internal sealed class DialogPlan(ConnectionBundle connection, CancellationToken 
         catch (DialogException e) { Issues.Add(e.Issue); }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { Issues.Add(new("D8_UNAVAILABLE", "/", "Could not verify dependencies in the selected environment.")); }
-        var verified = id == null ? DialogOperations.CreateVerified : DialogOperations.EditVerified;
-        if (!verified) Issues.Add(new("D8_RELEASE_GATE", "/", "Authoring is preview-only pending sandbox verification.", "info"));
         var output = new JsonObject
         {
             ["action"] = "validate",
@@ -117,7 +118,7 @@ internal sealed class DialogPlan(ConnectionBundle connection, CancellationToken 
             ["uniqueName"] = spec?.UniqueName,
             ["status"] = form == null ? "invalid" : "preview",
             ["valid"] = form != null,
-            ["canApply"] = verified && form != null && Issues.Count == 0,
+            ["canApply"] = form != null && Issues.Count == 0,
             ["diagnostics"] = JsonSerializer.SerializeToNode(Issues.Take(100), DialogCompiler.Output),
             ["truncated"] = Issues.Count > 100,
             ["dependencies"] = JsonSerializer.SerializeToNode(Dependencies),

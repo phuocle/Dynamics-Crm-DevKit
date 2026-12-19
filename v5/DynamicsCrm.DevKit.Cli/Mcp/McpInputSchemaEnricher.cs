@@ -594,11 +594,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_hidden"] = Bool("app get_settings", true),
                     ["max_records"] = Int("app 100, offline_profile 50, dialog 1..200"),
                     ["include_managed"] = Bool("dialog list", true),
-                    ["spec"] = ObjectWith("Dialog v1 preview. See instructions_for_dialogxml.",new()
+                    ["spec"] = ObjectWith("Dialog v1 for validate, create and update. See instructions_for_dialogxml.",new()
                     {
                         ["version"]=IntEnum("Dialog version",[1]), ["unique_name"]=Str("Publisher-prefixed logical name"),
                         ["lcid"]=Int("Base language"), ["description"]=Str(), ["includes"]=StrArray("JS names"),
-                        ["parameters"]=ArrayOf("Parameters",ObjectWith("Parameter",new(){["name"]=Str(),["type"]=Str(),["direction"]=Str()})),
+                        ["parameters"]=ArrayOf("Parameters",ObjectWith("Parameter",new()
+                        {
+                            ["name"]=Str(), ["type"]=Str(),
+                            ["direction"]=StrEnum("Optional caller metadata. Dialog XML stores only name and type.", ["in", "out", "inout"], "inout")
+                        })),
                         ["header"]=DialogControls(),
                         ["tabs"]=ArrayOf("Layout",ObjectWith("Tab",new()
                         {
@@ -607,7 +611,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         })),
                         ["footer"]=DialogControls(), ["events"]=ArrayOf("Handlers",ObjectWith("Event",new(){["name"]=Str(),["library"]=Str(),["function"]=Str(),["target"]=Str(),["args"]=StrArray("Destination tab")}))
                     }),
-                    ["expected_version"] = Str("Dialog replacement concurrency version"),
+                    ["expected_version"] = Str("Dialog replacement preview, update, publish or undo. Use the matching version string."),
+                    ["expected_digest"] = Str("Dialog publish. Use the digest from the verified draft receipt."),
                     ["include_spec"] = Bool("dialog detail", true),
                     ["continuation_token"] = Str("dialog list, same filters and connection"),
                     ["kind"] = StrEnum("dashboard: all for list", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),

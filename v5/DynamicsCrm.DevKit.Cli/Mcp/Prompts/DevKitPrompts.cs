@@ -8,7 +8,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
     public sealed class DevKitPrompts
     {
         [McpServerPrompt(Name = "scaffold_dialog", Title = "Design a native Dataverse dialog (type 8)")]
-        [Description("Turn a natural-language request into a validated dialog preview.")]
+        [Description("Design and validate a native dialog, then create it when requested.")]
         public static string ScaffoldDialog([Description("Desired fields, caller, outputs and button behavior.")] string request) =>
             "Design a systemform type 8 dialog. Distinguish table forms from dialogs. Keep the same env throughout. " +
             "Read docs://instructions_for_dialogxml sections intent,spec,controls,events. Resolve solution_name and publisher. " +
@@ -16,6 +16,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
             "Build payload.spec with lowercase logical IDs, outputs and explicit JS dependencies. " +
             "Call manage_ui(resource='dialog',action='validate') with name and solution_name. Show preview, unresolved dependencies and canApply. " +
             "Ask only about missing business decisions. No uploads, publishing or writes for preview. Revalidate after dependency changes. " +
+            "For a requested creation with canApply=true, use action='create' with the validated spec, name and solution_name. " +
+            "Publishing defaults to true. Set payload.publish=false for a draft. Inspect status, formId, published and readback before reporting success. " +
             "Report experimental client API limits. The request follows:\n" + request;
 
         [McpServerPrompt(Name = "impact_analysis", Title = "Column or table impact analysis (Where-Used)")]

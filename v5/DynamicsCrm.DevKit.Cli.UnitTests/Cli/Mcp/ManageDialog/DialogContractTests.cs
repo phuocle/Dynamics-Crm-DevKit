@@ -75,9 +75,15 @@ public class DialogContractTests
         StringAssert.Contains(properties["resource"]!.ToString(), "dialog");
         StringAssert.Contains(properties["action"]!.ToString(), "validate");
         var payload = properties["payload"]!["properties"]!;
-        foreach (var key in new[] { "include_managed", "spec", "expected_version", "include_spec", "continuation_token", "include_formxml" })
+        foreach (var key in new[] { "include_managed", "spec", "expected_version", "expected_digest", "include_spec", "continuation_token", "include_formxml" })
             Assert.IsNotNull(payload[key], key);
+        StringAssert.Contains(ui.Description, "list, detail, validate, create, publish, update, undo");
         var spec = payload["spec"]!["properties"]!;
+        var parameter = spec["parameters"]!["items"]!;
+        var direction = parameter["properties"]!["direction"]!;
+        Assert.IsFalse(parameter["required"]?.AsArray().Any(k => k!.GetValue<string>() == "direction") == true);
+        Assert.AreEqual("inout", direction["default"]!.GetValue<string>());
+        CollectionAssert.AreEquivalent(new[] { "in", "out", "inout" }, direction["enum"]!.AsArray().Select(k => k!.GetValue<string>()).ToArray());
         var field = spec["tabs"]!["items"]!["properties"]!["sections"]!["items"]!["properties"]!["controls"]!["items"]!["properties"]!;
         foreach (var member in typeof(DialogControl).GetProperties())
             Assert.IsNotNull(field[JsonNamingPolicy.SnakeCaseLower.ConvertName(member.Name)], member.Name);

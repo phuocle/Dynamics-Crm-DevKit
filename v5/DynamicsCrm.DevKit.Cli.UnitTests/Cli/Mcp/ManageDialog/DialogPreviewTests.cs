@@ -49,7 +49,7 @@ internal sealed class Sandbox
 public sealed class DialogPreviewTests
 {
     [TestMethod]
-    [DataRow("ok", "D8_RELEASE_GATE")]
+    [DataRow("ok", "")]
     [DataRow("missing", "D8_WEBRESOURCE_MISSING")]
     [DataRow("wrong", "D8_WEBRESOURCE_TYPE")]
     [DataRow("managed", "D8_SOLUTION")]
@@ -75,8 +75,9 @@ public sealed class DialogPreviewTests
         var json = r.StructuredContent!.Value;
         Assert.AreNotEqual(true, r.IsError, json.ToString());
         Assert.IsTrue(json.GetProperty("valid").GetBoolean());
-        Assert.IsFalse(json.GetProperty("canApply").GetBoolean());
-        StringAssert.Contains(json.ToString(), code);
+        Assert.AreEqual(test == "ok", json.GetProperty("canApply").GetBoolean());
+        if (test == "ok") Assert.AreEqual(0, json.GetProperty("diagnostics").GetArrayLength());
+        else StringAssert.Contains(json.ToString(), code);
         Assert.AreEqual(4, json.GetProperty("preview").GetProperty("controls").GetInt32());
         var expected = DialogFixtures.Gold;
         if (test == "language") foreach (var label in expected.Descendants("label")) label.SetAttributeValue("languagecode", 1066);

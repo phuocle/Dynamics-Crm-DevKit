@@ -17,9 +17,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dialog;
 
 internal static class DialogOperations
 {
-    // Promotion requires a separately recorded sandbox/client proof. Never bind these to request or environment values.
-    internal static bool CreateVerified => false;
-    internal static bool EditVerified => false;
     internal const string Guide = "docs://instructions_for_dialogxml";
 
     internal static Task<CallToolResult> InvokeAsync(IMcpConnectionResolver connections, string? action, string? entity,
@@ -27,8 +24,6 @@ internal static class DialogOperations
     {
         static Task<CallToolResult> Reject(string message) => Task.FromResult(McpToolResults.Error(message, Guide));
         action = action?.Trim().ToLowerInvariant();
-        if ((action is "create" or "publish" && !CreateVerified) || (action is "update" or "undo" && !EditVerified))
-            return Reject("D8_RELEASE_GATE: Dialog writes await sandbox and client verification. Use validate.");
         string[] keys = action switch
         {
             "update" => ["spec", "expected_version", "publish"],
@@ -40,7 +35,7 @@ internal static class DialogOperations
             "detail" => ["include_spec", "include_formxml"],
             _ => []
         };
-        if (keys.Length == 0) return Reject("Dialog requires an explicit action: list, detail or validate.");
+        if (keys.Length == 0) return Reject("Dialog requires an explicit action: list, detail, validate, create, publish, update or undo.");
         if (entity != null) return Reject("Omit entity_name for dialogs.");
         var p = McpPayload.From(payload);
         if (p.ValidateAllowedKeys(keys, "manage_ui(dialog)", Guide) is { } error) return Task.FromResult(error);

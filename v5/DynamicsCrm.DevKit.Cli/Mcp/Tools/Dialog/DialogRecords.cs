@@ -53,6 +53,22 @@ internal sealed class DialogRecords(ConnectionBundle connection, CancellationTok
         return q;
     }
 
+    internal bool Member(Guid id, Guid? solution)
+    {
+        var q = new QueryExpression("solutioncomponent") { ColumnSet = new("objectid", "solutionid"), TopCount = 1 };
+        q.Criteria.AddCondition("componenttype", ConditionOperator.Equal, Component);
+        q.Criteria.AddCondition("objectid", ConditionOperator.Equal, id);
+        if (solution.HasValue) q.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solution.Value);
+        else
+        {
+            var link = q.AddLink("solution", "solutionid", "solutionid");
+            link.LinkCriteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+            link.LinkCriteria.AddCondition("uniquename", ConditionOperator.NotIn, "Default", "Active");
+        }
+        return Read(q).Entities.Any(e => e.GetAttributeValue<Guid>("objectid") == id &&
+            (!solution.HasValue || e.GetAttributeValue<Guid>("solutionid") == solution.Value));
+    }
+
     internal Entity? Solution(string selector)
     {
         var q = new QueryExpression("solution") { ColumnSet = new("solutionid", "uniquename", "ismanaged", "publisherid"), TopCount = 2 };

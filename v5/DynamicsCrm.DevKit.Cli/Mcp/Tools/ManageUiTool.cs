@@ -111,7 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| Resource | Actions | Top-level parameters by action |\n" +
             "| --- | --- | --- |\n" +
             "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name for table forms/order. id for roles, state, delete, copy (+payload.new_name). Detail by id/name. |\n" +
-            "| dialog | list, detail, validate | Validate name + solution_name + payload.spec. Preview only. Native systemform type 8. No entity_name. Detail by id or exact unique name. |\n" +
+            "| dialog | list, detail, validate, create, publish, update, undo | Native systemform type 8. Omit entity_name. Validate/create/update use name + solution_name + payload.spec. Replacement adds id + payload.expected_version. Publish and undo use id + payload.expected_version with payload.expected_digest or payload.backup_path respectively. |\n" +
             "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | Create: name, omit entity_name for global interactive_single. Detail: id/name. Others: id (+name for rename). |\n" +
             "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | Classic: id/name. Modern: payload.webresource_name, optional solution_name. |\n" +
             "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | entity_name for list, create (+name), edit. id for copy/delete/share. Detail: id/name. Grid: id or entity_name + name/payload.view_type. |\n" +

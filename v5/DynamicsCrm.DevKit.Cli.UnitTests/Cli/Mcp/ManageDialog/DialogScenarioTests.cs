@@ -18,7 +18,22 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDialog;
 public sealed class DialogScenarioTests
 {
     [TestMethod]
-    public async Task NaturalLanguageExampleOnlyWritesAfterDependenciesAndGate()
+    [DataRow("create", "Create requires")]
+    [DataRow("publish", "Publish requires")]
+    [DataRow("update", "Update requires")]
+    [DataRow("undo", "Undo requires")]
+    public async Task IncompleteWriteRequestsAreRejectedBeforeConnection(string action, string error)
+    {
+        var probe = new Probe();
+        var result = await probe.Run(action);
+        Assert.IsTrue(result.IsError);
+        StringAssert.Contains(result.StructuredContent.ToString(), error);
+        Assert.AreEqual(0, probe.Resolutions);
+        Assert.IsEmpty(probe.Writes);
+    }
+
+    [TestMethod]
+    public async Task NaturalLanguageExampleOnlyWritesAfterDependenciesAreResolved()
     {
         var f = new AuthoringFixture();
         var asset = f.Org.Asset;
@@ -26,15 +41,55 @@ public sealed class DialogScenarioTests
         var body = DialogFixtures.Request["payload"]!.AsObject();
         var preview = await f.Service.Run("validate", body, name: "Lý do từ chối", solution: "all_in_one");
         StringAssert.Contains(preview.StructuredContent.ToString(), "D8_WEBRESOURCE_MISSING");
-        Assert.AreEqual("blocked", AuthoringFixture.Status(f.Create()));
-        f.Org.Asset = asset;
         body.Remove("include_formxml");
-        var request = await f.Service.Run("create", body, name: "Lý do từ chối", solution: "all_in_one");
-        StringAssert.Contains(request.StructuredContent.ToString(), "D8_RELEASE_GATE");
+        var blocked = await f.Service.Run("create", body, name: "Lý do từ chối", solution: "all_in_one");
+        Assert.AreEqual("blocked", AuthoringFixture.Status(blocked));
         Assert.IsEmpty(f.Service.Writes);
-        Assert.AreEqual("created", AuthoringFixture.Status(f.Create()));
+        f.Org.Asset = asset;
+        var request = await f.Service.Run("create", body, name: "Lý do từ chối", solution: "all_in_one");
+        Assert.AreEqual("created", AuthoringFixture.Status(request), request.StructuredContent.ToString());
         Assert.IsTrue(DialogCompiler.Equivalent(DialogFixtures.Gold, DialogXmlReader.Parse((string)f.Org.Published!["formxml"])));
         CollectionAssert.AreEqual(new[] { "create", "link", "publish" }, f.Service.Writes);
+    }
+
+    [TestMethod]
+    public async Task PublicPublishRequiresMatchingDraftReceipt()
+    {
+        var f = new AuthoringFixture();
+        var create = await f.Service.Run("create", new() { ["spec"] = DialogCompilerTests.Spec.DeepClone(), ["publish"] = false },
+            name: "Lý do từ chối", solution: "all_in_one");
+        Assert.AreEqual("created_unpublished", AuthoringFixture.Status(create), create.StructuredContent.ToString());
+        var draft = create.StructuredContent!.Value;
+        var id = draft.GetProperty("formId").GetGuid().ToString();
+        var payload = new JsonObject { ["expected_version"] = draft.GetProperty("version").GetString(), ["expected_digest"] = "stale" };
+        Assert.AreEqual("blocked", AuthoringFixture.Status(await f.Service.Run("publish", payload, id)));
+        Assert.IsNull(f.Publication);
+        payload["expected_digest"] = draft.GetProperty("digest").GetString();
+        var result = await f.Service.Run("publish", payload, id);
+        Assert.AreEqual("published", AuthoringFixture.Status(result), result.StructuredContent.ToString());
+        Assert.AreEqual(id, XElement.Parse(f.Publication!).Element("dialogs")!.Element("dialog")!.Value);
+        CollectionAssert.AreEqual(new[] { "create", "link", "publish" }, f.Service.Writes);
+    }
+
+    [TestMethod]
+    [DataRow("create")]
+    [DataRow("publish")]
+    [DataRow("update")]
+    [DataRow("undo")]
+    public async Task PublicWritesStillRespectStartupDryRun(string action)
+    {
+        var f = new AuthoringFixture();
+        f.Service.Dry = true;
+        var author = action is "create" or "update";
+        var payload = new JsonObject();
+        if (author) payload["spec"] = DialogCompilerTests.Spec.DeepClone();
+        if (action != "create") payload["expected_version"] = "17";
+        if (action == "publish") payload["expected_digest"] = "digest";
+        if (action == "undo") payload["backup_path"] = "unused";
+        var result = await f.Service.Run(action, payload, action == "create" ? null : f.Id.ToString(),
+            author ? "Reason" : null, author ? "all_in_one" : null);
+        Assert.AreEqual("not_executed", AuthoringFixture.Status(result), result.StructuredContent.ToString());
+        Assert.IsEmpty(f.Service.Writes);
     }
 
     [TestMethod]

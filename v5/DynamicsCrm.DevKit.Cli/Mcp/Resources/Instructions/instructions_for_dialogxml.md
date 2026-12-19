@@ -85,7 +85,7 @@ Optional pcf takes name, factors (explicit subset of 0 through 3) and bindings (
 
 ## `parameters` — Caller data
 
-Use name, type (SafeString, Integer, Boolean, UniqueId, EntityType, Object, Long, PositiveInteger, DateTime) and direction (in, out, inout). Direction is caller-only metadata. Specify direction again when reusing a projected spec.
+Use name and type (SafeString, Integer, Boolean, UniqueId, EntityType, Object, Long, PositiveInteger, DateTime). Optional direction accepts in, out or inout. The parser defaults an omitted direction to inout and rejects explicit null. Dialog XML stores only name and type, so detail omits direction. Reuse the returned spec unchanged. Keep the original caller contract for client code.
 
 ## `events` — Bindings
 
@@ -93,27 +93,29 @@ Onload has no target. Bind onclick to each button and onchange to input IDs. Use
 
 ## `validate` — Read-only preflight
 
-Provide name, solution_name, payload.spec, and optionally include_formxml. To inspect replacement supply id and payload.expected_version together. Inspect valid for local structure, diagnostics for dependency problems and canApply for release readiness. No writes or automatic deployment.
+Provide name, solution_name, payload.spec, and optionally payload.include_formxml. For replacement use detail.formId as id, detail.name as name, detail.version as payload.expected_version and detail.spec as payload.spec. Omitting both id and expected_version requests a creation preview and may cause a name conflict. Inspect valid for local structure, diagnostics for dependency problems and canApply for preflight checks. Validation never writes. Each write rechecks the current state.
 
-## `create` — Release status
+## `create` — Create a native dialog
 
-Dialog creation is gated. Use validate to prepare the layout and list dependencies. Never redirect a failed create to a generic systemform write or table form tool.
+Send name, solution_name and the validated payload.spec. Omit id and include_formxml. Create, update and undo default to publish=true. Set payload.publish=false for a draft. Check formId, status, isAddToSolution, readback, published, version and digest. A partial failure can leave a dialog in the org. Inspect it before retrying. Never redirect a failed create to a generic systemform write or table form tool.
 
-## `publish` — Release status
+## `publish` — Publish a verified draft
 
-Targeted publication awaits sandbox evidence. Keep the environment, solution and inspected ID together. Never publish all customizations to work around this restriction.
+Send id and the matching draft receipt's version and digest as payload.expected_version and payload.expected_digest. Omit name, solution_name and payload.publish. Check published and readback for that ID. Never substitute a publish-all operation.
 
 ## `update_undo` — Replacement review
 
-Use validate with id and expected_version for a replacement preview. Preserve all logical names, handlers and output parameters. Omitted description is retained. A false roundTripSafe value means the original cannot be rebuilt losslessly. Update and undo remain gated. Internal undo covers only a verified replacement in the same server session, with the original workspace and unchanged postimage. It does not restore scripts or commands.
+Use validate with id and payload.expected_version for a replacement preview. Update uses the same id, name, solution_name, payload.spec and payload.expected_version. Omit include_formxml. Preserve all logical names, handlers and output parameters. Omitted description is retained. A false roundTripSafe value means the original cannot be rebuilt losslessly.
+
+Undo a verified update with id, payload.backup_path from the update's backupPath and payload.expected_version from the update's version. Omit name, solution_name and spec. Use the same server session, connection and workspace. Changes since the verified update block undo. Undo does not remove a created dialog or restore scripts or commands.
 
 ## `diagnostics` — Next steps
 
-Resolve missing dependencies in the same env. Revalidate afterwards. D8_CONFLICT includes draft collisions. D8_RELEASE_GATE means write paths are unavailable. XML schema via schema://dialogxml.
+Resolve missing dependencies in the same env. Revalidate afterwards. D8_CONFLICT includes draft collisions. Inspect status, writeState and readback before retrying an uncertain write. XML schema via schema://dialogxml.
 
 ## `limitations` — Runtime
 
-Preview only. No automatic script upload, publish, command wiring or business writes. Xrm.Navigation.openDialog and formContext.ui.moveTo are experimental. Never report client behavior from XML alone.
+Writes require administrator privileges and respect startup dry-run and publish suppression. No automatic script upload, command wiring or business data changes. Xrm.Navigation.openDialog and formContext.ui.moveTo are experimental. Never report client behavior from XML alone.
 
 ## `client_example` — Local client handoff
 

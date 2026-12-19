@@ -66,6 +66,77 @@ public sealed class DialogUpdateTests
     private static string Backup(CallToolResult result) => result.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
 
     [TestMethod]
+    public async Task DetailSpecCanBeReusedForReplacementWithoutAddingDirection()
+    {
+        using var workspace = WorkspaceFolderHelper.OverrideCurrentDirectory(root);
+        var detail = (await f.Service.Run("detail", id: f.Id.ToString())).StructuredContent!.Value;
+        Assert.IsTrue(detail.GetProperty("roundTripSafe").GetBoolean());
+        Assert.AreEqual(0, detail.GetProperty("diagnostics").GetArrayLength());
+        var version = detail.GetProperty("version").GetString()!;
+        var exported = JsonNode.Parse(detail.GetProperty("spec").GetRawText())!.AsObject();
+        var parameter = exported["parameters"]![0]!.AsObject();
+        Assert.AreEqual("SafeString", parameter["type"]!.GetValue<string>());
+        Assert.IsFalse(parameter.ContainsKey("direction"));
+
+        var preview = (await f.Service.Run("validate", new()
+        {
+            ["spec"] = exported.DeepClone(), ["expected_version"] = version, ["include_formxml"] = true
+        }, f.Id.ToString(), Name, Solution)).StructuredContent!.Value;
+        Assert.IsTrue(preview.GetProperty("valid").GetBoolean(), preview.GetProperty("diagnostics").ToString());
+        Assert.AreEqual(0, preview.GetProperty("unresolved").GetArrayLength());
+        Assert.IsTrue(preview.GetProperty("canApply").GetBoolean());
+        Assert.AreEqual(original, XElement.Parse(preview.GetProperty("formXml").GetString()!).ToString(SaveOptions.DisableFormatting));
+
+        Task<CallToolResult> Replace() => f.Service.Run("update", new()
+        {
+            ["spec"] = exported.DeepClone(), ["expected_version"] = version
+        }, f.Id.ToString(), Name, Solution);
+        var unchanged = await Replace();
+        Assert.AreEqual("unchanged", AuthoringFixture.Status(unchanged));
+        Assert.IsEmpty(f.Service.Writes);
+        DialogCompilerTests.Field(exported)["label"] = Label;
+        var changed = await Replace();
+        Assert.AreEqual("updated", AuthoringFixture.Status(changed));
+        Assert.AreEqual(original.Replace("Lý do\"", Label + "\""), Published.GetAttributeValue<string>("formxml"));
+        Assert.IsFalse(parameter.ContainsKey("direction"));
+        var undo = await f.Service.Run("undo", new()
+        {
+            ["expected_version"] = changed.StructuredContent!.Value.GetProperty("version").GetString(),
+            ["backup_path"] = Backup(changed)
+        }, f.Id.ToString());
+        Assert.AreEqual("restored", AuthoringFixture.Status(undo), undo.StructuredContent.ToString());
+        Assert.AreEqual(original, Published.GetAttributeValue<string>("formxml"));
+        CollectionAssert.AreEqual(new[] { "update", "publish", "update", "publish" }, f.Service.Writes);
+    }
+
+    [TestMethod]
+    [DataRow("membership", "D8_SOLUTION")]
+    [DataRow("versionnumber-only", "D8_CONFLICT")]
+    [DataRow("draft-version", "D8_CONFLICT")]
+    public async Task PreviewReflectsWriterRequirements(string scenario, string issue)
+    {
+        if (scenario == "membership") f.Linked = false;
+        if (scenario == "versionnumber-only")
+        {
+            Published.RowVersion = null;
+            Published["versionnumber"] = 17L;
+        }
+        if (scenario == "draft-version")
+        {
+            var draft = new Entity("systemform", f.Id) { RowVersion = "18" };
+            foreach (var item in Published.Attributes) draft[item.Key] = item.Value;
+            f.Org.Draft = draft;
+        }
+        var result = await f.Service.Run("validate", new() { ["spec"] = spec.DeepClone(), ["expected_version"] = "17" },
+            f.Id.ToString(), Name, Solution);
+        var preview = result.StructuredContent!.Value;
+        Assert.IsFalse(preview.GetProperty("canApply").GetBoolean());
+        StringAssert.Contains(preview.GetProperty("unresolved").ToString(), issue);
+        Assert.AreEqual("blocked", AuthoringFixture.Status(Edit()));
+        Assert.IsEmpty(f.Service.Writes);
+    }
+
+    [TestMethod]
     public void SameContentDoesNothing()
     {
         var r = f.Writer.Update(f.Id, "17", DialogCompilerTests.Spec, Name, Solution, true, root);
