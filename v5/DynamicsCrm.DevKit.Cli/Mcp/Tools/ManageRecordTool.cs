@@ -660,27 +660,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             cancellationToken.ThrowIfCancellationRequested();
             if (effectivePartitionId != null)
             {
-                var request = new DeleteRequest { Target = new EntityReference(entityName, id) };
-                request.Parameters["partitionId"] = effectivePartitionId;
-                if (optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion))
-                {
-                    request.Target.RowVersion = rowVersion;
-                    request.ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches;
-                }
-                if (bypassCustomLogic)
-                    ApplyBypass(request, true);
-                DataverseMutationExecutor.Execute(_context, _orgService, request);
+                ExecuteDeleteWithConcurrencyFallback(entityName, id, effectivePartitionId, optimisticConcurrency, rowVersion, bypassCustomLogic);
             }
             else if (optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion))
             {
-                var request = new DeleteRequest
-                {
-                    Target = new EntityReference(entityName, id) { RowVersion = rowVersion },
-                    ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches
-                };
-                if (bypassCustomLogic)
-                    ApplyBypass(request, true);
-                DataverseMutationExecutor.Execute(_context, _orgService, request);
+                ExecuteDeleteWithConcurrencyFallback(entityName, id, null, true, rowVersion, bypassCustomLogic);
             }
             else if (!bypassCustomLogic)
             {
@@ -703,6 +687,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 PartitionId = effectivePartitionId
             };
             return Success($"Deleted {entityName} {id}{partitionText}{bypassText}", structured);
+        }
+
+        private void ExecuteDeleteWithConcurrencyFallback(
+            string entityName,
+            Guid id,
+            string effectivePartitionId,
+            bool optimisticConcurrency,
+            string rowVersion,
+            bool bypassCustomLogic)
+        {
+            var useOptimisticConcurrency = optimisticConcurrency && !string.IsNullOrWhiteSpace(rowVersion);
+            var request = BuildDeleteRequest(entityName, id, effectivePartitionId, useOptimisticConcurrency ? rowVersion : null, bypassCustomLogic);
+            try
+            {
+                DataverseMutationExecutor.Execute(_context, _orgService, request);
+            }
+            catch (Exception ex) when (useOptimisticConcurrency && McpDeletePipeline.IsOptimisticConcurrencyNotEnabledException(ex))
+            {
+                // Cascade deletes (e.g. customcontrol -> customcontrolresource) can reject IfRowVersionMatches
+                // with 0x8006088D when a cascade-deleted child table does not have optimistic concurrency enabled.
+                var fallbackRequest = BuildDeleteRequest(entityName, id, effectivePartitionId, null, bypassCustomLogic);
+                fallbackRequest.ConcurrencyBehavior = ConcurrencyBehavior.Default;
+                DataverseMutationExecutor.Execute(_context, _orgService, fallbackRequest);
+            }
+        }
+
+        private static DeleteRequest BuildDeleteRequest(
+            string entityName,
+            Guid id,
+            string effectivePartitionId,
+            string rowVersion,
+            bool bypassCustomLogic)
+        {
+            var request = new DeleteRequest { Target = new EntityReference(entityName, id) };
+            if (effectivePartitionId != null)
+                request.Parameters["partitionId"] = effectivePartitionId;
+            if (!string.IsNullOrWhiteSpace(rowVersion))
+            {
+                request.Target.RowVersion = rowVersion;
+                request.ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches;
+            }
+            if (bypassCustomLogic)
+                ApplyBypass(request, true);
+            return request;
         }
 
         private CallToolResult HandleAssociate(string entityName, string recordId, string relatedEntityName, string relatedRecordId, string relationshipName, bool bypassCustomLogic = false)

@@ -6,6 +6,7 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.ServiceModel;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -280,6 +281,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete
                     return val;
             }
             return null;
+        }
+
+        internal const int OptimisticConcurrencyNotEnabledErrorCode = unchecked((int)0x8006088D);
+
+        internal static bool IsOptimisticConcurrencyNotEnabledException(Exception ex)
+        {
+            for (var current = ex; current != null; current = current.InnerException)
+            {
+                if (current is FaultException<OrganizationServiceFault> faultEx)
+                {
+                    for (var fault = faultEx.Detail; fault != null; fault = fault.InnerFault)
+                    {
+                        if (fault.ErrorCode == OptimisticConcurrencyNotEnabledErrorCode ||
+                            MatchesOptimisticConcurrencyNotEnabledMessage(fault.Message))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                if (MatchesOptimisticConcurrencyNotEnabledMessage(current.Message))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool MatchesOptimisticConcurrencyNotEnabledMessage(string? message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+                return false;
+            return message.Contains("0x8006088D", StringComparison.OrdinalIgnoreCase) ||
+                   message.Contains("Optimistic concurrency isn't enabled", StringComparison.OrdinalIgnoreCase) ||
+                   (message.Contains("IfVersionMatches", StringComparison.OrdinalIgnoreCase) &&
+                    message.Contains("optimistic concurrency", StringComparison.OrdinalIgnoreCase));
         }
 
         internal static bool IsNotFoundException(Exception ex)

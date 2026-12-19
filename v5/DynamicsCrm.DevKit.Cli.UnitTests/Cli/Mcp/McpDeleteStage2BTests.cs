@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.ServiceModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -885,5 +886,191 @@ public sealed class McpDeleteStage2BTests
         Assert.AreEqual("System.Int32", condVal.GetProperty("Type").GetString());
         Assert.AreEqual("1", condVal.GetProperty("Value").GetString());
         Assert.IsTrue(Text(ok).Contains(expectedJobId.ToString("D"), StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
+    public async Task RecordDelete_OptimisticConcurrencyNotEnabledOnCascadeChild_FallsBackToDefaultConcurrency()
+    {
+        var fake = new FakeSdkClient();
+        var recordId = Guid.Parse("f1f63080-87ea-4b14-aade-583f25b522c5");
+        var deleteRequests = new List<DeleteRequest>();
+
+        fake.OnExecute = req =>
+        {
+            if (req is RetrieveAllEntitiesRequest)
+            {
+                var resp = new RetrieveAllEntitiesResponse();
+                resp.Results["EntityMetadata"] = new[] { BuildEntityMetadata("customcontrol", "Standard", optimisticConcurrency: true) };
+                return resp;
+            }
+            if (req is RetrieveEntityRequest re)
+            {
+                var resp = new RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = BuildEntityMetadata(re.LogicalName, "Standard", optimisticConcurrency: true);
+                return resp;
+            }
+            if (req is DeleteRequest dr)
+            {
+                deleteRequests.Add(dr);
+                if (dr.ConcurrencyBehavior == ConcurrencyBehavior.IfRowVersionMatches)
+                {
+                    var fault = new OrganizationServiceFault
+                    {
+                        ErrorCode = unchecked((int)0x8006088D),
+                        Message = "Optimistic concurrency isn't enabled for entity type CustomControlResource. The IfVersionMatches value of ConcurrencyBehavior can only be used if optimistic concurrency is enabled."
+                    };
+                    throw new FaultException<OrganizationServiceFault>(fault, new FaultReason(fault.Message));
+                }
+                return new DeleteResponse();
+            }
+            return new OrganizationResponse();
+        };
+        fake.OnRetrieve = (entity, id, _) => new Entity(entity, id)
+        {
+            ["name"] = "Contoso.CustomControl",
+            RowVersion = "123456"
+        };
+
+        var bundle = MakeBundle(fake);
+        var tool = new ManageRecordTool(fake.Client, bundle.Options, bundle.Context)
+        {
+            EnvironmentLabel = "dev",
+            AskUser = AcceptConfirm("confirmDeleteRecord")
+        };
+
+        var result = await tool.manage_record_async("delete", "customcontrol", recordId.ToString("D"));
+
+        Assert.IsFalse(result.IsError ?? false, $"Expected fallback delete to succeed, got: {Text(result)}");
+        Assert.AreEqual(2, deleteRequests.Count, "Expected initial IfRowVersionMatches delete followed by Default fallback");
+        Assert.AreEqual(ConcurrencyBehavior.IfRowVersionMatches, deleteRequests[0].ConcurrencyBehavior);
+        Assert.AreEqual("123456", deleteRequests[0].Target.RowVersion);
+        Assert.AreEqual(ConcurrencyBehavior.Default, deleteRequests[1].ConcurrencyBehavior);
+        Assert.IsNull(deleteRequests[1].Target.RowVersion);
+        Assert.AreEqual(recordId, deleteRequests[1].Target.Id);
+        Assert.AreEqual("customcontrol", deleteRequests[1].Target.LogicalName);
+    }
+
+    [TestMethod]
+    public async Task RecordDelete_OptimisticConcurrencyFallback_PreservesBypassAndPartitionId()
+    {
+        var fake = new FakeSdkClient();
+        var recordId = Guid.NewGuid();
+        var deleteRequests = new List<DeleteRequest>();
+
+        WireSysAdmin(fake, isAdmin: true);
+        var prevExec = fake.OnExecute;
+        fake.OnExecute = req =>
+        {
+            if (req is RetrieveAllEntitiesRequest)
+            {
+                var resp = new RetrieveAllEntitiesResponse();
+                resp.Results["EntityMetadata"] = new[] { BuildEntityMetadata("new_sensorlog", "Elastic", optimisticConcurrency: true) };
+                return resp;
+            }
+            if (req is RetrieveEntityRequest re)
+            {
+                var resp = new RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = BuildEntityMetadata(re.LogicalName, "Elastic", optimisticConcurrency: true);
+                return resp;
+            }
+            if (req is RetrieveRequest rr)
+            {
+                var resp = new RetrieveResponse();
+                resp.Results["Entity"] = new Entity(rr.Target.LogicalName, rr.Target.Id)
+                {
+                    ["name"] = "Sensor #2",
+                    RowVersion = "98765"
+                };
+                return resp;
+            }
+            if (req is DeleteRequest dr)
+            {
+                deleteRequests.Add(dr);
+                if (dr.ConcurrencyBehavior == ConcurrencyBehavior.IfRowVersionMatches)
+                {
+                    var fault = new OrganizationServiceFault
+                    {
+                        ErrorCode = unchecked((int)0x80040216),
+                        Message = "Unexpected error",
+                        InnerFault = new OrganizationServiceFault
+                        {
+                            ErrorCode = unchecked((int)0x8006088D),
+                            Message = "Optimistic concurrency isn't enabled for entity type CustomControlResource."
+                        }
+                    };
+                    throw new FaultException<OrganizationServiceFault>(fault, new FaultReason(fault.Message));
+                }
+                return new DeleteResponse();
+            }
+            return prevExec?.Invoke(req) ?? new OrganizationResponse();
+        };
+
+        var bundle = MakeBundle(fake);
+        var tool = new ManageRecordTool(fake.Client, bundle.Options, bundle.Context)
+        {
+            EnvironmentLabel = "dev",
+            AskUser = AcceptConfirm("confirmDeleteRecord")
+        };
+
+        var result = await tool.manage_record_async("delete", "new_sensorlog", recordId.ToString("D"), bypass_custom_logic: true, partition_id: "part-1");
+
+        Assert.IsFalse(result.IsError ?? false, $"Expected fallback delete to succeed, got: {Text(result)}");
+        Assert.AreEqual(2, deleteRequests.Count);
+        Assert.AreEqual(ConcurrencyBehavior.Default, deleteRequests[1].ConcurrencyBehavior);
+        Assert.IsNull(deleteRequests[1].Target.RowVersion);
+        Assert.AreEqual("part-1", deleteRequests[1].Parameters["partitionId"]);
+        Assert.AreEqual("CustomSync,CustomAsync", deleteRequests[1].Parameters["BypassBusinessLogicExecution"]);
+    }
+
+    [TestMethod]
+    public async Task RecordDelete_OptimisticConcurrencyVersionMismatch_DoesNotRetry()
+    {
+        var fake = new FakeSdkClient();
+        var recordId = Guid.NewGuid();
+        var deleteRequests = new List<DeleteRequest>();
+
+        fake.OnExecute = req =>
+        {
+            if (req is RetrieveAllEntitiesRequest)
+            {
+                var resp = new RetrieveAllEntitiesResponse();
+                resp.Results["EntityMetadata"] = new[] { BuildEntityMetadata("account", "Standard", optimisticConcurrency: true) };
+                return resp;
+            }
+            if (req is RetrieveEntityRequest re)
+            {
+                var resp = new RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = BuildEntityMetadata(re.LogicalName, "Standard", optimisticConcurrency: true);
+                return resp;
+            }
+            if (req is DeleteRequest dr)
+            {
+                deleteRequests.Add(dr);
+                var fault = new OrganizationServiceFault
+                {
+                    ErrorCode = unchecked((int)0x80060882),
+                    Message = "The version of the existing record doesn't match the RowVersion property provided."
+                };
+                throw new FaultException<OrganizationServiceFault>(fault, new FaultReason(fault.Message));
+            }
+            return new OrganizationResponse();
+        };
+        fake.OnRetrieve = (entity, id, _) => new Entity(entity, id)
+        {
+            ["name"] = "Contoso",
+            RowVersion = "123456"
+        };
+
+        var bundle = MakeBundle(fake);
+        var tool = new ManageRecordTool(fake.Client, bundle.Options, bundle.Context)
+        {
+            EnvironmentLabel = "dev",
+            AskUser = AcceptConfirm("confirmDeleteRecord")
+        };
+
+        var result = await tool.manage_record_async("delete", "account", recordId.ToString("D"));
+
+        Assert.IsTrue(result.IsError == true, "Genuine concurrency version mismatch must fail without retry");
+        Assert.AreEqual(1, deleteRequests.Count, "Must not retry on ConcurrencyVersionMismatch (0x80060882)");
     }
 }
