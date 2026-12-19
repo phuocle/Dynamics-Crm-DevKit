@@ -51,6 +51,7 @@ public sealed class FormDeleteTests
     [DataRow("managed", "blocked_managed")]
     [DataRow("unknown-managed", "managed_status_unknown")]
     [DataRow("other-type", "blocked_form_type")]
+    [DataRow("dialog", "blocked_form_type")]
     [DataRow("default", "blocked_default")]
     [DataRow("protected", "blocked_protected")]
     public async Task RejectsProtectedTargetsAtInitialLookup(string scenario, string status)
@@ -258,7 +259,7 @@ public sealed class FormDeleteTests
             RowVersion = Scenario == "row-version" ? null : "813",
             ["name"] = "Target",
             ["objecttypecode"] = Table,
-            ["type"] = new OptionSetValue(Scenario == "other-type" ? 0 : 2),
+            ["type"] = new OptionSetValue(Scenario == "other-type" ? 0 : Scenario == "dialog" ? 8 : 2),
             ["ismanaged"] = Scenario == "unknown-managed" ? null : Scenario == "managed" || (unpublished && Scenario == "changed-protection"),
             ["isdefault"] = Scenario == "default",
             ["canbedeleted"] = new BooleanManagedProperty(Scenario != "protected"),

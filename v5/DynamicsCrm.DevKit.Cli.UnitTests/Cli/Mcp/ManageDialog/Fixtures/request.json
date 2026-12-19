@@ -1,0 +1,35 @@
+{
+  "resource": "dialog",
+  "action": "validate",
+  "name": "Lý do từ chối",
+  "solution_name": "all_in_one",
+  "payload": {
+    "spec": {
+      "version": 1,
+      "unique_name": "all_reject_reason",
+      "lcid": 1033,
+      "parameters": [
+        {"name": "all_output_reason", "type": "SafeString", "direction": "out"}
+      ],
+      "header": [{"kind": "label", "id": "all_title", "label": "Lý do từ chối", "title": true}],
+      "tabs": [{
+        "name": "tab_main",
+        "sections": [{
+          "name": "section_reason",
+          "controls": [
+            {"kind": "textarea", "id": "all_reason", "label": "Lý do", "required": true, "max_length": 500}
+          ]
+        }]
+      }],
+      "footer": [
+        {"kind": "button", "id": "all_confirm", "label": "Xác nhận"},
+        {"kind": "button", "id": "all_cancel", "label": "Hủy"}
+      ],
+      "events": [
+        {"name": "onclick", "target": "all_confirm", "library": "all_/dialogs/reject.js", "function": "AllReject.confirm"},
+        {"name": "onclick", "target": "all_cancel", "library": "all_/dialogs/reject.js", "function": "AllReject.cancel"}
+      ]
+    },
+    "include_formxml": true
+  }
+}

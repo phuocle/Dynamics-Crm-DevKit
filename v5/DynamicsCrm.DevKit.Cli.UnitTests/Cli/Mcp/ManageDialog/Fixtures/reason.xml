@@ -1,0 +1,84 @@
+<form>
+  <formparameters>
+    <querystringparameter name="all_output_reason" type="SafeString"/>
+  </formparameters>
+  <events>
+    <event name="onclick" application="false" active="false" attribute="all_confirm">
+      <Handlers>
+        <Handler functionName="AllReject.confirm" libraryName="$webresource:all_/dialogs/reject.js" handlerUniqueId="{4D1134C2-40A4-4888-85B2-000000000001}" enabled="true" parameters="" passExecutionContext="true"/>
+      </Handlers>
+    </event>
+    <event name="onclick" application="false" active="false" attribute="all_cancel">
+      <Handlers>
+        <Handler functionName="AllReject.cancel" libraryName="$webresource:all_/dialogs/reject.js" handlerUniqueId="{4D1134C2-40A4-4888-85B2-000000000002}" enabled="true" parameters="" passExecutionContext="true"/>
+      </Handlers>
+    </event>
+  </events>
+  <header id="{4D1134C2-40A4-4888-85B2-000000000003}">
+    <rows>
+      <row>
+        <cell id="{4D1134C2-40A4-4888-85B2-000000000004}" visible="true">
+          <labels>
+            <label description="Lý do từ chối" languagecode="1033"/>
+          </labels>
+          <control uniqueid="{4D1134C2-40A4-4888-85B2-000000000005}" id="all_title" classid="{39354E4A-5015-4D74-8031-EA9EB73A1322}" isunbound="true">
+            <parameters>
+              <IsTitle>true</IsTitle>
+            </parameters>
+          </control>
+        </cell>
+      </row>
+    </rows>
+  </header>
+  <tabs>
+    <tab id="{4D1134C2-40A4-4888-85B2-000000000006}" name="tab_main" visible="true" expanded="true" verticallayout="true" locklevel="0">
+      <labels>
+        <label description="" languagecode="1033"/>
+      </labels>
+      <columns>
+        <column width="100%">
+          <sections>
+            <section id="{4D1134C2-40A4-4888-85B2-000000000007}" name="section_reason" labelwidth="115" showlabel="false" visible="true" celllabelalignment="Left" celllabelposition="Top">
+              <labels>
+                <label description="" languagecode="1033"/>
+              </labels>
+              <rows>
+                <row>
+                  <cell id="{4D1134C2-40A4-4888-85B2-000000000008}" visible="true">
+                    <labels>
+                      <label description="Lý do" languagecode="1033"/>
+                    </labels>
+                    <control uniqueid="{4D1134C2-40A4-4888-85B2-000000000009}" id="all_reason" classid="{E0DECE4B-6FC8-4A8F-A065-082708572369}" isunbound="true" disabled="false" isrequired="true">
+                      <parameters>
+                        <MaxLength>500</MaxLength>
+                        <Format>TextArea</Format>
+                      </parameters>
+                    </control>
+                  </cell>
+                </row>
+              </rows>
+            </section>
+          </sections>
+        </column>
+      </columns>
+    </tab>
+  </tabs>
+  <footer id="{4D1134C2-40A4-4888-85B2-000000000010}">
+    <rows>
+      <row>
+        <cell id="{4D1134C2-40A4-4888-85B2-000000000011}" visible="true">
+          <labels>
+            <label description="Xác nhận" languagecode="1033"/>
+          </labels>
+          <control uniqueid="{4D1134C2-40A4-4888-85B2-000000000012}" id="all_confirm" classid="{00AD73DA-BD4D-49C6-88A8-2F4F4CAD4A20}" isunbound="true" disabled="false"/>
+        </cell>
+        <cell id="{4D1134C2-40A4-4888-85B2-000000000013}" visible="true">
+          <labels>
+            <label description="Hủy" languagecode="1033"/>
+          </labels>
+          <control uniqueid="{4D1134C2-40A4-4888-85B2-000000000014}" id="all_cancel" classid="{00AD73DA-BD4D-49C6-88A8-2F4F4CAD4A20}" isunbound="true" disabled="false"/>
+        </cell>
+      </row>
+    </rows>
+  </footer>
+</form>
