@@ -123,7 +123,7 @@ Unified Interface (UCI) only loads `CommandDefinition` entries referenced by a s
 }
 ```
 
-On `main_grid`, add `"enable_rules": [{"kind":"SelectionCountRule","applies_to":"SelectedEntity","minimum":1,"maximum":1}]` (evaluated before the async JS enable rule for fast short-circuit) and pass `SelectedControl`, `SelectedEntityTypeName`, `SelectedControlSelectedItemIds`.
+On `main_grid` and `sub_grid`, add `"enable_rules": [{"kind":"SelectionCountRule","applies_to":"SelectedEntity","minimum":1,"maximum":1}]` (evaluated before the async JS enable rule for fast short-circuit) and pass `SelectedControl`, `SelectedEntityTypeName`, `SelectedControlSelectedItemIds`. When `enable_rules` includes a `SelectionCountRule` on `main_grid` or `sub_grid`, `add_flyout_dynamic` and `update_flyout_dynamic` automatically attach the `StructuredEnableRule` reference to `run_command_id`'s `<EnableRules>` as well (and remove it if `enable_rules` clears it) so UCI treats dynamically generated child items as item-level commands instead of hiding them when rows are selected.
 
 ### JavaScript UCI Golden Pattern (`SourceControlId` + `CommandValueId`)
 

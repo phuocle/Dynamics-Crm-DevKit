@@ -140,6 +140,18 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                 .Select(e => (string?)e.Attribute("Id")).ToList();
             Assert.AreEqual("devkit.App.Reports.HomepageGrid.StructuredEnableRule", gridEnableRuleIds[0]);
             Assert.AreEqual("devkit.App.Reports.HomepageGrid.EnableRule", gridEnableRuleIds[1]);
+
+            // HomepageGrid Run.Command must also reference StructuredEnableRule so UCI does not hide dynamic child items on row selection
+            var gridRunCmd = doc.Descendants("CommandDefinition")
+                .Single(c => (string?)c.Attribute("Id") == "devkit.App.Reports.HomepageGrid.Run.Command");
+            var gridRunEnableRuleIds = gridRunCmd.Element("EnableRules")!.Elements("EnableRule")
+                .Select(e => (string?)e.Attribute("Id")).ToList();
+            CollectionAssert.AreEqual(new[] { "devkit.App.Reports.HomepageGrid.StructuredEnableRule" }, gridRunEnableRuleIds);
+
+            // Form Run.Command keeps empty EnableRules
+            var formRunCmd = doc.Descendants("CommandDefinition")
+                .Single(c => (string?)c.Attribute("Id") == "devkit.App.Reports.Form.Run.Command");
+            Assert.AreEqual(0, formRunCmd.Element("EnableRules")!.Elements("EnableRule").Count());
         }
 
         [TestMethod]
@@ -1103,6 +1115,97 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
             var prompt = DevKitPrompts.DynamicRibbonFlyout("account", "abiz_/lib/shared.js", null);
             StringAssert.Contains(prompt, "add_flyout_dynamic");
             Assert.IsFalse(prompt.Contains("getCurrentAppProperties", StringComparison.Ordinal));
+        }
+
+        [TestMethod]
+        public void DynamicFlyout_GridSelectionCountRule_SyncsOnAddUpdateClearAndUncustomise()
+        {
+            var validation = new FakeValidation();
+            var flyoutOps = new RibbonFlyoutOperations(validation, 1033);
+            var buttonOps = new RibbonButtonOperations(validation, 1033);
+            var doc = EmptyDoc();
+
+            // 1. Add on sub_grid WITHOUT enable_rules -> Run.Command has empty EnableRules
+            var addSubGridOp = ParseOp("""
+            {
+              "action": "add_flyout_dynamic",
+              "surface": "sub_grid",
+              "label": "Run Flow",
+              "populate_library": "abiz_/lib/shared.js",
+              "populate_function": "Shared.populate",
+              "library": "abiz_/lib/shared.js",
+              "function": "Shared.run"
+            }
+            """);
+            var (addErr, addHint, _) = flyoutOps.ExecuteAddFlyoutDynamic(doc, "account", addSubGridOp);
+            Assert.IsNull(addErr, addHint);
+
+            var runCmdId = "devkit.account.RunFlow.SubGrid.Run.Command";
+            var structuredRuleId = "devkit.account.RunFlow.SubGrid.StructuredEnableRule";
+            var runCmd = doc.Descendants("CommandDefinition").Single(c => (string?)c.Attribute("Id") == runCmdId);
+            Assert.AreEqual(0, runCmd.Element("EnableRules")!.Elements("EnableRule").Count());
+
+            // 2. Update sub_grid dynamic flyout to ADD SelectionCountRule -> attaches StructuredEnableRule to Run.Command
+            var addSelectionOp = ParseOp("""
+            {
+              "action": "update_flyout_dynamic",
+              "flyout_id": "devkit.account.RunFlow.SubGrid.FlyoutAnchor",
+              "enable_rules": [
+                { "kind": "SelectionCountRule", "applies_to": "SelectedEntity", "minimum": 1, "maximum": 1 }
+              ]
+            }
+            """);
+            var (upd1Err, upd1Hint, _) = flyoutOps.ExecuteUpdateFlyoutDynamic(doc, "account", addSelectionOp);
+            Assert.IsNull(upd1Err, upd1Hint);
+
+            var runRuleIdsAfterAdd = runCmd.Element("EnableRules")!.Elements("EnableRule")
+                .Select(e => (string?)e.Attribute("Id")).ToList();
+            CollectionAssert.AreEqual(new[] { structuredRuleId }, runRuleIdsAfterAdd);
+
+            var xmlAfterAdd = doc.ToString(SaveOptions.None);
+            Assert.AreEqual(0, RibbonValidation.ValidateRibbonXml(xmlAfterAdd).Errors.Count);
+            Assert.AreEqual(0, RibbonValidation.ValidateRibbonSemantics(xmlAfterAdd).Errors.Count);
+
+            // 3. Update unrelated field (sequence) -> preserves StructuredEnableRule on Run.Command
+            var updateSeqOp = ParseOp("""
+            {
+              "action": "update_flyout_dynamic",
+              "flyout_id": "devkit.account.RunFlow.SubGrid.FlyoutAnchor",
+              "sequence": 90
+            }
+            """);
+            var (updSeqErr, updSeqHint, _) = flyoutOps.ExecuteUpdateFlyoutDynamic(doc, "account", updateSeqOp);
+            Assert.IsNull(updSeqErr, updSeqHint);
+            CollectionAssert.AreEqual(new[] { structuredRuleId },
+                runCmd.Element("EnableRules")!.Elements("EnableRule").Select(e => (string?)e.Attribute("Id")).ToList());
+
+            // 4. Update with enable_rules: [] -> clears StructuredEnableRule from both parent Command and Run.Command
+            var clearRulesOp = ParseOp("""
+            {
+              "action": "update_flyout_dynamic",
+              "flyout_id": "devkit.account.RunFlow.SubGrid.FlyoutAnchor",
+              "enable_rules": []
+            }
+            """);
+            var (upd2Err, upd2Hint, _) = flyoutOps.ExecuteUpdateFlyoutDynamic(doc, "account", clearRulesOp);
+            Assert.IsNull(upd2Err, upd2Hint);
+            Assert.AreEqual(0, runCmd.Element("EnableRules")!.Elements("EnableRule").Count());
+
+            var xmlAfterClear = doc.ToString(SaveOptions.None);
+            Assert.AreEqual(0, RibbonValidation.ValidateRibbonXml(xmlAfterClear).Errors.Count);
+            Assert.AreEqual(0, RibbonValidation.ValidateRibbonSemantics(xmlAfterClear).Errors.Count);
+
+            // 5. Re-add SelectionCountRule, then uncustomise_button -> removes all commands and rules cleanly
+            Assert.IsNull(flyoutOps.ExecuteUpdateFlyoutDynamic(doc, "account", addSelectionOp).error);
+            CollectionAssert.AreEqual(new[] { structuredRuleId },
+                runCmd.Element("EnableRules")!.Elements("EnableRule").Select(e => (string?)e.Attribute("Id")).ToList());
+
+            var (uncustErr, uncustHint, _) = buttonOps.ExecuteUncustomiseButton(doc, "account", ParseOp("""
+            { "action": "uncustomise_button", "button_id": "devkit.account.RunFlow.SubGrid.FlyoutAnchor" }
+            """));
+            Assert.IsNull(uncustErr, uncustHint);
+            Assert.AreEqual(0, doc.Descendants("CommandDefinition").Count());
+            Assert.AreEqual(0, doc.Descendants("EnableRule").Count());
         }
 
         private sealed class FakeConnInfo : IMcpConnectionInfo

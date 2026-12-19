@@ -1231,9 +1231,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 new XAttribute("Library", $"$webresource:{library}"));
             foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(clickParams)) runJsEl.Add(p);
 
+            var runEnableRulesEl = new XElement("EnableRules");
+            if (surface is "main_grid" or "sub_grid" && HasSelectionCountRule(flyoutMeta.EnableRules))
+                runEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", $"{prefix}.StructuredEnableRule")));
+
             commandDefsEl.Add(new XElement("CommandDefinition",
                 new XAttribute("Id", runCommandId),
-                new XElement("EnableRules"),
+                runEnableRulesEl,
                 new XElement("DisplayRules"),
                 new XElement("Actions", RibbonJavaScript.DependencyActions(dependencies), runJsEl)));
 
@@ -1559,10 +1563,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var (flyoutRuleErr, flyoutRuleHint) = UpdateStructuredAndPlatformRules(ribbonDoc.Root, flyoutPrefix, flyoutCommandId, flyoutMeta, updatedFields);
             if (flyoutRuleErr != null) return (flyoutRuleErr, flyoutRuleHint, null);
 
+            if (flyoutMeta.HasEnableRules && runCmdDef != null)
+            {
+                var structuredEnableRuleId = $"{flyoutPrefix}.StructuredEnableRule";
+                var customActionLocation = flyoutEl.Ancestors("CustomAction").FirstOrDefault()?.Attribute("Location")?.Value;
+                var attachSelectionRuleToRun = IsGridFlyout(customActionLocation, flyoutPrefix) && HasSelectionCountRule(flyoutMeta.EnableRules);
+                SyncStructuredEnableRuleOnCommand(runCmdDef, structuredEnableRuleId, attachSelectionRuleToRun);
+            }
+
             if (updatedFields.Count == 0)
                 return ("No fields to update.", "Provide at least one field to change.", null);
 
             return (null, null, $"update_flyout_dynamic: '{flyoutId}' updated [{string.Join(", ", updatedFields)}]");
+        }
+
+        private static bool HasSelectionCountRule(List<XElement> enableRules) =>
+            enableRules != null && enableRules.Any(r => r.DescendantsAndSelf("SelectionCountRule").Any());
+
+        private static bool IsGridFlyout(string customActionLocation, string flyoutPrefix)
+        {
+            if (!string.IsNullOrWhiteSpace(customActionLocation))
+            {
+                if (customActionLocation.StartsWith("Mscrm.HomepageGrid.", StringComparison.OrdinalIgnoreCase) ||
+                    customActionLocation.StartsWith("Mscrm.SubGrid.", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (customActionLocation.StartsWith("Mscrm.Form.", StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            return !string.IsNullOrWhiteSpace(flyoutPrefix) &&
+                   (flyoutPrefix.EndsWith(".HomepageGrid", StringComparison.OrdinalIgnoreCase) ||
+                    flyoutPrefix.EndsWith(".SubGrid", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static void SyncStructuredEnableRuleOnCommand(XElement commandDefEl, string structuredEnableRuleId, bool attach)
+        {
+            var enableRulesInCmd = commandDefEl.Element("EnableRules");
+            if (enableRulesInCmd != null)
+            {
+                enableRulesInCmd.Elements("EnableRule")
+                    .Where(e => string.Equals((string)e.Attribute("Id"), structuredEnableRuleId, StringComparison.OrdinalIgnoreCase))
+                    .Remove();
+            }
+
+            if (attach)
+            {
+                enableRulesInCmd ??= RibbonXmlHelpers.GetOrCreateElement(commandDefEl, "EnableRules");
+                enableRulesInCmd.Add(new XElement("EnableRule", new XAttribute("Id", structuredEnableRuleId)));
+            }
+
+            if (enableRulesInCmd != null)
+                NormalizeEnableRuleOrders(enableRulesInCmd);
         }
 
         private static (List<CommandParameterSpec> Specs, string Error) ReadOptionalCommandParameters(
