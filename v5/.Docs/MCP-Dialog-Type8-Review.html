@@ -76,8 +76,8 @@ header .release .tag{font-size:13px;padding:4px 10px}
 <header id="overview">
 <div class="cap"><span>DynamicsCrm.DevKit &nbsp; / &nbsp; MCP</span><span>CLI 4.44.44.44 &nbsp; · &nbsp; 19.12.2026</span></div>
 <h1>Tạo dialog Dataverse<br>từ một câu mô tả</h1>
-<p>AI có thể đọc dialog và biên dịch yêu cầu thành FormXML để xem trước. <strong>Thao tác tạo, publish, sửa và hoàn tác vẫn khóa.</strong></p>
-<div class="release"><span class="tag">✓ 10/10 phase đạt test offline</span><span class="tag awaiting">P4–P8 chờ kiểm thử live</span><a href="#roadmap">Xem tiến độ và phần aP cần duyệt ↓</a></div>
+<p>AI có thể đọc, xem trước, tạo, publish, cập nhật và hoàn tác thay đổi dialog. <strong>Các lệnh ghi đã mở. Chưa kiểm chứng trên org thật.</strong></p>
+<div class="release"><span class="tag">✓ 183/183 test Dialog đạt</span><span class="tag awaiting">P4–P8 chờ kiểm thử live</span><span class="tag">✓ P9 đạt 9.346/9.346 test CLI</span><a href="#roadmap">Xem tiến độ và phần aP cần duyệt ↓</a></div>
 <div class="stats">
 <div><b>189</b><span>Dialog ở DEVKITV4</span></div>
 <div><b>1.089</b><span>Control trong org</span></div>
@@ -93,8 +93,8 @@ header .release .tag{font-size:13px;padding:4px 10px}
 <article class="panel"><h3>Người dùng quyết định</h3>Chọn solution, mô tả các trường và hành động, xem trước kết quả. Nếu cần gọi nghiệp vụ như giao việc, người dùng chỉ rõ thao tác và quyền thực hiện.</article>
 <article class="panel"><h3>DevKit chịu trách nhiệm</h3>Phân giải prefix, loại control, view, thư viện và GUID. Kiểm tra XML, liên kết và các điều kiện còn thiếu trước khi ghi.</article>
 </div>
-<p><strong>Dùng được trong bản CLI đã cài.</strong> Prompt <code>scaffold_dialog</code> hướng dẫn AI gọi <code>list</code>, <code>detail</code> và <code>validate</code>. Tải schema qua <code>schema://dialogxml</code>. Kết quả <code>valid=true</code> cho biết cấu trúc hợp lệ. Bản hiện tại vẫn trả <code>canApply=false</code>.</p>
-<div class="note"><strong>Quyết định kiến trúc.</strong> Giữ 14 tool công khai. Dùng SDK trực tiếp trong CLI .NET 10 để org đích không phải cài Builder. Tái sử dụng quy ước của Builder và hằng số của Shared. Chỉ mở thao tác ghi sau khi có bằng chứng đọc lại trên sandbox.</div>
+<p><strong>Dùng được trong bản CLI đã cài.</strong> Prompt <code>scaffold_dialog</code> hướng dẫn AI kiểm tra tên, gọi <code>validate</code> rồi <code>create</code> khi được yêu cầu. Tải schema qua <code>schema://dialogxml</code>. <code>valid=true</code> cho biết cấu trúc hợp lệ. Kiểm tra thêm <code>canApply</code> và <code>diagnostics</code> trước khi ghi.</p>
+<div class="note"><strong>Quyết định kiến trúc.</strong> Giữ 14 tool công khai. Dùng SDK trực tiếp trong CLI .NET 10 để org đích không phải cài Builder. Tái sử dụng quy ước của Builder và hằng số của Shared. Mỗi lệnh ghi đều kiểm tra policy và quyền quản trị.</div>
 <div class="alert"><strong>Phạm vi hỗ trợ của nền tảng.</strong> Microsoft ghi nhận <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/systemform#type">type 8 là Dialog</a>. Hai hàm <code>Xrm.Navigation.openDialog</code> và <code>formContext.ui.moveTo</code> được Builder dùng chưa có trong danh mục <a href="https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-navigation">Navigation</a> và <a href="https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui">formContext.ui</a>. Tách báo cáo tạo bản ghi, publish, mở UI và chạy nghiệp vụ thành bốn kết quả riêng.</div>
 <small>189 dialog là dữ liệu khảo sát đã đọc trước đó. Việc đọc các mẫu này chưa chứng minh DevKit tạo và mở được dialog mới trên DEVKITV4.</small>
 </section>
@@ -300,15 +300,17 @@ Assign                            2178dda7-6d84-4f10-a245-61f724bf6110</pre>
 <div class="cap">04 &nbsp; / &nbsp; Thiết kế MCP</div>
 <h2>Một hợp đồng cho AI và CLI</h2>
 <p>CLI hiện tại có <code>8=Dialog</code> trong enum của form, nhưng luồng đọc form phụ thuộc metadata bảng. Luồng tạo form của bảng chỉ nhận 2, 6, 7, 11. Nhánh dashboard cũng có xử lý riêng. Tách tài nguyên dialog giúp giữ nguyên input và output của các lệnh cũ.</p>
-<div class="flow"><div><b>AI hiểu yêu cầu</b>Chọn tên, layout, tham số và hành động.</div><div><b>CLI phân giải</b>Kiểm tra org, publisher, thư viện, view.</div><div><b>CLI biên dịch</b>Sinh XML, kiểm cấu trúc, quan hệ, quyền.</div><div><b>Bản xem trước</b>Trả XML khi được yêu cầu và nêu lý do chưa thể ghi.</div></div>
+<div class="flow"><div><b>AI hiểu yêu cầu</b>Chọn tên, layout, tham số và hành động.</div><div><b>CLI phân giải</b>Kiểm tra org, publisher, thư viện, view.</div><div><b>CLI biên dịch</b>Sinh XML, kiểm cấu trúc, quan hệ, quyền.</div><div><b>Xem trước và ghi</b>Kiểm tra canApply, ghi theo yêu cầu và đối chiếu kết quả.</div></div>
 <div class="table"><table><thead><tr><th>Thao tác</th><th>Đầu vào chính</th><th>Kết quả hoặc điểm dừng</th></tr></thead><tbody>
 <tr><td>list · detail<br><span class="tag">Đã có</span></td><td>List lọc theo tên và solution. Detail nhận đúng một ID hoặc unique name.</td><td>Metadata, trạng thái managed, cấu trúc và chẩn đoán. Chỉ trả XML khi yêu cầu.</td></tr>
 <tr><td>validate<br><span class="tag">Đã có</span></td><td>name, solution_name, payload.spec. Khi mô phỏng sửa cần cả id và payload.expected_version.</td><td>Preview, phụ thuộc, lỗi có đường dẫn, cờ có thể ghi. Không ghi Dataverse.</td></tr>
-<tr><td>create<br><span class="tag awaiting">Đang khóa</span></td><td>name, solution_name, payload.spec. Tên chưa dùng. publish mặc định true.</td><td>Nhánh nội bộ tạo mới, gắn solution, kiểm tra publish và đọc lại. Không tự chuyển thành update.</td></tr>
-<tr><td>publish<br><span class="tag awaiting">Đang khóa</span></td><td>id, payload.expected_version và payload.expected_digest của bản nháp.</td><td>Nhắm đúng ID. Chặn bản nháp đã đổi.</td></tr>
-<tr><td>update · undo<br><span class="tag awaiting">Đang khóa</span></td><td>Cả hai cần id và payload.expected_version. Update cần name, solution_name và spec đầy đủ. Undo cần payload.backup_path.</td><td>Giữ GUID, sao lưu trước ghi và chỉ hoàn tác bản đã xác minh trong cùng phiên.</td></tr>
+<tr><td>create<br><span class="tag">Đã mở</span></td><td>name, solution_name, payload.spec. Tên chưa dùng. publish mặc định true.</td><td>Tạo mới, gắn solution, kiểm tra publish và đọc lại. Không tự chuyển thành update.</td></tr>
+<tr><td>publish<br><span class="tag">Đã mở</span></td><td>id, payload.expected_version và payload.expected_digest của bản nháp.</td><td>Nhắm đúng ID. Chặn bản nháp đã đổi.</td></tr>
+<tr><td>update · undo<br><span class="tag">Đã mở</span></td><td>Cả hai cần id và payload.expected_version. Update cần name, solution_name và spec đầy đủ. Undo cần payload.backup_path.</td><td>Giữ GUID, sao lưu trước ghi và chỉ hoàn tác bản đã xác minh trong cùng phiên.</td></tr>
 </tbody></table></div>
-<p><strong>Khi người dùng yêu cầu tạo.</strong> AI chuẩn bị spec, gọi validate và báo phần còn thiếu. Router trả <code>D8_RELEASE_GATE</code> cho các thao tác ghi. Không dùng công cụ khác để ghi thay.</p>
+<p><strong>Khi người dùng yêu cầu tạo.</strong> AI chuẩn bị spec, gọi validate và kiểm tra <code>canApply</code>. Nếu đủ điều kiện, gọi create với spec đã kiểm tra. Đọc lại <code>formId</code>, <code>status</code>, <code>readback</code> và <code>published</code> trước khi báo kết quả.</p>
+<p><strong>Dùng lại kết quả detail.</strong> Khi <code>roundTripSafe=true</code>, DevKit đã đọc lại JSON trả về và dựng được XML tương đương. Để xem trước việc sửa, gửi nguyên <code>spec</code> cùng ID, tên hiển thị, solution và <code>expected_version</code> lấy từ <code>detail.version</code>. XML chỉ lưu tên và kiểu tham số. Nếu thiếu <code>direction</code>, parser dùng <code>inout</code>. Hợp đồng JavaScript gốc vẫn quyết định dữ liệu vào và ra.</p>
+<p><strong>Giới hạn kiểm thử.</strong> SDK giả lập sao chép bản nháp thành bản đã publish và tự tăng phiên bản khi sửa. Cần kiểm tra trên DEVKITV4 để xác nhận chỉ dialog được chọn thay đổi, server từ chối ghi đè phiên bản cũ và undo khôi phục đúng dữ liệu. <code>canApply=true</code> cho biết các kiểm tra trước khi ghi đã qua.</p>
 <details><summary>Các lựa chọn đã cân nhắc</summary>
 <ul><li><b>Thêm resource vào manage_ui</b> giữ chung router, env, policy, publish và tài liệu. Chi phí là bổ sung schema, kiểm tra key và test các nhánh định tuyến.</li>
 <li><b>Mở rộng resource=form</b> tận dụng form_type nhưng phải thay nhiều giả định về bảng, vai trò, backup và publish. Một lỗi phân nhánh có thể ghi nhầm loại.</li>
@@ -412,13 +414,13 @@ Assign                            2178dda7-6d84-4f10-a245-61f724bf6110</pre>
 </section>
 <section id="write">
 <div class="cap">08 &nbsp; / &nbsp; Vận hành</div>
-<h2>Ghi và phục hồi sau khi mở khóa</h2>
-<p>Quy trình dưới đây đã có mã và test bằng SDK giả lập. Hai cờ trong <code>DialogOperations.cs</code> vẫn là <code>false</code>. Cần kiểm chứng trên DEVKITV4 trước khi cho phép người dùng ghi.</p>
+<h2>Ghi và phục hồi dialog</h2>
+<p>Router đã mở cả bốn thao tác ghi. Create, update và undo mặc định publish. Dùng <code>payload.publish=false</code> để ghi bản nháp. Chế độ dry-run khi khởi động vẫn chặn ghi.</p>
 <ol>
 <li><strong>Chọn đúng org.</strong> Giữ nguyên env suốt chuỗi thao tác. Đọc cả published và unpublished. So tên kỹ thuật sau chuẩn hóa, kiểm tra solution unmanaged, publisher và permission. Không chọn bản đầu khi tìm được nhiều kết quả.</li>
 <li><strong>Chặn trước ghi.</strong> Kiểm spec, dependency, XSD, quy tắc C# và chính sách hiện tại. Từ chối đổi form managed, form sai type, tên trùng hoặc phiên bản đã cũ. Với update, phải tạo được backup v2 trước khi thay đổi.</li>
 <li><strong>Tạo đúng một lần.</strong> DevKit lấy GUID do server trả về, gắn component 60 vào solution và kiểm tra lại membership. Ghi lại cả ID lẫn trạng thái nếu bước sau thất bại.</li>
-<li><strong>Publish có mục tiêu.</strong> Builder dùng XML bên dưới. <a href="https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/publish-request-schema">Schema publish công khai</a> chưa liệt kê dialogs. Phải xác minh trên sandbox. Nếu chưa chứng minh được, giữ tính năng ghi sau cờ thử nghiệm và không gọi Publish All.</li>
+<li><strong>Publish có mục tiêu.</strong> Builder dùng XML bên dưới. <a href="https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/publish-request-schema">Schema publish công khai</a> chưa liệt kê dialogs. Phải xác minh trên sandbox. Không dùng Publish All khi publish theo ID thất bại.</li>
 </ol>
 <pre>&lt;importexportxml&gt;&lt;dialogs&gt;&lt;dialog&gt;{GUID thực, định dạng D}&lt;/dialog&gt;&lt;/dialogs&gt;&lt;/importexportxml&gt;</pre>
 <small>Dấu ngoặc trong dòng trên đánh dấu chỗ điền dữ liệu. Chuỗi D gửi đi không có ngoặc.</small>
@@ -433,14 +435,14 @@ Assign                            2178dda7-6d84-4f10-a245-61f724bf6110</pre>
 </section>
 <section id="roadmap">
 <div class="cap">09 &nbsp; / &nbsp; Tiến độ và duyệt</div>
-<h2>Đã xong phần offline. Chưa mở ghi thật.</h2>
-<p><strong>9.311/9.311 test CLI và 17/17 test JavaScript đã đạt.</strong> CLI Release đã được cài và kiểm tra. Mỗi dòng dưới đây ghi số test chạy ở phase đó. Các nhóm có test trùng nhau nên không cộng tổng.</p>
+<h2>Đã mở ghi. P4–P8 chờ kiểm chứng trên org và client.</h2>
+<p><strong>Toàn bộ 9.346 test CLI đều đạt, gồm 183 test Dialog.</strong> Cả 17 test JavaScript cũng đã đạt. Bản Release đã được cài và đối chiếu với manifest. Các số liệu từng phase dưới đây thuộc các lần chạy riêng và có test trùng nhau.</p>
 <div class="note" id="ap-review"><b>aP cần duyệt gì để bắt đầu thử?</b>
-<ol><li><b>Phạm vi phát hành đầu tiên.</b> Đề xuất thử dialog một bước “Lý do từ chối” trước. Chỉ mở riêng phạm vi này khi server chặn được các control chưa có bằng chứng.</li>
+<ol><li><b>Phạm vi kiểm thử.</b> Đề xuất thử dialog một bước “Lý do từ chối” trước. Đánh giá riêng từng loại control và thiết bị.</li>
 <li><b>Phạm vi ghi thử trên DEVKITV4.</b> Chọn solution unmanaged riêng, bản thử cô lập, quyền tạo và publish đúng ID, quyền triển khai JS mẫu và cách xử lý artifact sau thử nghiệm.</li>
 <li><b>Kiểm tra người dùng cuối.</b> Xác định app và người kiểm tra với quyền tối thiểu. Đối chiếu luồng Xác nhận, Hủy và output với phiên của maker.</li></ol>
 <a href="MCP-Dialog-Type8-Live-Test-DEVKITV4.md">Quy trình kiểm thử và mẫu bằng chứng P4–P8 ↗</a></div>
-<p><span class="tag">✓ Đạt mốc</span> Đủ bằng chứng cho phạm vi của phase. <span class="tag awaiting">☐ Chờ live</span> Đã qua unit test, còn thiếu bằng chứng trên org hoặc client.</p>
+<p><span class="tag">✓ Đạt mốc</span> Đủ bằng chứng cho phạm vi của phase. <span class="tag awaiting">☐ Chưa đạt</span> Còn thiếu bằng chứng live hoặc còn test chưa qua.</p>
 <ul class="rows">
 <li data-stage="P0" data-complete="true"><span class="tag" aria-label="P0 đã đạt">✓ P0</span><div><b>Khóa bộ mẫu và hành vi cũ</b><span class="evidence">506 test .NET đạt</span><small>Đã đối chiếu 25 hằng số và giữ nguyên đường xử lý form cũ.</small></div></li>
 <li data-stage="P1" data-complete="true"><span class="tag" aria-label="P1 đã đạt">✓ P1</span><div><b>Đọc dialog</b><span class="evidence">658 test .NET đạt</span><small>Đã kiểm tra list, detail, phân trang, bộ lọc và chẩn đoán XML lạ.</small></div></li>
@@ -451,7 +453,7 @@ Assign                            2178dda7-6d84-4f10-a245-61f724bf6110</pre>
 <li data-stage="P6" data-complete="false"><span class="tag awaiting" aria-label="P6 chờ kiểm thử live">☐ P6</span><div><b>Dữ liệu và wizard</b><span class="evidence">698 test .NET đạt · Chờ live</span><small>Cần kiểm tra lookup, choice, kiểu giá trị và điều hướng nhiều bước trên client thật.</small></div></li>
 <li data-stage="P7" data-complete="false"><span class="tag awaiting" aria-label="P7 chờ kiểm thử live">☐ P7</span><div><b>PCF và control chuyên biệt</b><span class="evidence">720 test .NET đạt · Chờ live</span><small>Cần đối chiếu manifest và hành vi của từng adapter trên từng thiết bị, cùng grid, chart, iframe và regarding.</small></div></li>
 <li data-stage="P8" data-complete="false"><span class="tag awaiting" aria-label="P8 chờ kiểm thử live">☐ P8</span><div><b>Sửa và hoàn tác</b><span class="evidence">652 test .NET đạt · Chờ live</span><small>Cần chứng minh server chặn ghi đè, GUID giữ nguyên, backup và undo phục hồi được cả bản nháp lẫn bản đã publish.</small></div></li>
-<li data-stage="P9" data-complete="true"><span class="tag" aria-label="P9 đã đạt">✓ P9</span><div><b>Hồi quy và bàn giao CLI</b><span class="evidence">1.356 test .NET đạt</span><small>Đã build, cài CLI, kiểm tra SHA-256 và catalog cho bản chỉ đọc và xem trước. Chạy lại khi đổi bản phát hành.</small></div></li>
+<li data-stage="P9" data-complete="true"><span class="tag" aria-label="P9 đã đạt">✓ P9</span><div><b>Hồi quy và bàn giao CLI</b><span class="evidence">9.346/9.346 test CLI đạt</span><small>Đã kiểm tra hướng dẫn Ribbon trong DLL cài đặt, catalog và SHA-256 của package và DLL. Không có test nào bị bỏ qua.</small></div></li>
 </ul>
 <div class="alert"><b>Điều kiện để chốt tính năng.</b> P4–P5 cần chứng minh tạo, publish đúng ID và nhận kết quả trên UCI. P6–P7 cần bằng chứng cho từng loại control và thiết bị. P8 cần chứng minh chống ghi đè và hoàn tác. Sau khi giới hạn phạm vi đã đạt, chạy lại hồi quy và xác minh bản phát hành.</div>
 </section>
@@ -465,7 +467,7 @@ Assign                            2178dda7-6d84-4f10-a245-61f724bf6110</pre>
 <li>Đọc <a href="https://github.com/phuocle/Dataverse-Dialog-Builder/wiki/Find-User-Id">Find User Id</a>, <a href="https://github.com/phuocle/Dataverse-Dialog-Builder/wiki/Another-Assign">Another Assign</a>, <a href="https://github.com/phuocle/Dataverse-Dialog-Builder/wiki/openDialog">openDialog</a>, <a href="https://github.com/phuocle/Dataverse-Dialog-Builder/wiki/moveTo">moveTo</a> và <a href="https://github.com/phuocle/Dataverse-Dialog-Builder/tree/9663dc3269b3b2e8ea1e9ad00ac93c741ff56265/DataverseDialogBuilder.Examples">mã ví dụ</a>.</li>
 <li>Microsoft Learn có <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/systemform">SystemForm</a>, <a href="https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/form-xml-schema">Form XML</a> và <a href="https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/publish-request-schema">Publish Request</a>. Các quy ước suy ra từ mẫu là giả thuyết triển khai cần kiểm thử theo phiên bản.</li>
 </ul>
-<small>Bản CLI kiểm thử ngày 19.12.2026, build 12:38:15. Xem <a href="MCP-Dialog-Type8-Implementation.md">kết quả từng phase và SHA-256</a>. Chưa có biên bản kiểm thử ghi và chạy dialog thật trên DEVKITV4 trong hồ sơ này.</small>
+<small>Bản CLI kiểm thử ngày 19.12.2026, build 18:11:58. Xem <a href="MCP-Dialog-Type8-Implementation.md">kết quả từng phase và SHA-256</a>. Chưa có biên bản kiểm thử ghi và chạy dialog thật trên DEVKITV4 trong hồ sơ này.</small>
 </section>
 </main>
 </div>

@@ -1,10 +1,10 @@
 # DevKit MCP · Dialog type 8 · Implementation and proof plan
 
-**Current status • Offline verification complete. Live release pending.** All ten phases passed their targeted offline tests. The installed CLI supports the `scaffold_dialog` prompt and `manage_ui` actions `list`, `detail`, and `validate` for type 8. The requested end-to-end creation flow remains open. See the [review for aP](MCP-Dialog-Type8-Review.html#roadmap), [DEVKITV4 live test runbook](MCP-Dialog-Type8-Live-Test-DEVKITV4.md) and [embedded schema copy](DialogType8.xsd).
+**Current status • Dialog writes enabled. Live verification pending.** `manage_ui(resource="dialog")` supports `list`, `detail`, `validate`, `create`, `publish`, `update` and `undo`. The `scaffold_dialog` prompt guides creation from a description. See the [review for aP](MCP-Dialog-Type8-Review.html#roadmap), [DEVKITV4 live test runbook](MCP-Dialog-Type8-Live-Test-DEVKITV4.md) and [embedded schema copy](DialogType8.xsd).
 
 ## Release checklist
 
-A check marks the exit criteria for that phase only. P9 records verification of the current preview build. Repeat it on the release candidate after changing a gate. Do not check a live phase based on SDK fakes, JS stubs, XML samples or the earlier 189-row inventory.
+A check marks the exit criteria for that phase only. P9 records verification of the current build. Repeat it on the release candidate. Do not check a live phase based on SDK fakes, JS stubs, XML samples or the earlier 189-row inventory.
 
 - [x] P0 · Baseline and fixtures
 - [x] P1 · Read-only dialog routing
@@ -15,13 +15,52 @@ A check marks the exit criteria for that phase only. P9 records verification of 
 - [ ] P6 · Prove each supported data source, value type and wizard interaction on a real client.
 - [ ] P7 · Prove each PCF adapter, form factor and specialized control against actual manifests and runtime behavior.
 - [ ] P8 · Prove server concurrency, ID preservation, verified backups and undo for published and unpublished changes.
-- [x] P9 · Regression, CLI installation and offline evidence for the preview build
+- [x] P9 · All 9,346 CLI tests passed. Verified the installed Release package and embedded Ribbon guide.
 
-**Next review by aP.** Confirm the proposed first release scope (one-step reason dialog), an isolated candidate and unmanaged test solution on DEVKITV4, authorized changes including JS, cleanup scope, and an app with end-user testing access. The public router blocks writes before it resolves a connection. Testing requires an approved candidate and a way to observe unpublished data. Keep both gates closed until the applicable evidence is recorded. A limited release also needs server-side enforcement for every unverified control and write path.
+**Verification scope.** The router now permits real writes. The implementation agent uses offline tests only. A separate live testing assignment requires explicit authorization. Existing P4–P8 checkboxes track evidence on Dataverse and UCI independently of action availability.
 
 **Handoff.** The runbook is a test procedure. No live results are recorded here yet. Link the dated, sanitized report for each checked live phase and update [the HTML status](MCP-Dialog-Type8-Review.html#roadmap) at the same time. The sections following the offline ledger preserve the original design and acceptance criteria.
 
-## Offline verification ledger
+## Round-trip and write audit
+
+A recording-service test reproduced the reported failure with the local `reason.xml` fixture. The old safety check rebuilt XML directly from the internal model, skipping the JSON parser. The parser rejected omitted `direction` on the first parameter. Now `DialogXmlReader.Describe` serializes the projected spec, imports the same JSON via `DialogCompiler.Parse` and checks XML equivalence before returning `roundTripSafe=true`. This covers the JSON size limit too. Organization checks and write authorization still happen separately.
+
+For an existing dialog, pass `detail.spec` unchanged, `detail.formId` as `id`, `detail.name` as `name`, the unmanaged `solution_name` and `detail.version` as `payload.expected_version`. Run `DialogUpdateTests.DetailSpecCanBeReusedForReplacementWithoutAddingDirection` for public detail, validation, unchanged update, label edit and undo. `DialogScenarioTests` covers create, standalone publish, missing inputs and dry-run for all four public writes.
+
+| Action | Internal path | Evidence still needed from Dataverse |
+|---|---|---|
+| create | `DialogWriter.Create` creates a type 8 systemform and links component 60 | Returned ID, membership, draft readback, client execution and outputs |
+| publish | `DialogWriter.Publish` checks the draft version and digest. `Finish` sends a targeted PublishXmlRequest | Confirm the intended dialog alone changes. Confirm the client sends `expected_digest` from the draft receipt |
+| update | `DialogEdit.cs` checks membership, performs lossless replacement, saves a backup and sends a versioned UpdateRequest | Confirm real RowVersion support, server rejection of stale writes, GUID preservation and verified readback |
+| undo | `DialogEdit.cs` and `DialogBackups.cs` check the verified receipt and restore the prior state via UpdateRequest | Verify published and draft restoration, rejection of drift and replay, and same-session scope |
+
+The recording service copies the draft into its published slot on PublishXmlRequest. Its update handler advances a simulated version. These fixtures cannot establish server publication scope, optimistic concurrency or UCI behavior. The router has no per-control release flags. Track actual client evidence for each P6/P7 variant.
+
+### P9 verification on 19.12.2026 18:11:58
+
+- The Ribbon operation contract lists the preload option and links to `ribbon_dependencies`, which contains the generated XML example. The original section separation test passed without changing its assertions.
+- The focused instruction and OOB Ribbon tests passed 122/122 in 697 ms. The complete CLI suite passed 9,346/9,346 in 49 s with zero skips. The JavaScript client tests passed 17/17 in 80 ms.
+- Installed CLI 4.44.44.44 Release from `ecc17fe21`. The install exited 0. The installed Ribbon guide matches the source, the packaged DLL matches the installed DLL and both hashes match the manifest. Checked the tool and prompt catalogs and all 22 date placeholders. P4–P8 still require separate live evidence.
+- Package SHA-256 `5106943C2787BD65562B92411848104D37676CC859AE9B441EA63F95B1A7889F`
+- Installed assembly SHA-256 `7D2266D7EC1A8E439AE325C9ADFBF59021B7463D96913BC7E58F2399CDFD24BA`
+
+### Earlier write-enabled CLI 19.12.2026 17:58:28
+
+- Removed the hardcoded write gate. The public router accepts all four write actions. `canApply` reflects preflight results, including solution membership and matching SDK RowVersion for replacements. A dry-run suppresses each mutation. Validate never writes. Create, update and undo publish by default unless suppressed or explicitly disabled.
+- Offline evidence on the recording service includes public create → publish and detail → validate → update → undo. Dialog tests passed 183/183 in 720 ms. Client contract tests passed 17/17 in 74 ms. The full CLI suite passed 9,345 of 9,346 in 50 s with the same Ribbon guide failure documented below.
+- Release install exited 0. Verified version 4.44.44.44, catalogs, removal of both flags from the installed assembly, source placeholder and both hashes. No connector restart or live MCP activity.
+- Package SHA-256 `FFC88490F493BD27670CFD42335B675C6CBA527964DA2D5DE0C776E4A37AD56E`
+- Installed assembly SHA-256 `2FE7DFB22F89FC2F70DA061996AB82D10E30E720022C2E86A1472C161E0463D9`
+
+### Earlier preview on 19.12.2026 at 17:46:37
+
+- Before the fix, 3 of 60 targeted tests failed, including `D8_SPEC` at `/spec/parameters/0/direction`. After the fix, the `FullyQualifiedName~ManageDialog` filter passed 175/175 in 724 ms. Client contract tests passed 17/17 in 161 ms.
+- The full CLI suite passed 9,337 of 9,338 tests in 51 s. The same Ribbon failure occurred twice. Commit `fe7a5ee60` includes `isNaN` in the guide's `operation_contract` section. `ReadInstructionToolTests.SplitGuides_LinkToFocusedSectionsWithoutRepeatingTheirDetails` expects that marker only in `ribbon_dependencies`.
+- CLI 4.44.44.44 Release install exited 0. Both builds had zero warnings and errors. Verified the tool and prompt catalogs, source placeholder and manifest hashes. The installed DLL exported the SafeString parameter without direction, imported it as inout and generated only name and type attributes. No live test or connector restart.
+- Package SHA-256 `760F1A2C3659A1F3A01C5510D5227458F8CF09BF4CCF0E147F0C281380975669`
+- Installed assembly SHA-256 `84A7760C3065547D0F0990384B04C499153DD1DF6AA8BDD26AD547BE43DD6765`
+
+## Original preview verification ledger
 
 Every recorded passing filter had nonzero discovery, no failures and no skipped tests. Corresponding red logs and green TRX files are local to `$env:TEMP/devkit-phase8` and may expire. Each row records the passing run before the following phase started. Compilation failures mean the tests were written against an interface that did not yet exist.
 
@@ -38,7 +77,7 @@ Every recorded passing filter had nonzero discovery, no failures and no skipped 
 | P8 | CS1061 | p8c.trx · 652 | 2 s | Replacement, stale writes, v2 backups, reversion, suppressed publication, invalid preimage |
 | P9 | 4 initial failures, additional digest and resource count failures | p9c.trx · 1,356 | 10 s | Host, instructions, schema, prompt, regression filters and metadata |
 
-### Release verification
+### Original preview release verification
 
 - Debug CLI build and Release build both reported 0 warnings and 0 errors. The first full CLI run had a single failure in an existing ManageReport reflection test. Its five-argument call omitted the two optional parameters added to HandleUpdate. The test now passes the existing default values and retains the same error assertion. Targeted rerun 1/1. Full rerun `full-green.trx` 9,311/9,311 in 50 s. Node `p9js.log` 17/17 in 103 ms.
 - Installed CLI 4.44.44.44, Release build 19.12.2026 12:38:15. Verified 14 tools and 8 prompts with installed CLI output. In-process tests cover 4 schema resources, 13 guides, tool disablement and instruction grouping. The package and installed assembly match the Release manifest. Source version and build placeholder restored. No MCP connector restart or live trial.
@@ -48,10 +87,10 @@ Every recorded passing filter had nonzero discovery, no failures and no skipped 
 
 ### Runtime boundary
 
-- Public entry points are `scaffold_dialog`, `manage_ui(resource="dialog",action="list"|"detail"|"validate")`, `read_instruction` with `docs://instructions_for_dialogxml`, and resource `schema://dialogxml`. A preview never mutates Dataverse. Inspect `valid`, `diagnostics` and `canApply` separately.
-- Internal writer tests use a recording organization service. Keep `DialogOperations.CreateVerified` and `EditVerified` false. P4–P8 external checks remain open. Require explicit sandbox authorization and record server, client and release evidence before changing those flags. Keep unverified adapters separately blocked when promoting any basic write path.
-- P6 and P7 are preview profiles. Multi-choice defaults need client initialization. Manifest tests cover synthetic field properties only. Dataset manifests, unknown adapters, arbitrary URLs, inline FetchXML/LayoutXML, unproven output formats and automatic script deployment are outside this profile. Caller JS snippets have stub evidence only.
-- P8 accepts a lossless subset. Missing parameter direction must be supplied by the caller. Removing existing controls, parameters or handlers and editing opaque extensions are blocked. Undo of a successful update needs the original workspace, a matching connection, unchanged postimage and a verified receipt from the current server process. Only the most recent 256 verified receipts are retained. A pre-write backup alone cannot authorize undo.
+- Public entry points are `scaffold_dialog`, `manage_ui(resource="dialog",action="list"|"detail"|"validate"|"create"|"publish"|"update"|"undo")`, `read_instruction` with `docs://instructions_for_dialogxml`, and resource `schema://dialogxml`. A preview never mutates Dataverse. Inspect `valid`, `diagnostics` and `canApply` separately.
+- Writer tests use a recording organization service. Retain the runtime checks for policy, privileges, dependency resolution, version, digest, backups and readback. Treat P4–P8 as unverified on a live system.
+- P6 and P7 have offline evidence only. Multi-choice defaults need client initialization. Manifest tests cover synthetic field properties only. Dataset manifests, unknown adapters, arbitrary URLs, inline FetchXML/LayoutXML, unproven output formats and automatic script deployment are outside this profile. Caller JS snippets have stub evidence only.
+- P8 accepts a lossless subset. The parser defaults omitted parameter direction to `inout`. Removing existing controls, parameters or handlers and editing opaque extensions are blocked. Undo of a successful update needs the original workspace, a matching connection, unchanged postimage and a verified receipt from the current server process. Only the most recent 256 verified receipts are retained. A pre-write backup alone cannot authorize undo.
 - Offline replay of the original XML exports through the embedded CLI schema yielded 186/189 org rows, 424/430 archived XMLs and 4/4 package forms. The rejection sets matched the review. Do not expand schema permissions to force legacy outliers through.
 - Re-run the current tests with `dotnet test DynamicsCrm.DevKit.Cli.UnitTests/DynamicsCrm.DevKit.Cli.UnitTests.csproj --framework net10.0` and `node --test DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/DialogClientContractTests.cjs`. Run the P9 filter below for a smaller check. See `DynamicsCrm.DevKit.Cli/Mcp/Tools/Dialog` and `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog` for implementation and fixtures.
 
@@ -60,7 +99,7 @@ Every recorded passing filter had nonzero discovery, no failures and no skipped 
 - Work from `v5`. Re-read current `AGENTS.md`, actual source, matching tests and resources before any edits. Preserve unrelated and deleted files, public names, JSON keys, output shapes, artifact paths and `4.44.44.44`. Never stage or commit without a request. Do not touch the Builder repo or the reference org.
 - Owner is `DynamicsCrm.DevKit.Cli/Mcp`, net10.0. Shared is a reference for P0–P5. Cross-component changes to JS/TS require their own scope, impact review and tests. No VSIX work is necessary for the initial feature.
 - For each phase first write MSTest cases with the names/intent below and record an expected failure, then implement the smallest vertical change, run focused tests plus affected regressions and inspect the diff. Record test count, failures, skipped cases, artifact and limitations. Use a recording `IOrganizationService` named `orgService`, or FakeXrmEasy with message executors. No .env or network in tests. Use `[DoNotParallelize]` for shared static state, restore state in finally, isolate temp folders, set wait scaling to zero for tests and preserve cancellation. No production dependency on this folder, the sibling repo, Python or live XML.
-- Current repo workflow requires the CLI build, focused tests and CLI Release reinstall after MCP changes. See P9 for the checks to apply per implementation delivery. Read complete applicable skills at that time. No full release. A separate, explicitly authorized operator owns live testing. This plan itself grants no permission to create even a test record. Keep experimental write paths unavailable to normal callers until live gates pass. Offline work can continue independently.
+- Current repo workflow requires the CLI build, focused tests and CLI Release reinstall after MCP changes. See P9 for the checks to apply per implementation delivery. Read complete applicable skills at that time. No full release. A separate, explicitly authorized operator owns live testing. This plan itself grants no permission to create even a test record. Offline work can continue independently.
 - Scope means a native `systemform` row of type 8. Exclude classic workflow dialogs, dashboard rows, table main forms, Custom Pages, arbitrary JS execution, arbitrary XML import, deletion and actual record assignment. Keep caller JS, form provisioning and any business write separate. Expose one additional resource on the existing `manage_ui` tool. Preserve the startup dry-run model and current `ReadOnly=false` metadata. No new top-level tool or per-call dry_run.
 
 ## 1. Evidence ledger and code map
@@ -98,7 +137,7 @@ FROM systemform WHERE type = 8 ORDER BY name
 
 ## 2. Proposed public contract v1
 
-All keys below are proposals scoped to `resource="dialog"`. Never advertise an action before its gate. Existing generic keys use their current spelling. Require explicit action. Reject entity_name, form_type, formxml, operations and irrelevant selector/payload keys on this resource. Env resolution is done once per invocation with no fallback to another connection. Use the selected bundle throughout.
+All keys below are proposals scoped to `resource="dialog"`. Existing generic keys use their current spelling. Require explicit action. Reject entity_name, form_type, formxml, operations and irrelevant selector/payload keys on this resource. Env resolution is done once per invocation with no fallback to another connection. Use the selected bundle throughout.
 
 | Action | Top-level selectors beyond resource/action/env | Allowed payload | Preconditions |
 |---|---|---|---|
@@ -165,7 +204,7 @@ At inspection the published type-8 name was absent and the webresource name quer
 1. Strict object `spec` with `version=1, unique_name, lcid, tabs` required. Optional `description, parameters[], header[], footer[], events[], includes[]`. No AI-authored GUIDs, raw attributes, raw JS, arbitrary XML, plugin calls or path input. Pick the actual solution publisher prefix. Lowercase invariant new logical names, require `^[a-z][a-z0-9_]+$` containing an underscore, solution prefix plus underscore for new unique_name, Unicode display labels, UniqueName length ≤200. Preserve existing names when reading legacy rows. Verify metadata limits for name and description. Refuse truncation, reserved JS identifiers in generated accessors, empty names, normalization collisions and collisions across controls/parameters. Case-insensitive uniqueness for identifiers, ordinal casing for resources and JS symbols. Use a safe namespace/member grammar for handler paths. Only allow positive provisioned LCIDs, provide base language labels and preserve other translations on update. P2 writes one base LCID. Extra translations block replacement until modeled.
 2. Proposed initial caps are product limits to test, not platform limits. Bound UTF-8 request size to 1 MiB, XML to 2 Mi characters, depth 64, 64 tabs, 1000 controls, 256 params, 512 events, 100 diagnostics. Fail with limit and JSON path. Use safe XML parser with DTD prohibited, XmlResolver null, external schemas disabled, safe document size, depth and element count. Parse once using line info. Compile trusted embedded XmlSchemaSet once, immutable after compile. Reject missing schema, namespace, wrapper, unresolved entity, unknown native elements and schema warnings on generated data. Never execute script content or use fetched markup as instructions.
 3. Work with typed records carrying stable keys and opaque read-only data. `DialogSpecParser → DialogSemanticValidator → DialogDependencyResolver → DialogXmlWriter → DialogSchemaValidator → DialogXmlReader → structural comparison`. Isolate SDK, clock and GUID allocator. Use XDocument/XElement/XAttribute, invariant numeric and boolean text. Test deterministic allocator. Production GUIDs fresh, nonzero, uppercase format B. Compare previews after consistent ID remapping. No random regeneration during update. Compare parsed XML owning both node paths and reference targets. Omit only explicitly allowed presentation differences (insignificant indentation, attribute order, GUID casing and braces where typed). Preserve ordered children, label whitespace, option values, handler order/arguments, case-sensitive names and unknown nodes. Never blanket-strip text.
-4. `parameters[]` items {name,type,direction} with direction in|out|inout. Emit name/type only in formparameters/querystringparameter. Direction is caller metadata, cannot be inferred reliably on read. Return unknown direction separately from writable spec when unavailable. Never infer from name alone. P2 supports SafeString, Boolean, Integer and UniqueId, P6 adds DateTime, PositiveInteger, EntityType and Object after client proof. Long is archive-only. No executable object deserialization.
+4. `parameters[]` items require name and type. Optional direction accepts in|out|inout. Default omission to inout on JSON import. Reject explicit null and invalid values. Emit name/type only in formparameters/querystringparameter. Omit direction in detail because XML cannot preserve the original caller contract. Never infer it from the name. P2 supports SafeString, Boolean, Integer and UniqueId, P6 adds DateTime, PositiveInteger, EntityType and Object after client proof. Long is archive-only. No executable object deserialization.
 5. `tabs[]` each with unique name, optional label, header[], footer[] and required sections[]. P2 one tab with a 100% column, one section and global footer. P6 allows ordered sections stacked within the column, 1–3 per authoring profile, plus multi-tab and tabheader/tabfooter. Separate editor limits from read compatibility. Section {name,label?,controls[]}, nonempty. Defaults match the fixture. Empty section and invisible required input without an initialization path fail. Labels live in cell/labels/label, with description and languagecode. Header contains 1–2 labels if supplied, first title. Footer or tabfooter one row of button cells. Prevent conflicting global and tab navigation. Spacer is labels-only cell with userspacer=true, no fake control GUID. Multi-row textarea writes rowspan and corresponding empty continuation rows. Data controls in body get one cell per row initially.
 6. Common control {kind,id,label,visible?,disabled?,required?}. Reject flags unsupported by the specific kind. visible on cell, disabled/isrequired on applicable control, isunbound=true. Each control has stable logical id, generated uniqueid, selected classid. Every layout node requiring an id gets its own GUID. `label.title` controls IsTitle. `text,textarea.max_length` positive required, textarea Format TextArea, text SingleLineOfText. `integer.min,max` signed Int32 in order, no precision. P2 only these and button. Skip other kinds with typed error for writes. Always read unknown classes without relabeling them as Text.
 7. `events[]` item {name,target?,library,function,args?}. onload no target, onclick exactly one existing button, onchange one supported input. Group by name+target and preserve handler order. Button requires an enabled onclick before create. onload required for dynamic choices. Enforce one prefix `$webresource:` on libraryName. Validate exact org resource name and JS type, resolve managed permission and published availability. Do not claim arbitrary JS exports verified by a name search. Require runtime evidence to assert callback behavior. Typed primitive arguments only, serialize with a tested client literal encoder plus XML escaping. Start with no args and add a single validated tab name in P6. No raw expressions. Emit `application=false active=false` on event per Builder, `enabled=true passExecutionContext=true` on Handler, fresh handlerUniqueId. Optional includes are JS dependency names for clientresources/internalresources/clientincludes/internaljscriptfile@src. No automatic duplicate import of every handler. Read formLibraries, InternalHandlers and cell events as opaque when not supported.
@@ -330,7 +369,7 @@ If authorized to provision the asset, first inspect `manage_assets(resource='web
 
 ## 3. Phase gates
 
-Create tests in `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/`. Each bullet names a test class and assertions to implement, use DataRow/DynamicData for variants. Do not mark green based on happy path or code coverage alone. A gated release can expose read/validate while write work is in progress.
+Create tests in `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/`. Each bullet names a test class and assertions to implement, use DataRow/DynamicData for variants. Do not mark green based on happy path or code coverage alone.
 
 ### P0 · Freeze baseline and fixtures
 
@@ -361,7 +400,7 @@ Create tests in `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/`. Each b
 
 ### P4 · Guarded SDK creation and capability experiment
 
-Implement behind an internal release gate. Do not add an environment switch that bypasses MCP policy. Mirror `Tools/Dashboard/ManageDashboardTool.cs` conventions for bundle, role and suppression. Validate freshness and dependency snapshot again at mutation time.
+Use the public dialog router for all writes. Do not add an environment switch that bypasses MCP policy. Mirror `Tools/Dashboard/ManageDashboardTool.cs` conventions for bundle, role and suppression. Validate freshness and dependency snapshot again at mutation time.
 
 1. Require exact resolved unmanaged solution. Check published and unpublished records by type + normalized unique name. Detect case-insensitive conflicts, including managed and inactive. Evaluate unrelated type collisions defensively. Require trustworthy membership/solution and connection policy. Fail closed on unknown. Use `connection.Options.DryRun || connection.Context.MutationsBlocked` to route dry-run to a non-mutating result and honor `AssertMutationAllowed` at execution. Existing `RoleGateHelper.EnsureSystemAdministrator` for writes. Apply existing elicitation rules to actions that require it. Never rely solely on ReadOnly annotation.
 2. Build `Entity("systemform")` using `type = new OptionSetValue((int)FormType.Dialog)`, name, uniquename, optional description, formxml and introducedversion as in Builder if writable. Omit objecttypecode, formid, solutionid, ismanaged, unrelated formjson, roles, activation flags. Verify writability against SDK/target. Use caller identity via `DataverseMutationExecutor.Create` and retain returned GUID. Never use `Guid.Empty` for follow-up. After ambiguous create response or transient transport failure, requery by unique name across both views. Do not retry Create blindly. Serializing within a connection does not establish cross-client atomicity. Report unresolved races.

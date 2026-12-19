@@ -1,6 +1,6 @@
 # DevKit MCP · Kiểm thử live Dialog type 8 trên DEVKITV4
 
-**Dành cho AI chạy kiểm thử P4 → P8.** Mục tiêu là thu bằng chứng để đề xuất mở từng khả năng của `manage_ui(resource="dialog")`. Chưa có kết quả live nào trong tài liệu này. Mỗi lần chạy phải có mã lần chạy riêng và báo cáo riêng. Giữ nguyên runbook làm mẫu.
+**Dành cho AI chạy kiểm thử P4 → P8.** Mục tiêu là thu bằng chứng để xác minh từng khả năng của `manage_ui(resource="dialog")`. Chưa có kết quả live nào trong tài liệu này. Mỗi lần chạy phải có mã lần chạy riêng và báo cáo riêng. Giữ nguyên runbook làm mẫu.
 
 [Điều kiện và giới hạn](#scope) · [Chuẩn bị](#setup) · [Đọc đối chứng](#observe) · [P4](#p4) · [P5](#p5) · [P6](#p6) · [P7](#p7) · [P8](#p8) · [Xử lý sự cố](#failure) · [Quyết định phát hành](#decision) · [Mẫu bàn giao](#report)
 
@@ -19,18 +19,18 @@
 
 ### Bắt đầu nhanh
 
-1. Hoàn tất mục 2, ghi build và phạm vi được duyệt. Nếu chỉ có bản khóa, chạy các ca validate của P4–P7, kiểm tra read-only của P8 khi có fixture phù hợp và xuất báo cáo mục 11. Không cần chờ quyền ghi để thu các bằng chứng này.
+1. Hoàn tất mục 2, ghi build và phạm vi được duyệt. Nếu chỉ được phép đọc, chạy các ca validate của P4–P7, kiểm tra read-only của P8 khi có fixture phù hợp và xuất báo cáo mục 11. Không cần chờ quyền ghi để thu các bằng chứng này.
 2. Khi có bản thử và đủ quyền, lấy baseline mục 3. Chạy từng phase theo thứ tự, đánh dấu từng ca trước khi sang ca phụ thuộc. Nếu có lỗi, áp dụng mục 9. Chỉ tiếp tục phần độc lập không làm thay đổi bằng chứng đang điều tra.
 3. Tạo một bảng ánh xạ ký hiệu → giá trị thật cho mỗi run. Giữ nguyên đầu vào đã gửi và kết quả thô ở nơi lưu nội bộ. Trước mỗi write, kiểm tra lại host, solution, ID hoặc tên mới và phạm vi cho phép. Không chạy hàng loạt các khối JSON trong tài liệu.
 
-### Hai mức thực thi
+### Phân biệt khả năng của CLI và phạm vi được phép thử
 
-1. **Bản công khai đang khóa.** `CreateVerified=false` chặn cả `create` và `publish`. `EditVerified=false` chặn cả `update` và `undo` trước khi resolve kết nối. Chỉ chạy preflight, đọc, validate, các ca âm không ghi và phép thử khóa bên dưới. Ghi `BLOCKED_BUILD` cho ca cần ghi. Tiếp tục các ca đọc độc lập ở P5–P8.
+1. **Bản hiện tại đã mở các action ghi.** `create`, `publish`, `update` và `undo` đều đi qua router và có thể thay đổi org. Chỉ chạy live khi aP giao riêng việc này. Nếu chỉ được phép đọc, dùng `list`, `detail` và `validate`. Không gửi thử một yêu cầu ghi đủ tham số để kiểm tra trạng thái.
 2. **Bản thử nghiệm được duyệt.** Muốn chứng minh ghi thật, cần aP chỉ định phạm vi ghi và một instance thử nghiệm cô lập cho DEVKITV4 đi qua chính router, [DialogWriter](../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dialog/DialogWriter.cs), [DialogEdit](../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dialog/DialogEdit.cs) và policy hiện hành. Cần biết build/SHA, phạm vi được mở thử, cách quan sát SDK và đọc draft. Ghi lại khác biệt của bản thử với bản dự kiến phát hành. Nếu thiếu, bàn giao đúng phần thiếu. Tài liệu này không cấp quyền thay gate hoặc chạm org.
 3. **Không tự sửa cờ, tái publish CLI, bỏ dry-run, thêm tham số mở khóa, gọi writer qua reflection, dùng `manage_data`, generic `form`, Web API ghi hoặc sửa trực tiếp solution để vượt router.** Một thử nghiệm SDK riêng chỉ chứng minh khả năng nền tảng. Cần gọi lại qua DevKit MCP để chứng minh sản phẩm. Không dùng `PublishAllXml`, không thay đổi form có sẵn, vai trò, dữ liệu nghiệp vụ hoặc launcher đang dùng.
 4. Dùng quyền đã được aP cấp trong phiên. Kiểm tra riêng quyền tạo dialog, publish đúng ID, tạo/publish JS hoặc HTML, chạy client, thử concurrency và dọn artifact. Nếu thiếu một quyền, ghi `BLOCKED_SCOPE` cho phần đó. Không tự mở rộng quyền. Không yêu cầu lại quyền đã rõ.
 
-**Điểm cần báo cho tác giả bản thử.** Hiện chỉ có hai cờ chung. P6 và P7 chưa có cờ theo loại control, adapter hoặc factor. Mở `CreateVerified` có thể cho phép toàn bộ spec compiler chấp nhận. Chỉ đề nghị phát hành một phần nếu server từ chối các phần chưa được chứng minh trên mọi đường ghi, kể cả publish, update và undo. `canApply` phải phản ánh cùng giới hạn. Không thể thu hẹp phạm vi chỉ bằng prompt.
+**Giới hạn bằng chứng.** Router không chia phạm vi ghi theo loại control, adapter hoặc form factor. Ghi riêng kết quả từng biến thể P6/P7. `canApply=true` cho biết preflight đã qua. Cần bằng chứng riêng về hoạt động trên client.
 
 <a id="setup"></a>
 ## 2. Preflight bắt buộc cho mỗi instance
@@ -50,7 +50,7 @@ Các khối JSON dưới đây là **đối số tool**. Thay `{{...}}` bằng g
 ```
 
 - Ghi UTC, host, org unique name, organization/environment ID có thể đọc được, Dataverse version, danh tính đã ẩn thông tin cá nhân, role trực tiếp, impersonation, policy dry-run, MCP process ID nếu có, DevKit version/build/assembly SHA-256. Kiểm tra maker có System Administrator theo policy của writer. Tách user cuối với quyền tối thiểu ở P5. Ghi riêng app, UCI build, trình duyệt, locale, múi giờ, thiết bị và factor.
-- Đối chiếu với manifest đúng **bản đang thử**. Bản CLI công khai tham chiếu `4.44.44.44`, build `19.12.2026 12:38:15`, assembly SHA-256 `D876583AFCA53DA9865B327FC6593F6B2705CDE47555CC12CF75CD074E91F6CA`. Một bản thử có thể mang cùng version và SHA khác. Không dùng riêng `devkit --version` để nhận diện process MCP.
+- Đối chiếu build, SHA-256 của DLL và package với manifest đúng **bản đang thử**. Bản CLI mới đã bỏ gate và sửa lỗi `direction`. Bản cũ có thể mang cùng version `4.44.44.44`. Không dùng riêng version để nhận diện process MCP.
 - Kiểm tra catalog thực tế của client. Cần `manage_ui.resource=dialog`, `action=validate`, `payload.spec`. Kiểm tra `scaffold_dialog` qua prompts/list nếu client hỗ trợ, `schema://dialogxml` qua resources/read và đọc guide bằng `read_instruction`. `scaffold_dialog` là prompt, không phải tool. Nếu schema tool vẫn cũ, đối chiếu SHA và báo `BLOCKED_BUILD`. Chỉ refresh/reconnect khi được phép, sau đó ghim lại identity. Không restart trong chuỗi update → undo.
 - Khi đổi kết nối, build, tài khoản hay workspace, chạy lại preflight. Nếu sai org hoặc không xác minh được host và unique name, dừng mọi ca live. Không fallback sang group khác.
 
@@ -78,15 +78,15 @@ Dùng `query_data` với `mode="fetchxml"`. Mẫu đầu trả về đúng một
 - Tạo `RUN` từ thời gian UTC và hậu tố ngẫu nhiên chữ thường/số. Đặt `STEM = <px>_d8_<run>`, ví dụ giả định `lab_d8_2612190930a7`. Chỉ dùng ký tự `[a-z0-9_]`, bắt đầu bằng chữ. Mỗi tên ≤ 200 ký tự, display name ≤ 100. Dùng `<stem>_p4`, `<stem>_hold`, `<stem>_p5`, `<stem>_p6_lookup`, `<stem>_p7_phone`, `<stem>_p8`… Ghi inventory trước khi tạo từng tên và đường dẫn JS. Không dùng lại ID, GUID view, tên JS hoặc solution trong tài liệu mẫu.
 - Lưu bằng chứng tại thư mục riêng của run, ví dụ `%TEMP%/devkit-dialog-live/<run>/`, ngoài Git. Không ghi token, connection string, nội dung .env, URL đăng nhập, dữ liệu cá nhân hoặc XML của form ngoài phạm vi. Giữ bản sao lưu gốc của P8 ngay tại path server trả về. Nhật ký chia sẻ chỉ chứa alias, hash và đường dẫn đã che phần riêng tư.
 
-### 2.3 Xác nhận khóa trên bản công khai
+### 2.3 Xác nhận router từ chối yêu cầu thiếu tham số
 
-Sau khi xác nhận đúng bản public, gọi `manage_ui` với mẫu sau cho mỗi action `create`, `publish`, `update`, `undo`. Cố tình không có input ghi hợp lệ.
+Trong phạm vi kiểm thử âm đã được duyệt, dùng mẫu thiếu tham số sau cho từng action `create`, `publish`, `update`, `undo`.
 
 ```json
 {"resource":"dialog","action":"create","env":"{{ENV}}"}
 ```
 
-Mong đợi lỗi chứa `D8_RELEASE_GATE` và không thay đổi dữ liệu. Nếu chỉ có lỗi client từ enum/schema hoặc lỗi tham số, chưa chứng minh router đã chặn. Lưu phản hồi và kiểm tra lại build. Với bản thử, chỉ kiểm tra các action được mở theo phạm vi duyệt. `publish:false` vẫn ghi draft. `dry-run` là policy khi khởi động, không có khóa JSON cho từng call.
+Mong đợi lỗi nêu tham số bắt buộc của từng action và không thay đổi dữ liệu. Nếu nhận `D8_RELEASE_GATE`, kiểm tra lại build đang chạy vì đây là hành vi của bản cũ. `publish:false` vẫn ghi draft. `dry-run` là policy khi khởi động, không có khóa JSON cho từng call.
 
 <a id="observe"></a>
 ## 3. Đọc đối chứng và quy tắc kết luận
@@ -138,7 +138,7 @@ Trong [McpToolResults](../DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/McpToolResults
 
 - Chỉ schema-validate inner `<form>`. Ghi hash XML gốc riêng. So preview và create theo cây XML sau khi ánh xạ nhất quán GUID cấu trúc sinh mới, kể cả `forControl`. Không bỏ qua classid, metadata GUID, handler, tham số, thứ tự, LCID, nội dung nhãn hoặc tham chiếu. Trong cùng một lần ghi so XML gửi SDK và đọc lại **giữ nguyên mọi GUID**. Ghi diff chuẩn hóa của server. Đối chiếu với `DialogCompiler.Normalize` và `DialogRecords.Digest`.
 - `version` và `digest` lấy từ receipt hoặc đúng snapshot server. Digest không phải SHA của riêng chuỗi XML. `version` có thể fallback sang `versionnumber`. P8 phải chứng minh SDK `Entity.RowVersion` thật. Không tự chuyển đổi ETag, lấy version của P dùng cho D khi chưa so, hoặc tự tính một digest để ép publish.
-- `validate` có thể trả `valid=true` dù thiếu JS hoặc có conflict. Ca dương phải có `status=preview`, `valid=true`, đúng layout, `unresolved=[]`, không lỗi, `truncated=false`. Bản public kỳ vọng `canApply=false` và `D8_RELEASE_GATE` mức info. Bản thử mở đúng nhánh cần `canApply=true` trước khi ghi. Ghi rõ mọi sai khác. `runtimeVerified=false` là giá trị cố định trong receipt, không được tự đổi.
+- `validate` có thể trả `valid=true` dù thiếu JS hoặc có conflict. Ca dương phải có `status=preview`, `valid=true`, đúng layout, `unresolved=[]`, không lỗi, `truncated=false`. Với quyền ghi và policy phù hợp cần `canApply=true` trước khi ghi. Ghi rõ mọi sai khác. `runtimeVerified=false` là giá trị cố định trong receipt, không được tự đổi.
 - Với ca bị chặn, đối chiếu trước/sau P, D, M, T và số file backup khi liên quan. Lỗi từ client, role, thiếu thuộc tính hoặc gate không thay thế phép thử lỗi chuyên biệt. Mọi ca âm có rủi ro ghi nếu kiểm soát lỗi chỉ chạy trên ID tổng hợp nằm trong phạm vi đã duyệt.
 
 <a id="p4"></a>
@@ -177,7 +177,7 @@ Kỳ vọng 1 tab, 2 control, 0 event, 0 parameter. Kiểm tra riêng prefix sai
 
 ### P4.2 · Ma trận thao tác
 
-1. **Policy.** Trên instance thử có startup dry-run và cùng org, dùng spec hợp lệ. Validate báo `D8_DRY_RUN`, create bị suppress, status `not_executed`. Nếu gate chặn sớm thì chưa test được dry-run. Với tài khoản maker không đủ quyền đã được cấp để thử, validate báo `D8_ROLE`, write bị chặn, không có mutation. Không tự đổi quyền. Kiểm tra điều tương tự cho publish và P8 khi được mở thử.
+1. **Policy.** Trên instance thử có startup dry-run và cùng org, dùng spec hợp lệ. Validate báo `D8_DRY_RUN`, create bị suppress, status `not_executed`. Với tài khoản maker không đủ quyền đã được cấp để thử, validate báo `D8_ROLE`, write bị chặn, không có mutation. Không tự đổi quyền. Kiểm tra điều tương tự cho publish và P8 khi được phép thử.
 2. **Đối chứng chưa publish.** Dùng cùng mẫu đổi tên và unique name thành `<stem>_hold`. Validate, tạo `publish=false` theo mẫu dưới. Chứng minh D tồn tại và P chưa có nội dung đó. Giữ nguyên đối chứng qua các lần publish. Nếu môi trường không phân biệt được hai đường đọc, cần một thay đổi chờ publish chuyên dùng do chủ sandbox chuẩn bị và observer có khả năng phân biệt. Không dùng pending work của người khác.
 3. **Tạo A.** Chạy lại kiểm tra trùng và validate ngay trước khi tạo. Gọi đúng một lần với `S4`. Ghi ID thật trả về, không đưa ID vào create.
 
@@ -187,7 +187,7 @@ Kỳ vọng 1 tab, 2 control, 0 event, 0 parameter. Kiểm tra riêng prefix sai
 
 4. **Đọc ngay.** Mong đợi `created_unpublished`, `formType=8`, `formId` khác GUID rỗng, `publishRequested=false`, `published=false`, `readback=draft_match`. D có đúng ID, `ismanaged=false`, `iscustomizable.Value=true`, version và digest. Ghi objecttypecode thực tế kể cả null, activation, componentstate, description, introducedversion nếu đọc được. Đối chiếu M và T. Một Create, đúng một đường thêm vào solution với component 60, không PublishXml. Không gửi formid, objecttypecode, solutionid hay formjson trong entity tạo. Nếu P đã chứa nội dung giống D, ghi nhận thay vì kết luận draft-only.
 5. **Âm trước publish.** Gọi lại create cùng tên trên bản thử đã được phép kiểm tra duplicate. Mong đợi blocked do conflict, không tạo dòng thứ hai. Với publish thử một lần sai version và một lần sai digest, giữ trường còn lại đúng. Kiểm tra cả hai bị chặn trước SDK publish và đối chứng còn nguyên. Không thử trên ID có sẵn ngoài lần chạy.
-6. **Publish A.** Lấy `FID`, `D_VERSION`, `D_DIGEST` từ receipt draft đã xác minh. Không gửi `name`, `solution_name`, `spec` hoặc `publish` cho action này. Kiểm tra client gửi được `expected_digest` dù bản hiện tại chưa liệt kê key này trong input schema. Nếu client loại bỏ key, ghi lỗi hợp đồng.
+6. **Publish A.** Lấy `FID`, `D_VERSION`, `D_DIGEST` từ receipt draft đã xác minh. Không gửi `name`, `solution_name`, `spec` hoặc `publish` cho action này. Kiểm tra client nhận và gửi được `expected_digest` theo input schema. Nếu client loại bỏ key, ghi lỗi hợp đồng.
 
 ```json
 {"resource":"dialog","action":"publish","env":"{{ENV}}","id":"{{FID}}","payload":{"expected_version":"{{D_VERSION}}","expected_digest":"{{D_DIGEST}}"}}
@@ -206,7 +206,7 @@ Kỳ vọng 1 tab, 2 control, 0 event, 0 parameter. Kiểm tra riêng prefix sai
 <a id="p5"></a>
 ## 5. P5 · Từ một prompt đến kết quả thật trong UCI
 
-**Điều kiện** cần P4 cho phần ghi, thư viện và caller đã duyệt, người có thể thao tác UCI. Có thể kiểm tra prompt và validate ngay trên bản khóa. Nguồn chuẩn gồm [fixture tiếng Việt](../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/Fixtures/request.json), [JS đã test](../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/instructions_for_dialogxml.md) và [ca kiểm thử client](../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/DialogClientContractTests.cjs).
+**Điều kiện** cần P4 cho phần ghi, thư viện và caller đã duyệt, người có thể thao tác UCI. Có thể kiểm tra prompt và validate mà không ghi dữ liệu. Nguồn chuẩn gồm [fixture tiếng Việt](../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/Fixtures/request.json), [JS đã test](../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/instructions_for_dialogxml.md) và [ca kiểm thử client](../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDialog/DialogClientContractTests.cjs).
 
 ### P5.1 · Chuỗi hành động cần lưu
 
@@ -383,7 +383,8 @@ Mỗi tên bên dưới có tiền tố `MscrmControls.`. Các target là tên `
 
 - Giữ cùng MCP process, workspace tuyệt đối, env folder, host, org unique name, environment ID, identity và solution cho update → undo. Xác nhận quyền ghi backup cục bộ, không có symlink/junction trên đường dẫn. Không đưa bản sao lưu vào Git.
 - Chụp P0, D0, M0 (snapshot ở đầu tình huống P8). Cần cùng ID, unmanaged, customizable, unique name bất biến, cùng XML và digest, cùng version, RowVersion SDK thực khác rỗng, đúng SID. Nếu có draft xung đột hoặc `roundTripSafe=false` thì dừng sửa. Chứng minh không có metadata ngoài mô hình bị mất.
-- Gọi detail bật `include_spec` và `include_formxml`. Lưu nguyên XML, name, description, các ID của header, tab, section, cell, control, footer, handler và forControl nếu có. Lưu `V0` và `H0`. Dùng lại spec đã tạo `A`. Khi dùng projected spec phải điền lại `direction` của parameter từ hợp đồng gốc vì XML không lưu trường đó. Không suy đoán.
+- Gọi detail bật `include_spec` và `include_formxml`. Lưu nguyên XML, name, description, các ID của header, tab, section, cell, control, footer, handler và forControl nếu có. Lưu `V0` và `H0`. Đặt `A = detail.spec` nguyên trạng. Chọn ít nhất một dialog có parameter `SafeString` thiếu `direction`. XML chỉ lưu name và type. Parser mặc định `inout` khi thiếu khóa. Giữ hợp đồng JS gốc để kiểm tra hành vi client.
+- Có thể kiểm tra hồi quy chỉ đọc với dialog được phép đọc. Gửi `A` nguyên trạng như mẫu validate ở P8.2, thay `B` bằng `A`, dùng `detail.formId`, `detail.name`, đúng solution và `detail.version`. Kiểm tra không có `D8_SPEC` tại `/spec/parameters/0/direction`, XML giữ nguyên GUID và không thêm thuộc tính direction. Với baseline hợp lệ cần `valid=true`, `unresolved=[]` và `canApply=true` khi đủ quyền, đúng solution và RowVersion, không chạy dry-run. Thử riêng bản sao có `direction=null` hoặc `"bad"`, phải trả `D8_SPEC` đúng đường dẫn. Ghi riêng kết quả này, chưa đánh dấu đạt P8.
 - `B` là bản sao đầy đủ của `A`, chỉ đổi nhãn field đầu tiên thành `Ghi chú B <run>`. Giữ nguyên display name `NAME8`. Tạo `C` với nhãn khác để thử tranh chấp trên ID dùng riêng. `FID8` luôn lấy từ receipt đã đối chiếu.
 
 ### P8.2 · Preview và update
@@ -429,14 +430,14 @@ Thử các ca âm không làm mất receipt trước. Sau đó dùng `V1` và pa
 | Integrity và session | Dùng fixture biệt lập cho sai schema/tool/resource/org/host, sửa nội dung, link ra ngoài root, backup lỗi. Nếu được duyệt, dùng process thứ hai trên cùng org và cùng path | Từ chối. Giữ process gốc để có thể khôi phục. Không chuyển sang org khác, không phá workspace để dựng lỗi |
 | Lỗi sau ghi | Timeout, hủy, publish failure, mismatch, không lưu được proof | Chỉ dùng fault injection đã duyệt trên test build hoặc unit test. Không cắt mạng của org. Ghi đúng mức evidence, không cấp undo khi chưa xác minh |
 
-**Điều kiện đạt P8.** Chứng minh optimistic concurrency phía server, lossless round-trip, backup trước mutation, postimage được xác minh, undo cả published và draft, không replay, không sửa nhầm ID và không mất dữ liệu ngoài diff. Nếu hệ thống không hỗ trợ concurrency hoặc thiếu cách xác nhận D, giữ `EditVerified=false`. Không hạ xuống update vô điều kiện.
+**Điều kiện đạt P8.** Chứng minh optimistic concurrency phía server, lossless round-trip, backup trước mutation, postimage được xác minh, undo cả published và draft, không replay, không sửa nhầm ID và không mất dữ liệu ngoài diff. Nếu hệ thống không hỗ trợ concurrency hoặc thiếu cách xác nhận D, dừng thử ghi và đánh dấu P8 chưa đạt. Không hạ xuống update vô điều kiện.
 
 <a id="failure"></a>
 ## 9. Khi kết quả không chắc chắn
 
 | Receipt hoặc hiện tượng | Phải làm ngay |
 |---|---|
-| `D8_RELEASE_GATE`, thiếu tool/resource, payload bị client bỏ key | Ghi build, schema và phản hồi. Không diễn giải thành lỗi Dataverse. Dừng nhánh ghi bị chặn |
+| `D8_RELEASE_GATE` từ bản cũ, thiếu tool/resource, payload bị client bỏ key | Ghi build, schema và phản hồi. Không diễn giải thành lỗi Dataverse. Dừng nhánh ghi bị chặn |
 | `D8_UNAVAILABLE`, không đọc được role, draft hoặc metadata | Ghi operation lỗi. Chỉ retry thao tác đọc có giới hạn. Không coi thiếu dữ liệu là bằng chứng tên trống |
 | `write_unknown`, timeout, mất kết nối sau tạo | Khóa tên đã dùng trong inventory. Tra P/D theo unique name, đối chiếu `candidates` và M. Không nhận vơ record, không gọi lại create |
 | `created_solution_failed` | Lưu ID, membership và lỗi association. Không thêm component hoặc publish bù trong cùng phép thử |
@@ -447,20 +448,20 @@ Thử các ca âm không làm mất receipt trước. Sau đó dùng `V1` và pa
 **Kết thúc an toàn.** So inventory với L/P/D/M, liệt kê tên, ID, solution, tình trạng published/draft, đối chứng còn pending, JS/HTML, backup và người chịu trách nhiệm. Không dùng `manage_ui(resource="form",action="delete")`, không xóa solution, không publish đối chứng để “dọn”. Nếu có yêu cầu dọn cụ thể, chỉ xử lý artifact đúng run, theo phương thức được duyệt và có kiểm tra dependency, rồi đọc lại để chứng minh kết quả. Nếu chưa có đường dọn an toàn, giữ nguyên và bàn giao danh sách.
 
 <a id="decision"></a>
-## 10. Ma trận đề nghị mở gate
+## 10. Ma trận xác minh tính năng
 
 Áp dụng trên **cùng candidate** và phạm vi đã thử. Đánh giá riêng `preview`, `create + publish=true`, `create + publish=false`, `standalone publish`, `client`, `update` và `undo`. Không cộng số test để thay điều kiện bắt buộc.
 
-| Phạm vi | Bằng chứng để đề nghị mở | Điều kiện giữ đóng |
+| Phạm vi | Bằng chứng cần thu | Trường hợp chưa đạt |
 |---|---|---|
-| P4, P5 cơ bản → `CreateVerified` | P0–P3 và regression P9 còn xanh trên bản định phát hành. P4 xác minh draft/target/membership/policy, P5 có prompt → UCI trên hai role, cả publish và suppression theo phạm vi công bố | Không phân biệt D/P, không bảo vệ được phạm vi publish, không có bằng chứng client, hoặc mở cờ sẽ làm lộ profile chưa chứng minh |
+| P4, P5 cơ bản → `create`, `publish` | P0–P3 và regression P9 còn xanh trên bản định phát hành. P4 xác minh draft/target/membership/policy, P5 có prompt → UCI trên hai role, cả publish và suppression theo phạm vi công bố | Không phân biệt D/P, không bảo vệ được phạm vi publish, không có bằng chứng client, hoặc mở cờ sẽ làm lộ profile chưa chứng minh |
 | P6 từng loại | P4/P5 đã đạt cho đường dùng chung, P6 có metadata, input/output, wizard và ca âm tương ứng | Chỉ có XSD/preview hoặc thiếu kiểm tra client. Tách đường bị chặn bằng code trước khi đề nghị phát hành phần khác |
-| P7 từng adapter × factor và từng control chuyên biệt | P6 cho base kind liên quan, manifest thật, đúng binding, UCI và output, kiểm tra fallback và ca âm | Một factor chưa chạy không được gắn PASS theo factor khác. Nếu không tách được profile, cờ chung vẫn đóng |
-| P8 → `EditVerified` | P4/P5 cơ bản, đủ P8.1–P8.4 trên subset có thể dựng lại, có regression cho receipt, concurrency và restore | Thiếu proof server concurrency, backup không xác minh được, undo không phục hồi, mất ID, pending draft khác hoặc chưa cô lập các profile không hỗ trợ |
+| P7 từng adapter × factor và từng control chuyên biệt | P6 cho base kind liên quan, manifest thật, đúng binding, UCI và output, kiểm tra fallback và ca âm | Một factor chưa chạy không được gắn PASS theo factor khác. |
+| P8 → `update`, `undo` | P4/P5 cơ bản, đủ P8.1–P8.4 trên subset có thể dựng lại, có regression cho receipt, concurrency và restore | Thiếu proof server concurrency, backup không xác minh được, undo không phục hồi, mất ID, pending draft khác hoặc chưa cô lập các profile không hỗ trợ |
 
 - Không ngầm cho rằng control tạo được thì publish rời hoặc sửa được. `DialogWriter.Publish` dựng lại spec và so XML trước publish. P8 còn yêu cầu `DialogCompiler.Lossless` cho cả trước và sau. Ca advanced có thể preview được nhưng không đủ thông tin để dựng lại. Ghi rõ đường nào bị từ chối an toàn.
-- Kiểm tra riêng sự nhất quán giữa router và schema client nhận được. Khi đề nghị mở, cần cập nhật mô tả action, input schema kể cả `expected_digest`, `scaffold_dialog`, guide và regression cho gate. Kiểm tra lại caller thật sau thay đổi có ảnh hưởng. Giữ 14 tool nếu không có thay đổi catalog khác được duyệt.
-- Quyết định của AI live test là `RECOMMEND_OPEN` theo phạm vi, `KEEP_CLOSED` hoặc `NEEDS_FIX`. Không sửa release gate trong lượt kiểm thử. Nếu thiếu rule server giới hạn profile, ghi rõ yêu cầu bổ sung và test âm cho spec trộn cơ bản với control chưa hỗ trợ.
+- Kiểm tra sự nhất quán giữa router, mô tả action, input schema kể cả `expected_digest`, `scaffold_dialog` và guide. Ghi rõ build và kết quả hồi quy. Kiểm tra lại caller thật sau thay đổi có ảnh hưởng.
+- Ghi kết quả theo từng phạm vi đã thử. Không sửa code, cấu hình hoặc policy trong lượt kiểm thử. Đánh dấu riêng phần chưa được xác minh.
 
 <a id="report"></a>
 ## 11. Mẫu bàn giao cho aP và AI implement
