@@ -65,9 +65,16 @@ internal static partial class DialogCompiler
             if (bytes.Length > 1048576) throw new DialogException("/spec", "Maximum spec size is 1 MiB.");
             RejectNulls(node, "/spec");
             var spec = JsonSerializer.Deserialize<DialogSpec>(bytes, Json)!;
-            foreach (var (parameter, i) in (spec.Parameters ?? []).Select((p, i) => (p, i)))
-                if (parameter.Direction is not ("in" or "out" or "inout"))
+            // Querystringparameter stores only name and type. Default omitted caller metadata
+            // on import, keeping the exported JSON unchanged. RejectNulls excludes explicit null.
+            var parameters = spec.Parameters ?? [];
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                if (parameters[i].Direction is null)
+                    parameters[i] = parameters[i] with { Direction = "inout" };
+                else if (parameters[i].Direction is not ("in" or "out" or "inout"))
                     throw new DialogException($"/spec/parameters/{i}/direction", "Specify in, out or inout.");
+            }
             return spec;
         }
         catch (JsonException e)

@@ -90,6 +90,48 @@ public sealed class DialogCompilerTests
     }
 
     [TestMethod]
+    public void DirectionDefaultsOnlyForOmittedInputAndStaysOutOfXml()
+    {
+        var input = Spec;
+        var parameters = input["parameters"]!.AsArray();
+        parameters.Add(new JsonObject { ["name"] = "all_unknown", ["type"] = "SafeString" });
+        parameters.Add(new JsonObject { ["name"] = "all_input", ["type"] = "Integer", ["direction"] = "in" });
+        parameters.Add(new JsonObject { ["name"] = "all_flag", ["type"] = "Boolean", ["direction"] = "inout" });
+        var parsed = DialogCompiler.Parse(input);
+        CollectionAssert.AreEqual(new[] { "out", "inout", "in", "inout" }, parsed.Parameters!.Select(p => p.Direction).ToArray());
+        Assert.IsFalse(parameters[1]!.AsObject().ContainsKey("direction"));
+        var xml = DialogCompiler.Build(parsed);
+        Assert.AreEqual(4, xml.Descendants("querystringparameter").Count());
+        Assert.IsEmpty(xml.Descendants("querystringparameter").Attributes("direction"));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("OUT")]
+    [DataRow("unknown")]
+    public void ExplicitInvalidDirectionIsRejectedAtItsParameter(string? direction)
+    {
+        var input = Spec;
+        input["parameters"]!.AsArray().Add(new JsonObject { ["name"] = "all_other", ["type"] = "SafeString", ["direction"] = direction });
+        var ex = Assert.ThrowsExactly<DialogException>(() => DialogCompiler.Parse(input));
+        Assert.AreEqual("D8_SPEC", ex.Issue.Code);
+        Assert.AreEqual("/spec/parameters/1/direction", ex.Issue.Path);
+    }
+
+    [TestMethod]
+    public void RoundTripSafeRequiresAnImportableJsonSpec()
+    {
+        var row = Probe.Row("all_reject_reason");
+        row["description"] = new string('x', 1048576);
+        var output = new JsonObject();
+        DialogXmlReader.Describe(row, output, false, true);
+        Assert.IsFalse(output["roundTripSafe"]!.GetValue<bool>());
+        Assert.IsFalse(output.ContainsKey("spec"));
+        Assert.AreEqual("D8_SPEC", output["diagnostics"]![0]!["code"]!.GetValue<string>());
+    }
+
+    [TestMethod]
     [DataRow("integer")]
     [DataRow("text")]
     [DataRow("textarea")]

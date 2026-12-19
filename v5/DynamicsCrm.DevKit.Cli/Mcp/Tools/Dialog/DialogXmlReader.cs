@@ -87,11 +87,12 @@ internal static class DialogXmlReader
             {
                 try
                 {
-                    var model = Project(row, form);
+                    var projected = JsonSerializer.SerializeToNode(Project(row, form), DialogCompiler.Json)!.AsObject();
+                    var model = DialogCompiler.Parse(projected);
                     if (DialogCompiler.Equivalent(form, DialogCompiler.Build(model)))
                     {
                         output["roundTripSafe"] = true;
-                        if (includeSpec) output["spec"] = JsonSerializer.SerializeToNode(model, DialogCompiler.Json);
+                        if (includeSpec) output["spec"] = projected;
                     }
                     else diagnostics.Add(new("D8_UNSUPPORTED", "/form", "Unmodeled content must be preserved."));
                 }
