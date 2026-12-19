@@ -28,7 +28,7 @@ internal sealed record DialogSpec(int Version, string UniqueName, int Lcid, Dial
 
 internal sealed record DialogParameter(string Name, string Type, string? Direction = null);
 internal sealed record DialogTab(string Name, DialogSection[] Sections, string? Label = null, DialogControl[]? Header = null, DialogControl[]? Footer = null);
-internal sealed record DialogSection(string Name, DialogControl[] Controls, string? Label = null);
+internal sealed record DialogSection(string Name, DialogControl[] Controls, string? Label = null, bool? ShowLabel = null);
 internal sealed record DialogControl(string Kind, string Id, string Label, bool? Visible = null, bool? Disabled = null, bool? Required = null,
     bool? Title = null, int? MaxLength = null, decimal? Min = null, decimal? Max = null, int? Rows = null,
     int? Precision = null, string? Format = null, DialogSource? Source = null, JsonElement? DefaultValue = null,
@@ -131,11 +131,16 @@ internal static partial class DialogCompiler
                 Check(Logical(c.Id) && names.Add(c.Id), cp + "/id", "Duplicate or invalid control ID.");
                 Check(controls.Count < 1000 && Classes.ContainsKey(c.Kind) && (only == null ? c.Kind != "button" : c.Kind == only), cp + "/kind", "Unsupported control or placement.");
                 controls.Add(c.Id, c.Kind);
-                Check(!string.IsNullOrWhiteSpace(c.Label), cp + "/label", "A label is required.");
+                Check(c.Label != null && (c.Kind is not ("label" or "button") || !string.IsNullOrWhiteSpace(c.Label)), cp + "/label", "A label is required.");
                 Check(c.Title == null || c.Kind == "label", cp + "/title", "Only labels take title.");
                 Check((c.Kind != "label" || c.Disabled == null) && (c.Kind is not ("label" or "button") || c.Required == null), cp, "Unsupported control flags.");
                 Check(c.Required != true || c.Visible != false && c.Disabled != true, cp, "Required input is inaccessible.");
-                Check(c.Kind is "text" or "textarea" or "email" or "ticker" or "url" ? c.MaxLength is > 0 and <= 1048576 : c.MaxLength == null, cp + "/max_length", "Invalid max_length.");
+                Check(c.Kind switch
+                {
+                    "text" or "textarea" or "email" or "ticker" or "url" => c.MaxLength is > 0 and <= 10485760,
+                    "placeholder" => c.MaxLength == null || c.MaxLength is > 0 and <= 10485760,
+                    _ => c.MaxLength == null
+                }, cp + "/max_length", "Invalid max_length.");
                 Check(c.Rows == null || c.Kind == "textarea" && c.Rows is >= 1 and <= 100, cp + "/rows", "Invalid rows.");
                 Check(c.Pcf == null || only == null, cp + "/pcf", "PCF requires a body field.");
                 CheckValue(s, c, cp);

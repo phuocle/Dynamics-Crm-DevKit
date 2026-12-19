@@ -38,6 +38,10 @@ internal static class DialogXmlReader
         string Text(XElement n, string key) => (string?)n.Attribute(key) ?? "";
         string Label(XElement n) => (string?)n.Element("labels")?.Element("label")?.Attribute("description") ?? "";
         string Lib(string value) => value.StartsWith("$webresource:", StringComparison.Ordinal) ? value[13..] : value;
+        var descByControl = form.Elements("controlDescriptions").Elements("controlDescription")
+            .Where(d => Guid.TryParse((string?)d.Attribute("forControl"), out _))
+            .GroupBy(d => Guid.Parse((string)d.Attribute("forControl")!))
+            .ToDictionary(g => g.Key, g => g.First());
         DialogControl[]? Controls(XElement? band)
         {
             if (band == null) return null;
@@ -45,15 +49,47 @@ internal static class DialogXmlReader
             {
                 var c = cell.Element("control") ?? throw new DialogException("/form", "Unsupported spacer.");
                 var p = c.Element("parameters");
-                return new DialogControl(DialogSchema.Kind(c), Text(c, "id"), Label(cell), (bool?)cell.Attribute("visible"),
+                var kind = DialogSchema.Kind(c);
+                var rowspan = (int?)cell.Attribute("rowspan");
+                var rows = kind == "textarea" ? rowspan : (rowspan == 1 ? null : rowspan);
+                DialogPcf? pcf = null;
+                if (Guid.TryParse(Text(c, "uniqueid"), out var uid) && descByControl.TryGetValue(uid, out var desc))
+                {
+                    var customControls = desc.Elements("customControl").ToList();
+                    var pcfName = (string?)customControls.FirstOrDefault()?.Attribute("name");
+                    if (!string.IsNullOrWhiteSpace(pcfName))
+                    {
+                        var factors = customControls
+                            .Select(cc => int.TryParse((string?)cc.Attribute("formFactor"), out var ff) ? ff : -1)
+                            .Where(ff => ff >= 0)
+                            .ToArray();
+                        string? configResource = null;
+                        var bindings = new List<DialogBinding>();
+                        foreach (var pe in customControls[0].Element("parameters")?.Elements() ?? [])
+                        {
+                            if (pe.Name.LocalName == "configUrl" && (string?)pe.Attribute("static") == "true")
+                            {
+                                var val = pe.Value;
+                                configResource = val.StartsWith("/WebResources/", StringComparison.OrdinalIgnoreCase) ? val["/WebResources/".Length..] : val;
+                            }
+                            else
+                            {
+                                bindings.Add(new DialogBinding(pe.Name.LocalName, pe.Value));
+                            }
+                        }
+                        pcf = new DialogPcf(pcfName, factors, bindings.ToArray(), configResource);
+                    }
+                }
+                return new DialogControl(kind, Text(c, "id"), Label(cell), (bool?)cell.Attribute("visible"),
                     (bool?)c.Attribute("disabled"), (bool?)c.Attribute("isrequired"), (bool?)p?.Element("IsTitle"),
-                    (int?)p?.Element("MaxLength"), (decimal?)p?.Element("MinValue"), (decimal?)p?.Element("MaxValue"), (int?)cell.Attribute("rowspan"),
-                    (int?)p?.Element("Precision"), DialogSchema.Kind(c) == "datetime" ? (string?)p?.Element("Format") : null);
+                    (int?)p?.Element("MaxLength"), (decimal?)p?.Element("MinValue"), (decimal?)p?.Element("MaxValue"), rows,
+                    (int?)p?.Element("Precision"), kind is "datetime" or "placeholder" ? (string?)p?.Element("Format") : null,
+                    Pcf: pcf);
             }).ToArray();
         }
         var tabs = form.Elements("tabs").Elements("tab").Select(t => new DialogTab(Text(t, "name"),
             t.Elements("columns").Elements("column").Elements("sections").Elements("section")
-                .Select(s => new DialogSection(Text(s, "name"), Controls(s)!, Label(s))).ToArray(),
+                .Select(s => new DialogSection(Text(s, "name"), Controls(s)!, Label(s), (bool?)s.Attribute("showlabel") == true ? true : null)).ToArray(),
             Label(t), Controls(t.Element("tabheader")), Controls(t.Element("tabfooter")))).ToArray();
         var events = form.Elements("events").Elements("event").SelectMany(e => e.Elements("Handlers").Elements("Handler")
             .Select(h => new DialogEvent(Text(e, "name"), Lib(Text(h, "libraryName")), Text(h, "functionName"), (string?)e.Attribute("attribute"),
@@ -63,7 +99,7 @@ internal static class DialogXmlReader
             tabs, row.GetAttributeValue<string>("description"), parameters, Controls(form.Element("header")), Controls(form.Element("footer")), events,
             form.Elements("clientresources").Descendants("internaljscriptfile").Select(n => Lib(Text(n, "src"))).ToArray());
     }
-    internal static void Describe(Entity row, JsonObject output, bool includeXml, bool includeSpec)
+    internal static void Describe(Entity row, JsonObject output, bool includeXml, bool includeSpec, DialogRecords? records = null)
     {
         var xml = row.GetAttributeValue<string>("formxml") ?? "";
         var issues = new JsonArray();
@@ -89,12 +125,13 @@ internal static class DialogXmlReader
                 {
                     var projected = JsonSerializer.SerializeToNode(Project(row, form), DialogCompiler.Json)!.AsObject();
                     var model = DialogCompiler.Parse(projected);
-                    if (DialogCompiler.Equivalent(form, DialogCompiler.Build(model)))
+                    var built = records != null ? DialogCompiler.ResolveAndBuild(model, records) : DialogCompiler.Build(model);
+                    if (DialogCompiler.FindFirstDiff(form, built) is not { } diff)
                     {
                         output["roundTripSafe"] = true;
                         if (includeSpec) output["spec"] = projected;
                     }
-                    else diagnostics.Add(new("D8_UNSUPPORTED", "/form", "Unmodeled content must be preserved."));
+                    else diagnostics.Add(new("D8_UNSUPPORTED", diff.Path, diff.Message));
                 }
                 catch (DialogException e) { diagnostics.Add(e.Issue); }
                 catch (Exception e) when (e is OverflowException or FormatException) { diagnostics.Add(new("D8_VALUE", "/form", "Unsupported attribute value.")); }

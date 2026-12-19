@@ -55,14 +55,14 @@ internal static partial class DialogCompiler
         var definition = CustomControlCatalog.Parse(row);
         if (definition.ManifestError != null || definition.Datasets.Length != 0)
             throw Fault("Malformed or dataset manifest.");
-        if (pcf.Bindings.Length != adapter.Properties.Length || pcf.Bindings.Select(b => b.Property).Distinct().Count() != pcf.Bindings.Length)
+        if (pcf.Bindings.Length != adapter.Properties.Length || pcf.Bindings.Select(b => b.Property).Distinct(StringComparer.OrdinalIgnoreCase).Count() != pcf.Bindings.Length)
             throw Fault("Missing, duplicate or extra binding.");
         var values = new XElement("parameters");
         foreach (var prop in adapter.Properties)
         {
-            var binding = pcf.Bindings.SingleOrDefault(b => b.Property == prop.Name);
-            var meta = definition.Properties.SingleOrDefault(p => p.Name == prop.Name);
-            if (binding == null || meta?.Usage != "bound" || !meta.Types.Contains(prop.Type, StringComparer.Ordinal))
+            var binding = pcf.Bindings.SingleOrDefault(b => string.Equals(b.Property, prop.Name, StringComparison.OrdinalIgnoreCase));
+            var meta = definition.Properties.SingleOrDefault(p => string.Equals(p.Name, prop.Name, StringComparison.OrdinalIgnoreCase));
+            if (binding == null || meta == null || meta.Usage is not ("bound" or "input") || !ManifestAcceptsType(meta, prop.Type))
                 throw Fault("Manifest mismatch for " + prop.Name);
             var expected = prop.Type switch { "Whole.None" => "Integer", "Boolean" => "Boolean", _ => "SafeString" };
             if (prop.Self ? binding.Target != control.Id : !(spec.Parameters ?? []).Any(p => p.Name == binding.Target && p.Type == expected))
@@ -77,10 +77,21 @@ internal static partial class DialogCompiler
             var asset = Resource(records, resource, false);
             values.Add(new XElement("configUrl", A("static", true), A("type", "SingleLine.URL"), "/WebResources/" + asset.GetAttributeValue<string>("name")));
         }
-        if (definition.Properties.Any(p => p.Required && !values.Elements().Any(item => item.Name.LocalName == p.Name)))
+        if (definition.Properties.Any(p => p.Required && !values.Elements().Any(item => string.Equals(item.Name.LocalName, p.Name, StringComparison.OrdinalIgnoreCase))))
             throw Fault("A required manifest property was not supplied.");
         return new XElement("controlDescription", pcf.Factors.Select(f =>
             new XElement("customControl", A("name", pcf.Name), A("formFactor", f), values.HasElements ? new XElement(values) : null)));
+    }
+
+    private static bool ManifestAcceptsType(CustomControlProperty meta, string propType)
+    {
+        if (meta.Accepts(propType))
+            return true;
+        if (string.Equals(propType, "Boolean", StringComparison.OrdinalIgnoreCase))
+            return meta.Accepts("TwoOptions");
+        if (string.Equals(propType, "SingleLine.Text", StringComparison.OrdinalIgnoreCase))
+            return meta.Accepts("SingleLine.TextArea") || meta.Accepts("Multiple");
+        return false;
     }
 
     private static Entity Resource(DialogRecords? records, string name, bool html)

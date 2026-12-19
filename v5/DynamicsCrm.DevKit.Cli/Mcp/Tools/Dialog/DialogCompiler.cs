@@ -124,7 +124,7 @@ internal static partial class DialogCompiler
             foreach (var s in t.Sections)
             {
                 var rows = new XElement("rows");
-                sections.Add(new XElement("section", A("id", New("section/" + s.Name)), A("name", s.Name), A("labelwidth", 115), A("showlabel", false),
+                sections.Add(new XElement("section", A("id", New("section/" + s.Name)), A("name", s.Name), A("labelwidth", 115), A("showlabel", s.ShowLabel ?? false),
                     A("visible", true), A("celllabelalignment", "Left"), A("celllabelposition", "Top"), Labels(s.Label), rows));
                 foreach (var c in s.Controls)
                 {
@@ -145,15 +145,83 @@ internal static partial class DialogCompiler
     internal static bool Equivalent(XElement a, XElement b, bool ignoreIds = true) =>
         XNode.DeepEquals(Normalize(a, ignoreIds), Normalize(b, ignoreIds));
 
+    internal static (string Path, string Message)? FindFirstDiff(XElement actual, XElement expected, bool ignoreIds = true)
+    {
+        var na = Normalize(actual, ignoreIds);
+        var nb = Normalize(expected, ignoreIds);
+        if (XNode.DeepEquals(na, nb)) return null;
+        return DiffNodes(na, nb) ?? ("/form", "Unmodeled content must be preserved.");
+    }
+
+    private static (string Path, string Message)? DiffNodes(XElement a, XElement b)
+    {
+        var path = DialogSchema.Path(a);
+        if (a.Name != b.Name)
+            return (path, $"Unexpected element <{a.Name.LocalName}> (expected <{b.Name.LocalName}>).");
+
+        var aAttrs = a.Attributes().ToDictionary(x => x.Name.LocalName, x => x.Value, StringComparer.Ordinal);
+        var bAttrs = b.Attributes().ToDictionary(x => x.Name.LocalName, x => x.Value, StringComparer.Ordinal);
+        foreach (var kv in aAttrs)
+        {
+            if (!bAttrs.TryGetValue(kv.Key, out var bVal))
+                return ($"{path}/@{kv.Key}", $"Unmodeled attribute '{kv.Key}'='{kv.Value}' on <{a.Name.LocalName}>.");
+            if (kv.Value != bVal)
+                return ($"{path}/@{kv.Key}", $"Attribute '{kv.Key}' differs (actual='{kv.Value}', rebuilt='{bVal}') on <{a.Name.LocalName}>.");
+        }
+        foreach (var kv in bAttrs)
+        {
+            if (!aAttrs.ContainsKey(kv.Key))
+                return ($"{path}/@{kv.Key}", $"Missing expected attribute '{kv.Key}'='{kv.Value}' on <{a.Name.LocalName}>.");
+        }
+
+        var aKids = a.Elements().ToList();
+        var bKids = b.Elements().ToList();
+        if (aKids.Count == 0 && bKids.Count == 0)
+        {
+            if (a.Value != b.Value)
+                return (path, $"Text value differs on <{a.Name.LocalName}>.");
+            return null;
+        }
+
+        var min = Math.Min(aKids.Count, bKids.Count);
+        for (int i = 0; i < min; i++)
+        {
+            if (DiffNodes(aKids[i], bKids[i]) is { } childDiff)
+                return childDiff;
+        }
+        if (aKids.Count > bKids.Count)
+            return (DialogSchema.Path(aKids[min]), $"Unmodeled element <{aKids[min].Name.LocalName}> must be preserved.");
+        if (bKids.Count > aKids.Count)
+            return ($"{path}/{bKids[min].Name.LocalName}", $"Missing expected element <{bKids[min].Name.LocalName}>.");
+        return null;
+    }
+
     internal static XElement Normalize(XElement root, bool ignoreIds)
     {
         var map = new Dictionary<Guid, int>();
         var copy = new XElement(root);
+        // Sort unordered <xs:all> child blocks before assigning positional GUID indices so block order does not affect comparison.
+        foreach (var n in copy.DescendantsAndSelf().ToList())
+        {
+            if (n.Name == "event")
+                n.Elements("dependencies").Where(d => !d.HasElements && !d.HasAttributes).Remove();
+            if (n.Name.LocalName is "form" or "tab" or "section" or "event" ||
+                (n.Name == "parameters" && n.Parent?.Name == "customControl"))
+            {
+                var ordered = n.Elements().OrderBy(e => e.Name.LocalName, StringComparer.Ordinal).ToList();
+                if (ordered.Count > 1)
+                {
+                    n.Elements().Remove();
+                    n.Add(ordered);
+                }
+            }
+        }
         foreach (var n in copy.DescendantsAndSelf())
         {
             // Ignore indentation between elements. Preserve whitespace in leaf values.
             if (n.HasElements && n.Attribute(XNamespace.Xml + "space") == null)
                 n.Nodes().OfType<XText>().Where(text => text is not XCData && string.IsNullOrWhiteSpace(text.Value)).Remove();
+            NormalizeDefaultAttributes(n);
             foreach (var attr in n.Attributes())
             {
                 var identity = attr.Name.LocalName is "handlerUniqueId" or "uniqueid" or "forControl" ||
@@ -167,6 +235,54 @@ internal static partial class DialogCompiler
             n.ReplaceAttributes(n.Attributes().OrderBy(x => x.Name.ToString(), StringComparer.Ordinal).ToArray());
         }
         return copy;
+    }
+
+    private static void NormalizeDefaultAttributes(XElement n)
+    {
+        static void RemoveIf(XElement el, string name, params string[] defaults)
+        {
+            if (el.Attribute(name) is { } attr && defaults.Any(d => string.Equals(attr.Value, d, StringComparison.OrdinalIgnoreCase)))
+                attr.Remove();
+        }
+
+        switch (n.Name.LocalName)
+        {
+            case "cell":
+                if ((string?)n.Attribute("rowspan") == "1" && n.Element("control") is { } ctrl && DialogSchema.Kind(ctrl) != "textarea")
+                    n.Attribute("rowspan")?.Remove();
+                RemoveIf(n, "colspan", "1");
+                RemoveIf(n, "locklevel", "0");
+                RemoveIf(n, "visible", "true");
+                break;
+            case "control":
+                RemoveIf(n, "disabled", "false");
+                RemoveIf(n, "isrequired", "false");
+                break;
+            case "tab":
+                RemoveIf(n, "showlabel", "false");
+                RemoveIf(n, "IsUserDefined", "0", "false");
+                RemoveIf(n, "locklevel", "0");
+                RemoveIf(n, "expanded", "true");
+                RemoveIf(n, "verticallayout", "true");
+                break;
+            case "section":
+                RemoveIf(n, "showbar", "false");
+                RemoveIf(n, "locklevel", "0");
+                RemoveIf(n, "IsUserDefined", "0", "false");
+                RemoveIf(n, "columns", "1");
+                RemoveIf(n, "visible", "true");
+                RemoveIf(n, "labelwidth", "115");
+                RemoveIf(n, "celllabelalignment", "Left");
+                RemoveIf(n, "celllabelposition", "Top");
+                break;
+            case "event":
+                RemoveIf(n, "active", "false");
+                break;
+            case "Handler":
+                RemoveIf(n, "parameters", "");
+                RemoveIf(n, "enabled", "true");
+                break;
+        }
     }
     private static XAttribute A(string name, object value) => new(name, value);
 }

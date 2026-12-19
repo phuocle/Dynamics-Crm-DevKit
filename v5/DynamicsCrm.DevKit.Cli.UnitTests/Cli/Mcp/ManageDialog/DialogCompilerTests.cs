@@ -195,4 +195,132 @@ public sealed class DialogCompilerTests
         Assert.IsEmpty(DialogSchema.Validate(form));
         Assert.IsNotEmpty(DialogSchema.Semantics(form));
     }
+
+    [TestMethod]
+    public void DialogBuilderHeaderWithRowspan1_SingleAndMultiRow_RoundTripsSafely()
+    {
+        // Exact <header> XML saved by Dataverse Dialog Builder (single-row title with rowspan="1")
+        var form = DialogFixtures.Gold;
+        form.Element("header")!.ReplaceWith(XElement.Parse("""
+            <header id="{40BC769A-7299-45BF-983A-159FA54579E5}">
+              <rows>
+                <row>
+                  <cell id="{19AEEE8D-4DA3-4516-870E-B800155905C9}" visible="true" rowspan="1">
+                    <labels>
+                      <label description="Modern Report Filter" languagecode="1033" />
+                    </labels>
+                    <control uniqueid="{97A505C8-0794-4F2D-B3C5-03E09D24F266}" id="pl_header_title" classid="{39354E4A-5015-4D74-8031-EA9EB73A1322}" isunbound="true">
+                      <parameters>
+                        <IsTitle>true</IsTitle>
+                      </parameters>
+                    </control>
+                  </cell>
+                </row>
+              </rows>
+            </header>
+            """));
+        var section = form.Descendants("section").Single();
+        section.SetAttributeValue("showlabel", "true");
+
+        var row = Probe.Row("all_reason");
+        row["formxml"] = form.ToString(SaveOptions.DisableFormatting);
+
+        var output = new JsonObject();
+        DialogXmlReader.Describe(row, output, includeXml: false, includeSpec: true);
+
+        Assert.IsTrue(output["roundTripSafe"]!.GetValue<bool>(), output.ToJsonString());
+        Assert.AreEqual(0, output["diagnostics"]!.AsArray().Count, output.ToJsonString());
+        Assert.AreEqual(0, output["unsupportedPaths"]!.AsArray().Count, output.ToJsonString());
+
+        var projected = DialogXmlReader.Project(row, form);
+        Assert.IsNull(projected.Header![0].Rows);
+        Assert.AreEqual(true, projected.Header[0].Title);
+        Assert.AreEqual("pl_header_title", projected.Header[0].Id);
+        Assert.AreEqual(true, projected.Tabs[0].Sections[0].ShowLabel);
+
+        // Verify updating section show_label to false succeeds via Replacement (preserving GUIDs)
+        var updatedSpec = projected with
+        {
+            Tabs =
+            [
+                projected.Tabs[0] with
+                {
+                    Sections = [projected.Tabs[0].Sections[0] with { ShowLabel = false }]
+                }
+            ]
+        };
+        var replaced = DialogCompiler.Replacement(row, updatedSpec, new DialogRecords(new Probe().Bundle, default));
+        Assert.AreEqual("false", (string?)replaced.Descendants("section").Single().Attribute("showlabel"));
+        Assert.AreEqual("{40BC769A-7299-45BF-983A-159FA54579E5}", (string?)replaced.Element("header")!.Attribute("id"));
+
+        // Multi-row header (title + subtitle, both with rowspan="1") also round-trips cleanly
+        form.Element("header")!.Element("rows")!.Add(XElement.Parse("""
+            <row>
+              <cell id="{29AEEE8D-4DA3-4516-870E-B800155905C9}" visible="true" rowspan="1">
+                <labels>
+                  <label description="Select parameters to run the report." languagecode="1033" />
+                </labels>
+                <control uniqueid="{A7A505C8-0794-4F2D-B3C5-03E09D24F266}" id="pl_header_subtitle" classid="{39354E4A-5015-4D74-8031-EA9EB73A1322}" isunbound="true">
+                  <parameters>
+                    <IsTitle>false</IsTitle>
+                  </parameters>
+                </control>
+              </cell>
+            </row>
+            """));
+        row["formxml"] = form.ToString(SaveOptions.DisableFormatting);
+        var multiOut = new JsonObject();
+        DialogXmlReader.Describe(row, multiOut, includeXml: false, includeSpec: true);
+        Assert.IsTrue(multiOut["roundTripSafe"]!.GetValue<bool>(), multiOut.ToJsonString());
+        Assert.AreEqual(0, multiOut["diagnostics"]!.AsArray().Count, multiOut.ToJsonString());
+
+        // Non-textarea rowspan="2" is still flagged as D8_SPEC (not silently dropped)
+        form.Element("header")!.Descendants("cell").First().SetAttributeValue("rowspan", "2");
+        row["formxml"] = form.ToString(SaveOptions.DisableFormatting);
+        var badOut = new JsonObject();
+        DialogXmlReader.Describe(row, badOut, includeXml: false, includeSpec: false);
+        Assert.IsFalse(badOut["roundTripSafe"]!.GetValue<bool>());
+        Assert.AreEqual("D8_SPEC", badOut["diagnostics"]![0]!["code"]!.GetValue<string>());
+    }
+
+    [TestMethod]
+    public void ReorderedFormBlocksAndDefaultAttributes_RoundTripSafely_AndUnmodeledReportsExactPath()
+    {
+        var form = DialogFixtures.Gold;
+        // Reorder top-level <form> blocks to match Dataverse Dialog Builder order: header, tabs, footer, events, formparameters
+        var blocks = form.Elements().ToList();
+        form.Elements().Remove();
+        form.Add(blocks.Single(e => e.Name == "header"),
+            blocks.Single(e => e.Name == "tabs"),
+            blocks.Single(e => e.Name == "footer"),
+            blocks.Single(e => e.Name == "events"),
+            blocks.Single(e => e.Name == "formparameters"));
+
+        // Add standard Dataverse Dialog Builder default attributes & empty <dependencies />
+        form.Descendants("section").Single().SetAttributeValue("showbar", "false");
+        form.Descendants("section").Single().SetAttributeValue("locklevel", "0");
+        form.Descendants("section").Single().SetAttributeValue("IsUserDefined", "0");
+        form.Descendants("tab").Single().SetAttributeValue("showlabel", "false");
+        form.Descendants("cell").First().SetAttributeValue("colspan", "1");
+        form.Descendants("Handler").First().Attribute("parameters")?.Remove();
+        form.Descendants("event").First().Add(new XElement("dependencies"));
+
+        var row = Probe.Row("all_reason");
+        row["formxml"] = form.ToString(SaveOptions.DisableFormatting);
+
+        var okOut = new JsonObject();
+        DialogXmlReader.Describe(row, okOut, includeXml: false, includeSpec: true);
+        Assert.IsTrue(okOut["roundTripSafe"]!.GetValue<bool>(), okOut.ToJsonString());
+        Assert.AreEqual(0, okOut["diagnostics"]!.AsArray().Count, okOut.ToJsonString());
+
+        // Non-default unmodeled attribute reports exact path instead of generic /form
+        form.Descendants("section").Single().SetAttributeValue("showbar", "true");
+        row["formxml"] = form.ToString(SaveOptions.DisableFormatting);
+        var diffOut = new JsonObject();
+        DialogXmlReader.Describe(row, diffOut, includeXml: false, includeSpec: false);
+        Assert.IsFalse(diffOut["roundTripSafe"]!.GetValue<bool>());
+        Assert.AreEqual("D8_UNSUPPORTED", diffOut["diagnostics"]![0]!["code"]!.GetValue<string>());
+        var diffPath = diffOut["diagnostics"]![0]!["path"]!.GetValue<string>();
+        StringAssert.Contains(diffPath, "section[1]/@showbar");
+    }
 }

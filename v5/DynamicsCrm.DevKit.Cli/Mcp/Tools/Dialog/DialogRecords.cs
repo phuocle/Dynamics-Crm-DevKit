@@ -182,7 +182,7 @@ internal sealed class DialogRecords(ConnectionBundle connection, CancellationTok
         output["action"] = "detail";
         output["status"] = "success";
         output["digest"] = Digest(row);
-        DialogXmlReader.Describe(row, output, includeXml, includeSpec);
+        DialogXmlReader.Describe(row, output, includeXml, includeSpec, this);
         return McpToolResults.Success("Retrieved dialog.", output);
     }
 }

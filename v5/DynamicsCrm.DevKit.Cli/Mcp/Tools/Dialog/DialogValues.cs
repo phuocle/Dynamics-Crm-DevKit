@@ -57,7 +57,12 @@ internal static partial class DialogCompiler
             _ => c.Min == null && c.Max == null && c.Precision == null
         };
         Check(valid, path, "Invalid numeric bounds or precision.");
-        Check(c.Kind == "datetime" ? c.Format is "Date" or "DateAndTime" : c.Format == null, path + "/format", "Invalid date format.");
+        Check(c.Kind switch
+        {
+            "datetime" => c.Format is "Date" or "DateAndTime",
+            "placeholder" => c.Format == null || c.Format is "SingleLineOfText" or "TextArea",
+            _ => c.Format == null
+        }, path + "/format", "Invalid date format.");
         Check(c.Kind == "lookup" ? c.Targets?.Length is >= 1 and <= 10 && c.Targets.DistinctBy(t => t.Entity).Count() == c.Targets.Length :
             c.Targets == null && c.DisableViewPicker == null && c.DisableQuickFind == null && c.DisableMru == null && c.AutoResolve == null &&
             c.UseMainFormDialogForCreate == null && c.UseMainFormDialogForEdit == null, path + "/targets", "Supply unique lookup targets only for a lookup.");
