@@ -261,6 +261,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     var labelText = (string)ctrl.Attribute("LabelText") ?? "";
                     var label = ResolveLabel(labelText, id, locLabels);
+                    var command = ((string)ctrl.Attribute("Command"))?.Trim();
 
                     if (!customBySurface.ContainsKey(surface))
                         customBySurface[surface] = [];
@@ -268,6 +269,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     customBySurface[surface].Add(new RibbonButtonInfo
                     {
                         Id = id,
+                        Command = string.IsNullOrWhiteSpace(command) ? null : command,
                         Sequence = seq,
                         Label = label,
                         IsOob = false,
@@ -359,6 +361,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     continue;
 
                 var id = (string)el.Attribute("Id") ?? "";
+                var command = ((string)el.Attribute("Command"))?.Trim();
                 var seqStr = (string)el.Attribute("Sequence") ?? "0";
                 if (!int.TryParse(seqStr, out var seq)) seq = 0;
 
@@ -376,6 +379,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 result.Add(new RibbonButtonInfo
                 {
                     Id = id,
+                    Command = string.IsNullOrWhiteSpace(command) ? null : command,
                     Sequence = seq,
                     Label = label,
                     IsOob = isOob,

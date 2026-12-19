@@ -20,6 +20,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
     {
         string ValidateWebResourceExists(string webResourceName);
         bool IsOobButton(string entityName, string buttonId);
+        XElement TryGetOobCommandDefinition(string entityName, string commandId) => null;
+        string TryResolveButtonCommandId(string entityName, string buttonId) => null;
     }
 
     internal sealed class RibbonValidation : IRibbonValidation
@@ -219,6 +221,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 return true;
             }
         }
+
+        public XElement TryGetOobCommandDefinition(string entityName, string commandId) =>
+            RibbonLayerReader.TryReadOobCommandDefinition(_orgService, entityName, commandId);
+
+        public string TryResolveButtonCommandId(string entityName, string buttonId) =>
+            RibbonLayerReader.TryResolveButtonCommandId(_orgService, entityName, buttonId);
 
         public static RibbonLocationFilters DetectRibbonFilter(string buttonId)
         {

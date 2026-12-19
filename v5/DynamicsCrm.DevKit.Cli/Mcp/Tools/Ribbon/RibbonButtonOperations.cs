@@ -638,7 +638,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 }
             }
 
-            if (removedHideCount == 0 && removedCustomActionCount == 0)
+            // Also detect unmanaged OOB CommandDefinition overrides for this button (e.g. injected via add_oob_enable_rule).
+            var oobCommandId = _validation.TryResolveButtonCommandId(entityName, buttonId);
+            var hasOobCommandOverride = false;
+            if (!string.IsNullOrWhiteSpace(oobCommandId) &&
+                root.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                    .Any(c => string.Equals((string)c.Attribute("Id"), oobCommandId, StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                candidateCommands.Add(oobCommandId);
+                hasOobCommandOverride = true;
+            }
+
+            if (removedHideCount == 0 && removedCustomActionCount == 0 && !hasOobCommandOverride)
                 return (null, null, $"uncustomise_button: '{buttonId}' — no unmanaged customization found (already clean)");
 
             var stillUsedCommands = new HashSet<string>(
@@ -741,6 +752,287 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             return (null, null,
                 $"uncustomise_button: '{buttonId}' removed HideCustomAction={removedHideCount}, CustomAction={removedCustomActionCount}, CommandDefinition={removedCommandsCount}, Rules={removedRulesCount}, LocLabels={removedLabelsCount}");
+        }
+
+        // ── Operation: add_oob_enable_rule / remove_oob_enable_rule ─────
+
+        public (string error, string hint, string summary) ExecuteAddOobEnableRule(XDocument ribbonDoc, string entityName, JsonElement op)
+        {
+            var commandId = RibbonXmlHelpers.GetJsonString(op, "command_id")?.Trim();
+            var buttonId = RibbonXmlHelpers.GetJsonString(op, "button_id")?.Trim();
+
+            if (string.IsNullOrWhiteSpace(commandId) && string.IsNullOrWhiteSpace(buttonId))
+                return ("add_oob_enable_rule requires 'command_id' or 'button_id'.",
+                        "Provide 'command_id' (e.g. 'Mscrm.RunReportReport') or 'button_id' from manage_commanding(resource='ribbon', action='buttons').", null);
+
+            if (string.IsNullOrWhiteSpace(commandId))
+            {
+                commandId = ResolveCommandIdFromDocOrOob(ribbonDoc, entityName, buttonId);
+                if (string.IsNullOrWhiteSpace(commandId))
+                    return ($"Could not resolve OOB CommandDefinition ID for button '{buttonId}'.",
+                            "Use manage_commanding(resource='ribbon', action='buttons') to inspect the button's 'command' field, or pass 'command_id' directly.", null);
+            }
+
+            var enableLibrary = RibbonXmlHelpers.GetJsonString(op, "enable_library")?.Trim();
+            var enableFunction = RibbonXmlHelpers.GetJsonString(op, "enable_function")?.Trim();
+            var hasEnableLib = !string.IsNullOrWhiteSpace(enableLibrary);
+            var hasEnableFn = !string.IsNullOrWhiteSpace(enableFunction);
+            if (hasEnableLib != hasEnableFn)
+                return ("add_oob_enable_rule requires both 'enable_library' and 'enable_function' when configuring a JS CustomRule.",
+                        "Provide both 'enable_library' and 'enable_function', or provide structured 'enable_rules'.", null);
+
+            var (hasStructuredRules, structuredRules, structuredErr, structuredHint) = RibbonRuleBuilder.ReadEnableRules(op, entityName, _validation);
+            if (structuredErr != null)
+                return (structuredErr, structuredHint, null);
+
+            if (!hasEnableLib && !(hasStructuredRules && structuredRules.Count > 0))
+                return ("add_oob_enable_rule requires 'enable_library' + 'enable_function' or non-empty 'enable_rules'.",
+                        "Provide 'enable_library' and 'enable_function' (or structured 'enable_rules').", null);
+
+            if (hasEnableLib)
+            {
+                var enLibErr = _validation.ValidateWebResourceExists(enableLibrary);
+                if (enLibErr != null)
+                    return (enLibErr, RibbonJavaScript.WebResourceHint, null);
+            }
+
+            var (dependencies, depErr, depHint) = RibbonJavaScript.ReadDependencies(op, _validation);
+            if (depErr != null)
+                return (depErr, depHint, null);
+
+            List<CommandParameterSpec> enableParams = [];
+            if (op.TryGetProperty("enable_parameters", out var enParamProp))
+            {
+                var (parsed, err) = CommandParameterBuilder.Parse(enParamProp);
+                if (err != null || parsed == null)
+                    return (err ?? "Invalid enable_parameters.", "Pass enable_parameters as a JSON array of CrmParameter strings or typed static objects.", null);
+                enableParams = parsed;
+            }
+
+            var defaultValue = RibbonXmlHelpers.GetJsonBool(op, "default", true);
+            var preload = RibbonXmlHelpers.GetJsonBool(op, "preload", false);
+            var explicitRuleId = RibbonXmlHelpers.GetJsonString(op, "enable_rule_id")?.Trim();
+
+            var idScope = RibbonXmlHelpers.ResolveIdScope(entityName);
+            var cmdSlug = RibbonXmlHelpers.GenerateSlug(commandId);
+            var enableRuleId = !string.IsNullOrWhiteSpace(explicitRuleId)
+                ? explicitRuleId
+                : $"devkit.{idScope}.{cmdSlug}.OobEnableRule";
+
+            var commandDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CommandDefinitions");
+            var cmdDefEl = commandDefsEl.Elements("CommandDefinition")
+                .FirstOrDefault(e => string.Equals((string)e.Attribute("Id"), commandId, StringComparison.OrdinalIgnoreCase));
+
+            if (cmdDefEl == null)
+            {
+                var oobCmd = _validation.TryGetOobCommandDefinition(entityName, commandId);
+                if (oobCmd == null)
+                    return ($"OOB CommandDefinition '{commandId}' was not found in Dataverse ribboncommands for '{entityName}'.",
+                            "Verify 'command_id' via manage_commanding(resource='ribbon', action='buttons') or check entity_name (use 'applicationribbon' for global commands).", null);
+
+                cmdDefEl = new XElement(oobCmd);
+                cmdDefEl.SetAttributeValue("Id", commandId);
+                EnsureCommandDefinitionChildOrder(cmdDefEl);
+                commandDefsEl.Add(cmdDefEl);
+            }
+            else
+            {
+                EnsureCommandDefinitionChildOrder(cmdDefEl);
+            }
+
+            // Build or replace the <EnableRule Id="..."> definition under <RuleDefinitions><EnableRules>
+            var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "RuleDefinitions");
+            var enableRulesDefEl = RibbonXmlHelpers.GetOrCreateElement(ruleDefsEl, "EnableRules");
+            RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "EnableRules", "EnableRule", enableRuleId);
+
+            var ruleEl = new XElement("EnableRule", new XAttribute("Id", enableRuleId));
+            var depList = dependencies ?? [];
+            foreach (var depRule in RibbonJavaScript.DependencyRules(depList))
+                ruleEl.Add(depRule);
+
+            if (preload && hasEnableLib && !depList.Any(d => string.Equals(d, enableLibrary, StringComparison.OrdinalIgnoreCase)))
+            {
+                ruleEl.Add(new XElement("CustomRule",
+                    new XAttribute("FunctionName", "isNaN"),
+                    new XAttribute("Library", $"$webresource:{enableLibrary}"),
+                    new XAttribute("Default", "true")));
+            }
+
+            if (hasStructuredRules && structuredRules.Count > 0)
+            {
+                foreach (var sr in structuredRules)
+                    ruleEl.Add(sr);
+            }
+
+            if (hasEnableLib && hasEnableFn)
+            {
+                var customRuleEl = new XElement("CustomRule",
+                    new XAttribute("FunctionName", enableFunction),
+                    new XAttribute("Library", $"$webresource:{enableLibrary}"),
+                    new XAttribute("Default", defaultValue ? "true" : "false"));
+                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(enableParams))
+                    customRuleEl.Add(p);
+                ruleEl.Add(customRuleEl);
+            }
+
+            enableRulesDefEl.Add(ruleEl);
+
+            // Append <EnableRule Id="..." /> reference to the CommandDefinition idempotently
+            var cmdEnableRulesEl = cmdDefEl.Element("EnableRules");
+            if (!cmdEnableRulesEl.Elements("EnableRule").Any(e =>
+                string.Equals((string)e.Attribute("Id"), enableRuleId, StringComparison.OrdinalIgnoreCase)))
+            {
+                cmdEnableRulesEl.Add(new XElement("EnableRule", new XAttribute("Id", enableRuleId)));
+            }
+
+            var ruleDesc = hasEnableFn ? enableFunction : "structured";
+            return (null, null, $"add_oob_enable_rule: '{commandId}' → EnableRule '{enableRuleId}' ({ruleDesc})");
+        }
+
+        public (string error, string hint, string summary) ExecuteRemoveOobEnableRule(XDocument ribbonDoc, string entityName, JsonElement op)
+        {
+            var commandId = RibbonXmlHelpers.GetJsonString(op, "command_id")?.Trim();
+            var buttonId = RibbonXmlHelpers.GetJsonString(op, "button_id")?.Trim();
+            var explicitRuleId = RibbonXmlHelpers.GetJsonString(op, "enable_rule_id")?.Trim();
+
+            if (string.IsNullOrWhiteSpace(commandId) && string.IsNullOrWhiteSpace(buttonId))
+                return ("remove_oob_enable_rule requires 'command_id' or 'button_id'.",
+                        "Provide 'command_id' (e.g. 'Mscrm.RunReportReport') or 'button_id'.", null);
+
+            if (string.IsNullOrWhiteSpace(commandId))
+            {
+                commandId = ResolveCommandIdFromDocOrOob(ribbonDoc, entityName, buttonId);
+                if (string.IsNullOrWhiteSpace(commandId))
+                    return ($"Could not resolve OOB CommandDefinition ID for button '{buttonId}'.",
+                            "Use manage_commanding(resource='ribbon', action='buttons') to inspect the button's 'command' field, or pass 'command_id' directly.", null);
+            }
+
+            var root = ribbonDoc.Root;
+            var cmdDefEl = root?.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                .FirstOrDefault(e => string.Equals((string)e.Attribute("Id"), commandId, StringComparison.OrdinalIgnoreCase));
+
+            if (cmdDefEl == null)
+                return (null, null, $"remove_oob_enable_rule: '{commandId}' — no unmanaged CommandDefinition override found (already clean)");
+
+            var candidateEnableRules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var candidateDisplayRules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var removedCommandOverride = false;
+
+            if (!string.IsNullOrWhiteSpace(explicitRuleId))
+            {
+                var refsToRemove = cmdDefEl.Element("EnableRules")?.Elements("EnableRule")
+                    .Where(e => string.Equals((string)e.Attribute("Id"), explicitRuleId, StringComparison.OrdinalIgnoreCase))
+                    .ToList() ?? [];
+                foreach (var r in refsToRemove) r.Remove();
+                candidateEnableRules.Add(explicitRuleId);
+
+                // If no custom (non-Mscrm.) EnableRule references remain on this OOB command override, remove the override itself.
+                var remainingRuleIds = cmdDefEl.Element("EnableRules")?.Elements("EnableRule")
+                    .Select(e => (string)e.Attribute("Id"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .ToList() ?? [];
+                var hasRemainingCustomRule = remainingRuleIds.Any(id => !id.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase));
+                var usedByCustomAction = root.Element("CustomActions")?.Descendants()
+                    .Any(d => string.Equals((string)d.Attribute("Command"), commandId, StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals((string)d.Attribute("PopulateQueryCommand"), commandId, StringComparison.OrdinalIgnoreCase)) == true;
+                if (!hasRemainingCustomRule && !usedByCustomAction)
+                {
+                    foreach (var er in cmdDefEl.Element("EnableRules")?.Elements("EnableRule") ?? Enumerable.Empty<XElement>())
+                    {
+                        var id = (string)er.Attribute("Id");
+                        if (!string.IsNullOrWhiteSpace(id)) candidateEnableRules.Add(id);
+                    }
+                    foreach (var dr in cmdDefEl.Element("DisplayRules")?.Elements("DisplayRule") ?? Enumerable.Empty<XElement>())
+                    {
+                        var id = (string)dr.Attribute("Id");
+                        if (!string.IsNullOrWhiteSpace(id)) candidateDisplayRules.Add(id);
+                    }
+                    cmdDefEl.Remove();
+                    removedCommandOverride = true;
+                }
+            }
+            else
+            {
+                foreach (var er in cmdDefEl.Element("EnableRules")?.Elements("EnableRule") ?? Enumerable.Empty<XElement>())
+                {
+                    var id = (string)er.Attribute("Id");
+                    if (!string.IsNullOrWhiteSpace(id)) candidateEnableRules.Add(id);
+                }
+                foreach (var dr in cmdDefEl.Element("DisplayRules")?.Elements("DisplayRule") ?? Enumerable.Empty<XElement>())
+                {
+                    var id = (string)dr.Attribute("Id");
+                    if (!string.IsNullOrWhiteSpace(id)) candidateDisplayRules.Add(id);
+                }
+                cmdDefEl.Remove();
+                removedCommandOverride = true;
+            }
+
+            // Remove unreferenced rule definitions
+            var stillUsedEnableRules = new HashSet<string>(
+                root.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                    .SelectMany(c => c.Element("EnableRules")?.Elements("EnableRule") ?? Enumerable.Empty<XElement>())
+                    .Select(r => (string)r.Attribute("Id"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+            var stillUsedDisplayRules = new HashSet<string>(
+                root.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                    .SelectMany(c => c.Element("DisplayRules")?.Elements("DisplayRule") ?? Enumerable.Empty<XElement>())
+                    .Select(r => (string)r.Attribute("Id"))
+                    .Where(id => !string.IsNullOrWhiteSpace(id)) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            var removedRulesCount = 0;
+            var ruleDefsEl = root.Element("RuleDefinitions");
+            if (ruleDefsEl != null)
+            {
+                foreach (var erId in candidateEnableRules.Where(id => !stillUsedEnableRules.Contains(id)))
+                {
+                    var toRemove = ruleDefsEl.Element("EnableRules")?.Elements("EnableRule")
+                        .Where(e => string.Equals((string)e.Attribute("Id"), erId, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    if (toRemove != null)
+                        foreach (var r in toRemove) { r.Remove(); removedRulesCount++; }
+                }
+                foreach (var drId in candidateDisplayRules.Where(id => !stillUsedDisplayRules.Contains(id)))
+                {
+                    var toRemove = ruleDefsEl.Element("DisplayRules")?.Elements("DisplayRule")
+                        .Where(e => string.Equals((string)e.Attribute("Id"), drId, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    if (toRemove != null)
+                        foreach (var r in toRemove) { r.Remove(); removedRulesCount++; }
+                }
+            }
+
+            var detail = removedCommandOverride
+                ? $"removed CommandDefinition override and {removedRulesCount} unreferenced rule(s)"
+                : $"removed EnableRule '{explicitRuleId}' ({removedRulesCount} rule definition(s) cleaned)";
+            return (null, null, $"remove_oob_enable_rule: '{commandId}' → {detail}");
+        }
+
+        private string ResolveCommandIdFromDocOrOob(XDocument ribbonDoc, string entityName, string buttonId)
+        {
+            var ctrlInDoc = ribbonDoc.Root?.Element("CustomActions")?.Descendants()
+                .FirstOrDefault(d =>
+                    d.Name.LocalName is "Button" or "FlyoutAnchor" or "SplitButton" &&
+                    string.Equals((string)d.Attribute("Id"), buttonId, StringComparison.OrdinalIgnoreCase));
+            var fromDoc = ((string)ctrlInDoc?.Attribute("Command"))?.Trim();
+            if (!string.IsNullOrWhiteSpace(fromDoc))
+                return fromDoc;
+            return _validation.TryResolveButtonCommandId(entityName, buttonId);
+        }
+
+        private static void EnsureCommandDefinitionChildOrder(XElement cmdDefEl)
+        {
+            var enableRules = cmdDefEl.Element("EnableRules") ?? new XElement("EnableRules");
+            var displayRules = cmdDefEl.Element("DisplayRules") ?? new XElement("DisplayRules");
+            var actions = cmdDefEl.Element("Actions") ?? new XElement("Actions");
+            var others = cmdDefEl.Elements()
+                .Where(e => e != enableRules && e != displayRules && e != actions)
+                .ToList();
+            cmdDefEl.RemoveNodes();
+            cmdDefEl.Add(enableRules, displayRules, actions);
+            foreach (var other in others)
+                cmdDefEl.Add(other);
         }
 
         private (string error, string hint) UpdateStructuredAndPlatformRules(

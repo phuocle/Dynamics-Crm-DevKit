@@ -142,6 +142,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!op.TryGetProperty("action", out var actionProp))
                     return Error("Each operation must have an 'action' field.",
                         "Add \"action\":\"<operation>\". Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
+                        "add_oob_enable_rule, remove_oob_enable_rule, " +
                         "add_split_button, update_split_button, add_flyout_static, update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item.");
 
                 var opAction = actionProp.GetString()?.Trim().ToLowerInvariant();
@@ -152,6 +153,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "hide_button"           => btnOps.ExecuteHideButton(ribbonDoc, entityName, op),
                     "show_button"           => btnOps.ExecuteShowButton(ribbonDoc, entityName, op),
                     "uncustomise_button"    => btnOps.ExecuteUncustomiseButton(ribbonDoc, entityName, op),
+                    "add_oob_enable_rule"   => btnOps.ExecuteAddOobEnableRule(ribbonDoc, entityName, op),
+                    "remove_oob_enable_rule"=> btnOps.ExecuteRemoveOobEnableRule(ribbonDoc, entityName, op),
                     "add_split_button"      => flyoutOps.ExecuteAddSplitButton(ribbonDoc, entityName, op),
                     "update_split_button"   => flyoutOps.ExecuteUpdateSplitButton(ribbonDoc, entityName, op),
                     "add_flyout_static"     => flyoutOps.ExecuteAddFlyoutStatic(ribbonDoc, entityName, op),
@@ -162,6 +165,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "show_flyout_item"      => flyoutOps.ExecuteShowFlyoutItem(ribbonDoc, entityName, op),
                     _ => ($"Unknown action '{opAction}'.",
                           "Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
+                          "add_oob_enable_rule, remove_oob_enable_rule, " +
                           "add_split_button, update_split_button, add_flyout_static, " +
                           "update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item", null)
                 };

@@ -1,8 +1,11 @@
 #nullable enable
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
 
@@ -393,6 +396,121 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 query.PageInfo.PageNumber++;
                 query.PageInfo.PagingCookie = page.PagingCookie;
             }
+        }
+
+        internal static XElement? TryReadOobCommandDefinition(IOrganizationService? orgService, string entityName, string commandId)
+        {
+            if (orgService == null || string.IsNullOrWhiteSpace(entityName) || string.IsNullOrWhiteSpace(commandId))
+                return null;
+
+            var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+            var trimmedCommandId = commandId.Trim();
+
+            try
+            {
+                // For entity ribbons, check entity-specific ribboncommands first, then fall back to global (entity eq null)
+                // since many OOB commands (e.g. Mscrm.RunReportReport, Mscrm.ReportMenu.Form/Grid) live on ApplicationRibbon.
+                if (!isApplicationRibbon)
+                {
+                    var entityCmd = QueryOobCommandDefinition(orgService, entityName, trimmedCommandId);
+                    if (entityCmd != null)
+                        return entityCmd;
+                }
+
+                return QueryOobCommandDefinition(orgService, entityFilter: null, trimmedCommandId);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static XElement? QueryOobCommandDefinition(IOrganizationService orgService, string? entityFilter, string commandId)
+        {
+            var query = new QueryExpression("ribboncommands")
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet("command", "commanddefinition", "ismanaged", "solutionid"),
+                PageInfo = new PagingInfo { PageNumber = 1, Count = 50 }
+            };
+            query.Criteria.AddCondition("command", ConditionOperator.Equal, commandId);
+            if (entityFilter == null)
+                query.Criteria.AddCondition("entity", ConditionOperator.Null);
+            else
+                query.Criteria.AddCondition("entity", ConditionOperator.Equal, entityFilter);
+
+            var rows = RetrieveAll(orgService, query);
+            if (rows.Count == 0)
+                return null;
+
+            // Prefer managed base definition when available; otherwise take the first valid CommandDefinition.
+            var ordered = rows
+                .OrderByDescending(r => r.GetAttributeValue<bool?>("ismanaged") == true)
+                .ToList();
+
+            foreach (var row in ordered)
+            {
+                var defXml = row.GetAttributeValue<string>("commanddefinition");
+                if (string.IsNullOrWhiteSpace(defXml))
+                    continue;
+                var el = TryParseElement(defXml);
+                if (el != null && string.Equals(el.Name.LocalName, "CommandDefinition", StringComparison.OrdinalIgnoreCase))
+                    return el;
+            }
+            return null;
+        }
+
+        internal static string? TryResolveButtonCommandId(IOrganizationService? orgService, string entityName, string buttonId)
+        {
+            if (orgService == null || string.IsNullOrWhiteSpace(entityName) || string.IsNullOrWhiteSpace(buttonId))
+                return null;
+
+            var trimmedButtonId = buttonId.Trim();
+            try
+            {
+                byte[]? compressedXml;
+                if (RibbonXmlHelpers.IsApplicationRibbon(entityName))
+                {
+                    var appResponse = orgService.Execute(new RetrieveApplicationRibbonRequest()) as RetrieveApplicationRibbonResponse;
+                    compressedXml = appResponse?.CompressedApplicationRibbonXml;
+                }
+                else
+                {
+                    var filter = RibbonValidation.DetectRibbonFilter(trimmedButtonId);
+                    var response = orgService.Execute(new RetrieveEntityRibbonRequest
+                    {
+                        EntityName = entityName,
+                        RibbonLocationFilter = filter
+                    }) as RetrieveEntityRibbonResponse;
+                    compressedXml = response?.CompressedEntityXml;
+                }
+
+                if (compressedXml is { Length: > 0 })
+                {
+                    using var ms = new MemoryStream(compressedXml);
+                    using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
+                    var entry = zip.GetEntry("RibbonXml.xml") ??
+                                zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
+                    if (entry != null)
+                    {
+                        using var strm = entry.Open();
+                        var doc = XDocument.Load(strm);
+                        var ctrl = doc.Descendants()
+                            .FirstOrDefault(e =>
+                                e.Name.LocalName is "Button" or "FlyoutAnchor" or "SplitButton" &&
+                                string.Equals((string?)e.Attribute("Id"), trimmedButtonId, StringComparison.OrdinalIgnoreCase));
+                        var cmd = ((string?)ctrl?.Attribute("Command"))?.Trim();
+                        if (!string.IsNullOrWhiteSpace(cmd))
+                            return cmd;
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort lookup.
+            }
+
+            return null;
         }
 
         private static XElement? TryParseElement(string xml)
