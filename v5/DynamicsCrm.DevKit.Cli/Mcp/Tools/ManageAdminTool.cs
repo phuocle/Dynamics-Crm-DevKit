@@ -44,6 +44,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "component_id", "component_type", "add_required_components",
             "do_not_include_subcomponents", "included_component_settings_values"
         ];
+        private static readonly string[] RemoveComponentKeys = ["component_id", "component_type"];
         private static readonly string[] PublisherKeys =
         [
             "unique_name", "display_name", "description", "prefix", "option_value_prefix", "max_records", "include_microsoft", "backup_path"
@@ -95,7 +96,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'env_setting': list (default) | detail | set | list_definitions | undo\n" +
             "- 'user_setting': detail (default, alias list), set, copy, compare, list_timezones, list_currencies, list_languages, list_locales, bulk_set, bulk_copy, export, import, list_presets, apply_preset, save_preset, delete_preset, reset_regional, preview, list_targets, bulk_compare, validate, prepare_batch, apply_batch, batch_status, resume_batch, batch_detail, history, undo. Use prepare_batch for all_users or over 100 users. Omit target for self on detail/set/reset_regional. copy/compare require target and payload.source_user. Use one bulk selector (targets, team_id, business_unit_id, role_id, role_name or fetch_xml). Changing is_send_as_allowed requires SysAdmin + Elicitation.\n" +
             "- 'publisher': list (default) | detail | create | update | delete | undo\n" +
-            "- 'solution': list (default) | detail | create | update | add_component | export | import | clone_patch | clone_solution | delete | undo | remove_active_layer. Confirm import/remove_active_layer.\n" +
+            "- 'solution': list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | delete | undo | remove_active_layer. Confirm import/remove_active_layer.\n" +
             "- 'connection_ref': list (default) | detail | bind | delete | undo\n" +
             "- 'audit': status (default), set_org, set_table, set_column (confirm disabling), delete_record_history, purge_logs. Both deletions require SysAdmin + 2FA.\n" +
             "- 'diagnostics': cleanup old logs (SysAdmin + Elicitation, preview by default)\n" +
@@ -176,6 +177,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "remove_active_layer" => RemoveActiveLayerKeys,
                     "add_component" => AddComponentKeys,
+                    "remove_component" => RemoveComponentKeys,
                     _ => SolutionLifecycleKeys
                 },
                 "connection_ref" => ConnectionRefKeys,

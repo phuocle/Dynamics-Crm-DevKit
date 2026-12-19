@@ -459,7 +459,7 @@ Use `resource='connection_ref'` with `action='list'` (default), `'detail'`, `'bi
 
 ## `solution_lifecycle` — Solution Lifecycle
 
-Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'add_component'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'add_component'`, `'remove_component'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
 
 ```json
 {"resource":"solution","action":"create",
@@ -473,6 +473,13 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 ```json
 {"resource":"solution","action":"add_component","target":"MySolution",
  "payload":{"component_id":"11111111-1111-1111-1111-111111111111","component_type":70}}
+```
+
+- `remove_component` removes a component reference from an unmanaged custom solution via `RemoveSolutionComponentRequest` without deleting the underlying component from Dataverse (it remains in the Default solution). Pass the solution Display name, unique name, or GUID in `target` (or `solution_name`), and in `payload` pass `component_id` (GUID) and `component_type` (integer, e.g. `50` for Ribbon Customization / `ApplicationRibbon`, `70` for Field Security Profile). Rejects managed and protected system solutions, returns `status: "no_changes"` when the component is not in the target solution, supports server-level dry-run, and returns `rootComponentBehavior` plus `undo` metadata (`action: "add_component"`) to re-add it.
+
+```json
+{"resource":"solution","action":"remove_component","target":"MySolution",
+ "payload":{"component_id":"10d157b0-44ef-f111-84e9-6045bd566457","component_type":50}}
 ```
 
 - Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only, fast-fails if child patches exist (`parentsolutionid`), requires two-factor confirmation (`confirmDeleteSolution` + typing `unique_name` into `confirmSolutionName`), saves a fail-closed `.solution-manifest.json` backup (`backupPath`), and emits MCP progress notifications. Server-level dry-run previews without writing.

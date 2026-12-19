@@ -240,6 +240,190 @@ public sealed class FieldSecuritySolutionAddComponentTests
         Assert.AreEqual(expected, Data(result).GetProperty("doNotIncludeSubcomponents").GetBoolean());
     }
 
+    [TestMethod]
+    public async Task SolutionRemoveComponent_RemovesExistingAndIsIdempotent()
+    {
+        using var env = new TestEnv();
+        var componentId = Guid.Parse("10d157b0-44ef-f111-84e9-6045bd566457");
+        env.SeedComponent(componentId, componentType: 50, rootComponentBehavior: 0);
+
+        var first = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: "CoreApp",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 50
+            });
+
+        Assert.IsFalse(first.IsError == true, Raw(first));
+        var firstData = Data(first);
+        Assert.AreEqual("remove_component", firstData.GetProperty("action").GetString());
+        Assert.AreEqual("removed", firstData.GetProperty("status").GetString());
+        Assert.AreEqual("CoreApp", firstData.GetProperty("solutionUniqueName").GetString());
+        Assert.AreEqual(componentId, firstData.GetProperty("componentId").GetGuid());
+        Assert.AreEqual(50, firstData.GetProperty("componentType").GetInt32());
+        Assert.AreEqual(0, firstData.GetProperty("rootComponentBehavior").GetInt32());
+        Assert.IsTrue(firstData.GetProperty("removedFromSolution").GetBoolean());
+
+        var undo = firstData.GetProperty("undo");
+        Assert.AreEqual("manage_admin", undo.GetProperty("tool").GetString());
+        Assert.AreEqual("solution", undo.GetProperty("resource").GetString());
+        Assert.AreEqual("add_component", undo.GetProperty("action").GetString());
+        Assert.AreEqual("CoreApp", undo.GetProperty("target").GetString());
+        var undoPayload = undo.GetProperty("payload");
+        Assert.AreEqual(componentId.ToString("D"), undoPayload.GetProperty("component_id").GetString());
+        Assert.AreEqual(50, undoPayload.GetProperty("component_type").GetInt32());
+        Assert.IsFalse(undoPayload.GetProperty("do_not_include_subcomponents").GetBoolean());
+
+        Assert.AreEqual(1, env.RemoveComponentRequests.Count);
+        Assert.AreEqual(componentId, env.RemoveComponentRequests[0].ComponentId);
+        Assert.AreEqual(50, env.RemoveComponentRequests[0].ComponentType);
+        Assert.AreEqual("CoreApp", env.RemoveComponentRequests[0].SolutionUniqueName);
+
+        // Second call using solution_name fallback is idempotent (no_changes)
+        var second = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            solution_name: "CoreApp",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 50
+            });
+
+        Assert.IsFalse(second.IsError == true, Raw(second));
+        var secondData = Data(second);
+        Assert.AreEqual("remove_component", secondData.GetProperty("action").GetString());
+        Assert.AreEqual("no_changes", secondData.GetProperty("status").GetString());
+        Assert.IsFalse(secondData.GetProperty("removedFromSolution").GetBoolean());
+        Assert.AreEqual(1, env.RemoveComponentRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task SolutionRemoveComponent_RejectsManagedAndSystemSolutions()
+    {
+        using var env = new TestEnv();
+        var componentId = Guid.NewGuid();
+
+        var managed = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: "ManagedSol",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 50
+            });
+        Assert.IsTrue(managed.IsError == true, Raw(managed));
+        StringAssert.Contains(Raw(managed), "managed", StringComparison.OrdinalIgnoreCase);
+
+        var system = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: "Default",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 50
+            });
+        Assert.IsTrue(system.IsError == true, Raw(system));
+        StringAssert.Contains(Raw(system), "System solution", StringComparison.OrdinalIgnoreCase);
+        Assert.AreEqual(0, env.RemoveComponentRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task SolutionRemoveComponent_DryRunPreviewsWithoutWriting()
+    {
+        using var env = new TestEnv(serverDryRun: true);
+        var componentId = Guid.NewGuid();
+        env.SeedComponent(componentId, componentType: 1, rootComponentBehavior: 1);
+
+        var result = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: "Core App",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 1
+            });
+
+        Assert.IsFalse(result.IsError == true, Raw(result));
+        var data = Data(result);
+        Assert.AreEqual("remove_component", data.GetProperty("action").GetString());
+        Assert.AreEqual("not_executed", data.GetProperty("status").GetString());
+        Assert.IsFalse(data.GetProperty("removedFromSolution").GetBoolean());
+        Assert.IsTrue(data.GetProperty("undo").GetProperty("payload").GetProperty("do_not_include_subcomponents").GetBoolean());
+        Assert.AreEqual(0, env.RemoveComponentRequests.Count);
+    }
+
+    [TestMethod]
+    public async Task SolutionRemoveComponent_ValidatesInputsAndHandlesExecutionErrors()
+    {
+        using var env = new TestEnv();
+        var componentId = Guid.NewGuid();
+
+        var missingTarget = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 50
+            });
+        Assert.IsTrue(missingTarget.IsError == true, Raw(missingTarget));
+
+        var badId = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: "CoreApp",
+            payload: new JsonObject
+            {
+                ["component_id"] = "not-a-guid",
+                ["component_type"] = 50
+            });
+        Assert.IsTrue(badId.IsError == true, Raw(badId));
+
+        var badType = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: "CoreApp",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 0
+            });
+        Assert.IsTrue(badType.IsError == true, Raw(badType));
+
+        var extraKey = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: "CoreApp",
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 50,
+                ["add_required_components"] = true
+            });
+        Assert.IsTrue(extraKey.IsError == true, Raw(extraKey));
+
+        env.SeedComponent(componentId, componentType: 50);
+        env.FailRemoveComponent = true;
+        var failed = await env.Tool.InvokeAsync(
+            resource: "solution",
+            action: "remove_component",
+            target: env.UnmanagedSolutionId.ToString("D"),
+            payload: new JsonObject
+            {
+                ["component_id"] = componentId.ToString("D"),
+                ["component_type"] = 50
+            });
+        Assert.IsTrue(failed.IsError == true, Raw(failed));
+        StringAssert.Contains(Raw(failed), "Simulated remove failure", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static string Raw(CallToolResult r) => r.StructuredContent?.GetRawText() ?? "";
 
     private static JsonElement Data(CallToolResult r)
@@ -254,11 +438,18 @@ public sealed class FieldSecuritySolutionAddComponentTests
         private readonly Guid _pubId = Guid.NewGuid();
         private readonly Guid _unmanagedSolId = Guid.NewGuid();
         private readonly Guid _managedSolId = Guid.NewGuid();
+        private readonly Guid _systemSolId = Guid.NewGuid();
         private readonly Dictionary<Guid, Entity> _profiles = new();
-        private readonly HashSet<(Guid SolutionId, Guid ObjectId, int ComponentType)> _components = new();
+        private readonly Dictionary<(Guid SolutionId, Guid ObjectId, int ComponentType), int?> _components = new();
+        internal Guid UnmanagedSolutionId => _unmanagedSolId;
         internal ManageAdminTool Tool { get; }
         internal List<ExecuteTransactionRequest> Transactions { get; } = [];
         internal List<AddSolutionComponentRequest> AddComponentRequests { get; } = [];
+        internal List<RemoveSolutionComponentRequest> RemoveComponentRequests { get; } = [];
+        internal bool FailRemoveComponent { get; set; }
+
+        internal void SeedComponent(Guid componentId, int componentType, int? rootComponentBehavior = null) =>
+            _components[(_unmanagedSolId, componentId, componentType)] = rootComponentBehavior;
 
         internal TestEnv(bool serverDryRun = false)
         {
@@ -283,6 +474,15 @@ public sealed class FieldSecuritySolutionAddComponentTests
                 ["isvisible"] = true,
                 ["publisherid"] = new EntityReference("publisher", _pubId)
             };
+            var systemSol = new Entity("solution", _systemSolId)
+            {
+                ["solutionid"] = _systemSolId,
+                ["uniquename"] = "Default",
+                ["friendlyname"] = "Default Solution",
+                ["ismanaged"] = false,
+                ["isvisible"] = true,
+                ["publisherid"] = new EntityReference("publisher", _pubId)
+            };
 
             _fake.OnRetrieve = (table, id, cols) =>
             {
@@ -296,6 +496,7 @@ public sealed class FieldSecuritySolutionAddComponentTests
                     return p;
                 if (table == "solution" && id == _unmanagedSolId) return unmanagedSol;
                 if (table == "solution" && id == _managedSolId) return managedSol;
+                if (table == "solution" && id == _systemSolId) return systemSol;
                 throw new InvalidOperationException($"Unexpected Retrieve({table}, {id})");
             };
 
@@ -307,7 +508,7 @@ public sealed class FieldSecuritySolutionAddComponentTests
                 var qe = (QueryExpression)query;
                 if (qe.EntityName == "solution")
                 {
-                    var all = new[] { unmanagedSol, managedSol };
+                    var all = new[] { unmanagedSol, managedSol, systemSol };
                     var nameConds = qe.Criteria.Conditions
                         .Concat(qe.Criteria.Filters.SelectMany(f => f.Conditions))
                         .Where(c => c.AttributeName is "uniquename" or "friendlyname" && c.Values.Count > 0)
@@ -330,8 +531,13 @@ public sealed class FieldSecuritySolutionAddComponentTests
                     var solId = (Guid)qe.Criteria.Conditions.Single(c => c.AttributeName == "solutionid").Values[0];
                     var objId = (Guid)qe.Criteria.Conditions.Single(c => c.AttributeName == "objectid").Values[0];
                     var compType = (int)qe.Criteria.Conditions.Single(c => c.AttributeName == "componenttype").Values[0];
-                    if (_components.Contains((solId, objId, compType)))
-                        return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid())]);
+                    if (_components.TryGetValue((solId, objId, compType), out var behavior))
+                    {
+                        var row = new Entity("solutioncomponent", Guid.NewGuid());
+                        if (behavior.HasValue)
+                            row["rootcomponentbehavior"] = new OptionSetValue(behavior.Value);
+                        return new EntityCollection([row]);
+                    }
                     return new EntityCollection();
                 }
 
@@ -365,8 +571,20 @@ public sealed class FieldSecuritySolutionAddComponentTests
                     var solId = string.Equals(add.SolutionUniqueName, "CoreApp", StringComparison.OrdinalIgnoreCase)
                         ? _unmanagedSolId
                         : _managedSolId;
-                    _components.Add((solId, add.ComponentId, add.ComponentType));
+                    _components[(solId, add.ComponentId, add.ComponentType)] = add.DoNotIncludeSubcomponents ? 1 : 0;
                     return new AddSolutionComponentResponse { Results = { ["id"] = Guid.NewGuid() } };
+                }
+
+                if (request is RemoveSolutionComponentRequest remove)
+                {
+                    RemoveComponentRequests.Add(remove);
+                    if (FailRemoveComponent)
+                        throw new InvalidOperationException("Simulated remove failure");
+                    var solId = string.Equals(remove.SolutionUniqueName, "CoreApp", StringComparison.OrdinalIgnoreCase)
+                        ? _unmanagedSolId
+                        : _managedSolId;
+                    _components.Remove((solId, remove.ComponentId, remove.ComponentType));
+                    return new RemoveSolutionComponentResponse { Results = { ["id"] = Guid.NewGuid() } };
                 }
 
                 throw new InvalidOperationException($"Unexpected Execute({request.RequestName})");

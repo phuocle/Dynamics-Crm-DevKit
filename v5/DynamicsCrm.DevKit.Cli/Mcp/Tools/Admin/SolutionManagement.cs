@@ -37,9 +37,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo" or "add_component"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo" or "add_component" or "remove_component"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'add_component', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'undo', 'remove_active_layer'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'add_component', 'remove_component', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'undo', 'remove_active_layer'.");
 
             try
             {
@@ -51,6 +51,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "create" => HandleCreate(connection, payload),
                     "update" => HandleUpdate(connection, target, payload),
                     "add_component" => HandleAddComponent(connection, target, payload),
+                    "remove_component" => HandleRemoveComponent(connection, target, payload),
                     "export" => await HandleExportAsync(connection, target, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
                     "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_patch" => await HandleCloneAsync(connection, target, payload, isPatch: true, askUser, cancellationToken).ConfigureAwait(false),
@@ -416,6 +417,119 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     doNotIncludeSubcomponents,
                     includedComponentSettingsValues,
                     addedToSolution = true
+                });
+        }
+
+        private static CallToolResult HandleRemoveComponent(ConnectionBundle connection, string? target, McpPayload payload)
+        {
+            var selector = target?.Trim();
+            if (string.IsNullOrWhiteSpace(selector))
+                return McpToolResults.Error("target (or solution_name) is required for solution remove_component.",
+                    "Pass the unmanaged solution GUID, unique name, or display name in target or solution_name.");
+
+            var componentIdRaw = payload.GetJsonElement("component_id");
+            if (componentIdRaw is not { ValueKind: JsonValueKind.String } ||
+                !Guid.TryParse(componentIdRaw.Value.GetString(), out var componentId) || componentId == Guid.Empty)
+                return McpToolResults.Error("payload.component_id must be a non-empty GUID string.");
+
+            var componentTypeRaw = payload.GetJsonElement("component_type");
+            if (componentTypeRaw is not { ValueKind: JsonValueKind.Number } ||
+                !componentTypeRaw.Value.TryGetInt32(out var componentType) || componentType <= 0)
+                return McpToolResults.Error("payload.component_type must be a positive 32-bit integer.");
+
+            var (solution, error) = ResolveSolution(connection.OrgService, selector);
+            if (error != null)
+                return error;
+
+            var guardError = EnsureMutableUnmanagedCustomSolution(solution!, "remove_component");
+            if (guardError != null)
+                return guardError;
+
+            var uniqueName = solution!.GetAttributeValue<string>("uniquename") ?? "";
+            var existingComponent = SolutionComponentCreateHelper.GetSolutionComponent(
+                connection.OrgService, solution.Id, componentId, componentType);
+            if (existingComponent == null)
+            {
+                return McpToolResults.Success(
+                    $"Component {componentId:D} (type {componentType}) is not in solution '{uniqueName}'.",
+                    new
+                    {
+                        action = "remove_component",
+                        status = "no_changes",
+                        solutionId = solution.Id,
+                        solutionUniqueName = uniqueName,
+                        componentId,
+                        componentType,
+                        removedFromSolution = false
+                    });
+            }
+
+            var rootComponentBehavior = existingComponent.GetAttributeValue<OptionSetValue>("rootcomponentbehavior")?.Value;
+            var undoDoNotIncludeSubcomponents = rootComponentBehavior.HasValue
+                ? rootComponentBehavior.Value is 1 or 2
+                : componentType == 1;
+            var undoMetadata = new
+            {
+                tool = "manage_admin",
+                resource = "solution",
+                action = "add_component",
+                target = uniqueName,
+                payload = new
+                {
+                    component_id = componentId.ToString("D"),
+                    component_type = componentType,
+                    do_not_include_subcomponents = undoDoNotIncludeSubcomponents
+                }
+            };
+
+            if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would remove component {componentId:D} (type {componentType}) from unmanaged solution '{uniqueName}' (underlying component remains in the Default solution).",
+                    new
+                    {
+                        action = "remove_component",
+                        status = "not_executed",
+                        solutionId = solution.Id,
+                        solutionUniqueName = uniqueName,
+                        solutionComponentId = existingComponent.Id,
+                        componentId,
+                        componentType,
+                        rootComponentBehavior,
+                        removedFromSolution = false,
+                        undo = undoMetadata
+                    });
+            }
+
+            try
+            {
+                SolutionComponentCreateHelper.RemoveExistingComponent(
+                    connection.Context,
+                    connection.OrgService,
+                    componentId,
+                    componentType,
+                    uniqueName);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error(
+                    $"Failed to remove component {componentId:D} (type {componentType}) from solution '{uniqueName}': {ex.Message}");
+            }
+
+            return McpToolResults.Success(
+                $"Removed component {componentId:D} (type {componentType}) from solution '{uniqueName}'. Underlying component remains in the Default solution; re-add via action='add_component' to undo.",
+                new
+                {
+                    action = "remove_component",
+                    status = "removed",
+                    solutionId = solution.Id,
+                    solutionUniqueName = uniqueName,
+                    solutionComponentId = existingComponent.Id,
+                    componentId,
+                    componentType,
+                    rootComponentBehavior,
+                    removedFromSolution = true,
+                    undo = undoMetadata
                 });
         }
 

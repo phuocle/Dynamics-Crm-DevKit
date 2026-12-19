@@ -872,7 +872,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "list_currencies", "list_languages", "list_locales", "export",
                         "bulk_set", "bulk_copy", "list_presets", "apply_preset", "save_preset", "delete_preset", "reset_regional", "preview",
                         .. Tools.Admin.UserSettingsRequest.Actions,
-                        "import", "clone_patch", "clone_solution", "add_component", "remove_active_layer", "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
+                        "import", "clone_patch", "clone_solution", "add_component", "remove_component", "remove_active_layer", "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
                         "set_org", "set_table", "set_column", "delete_record_history", "purge_logs", "cleanup",
                         "remove_members", "set_find_columns", "publish"
                     ]
@@ -942,8 +942,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_global_optionset"] = Bool("publish"),
                     ["include_sitemap"] = Bool("publish"),
                     ["appmodules"] = Str("publish: CSV GUIDs/display/unique names"),
-                    ["component_id"] = Str("add_component: object GUID"),
-                    ["component_type"] = Int("remove_active_layer/add_component code, e.g. 70 Field Security Profile"),
+                    ["component_id"] = Str("add_component/remove_component: object GUID"),
+                    ["component_type"] = Int("remove_active_layer/add_component/remove_component code, e.g. 50 ApplicationRibbon, 70 Field Security Profile"),
                     ["add_required_components"] = Bool("add_component", false),
                     ["do_not_include_subcomponents"] = Bool("add_component. Defaults to true for Entity (component_type 1), false otherwise."),
                     ["included_component_settings_values"] = StrArray("add_component"),
