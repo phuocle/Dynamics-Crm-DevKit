@@ -1,0 +1,355 @@
+<?xml version='1.0' encoding='utf-8'?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" version="1.0" elementFormDefault="unqualified" attributeFormDefault="unqualified">
+  <xs:annotation>
+    <xs:documentation>DevKit draft 0.1 | DialogType8 | XML Schema 1.0 for the inner, unqualified systemform.formxml &lt;form&gt;. Derived from DEVKITV4 and phuocle/Dataverse-Dialog-Builder XML. This is an empirical structural profile. Enforce type 8, class-specific requirements, logical names, references, privileges, limits and runtime compatibility separately. Read legacy exceptions without rewriting them. Prohibit DTDs and external schema resolution.</xs:documentation>
+  </xs:annotation>
+  <!-- Root and identity. Order of top-level blocks varies among platform dialogs. -->
+  <xs:element name="form" type="Dialog">
+    <xs:unique name="LogicalControlIds">
+      <xs:selector xpath=".//control"/>
+      <xs:field xpath="@id"/>
+    </xs:unique>
+    <xs:unique name="ParameterNames">
+      <xs:selector xpath="formparameters/querystringparameter"/>
+      <xs:field xpath="@name"/>
+    </xs:unique>
+  </xs:element>
+  <xs:complexType name="Dialog">
+    <xs:all>
+      <xs:element name="tabs" type="Tabs"/>
+      <xs:element name="header" minOccurs="0" type="Band"/>
+      <xs:element name="footer" minOccurs="0" type="Band"/>
+      <xs:element name="formparameters" minOccurs="0" type="Parameters"/>
+      <xs:element name="events" minOccurs="0" type="Events"/>
+      <xs:element name="clientresources" minOccurs="0" type="ClientResources"/>
+      <xs:element name="controlDescriptions" minOccurs="0" type="Descriptions"/>
+      <xs:element name="hiddencontrols" minOccurs="0" type="Hidden"/>
+      <xs:element name="formLibraries" minOccurs="0" type="Libraries"/>
+    </xs:all>
+    <xs:attribute name="headerdensity" type="Token"/>
+  </xs:complexType>
+  <xs:simpleType name="Token">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Guid">
+    <xs:restriction base="xs:token">
+      <xs:pattern value="([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\})"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ParameterType">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="SafeString"/>
+      <xs:enumeration value="Boolean"/>
+      <xs:enumeration value="Integer"/>
+      <xs:enumeration value="Object"/>
+      <xs:enumeration value="UniqueId"/>
+      <xs:enumeration value="PositiveInteger"/>
+      <xs:enumeration value="DateTime"/>
+      <xs:enumeration value="EntityType"/>
+      <xs:enumeration value="Long"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="EventName">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="onload"/>
+      <xs:enumeration value="onclick"/>
+      <xs:enumeration value="onchange"/>
+      <xs:enumeration value="onLoad"/>
+      <xs:enumeration value="setadditionalparams"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="FormFactor">
+    <xs:restriction base="xs:nonNegativeInteger">
+      <xs:enumeration value="0"/>
+      <xs:enumeration value="1"/>
+      <xs:enumeration value="2"/>
+      <xs:enumeration value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <!-- Parameters and event bindings. Long, onLoad and setadditionalparams are archive vocabulary only. -->
+  <xs:complexType name="Parameters">
+    <xs:sequence>
+      <xs:element name="querystringparameter" minOccurs="0" maxOccurs="unbounded" type="Parameter"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Parameter">
+    <xs:attribute name="name" type="Token" use="required"/>
+    <xs:attribute name="type" type="ParameterType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="Hidden">
+    <xs:sequence>
+      <xs:element name="data" minOccurs="0" maxOccurs="unbounded" type="HiddenData"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="HiddenData">
+    <xs:attribute name="id" type="Token" use="required"/>
+    <xs:attribute name="classid" type="Guid" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="Events">
+    <xs:sequence>
+      <xs:element name="event" maxOccurs="unbounded" type="Event"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Event">
+    <xs:all>
+      <xs:element name="Handlers" minOccurs="0" type="Handlers"/>
+      <xs:element name="InternalHandlers" minOccurs="0" type="Handlers"/>
+      <xs:element name="dependencies" minOccurs="0" type="Empty"/>
+    </xs:all>
+    <xs:attribute name="name" type="EventName" use="required"/>
+    <xs:attribute name="attribute" type="xs:string"/>
+    <xs:attribute name="application" type="xs:boolean" use="required"/>
+    <xs:attribute name="active" type="xs:boolean"/>
+  </xs:complexType>
+  <xs:complexType name="Empty"/>
+  <xs:complexType name="Handlers">
+    <xs:sequence>
+      <xs:element name="Handler" maxOccurs="unbounded" type="Handler"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Handler">
+    <xs:attribute name="functionName" type="Token" use="required"/>
+    <xs:attribute name="libraryName" type="Token" use="required"/>
+    <xs:attribute name="handlerUniqueId" type="Guid" use="required"/>
+    <xs:attribute name="enabled" type="xs:boolean"/>
+    <xs:attribute name="parameters" type="xs:string"/>
+    <xs:attribute name="passExecutionContext" type="xs:boolean"/>
+  </xs:complexType>
+  <xs:complexType name="Libraries">
+    <xs:sequence>
+      <xs:element name="Library" maxOccurs="unbounded" type="Library"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Library">
+    <xs:attribute name="name" type="Token" use="required"/>
+    <xs:attribute name="libraryUniqueId" type="Guid" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="ClientResources">
+    <xs:all>
+      <xs:element name="internalresources" minOccurs="0" type="InternalResources"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="InternalResources">
+    <xs:all>
+      <xs:element name="clientincludes" type="Includes"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="Includes">
+    <xs:sequence>
+      <xs:element name="internaljscriptfile" minOccurs="0" maxOccurs="unbounded" type="Script"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Script">
+    <xs:attribute name="src" type="Token" use="required"/>
+  </xs:complexType>
+  <!-- Layout. Empty rows occur below multi-row controls. Empty cells with labels can represent spacers. -->
+  <xs:complexType name="Tabs">
+    <xs:sequence>
+      <xs:element name="tab" maxOccurs="unbounded" type="Tab"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Tab">
+    <xs:all>
+      <xs:element name="labels" type="Labels"/>
+      <xs:element name="tabheader" minOccurs="0" type="Band"/>
+      <xs:element name="columns" type="Columns"/>
+      <xs:element name="tabfooter" minOccurs="0" type="Band"/>
+    </xs:all>
+    <xs:attribute name="id" type="Guid" use="required"/>
+    <xs:attribute name="name" type="xs:string"/>
+    <xs:attribute name="visible" type="xs:boolean"/>
+    <xs:attribute name="showlabel" type="xs:boolean"/>
+    <xs:attribute name="locklevel" type="xs:nonNegativeInteger"/>
+    <xs:attribute name="IsUserDefined" type="xs:boolean"/>
+    <xs:attribute name="labelid" type="Guid"/>
+    <xs:attribute name="verticallayout" type="xs:boolean"/>
+    <xs:attribute name="expanded" type="xs:boolean"/>
+    <xs:attribute name="contenttype" type="Token"/>
+  </xs:complexType>
+  <xs:complexType name="Band">
+    <xs:all>
+      <xs:element name="rows" type="Rows"/>
+    </xs:all>
+    <xs:attribute name="id" type="Guid" use="required"/>
+    <xs:attribute name="visible" type="xs:boolean"/>
+    <xs:attribute name="celllabelalignment" type="Token"/>
+    <xs:attribute name="celllabelposition" type="Token"/>
+    <xs:attribute name="columns" type="Token"/>
+    <xs:attribute name="labelwidth" type="xs:positiveInteger"/>
+  </xs:complexType>
+  <xs:complexType name="Columns">
+    <xs:sequence>
+      <xs:element name="column" maxOccurs="unbounded" type="Column"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Column">
+    <xs:all>
+      <xs:element name="sections" type="Sections"/>
+    </xs:all>
+    <xs:attribute name="width" type="Token" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="Sections">
+    <xs:sequence>
+      <xs:element name="section" maxOccurs="unbounded" type="Section"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Section">
+    <xs:all>
+      <xs:element name="labels" type="Labels"/>
+      <xs:element name="rows" type="Rows"/>
+    </xs:all>
+    <xs:attribute name="id" type="Guid" use="required"/>
+    <xs:attribute name="name" type="xs:string"/>
+    <xs:attribute name="visible" type="xs:boolean"/>
+    <xs:attribute name="showlabel" type="xs:boolean"/>
+    <xs:attribute name="locklevel" type="xs:nonNegativeInteger"/>
+    <xs:attribute name="IsUserDefined" type="xs:boolean"/>
+    <xs:attribute name="labelid" type="Guid"/>
+    <xs:attribute name="celllabelalignment" type="Token"/>
+    <xs:attribute name="celllabelposition" type="Token"/>
+    <xs:attribute name="columns" type="Token"/>
+    <xs:attribute name="labelwidth" type="xs:positiveInteger"/>
+    <xs:attribute name="showbar" type="xs:boolean"/>
+    <xs:attribute name="height" type="Token"/>
+    <xs:attribute name="layout" type="Token"/>
+  </xs:complexType>
+  <xs:complexType name="Rows">
+    <xs:sequence>
+      <xs:element name="row" minOccurs="0" maxOccurs="unbounded" type="Row"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Row">
+    <xs:sequence>
+      <xs:element name="cell" minOccurs="0" maxOccurs="unbounded" type="Cell"/>
+    </xs:sequence>
+    <xs:attribute name="height" type="Token"/>
+  </xs:complexType>
+  <xs:complexType name="Cell">
+    <xs:all>
+      <xs:element name="labels" type="Labels"/>
+      <xs:element name="events" minOccurs="0" type="Events"/>
+      <xs:element name="control" minOccurs="0" type="Control"/>
+    </xs:all>
+    <xs:attribute name="id" type="Guid" use="required"/>
+    <xs:attribute name="showlabel" type="xs:boolean"/>
+    <xs:attribute name="colspan" type="xs:positiveInteger"/>
+    <xs:attribute name="rowspan" type="xs:positiveInteger"/>
+    <xs:attribute name="auto" type="xs:boolean"/>
+    <xs:attribute name="visible" type="xs:boolean"/>
+    <xs:attribute name="labelid" type="Guid"/>
+    <xs:attribute name="locklevel" type="xs:nonNegativeInteger"/>
+    <xs:attribute name="userspacer" type="xs:boolean"/>
+  </xs:complexType>
+  <xs:complexType name="Labels">
+    <xs:sequence>
+      <xs:element name="label" maxOccurs="unbounded" type="Label"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Label">
+    <xs:attribute name="description" type="xs:string" use="required"/>
+    <xs:attribute name="languagecode" type="xs:positiveInteger" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="Control">
+    <xs:all>
+      <xs:element name="parameters" minOccurs="0" type="ControlParameters"/>
+    </xs:all>
+    <xs:attribute name="id" type="Token" use="required"/>
+    <xs:attribute name="classid" type="Guid" use="required"/>
+    <xs:attribute name="uniqueid" type="Guid"/>
+    <xs:attribute name="isunbound" type="xs:boolean"/>
+    <xs:attribute name="disabled" type="xs:boolean"/>
+    <xs:attribute name="isrequired" type="xs:boolean"/>
+    <xs:attribute name="indicationOfSubgrid" type="xs:boolean"/>
+  </xs:complexType>
+  <!-- Native control parameters. Apply the per-class allowlist and resolve environment-specific references before writing. -->
+  <xs:complexType name="ControlParameters">
+    <xs:all>
+      <xs:element name="AutoExpand" minOccurs="0" type="xs:string"/>
+      <xs:element name="AutoResolve" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="AvailableViewIds" minOccurs="0" type="xs:string"/>
+      <xs:element name="Border" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="ChartGridMode" minOccurs="0" type="xs:string"/>
+      <xs:element name="Data" minOccurs="0" type="xs:string"/>
+      <xs:element name="DefaultValue" minOccurs="0" type="xs:string"/>
+      <xs:element name="DefaultViewId" minOccurs="0" type="Guid"/>
+      <xs:element name="DisableMru" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="DisableQuickFind" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="DisableViewPicker" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="EnableChartPicker" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="EnableContextualActions" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="EnableJumpBar" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="EnableQuickFind" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="EnableViewPicker" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="Format" minOccurs="0" type="xs:string"/>
+      <xs:element name="HeaderColorCode" minOccurs="0" type="xs:string"/>
+      <xs:element name="IsInlineNewEnabled" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="IsTitle" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="IsUserChart" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="IsUserView" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="MaxLength" minOccurs="0" type="xs:positiveInteger"/>
+      <xs:element name="MaxValue" minOccurs="0" type="xs:decimal"/>
+      <xs:element name="MinValue" minOccurs="0" type="xs:decimal"/>
+      <xs:element name="OptionSetId" minOccurs="0" type="Guid"/>
+      <xs:element name="OptionSetName" minOccurs="0" type="xs:string"/>
+      <xs:element name="PassParameters" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="Precision" minOccurs="0" type="xs:nonNegativeInteger"/>
+      <xs:element name="RecordsPerPage" minOccurs="0" type="xs:positiveInteger"/>
+      <xs:element name="ReferencePanelSubgridIconUrl" minOccurs="0" type="xs:string"/>
+      <xs:element name="RelationshipName" minOccurs="0" type="xs:string"/>
+      <xs:element name="Scrolling" minOccurs="0" type="xs:string"/>
+      <xs:element name="Security" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="ShowOnMobileClient" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="TargetEntities" minOccurs="0" type="Targets"/>
+      <xs:element name="TargetEntityType" minOccurs="0" type="xs:string"/>
+      <xs:element name="Url" minOccurs="0" type="xs:string"/>
+      <xs:element name="ViewId" minOccurs="0" type="Guid"/>
+      <xs:element name="ViewIds" minOccurs="0" type="xs:string"/>
+      <xs:element name="VisualizationId" minOccurs="0" type="xs:string"/>
+      <xs:element name="WebResourceId" minOccurs="0" type="Guid"/>
+      <xs:element name="useMainFormDialogForCreate" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="useMainFormDialogForEdit" minOccurs="0" type="xs:boolean"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="Targets">
+    <xs:sequence>
+      <xs:element name="TargetEntity" maxOccurs="unbounded" type="Target"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Target">
+    <xs:all>
+      <xs:element name="EntityLogicalName" type="Token"/>
+      <xs:element name="DefaultViewId" minOccurs="0" type="Guid"/>
+      <xs:element name="IsDeDupLookup" minOccurs="0" type="xs:boolean"/>
+      <xs:element name="UnboundLookupStyle" minOccurs="0" type="xs:string"/>
+    </xs:all>
+  </xs:complexType>
+  <!-- PCF. Only parameters inside customControl can carry manifest-specific XML. -->
+  <xs:complexType name="Descriptions">
+    <xs:sequence>
+      <xs:element name="controlDescription" minOccurs="0" maxOccurs="unbounded" type="Description"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Description">
+    <xs:sequence>
+      <xs:element name="customControl" maxOccurs="unbounded" type="CustomControl"/>
+    </xs:sequence>
+    <xs:attribute name="forControl" type="Guid" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="CustomControl">
+    <xs:all>
+      <xs:element name="parameters" minOccurs="0" type="ManifestParameters"/>
+    </xs:all>
+    <xs:attribute name="name" type="Token" use="required"/>
+    <xs:attribute name="formFactor" type="FormFactor"/>
+  </xs:complexType>
+  <xs:complexType name="ManifestParameters">
+    <xs:annotation>
+      <xs:documentation>Validate each local property name, value, type, static flag, binding and data-set against the resolved manifest or a versioned adapter. Prohibit raw injection.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:any namespace="##local" minOccurs="0" maxOccurs="unbounded" processContents="skip"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>
