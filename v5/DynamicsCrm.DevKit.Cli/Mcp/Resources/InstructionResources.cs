@@ -31,6 +31,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
 
         public static string ManageAppInstructions() => ReadInstruction("instructions_for_manage_app.md");
 
+        public static string DialogInstructions() => ReadInstruction("instructions_for_dialogxml.md");
+
         public static string FormXmlInstructions() => ReadInstruction("instructions_for_formxml.md");
 
         public static string ViewInstructions() => ReadInstruction("instructions_for_views.md");

@@ -49,6 +49,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly Dictionary<string, string> SchemaUriMap = new(StringComparer.OrdinalIgnoreCase)
         {
+            ["dialogxml_schema"] = "schema://dialogxml",
+            ["schema://dialogxml"] = "schema://dialogxml",
+            ["dialogxml"] = "schema://dialogxml",
             ["formxml_schema"] = "schema://formxml",
             ["schema://formxml"] = "schema://formxml",
             ["formxml"] = "schema://formxml",
@@ -78,6 +81,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 () => Task.FromResult(InstructionResources.ManageAdminInstructions())),
             new("instructions_for_manage_app", "Dataverse Model-Driven App Management Instructions", "docs://instructions_for_manage_app",
                 () => Task.FromResult(InstructionResources.ManageAppInstructions())),
+            new("instructions_for_dialogxml", "Native Dialog XML", "docs://instructions_for_dialogxml",
+                () => Task.FromResult(InstructionResources.DialogInstructions())),
             new("instructions_for_formxml", "Dataverse FormXML Editing Instructions", "docs://instructions_for_formxml",
                 () => Task.FromResult(InstructionResources.FormXmlInstructions())),
             new("instructions_for_views", "Dataverse View Editing Instructions", "docs://instructions_for_views",

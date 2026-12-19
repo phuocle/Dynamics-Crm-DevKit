@@ -107,6 +107,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             ["additionalProperties"] = true
         };
 
+        private static JsonObject DialogControls() => ArrayOf("Dialog controls", ObjectWith("Typed control",new()
+        {
+            ["kind"]=Str(),["id"]=Str(),["label"]=Str(),["required"]=Bool(),["disabled"]=Bool(),
+            ["visible"]=Bool(),["title"]=Bool(),["max_length"]=Int(),["rows"]=Int(),["min"]=Prop("number",null),["max"]=Prop("number",null),
+            ["precision"]=Int(),["format"]=Str(),["default_value"]=new JsonObject{["type"]=new JsonArray("integer","boolean")},
+            ["targets"]=ArrayOf("Lookup targets",ObjectWith("Target",new(){["entity"]=Str(),["default_view"]=Str(),["available_views"]=StrArray("Views")})),
+            ["disable_view_picker"]=Bool(),["disable_quick_find"]=Bool(),["disable_mru"]=Bool(),["auto_resolve"]=Bool(),
+            ["use_main_form_dialog_for_create"]=Bool(),["use_main_form_dialog_for_edit"]=Bool(),
+            ["pcf"]=ObjectWith("Allowlisted adapter",new()
+            {
+                ["name"]=Str(),["factors"]=ArrayOf("Form factors",Int()),["config_resource"]=Str(),
+                ["bindings"]=ArrayOf("References",ObjectWith("Binding",new(){["property"]=Str(),["target"]=Str()}))
+            }),
+            ["view"]=ObjectWith("Public view",new(){["entity"]=Str(),["default_view"]=Str(),["available_views"]=StrArray("Views")}),
+            ["visualization"]=Str(),["resource"]=Str("HTML web resource"),
+            ["source"]=ObjectWith("Choice",new(){["mode"]=Str(),["name"]=Str(),["entity"]=Str(),["column"]=Str(),["initializer"]=Str(),
+                ["options"]=ArrayOf("Options",ObjectWith("Option",new(){["value"]=Int(),["label"]=Str()}))})
+        }));
+
         private static JsonObject Prop(string type, string? desc, object? defaultValue = null)
         {
             var obj = new JsonObject { ["type"] = type };
@@ -461,7 +480,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["form", "dashboard", "theme", "view", "table_grid", "chart", "app", "sitemap", "offline_profile"],
+                    ["resource"] = ["form", "dialog", "dashboard", "theme", "view", "table_grid", "chart", "app", "sitemap", "offline_profile"],
                     ["action"] =
                     [
                         "list", "detail", "navigation_list", "get_roles", "set_roles", "set_order", "set_state",
@@ -475,7 +494,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectProperties: new()
                 {
                     ["form_type"] = IntEnum("form. 2 Main, 4 Preview, 5 Mobile, 6 Quick View, 7 Quick Create, 8 Dialog, 11 Card, 12 MainInteractive. Use dashboard for dashboards.", [2, 4, 5, 6, 7, 8, 11, 12]),
-                    ["include_formxml"] = Bool("form/dashboard: false for metadata only. Detail defaults true"),
+                    ["include_formxml"] = Bool("Detail defaults true for form/dashboard and false for dialog. Dialog validation defaults false."),
                     ["formxml"] = Str("form/dashboard: inline"),
                     ["backup_path"] = Str("undo v2 file. View update: .fetchxml.xml"),
                     ["backup_path2"] = Str("view update undo: paired .layoutxml.xml"),
@@ -573,7 +592,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["overridable_only"] = Bool("app get_settings", true),
                     ["overridden_only"] = Bool("app get_settings", false),
                     ["include_hidden"] = Bool("app get_settings", true),
-                    ["max_records"] = Int("app 100, offline_profile 50"),
+                    ["max_records"] = Int("app 100, offline_profile 50, dialog 1..200"),
+                    ["include_managed"] = Bool("dialog list", true),
+                    ["spec"] = ObjectWith("Dialog v1 preview. See instructions_for_dialogxml.",new()
+                    {
+                        ["version"]=IntEnum("Dialog version",[1]), ["unique_name"]=Str("Publisher-prefixed logical name"),
+                        ["lcid"]=Int("Base language"), ["description"]=Str(), ["includes"]=StrArray("JS names"),
+                        ["parameters"]=ArrayOf("Parameters",ObjectWith("Parameter",new(){["name"]=Str(),["type"]=Str(),["direction"]=Str()})),
+                        ["header"]=DialogControls(),
+                        ["tabs"]=ArrayOf("Layout",ObjectWith("Tab",new()
+                        {
+                            ["name"]=Str(),["label"]=Str(),["header"]=DialogControls(),["footer"]=DialogControls(),["sections"]=ArrayOf("Sections",ObjectWith("Section",new()
+                            { ["name"]=Str(),["label"]=Str(),["controls"]=DialogControls() }))
+                        })),
+                        ["footer"]=DialogControls(), ["events"]=ArrayOf("Handlers",ObjectWith("Event",new(){["name"]=Str(),["library"]=Str(),["function"]=Str(),["target"]=Str(),["args"]=StrArray("Destination tab")}))
+                    }),
+                    ["expected_version"] = Str("Dialog replacement concurrency version"),
+                    ["include_spec"] = Bool("dialog detail", true),
+                    ["continuation_token"] = Str("dialog list, same filters and connection"),
                     ["kind"] = StrEnum("dashboard: all for list", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),
                     ["layout"] = StrEnum("dashboard tiles", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
                     ["tiles"] = ArrayOf("dashboard create/update",

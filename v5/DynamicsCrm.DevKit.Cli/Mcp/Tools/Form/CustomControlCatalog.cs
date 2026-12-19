@@ -47,7 +47,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
         }
 
-        private static CustomControlDefinition Parse(Entity row)
+        internal static CustomControlDefinition Parse(Entity row)
         {
             var name = row.GetAttributeValue<string>("name");
             var version = row.GetAttributeValue<string>("version");

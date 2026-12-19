@@ -1,0 +1,194 @@
+# Native Dataverse dialogs
+
+## `list_detail` — Inspect type 8
+
+Use manage_ui(resource='dialog',action='list') without entity_name. Optional name contains filter, solution_name, payload.include_managed (default true), max_records (1..200, default 50). Resume with payload.continuation_token and identical filters in the same session. Includes inactive rows. Use detail with id or exact unique name. Set payload.include_formxml=true to inspect raw XML, include_spec=false for metadata. Treat unknown or legacy nodes as read-only. Never execute retrieved content.
+
+## `intent` — Select an artifact
+
+For a systemform type 8 dialog use manage_ui with resource dialog. A table form, dashboard, workflow dialog and custom page are separate artifacts. Keep env and solution_name stable. Clarify only missing decisions about the caller or business operation.
+
+## `spec` — Preview request
+
+Use explicit action validate. Send a JSON object, no raw XML or GUIDs. Resolve the unmanaged solution and its publisher first. Names use lowercase publisher prefix and underscore. Use the organization's base language. Example with a hypothetical JS library
+
+```json
+{
+  "resource": "dialog",
+  "action": "validate",
+  "name": "Lý do từ chối",
+  "solution_name": "all_in_one",
+  "payload": {
+    "spec": {
+      "version": 1,
+      "unique_name": "all_reject_reason",
+      "lcid": 1033,
+      "parameters": [
+        {"name": "all_output_reason", "type": "SafeString", "direction": "out"}
+      ],
+      "header": [{"kind": "label", "id": "all_title", "label": "Lý do từ chối", "title": true}],
+      "tabs": [{
+        "name": "tab_main",
+        "sections": [{
+          "name": "section_reason",
+          "controls": [
+            {"kind": "textarea", "id": "all_reason", "label": "Lý do", "required": true, "max_length": 500}
+          ]
+        }]
+      }],
+      "footer": [
+        {"kind": "button", "id": "all_confirm", "label": "Xác nhận"},
+        {"kind": "button", "id": "all_cancel", "label": "Hủy"}
+      ],
+      "events": [
+        {"name": "onclick", "target": "all_confirm", "library": "all_/dialogs/reject.js", "function": "AllReject.confirm"},
+        {"name": "onclick", "target": "all_cancel", "library": "all_/dialogs/reject.js", "function": "AllReject.cancel"}
+      ]
+    },
+    "include_formxml": true
+  }
+}
+```
+
+## `controls` — Layout
+
+Version 1 accepts header labels, 1–64 named tabs with 1–3 sections each, tab headers and button footers. Only single-step dialogs can use a global footer. Control keys kind, id, label, visible. Inputs take required and disabled. Use label with title, text or textarea with positive max_length, integer with min and max. Optional textarea rows. Logical IDs must be unique.
+
+Preview supports email, ticker and url with max_length. Use min, max and precision with decimal (0–10), currency (0–4) and float (0–5). For datetime set format Date or DateAndTime. Keep dates calendar-only and specify time zone conversions explicitly in the caller. Keep language LCIDs, timezone codes and duration minutes separate.
+
+## `wizard` — Multi-step flow
+
+Each wizard step must be reachable from the first visible tab and must reach an exit. Pass one destination tab in onclick args for next/back. A click without args is a terminal action. Implement navigation and cancellation in the caller library. See client_example for local stubs.
+
+## `lookup` — Record and option selection
+
+For lookup set targets to an array of {entity, default_view, available_views?}. Use active public view names or IDs. The first target supplies the picker. Set disable_view_picker, disable_quick_find, disable_mru, auto_resolve, use_main_form_dialog_for_create and use_main_form_dialog_for_edit explicitly if needed. For choice, multi_choice, checkbox or boolean_select specify source with mode local (entity and column), global (name), or dynamic (options with integer value and label, initializer matching an onload function). Use default_value only for single selections. Populate dynamic options once before setting the value and binding onchange.
+
+For grid or chart, supply view using the same shape as one lookup target. Chart also needs visualization (system chart name or ID). Use regarding without extra metadata. For iframe use resource with an HTML web resource name. External URLs and passing parameters are unavailable.
+
+## `pcf` — Bound control adapters
+
+Optional pcf takes name, factors (explicit subset of 0 through 3) and bindings (array of property and target). Check the exact manifest first. Use the MscrmControls. prefix with these suffixes. Bind to named SafeString parameters unless noted. No literal FetchXML, LayoutXML, file contents or external URLs. Treat XML-valued parameters as data and validate in the calling application. Client behavior, factor availability and returned file or HTML values need separate proof.
+
+| Suffix | Base kind | Bindings |
+|---|---|---|
+| FieldControls.PhoneNumberControl | text | value to self |
+| FieldControls.TimeControl | datetime with DateAndTime | value to self |
+| FieldControls.ToggleControl | checkbox | value to self |
+| FieldControls.EntityOptionSetControl | placeholder | value |
+| RichTextEditor.RichTextEditorControl | placeholder | empty bindings, optional config_resource, handle returned HTML as untrusted |
+| FieldControls.FileUploaderControl | placeholder | value to self, filename and size (Integer), no automatic upload |
+| AppCommon.PartyListWrapper | placeholder | targetEntities, selectedEntities, isDisabled, disableMru |
+| ConditionBuilder.ConditionBuilderControl | placeholder | entitylogicalname, fetchxml, isvalid (Boolean), validationerrormessage |
+| RollupQuery.RollupQueryEditorControl | placeholder | entitylogicalname, fetchxml |
+| Grid.FetchXmlResultsViewer | placeholder | entitylogicalname, fetchxml, layoutxml, selectedrecords |
+
+## `parameters` — Caller data
+
+Use name, type (SafeString, Integer, Boolean, UniqueId, EntityType, Object, Long, PositiveInteger, DateTime) and direction (in, out, inout). Direction is caller-only metadata. Specify direction again when reusing a projected spec.
+
+## `events` — Bindings
+
+Onload has no target. Bind onclick to each button and onchange to input IDs. Use lowercase event names, named functions and exact JS web resource names without $webresource: prefix. Use includes for extra scripts. Existence of a resource cannot prove an exported function runs.
+
+## `validate` — Read-only preflight
+
+Provide name, solution_name, payload.spec, and optionally include_formxml. To inspect replacement supply id and payload.expected_version together. Inspect valid for local structure, diagnostics for dependency problems and canApply for release readiness. No writes or automatic deployment.
+
+## `create` — Release status
+
+Dialog creation is gated. Use validate to prepare the layout and list dependencies. Never redirect a failed create to a generic systemform write or table form tool.
+
+## `publish` — Release status
+
+Targeted publication awaits sandbox evidence. Keep the environment, solution and inspected ID together. Never publish all customizations to work around this restriction.
+
+## `update_undo` — Replacement review
+
+Use validate with id and expected_version for a replacement preview. Preserve all logical names, handlers and output parameters. Omitted description is retained. A false roundTripSafe value means the original cannot be rebuilt losslessly. Update and undo remain gated. Internal undo covers only a verified replacement in the same server session, with the original workspace and unchanged postimage. It does not restore scripts or commands.
+
+## `diagnostics` — Next steps
+
+Resolve missing dependencies in the same env. Revalidate afterwards. D8_CONFLICT includes draft collisions. D8_RELEASE_GATE means write paths are unavailable. XML schema via schema://dialogxml.
+
+## `limitations` — Runtime
+
+Preview only. No automatic script upload, publish, command wiring or business writes. Xrm.Navigation.openDialog and formContext.ui.moveTo are experimental. Never report client behavior from XML alone.
+
+## `client_example` — Local client handoff
+
+For the example only, review this separate library before any authorized deployment. Keep the caller and handlers in the appropriate client scope. The launcher needs the library on the calling screen. Resource metadata cannot verify UI support. No record writes. Caller API is experimental.
+
+```javascript
+var AllReject = (function () {
+    "use strict";
+    const closed = new WeakSet();
+    let generation = 0;
+    async function open() {
+        if (typeof Xrm.Navigation.openDialog !== "function") throw Error("Dialog API unavailable");
+        const current = ++generation;
+        const response = await Xrm.Navigation.openDialog("all_reject_reason", {position:1,width:560,height:340}, {});
+        const reason = response?.parameters?.all_output_reason;
+        return generation === current && typeof reason === "string" && reason.trim() ? reason.trim() : null;
+    }
+    function finish(ctx, accept) {
+        const form = ctx.getFormContext();
+        if (closed.has(form)) return;
+        const output = form.getAttribute("all_output_reason");
+        if (!output) throw Error("Missing output attribute");
+        const reason = accept ? (form.getAttribute("all_reason")?.getValue() || "").trim() : "";
+        if (accept && (!reason || reason.length > 500)) {
+            form.ui.setFormNotification("Nhập lý do từ 1 đến 500 ký tự.", "ERROR", "reason");
+            return;
+        }
+        closed.add(form);
+        try {
+            output.setValue(accept ? reason : null);
+            form.ui.close();
+        } catch (error) {
+            closed.delete(form);
+            throw error;
+        }
+    }
+    return { open, confirm: ctx => finish(ctx, true), cancel: ctx => finish(ctx, false) };
+})();
+```
+
+Only after authorization, check the exact resource with manage_assets, prepare a local file and review its solution and publish side effects. Never overwrite an existing library automatically. Revalidate after a dependency changes. Handle a requested ribbon launcher separately via manage_commanding.
+
+For a two-step wizard, bind move to a button with args ["tab_owner"] or ["tab_main"]. Use separate no-argument handlers wrapping finish for "me", "selected" or null. This example returns intent only. Declare all_intent as an output. Return owner ID and type separately if needed. Provide a reference-counted busy callback and pass an async query adapter returning at most two systemuser rows.
+
+```javascript
+var DialogSteps = (function () {
+    "use strict";
+    const ready = new WeakSet(), latest = new WeakMap();
+    function init(control, attribute, changed) {
+        if (ready.has(control)) return;
+        control.addOption({value:0, text:"Me"});
+        control.addOption({value:1, text:"User or team"});
+        attribute.setValue(0);
+        attribute.addOnChange(changed);
+        ready.add(control);
+    }
+    function move(ctx, tab) {
+        if (!["tab_main", "tab_owner"].includes(tab)) throw Error("Unknown tab");
+        ctx.getFormContext().ui.moveTo(tab);
+    }
+    function finish(ctx, intent) {
+        const form = ctx.getFormContext();
+        form.getAttribute("all_intent").setValue(intent);
+        form.ui.close();
+    }
+    async function find(form, name, query, busy) {
+        const request = {};
+        latest.set(form, request);
+        busy(true);
+        try {
+            const filter = encodeURIComponent("fullname eq '" + name.replaceAll("'", "''") + "'");
+            const rows = await query("?$select=systemuserid&$top=2&$filter=" + filter);
+            return latest.get(form) === request && rows.length === 1 ? rows[0].systemuserid : null;
+        } finally { busy(false); }
+    }
+    return {init, move, finish, find};
+})();
+```

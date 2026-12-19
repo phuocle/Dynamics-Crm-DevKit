@@ -47,6 +47,7 @@
 	<ItemGroup>
 	  <EmbeddedResource Include="..\images\icon.png" LogicalName="DynamicsCrm.DevKit.Cli.icon.png" />
 	  <EmbeddedResource Include="Mcp\Resources\UserSettingPresets\*.json" WithCulture="false" LogicalName="UserSettingPresets.%(Filename)%(Extension)" />
+	  <EmbeddedResource Include="Mcp\Resources\DialogType8.xsd" LogicalName="DynamicsCrm.DevKit.Cli.Mcp.Resources.DialogType8.xsd" />
 	  <EmbeddedResource Include="Mcp\Resources\Instructions\*.md" LogicalName="DynamicsCrm.DevKit.Cli.Mcp.Resources.Instructions.%(Filename)%(Extension)" />
 	</ItemGroup>
 	<ItemGroup>

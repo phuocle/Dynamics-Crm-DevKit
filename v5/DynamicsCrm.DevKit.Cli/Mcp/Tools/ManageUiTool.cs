@@ -1,5 +1,6 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Dialog;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Form;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
@@ -98,7 +99,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "manage_ui",
-            Title = "Manage Dataverse forms, dashboards, themes, views, charts, model-driven apps, sitemaps, and offline profiles",
+            Title = "Manage Dataverse forms, dialogs, dashboards, themes, views, charts, model-driven apps, sitemaps, and offline profiles",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,
@@ -110,6 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| Resource | Actions | Top-level parameters by action |\n" +
             "| --- | --- | --- |\n" +
             "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name for table forms/order. id for roles, state, delete, copy (+payload.new_name). Detail by id/name. |\n" +
+            "| dialog | list, detail, validate | Validate name + solution_name + payload.spec. Preview only. Native systemform type 8. No entity_name. Detail by id or exact unique name. |\n" +
             "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | Create: name, omit entity_name for global interactive_single. Detail: id/name. Others: id (+name for rename). |\n" +
             "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | Classic: id/name. Modern: payload.webresource_name, optional solution_name. |\n" +
             "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | entity_name for list, create (+name), edit. id for copy/delete/share. Detail: id/name. Grid: id or entity_name + name/payload.view_type. |\n" +
@@ -119,11 +121,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| sitemap | delete | id of unmanaged, unreferenced, non-default SiteMap. |\n" +
             "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | Create: name. Existing: id/name. Entity edits require entity_name. |\n" +
             "Optional read_instruction (name | sections):\n" +
+            "- docs://instructions_for_dialogxml | sections: intent, list_detail; spec, controls, parameters, events; lookup, wizard, pcf; validate, create, publish, update_undo; diagnostics, limitations, client_example\n" +
             "- docs://instructions_for_formxml | sections: create_form; read_roles, set_roles; set_order; set_state; delete_form; update=operation_contract, tabs_sections, tab_section_positioning; manage_fields, manage_subgrid; controls=form_webresource, form_pcf, related_navigation; libraries_events, specialized_controls; safety=backup, rollback; checks=verify_fields, before_changes, after_changes; naming_conventions, placement_rules; structure_reference, control_classids; dashboards\n" +
             "- docs://instructions_for_views | sections: fetchxml_query; quick_find; custom_icons; view_pcf; set_state; delete_view; share_personal_view; view_names; description_solution; structure, layoutxml, hidden_columns; safety=auto_backup, rollback, verify_fields, after_changes\n" +
             "- docs://instructions_for_manage_app | sections: create_app; update_app; nav_positions, nav_examples; app_roles; app_settings; app_components, pages_bpf_wiring; golden_rules, read_before_write; in_app_notifications; theme, offline_profile\n" +
             "- docs://schema_tools_guide | sections: chart\n" +
-            "XML schemas via resources/read: schema://formxml, schema://layoutxml. Use manage_commanding for command bars; inspect_metadata(resource='pages'|'custom_controls') to discover Custom Pages & PCF controls.")]
+            "XML schemas via resources/read: schema://dialogxml, schema://formxml, schema://layoutxml. Use manage_commanding for command bars; inspect_metadata(resource='pages'|'custom_controls') to discover Custom Pages & PCF controls.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -137,11 +140,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'table_grid', 'chart', 'app', 'sitemap', 'offline_profile'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'form', 'dialog', 'dashboard', 'theme', 'view', 'table_grid', 'chart', 'app', 'sitemap', 'offline_profile'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
+            if (normalizedResource == "dialog")
+                return DialogOperations.InvokeAsync(connections, action, entity_name, id, name, solution_name, payload, env, cancellationToken,
+                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken));
+
             if (normalizedResource is not ("form" or "dashboard" or "theme" or "view" or "table_grid" or "chart" or "app" or "sitemap" or "offline_profile"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dashboard', 'theme', 'view', 'table_grid', 'chart', 'app', 'sitemap', 'offline_profile'."));
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dialog', 'dashboard', 'theme', 'view', 'table_grid', 'chart', 'app', 'sitemap', 'offline_profile'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant();

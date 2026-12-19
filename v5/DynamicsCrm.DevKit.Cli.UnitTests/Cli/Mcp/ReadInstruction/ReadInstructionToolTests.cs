@@ -41,9 +41,10 @@ public sealed class ReadInstructionToolTests
         ?? throw new AssertFailedException($"Structured content has no '{property}' array.");
 
     [TestMethod]
-    public async Task AllTwelveGuides_EveryH2HasValidUniqueSnakeCaseKey_AndNoReservedKeys()
+    public async Task AllGuides_EveryH2HasValidUniqueSnakeCaseKey_AndNoReservedKeys()
     {
-        Assert.AreEqual(12, ReadInstructionTool.GuideEntries.Length);
+        Assert.AreEqual(13, ReadInstructionTool.GuideEntries.Length);
+        Assert.IsTrue(ReadInstructionTool.GuideEntries.Any(e => e.Name == "instructions_for_dialogxml"));
 
         var fenceRegex = new Regex(@"^\s*(`{3,}|~{3,})", RegexOptions.CultureInvariant);
         var h2Regex = new Regex(@"^##\s+", RegexOptions.CultureInvariant);
@@ -360,6 +361,7 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
+    [DataRow("schema://dialogxml")]
     [DataRow("schema://formxml")]
     [DataRow("schema://layoutxml")]
     [DataRow("schema://fetchxml")]
@@ -579,8 +581,8 @@ public sealed class ReadInstructionToolTests
             .ToList();
         Assert.AreEqual(0, docResourceMethods.Count);
 
-        Assert.AreEqual(3, McpServerHost.GetResourceCount(),
-            "Only the 3 schema:// XML resources should be registered.");
+        Assert.AreEqual(4, McpServerHost.GetResourceCount(),
+            "Only the 4 schema:// XML resources should be registered.");
     }
 
     [TestMethod]
@@ -623,7 +625,7 @@ public sealed class ReadInstructionToolTests
         Assert.IsFalse(uris.Any(u => u != null && u.StartsWith("docs://", StringComparison.OrdinalIgnoreCase)),
             "No root docs:// resource may be registered in ResourceCollection.");
         CollectionAssert.AreEquivalent(
-            new[] { "schema://formxml", "schema://layoutxml", "schema://fetchxml" },
+            new[] { "schema://dialogxml", "schema://formxml", "schema://layoutxml", "schema://fetchxml" },
             uris);
     }
 
@@ -852,7 +854,7 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
-    public async Task AllTwelveGuides_BeforeFirstKeyedH2_OnlyTitleCalloutAndOneTagline()
+    public async Task AllGuides_BeforeFirstKeyedH2_OnlyTitleCalloutAndOneTagline()
     {
         // read_instruction returns keyed H2 sections only, so body text before the first keyed H2 can never be read.
         var keyedH2Regex = new Regex(@"^##\s+`", RegexOptions.CultureInvariant);
@@ -888,7 +890,7 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
-    public async Task AllTwelveGuides_HaveNoDeadPreH1RoutingCallouts()
+    public async Task AllGuides_HaveNoDeadPreH1RoutingCallouts()
     {
         foreach (var entry in ReadInstructionTool.GuideEntries)
         {
@@ -899,7 +901,7 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
-    public async Task AllTwelveGuides_JsonRouterExamples_HaveNoRemovedLegacyPayloadKeys()
+    public async Task AllGuides_JsonRouterExamples_HaveNoRemovedLegacyPayloadKeys()
     {
         var removedLegacyKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {

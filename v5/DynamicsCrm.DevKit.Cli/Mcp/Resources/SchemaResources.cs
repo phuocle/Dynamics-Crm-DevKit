@@ -55,6 +55,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
             return await ReadEmbeddedResourceAsync("Fetch.xsd") ?? "Schema not found";
         }
 
+        [McpServerResource(MimeType = "application/xml", Name = "dialogxml_schema",
+            Title = "Native dialog structural schema", UriTemplate = "schema://dialogxml"),
+         Description("Structural profile for inner systemform type 8 XML. Use manage_ui dialog validate for semantic checks.")]
+        public async Task<string> DialogXmlSchema() =>
+            await ReadEmbeddedResourceAsync("DialogType8.xsd") ?? throw new InvalidDataException("Dialog schema missing.");
+
         internal static async Task<string> ReadEmbeddedResourceAsync(string fileName)
         {
             var assembly = Assembly.GetExecutingAssembly();

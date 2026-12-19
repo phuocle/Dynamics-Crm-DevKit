@@ -13,25 +13,27 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 public sealed class McpServerHostGapWave2CoverageTests
 {
     [TestMethod]
-    public void DisabledTool_IsExcludedFromCatalogWithItsResource()
+    [DataRow(nameof(QueryDataTool), "query_data", 1)]
+    [DataRow(nameof(ManageUiTool), "manage_ui", 3)]
+    public void DisabledTool_IsExcludedFromCatalogWithItsResource(string toolType, string publicName, int removedResources)
     {
         var catalog = McpServerHost.GetToolCatalog();
         var resourceCount = McpServerHost.GetResourceCount();
-        Assert.IsTrue(catalog.Any(tool => tool.Name == "query_data"));
-        Assert.AreEqual(3, resourceCount);
+        Assert.IsTrue(catalog.Any(tool => tool.Name == publicName));
+        Assert.AreEqual(4, resourceCount);
 
         try
         {
-            McpServerHost.DisabledToolSet.Add(nameof(QueryDataTool));
+            McpServerHost.DisabledToolSet.Add(toolType);
             var filtered = McpServerHost.GetToolCatalog();
 
             Assert.AreEqual(catalog.Count - 1, filtered.Count);
-            Assert.IsFalse(filtered.Any(tool => tool.Name == "query_data"));
-            Assert.AreEqual(resourceCount - 1, McpServerHost.GetResourceCount());
+            Assert.IsFalse(filtered.Any(tool => tool.Name == publicName));
+            Assert.AreEqual(resourceCount - removedResources, McpServerHost.GetResourceCount());
         }
         finally
         {
-            McpServerHost.DisabledToolSet.Remove(nameof(QueryDataTool));
+            McpServerHost.DisabledToolSet.Remove(toolType);
         }
 
         Assert.AreEqual(catalog.Count, McpServerHost.GetToolCatalog().Count);

@@ -133,8 +133,7 @@ namespace DynamicsCrm.DevKit.Shared.Logic
             // Parse body controls (tabs > tab > columns > column > sections > section > rows > row > cell > control)
             var bodyControls = from x in xdoc
                     .Descendants("tabs").Descendants("tab")
-                    .Descendants("columns").Descendants("column")
-                    .Descendants("sections").Descendants("section")
+                    .Elements().Where(node => node.Name == "tabheader" || node.Name == "columns" || node.Name == "tabfooter")
                     .Descendants("rows").Descendants("row")
                     .Descendants("cell")
                 select new

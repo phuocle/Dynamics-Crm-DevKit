@@ -64,13 +64,13 @@ public sealed class Wave2Phase2UxAndOpsTests
     // ── WU2-05: MCP Prompts & Progress ───────────────────────────────────────
 
     [TestMethod]
-    public void WU2_05_PromptCatalog_ExposesSixStandardPlaybooks()
+    public void WU2_05_PromptCatalog_ExposesStandardPlaybooks()
     {
         var prompts = McpServerHost.GetPromptCatalog();
-        Assert.AreEqual(7, prompts.Count);
+        Assert.AreEqual(8, prompts.Count);
         var names = prompts.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         CollectionAssert.AreEquivalent(
-            new[] { "debug_plugin_error", "dynamic_ribbon_flyout", "entity_erd", "impact_analysis", "pre_release_audit", "scaffold_mda_module", "security_troubleshoot" },
+            new[] { "debug_plugin_error", "dynamic_ribbon_flyout", "entity_erd", "impact_analysis", "pre_release_audit", "scaffold_mda_module", "scaffold_dialog", "security_troubleshoot" },
             names.ToArray());
 
         StringAssert.Contains(DevKitPrompts.ImpactAnalysis("account", "cr_price"), "resource='impact'");

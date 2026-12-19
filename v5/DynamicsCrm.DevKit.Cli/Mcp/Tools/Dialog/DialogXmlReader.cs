@@ -1,0 +1,113 @@
+using System.IO;
+using System.Xml;
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dialog;
+
+internal static class DialogXmlReader
+{
+    internal const int Limit = 2 * 1024 * 1024;
+    internal static XElement Parse(string xml)
+    {
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = Limit };
+        using var input = new StringReader(xml);
+        using var reader = XmlReader.Create(input, settings);
+        int count = 0;
+        while (reader.Read())
+            if (reader.Depth > 64 || reader.NodeType == XmlNodeType.Element && ++count > 50000) throw new XmlException("Dialog XML limit exceeded.");
+        using var safe = XmlReader.Create(new StringReader(xml), settings);
+        var root = XElement.Load(safe, LoadOptions.SetLineInfo);
+        if (root.Name != "form") throw new XmlException("Expected an unqualified form.");
+        return root;
+    }
+
+    internal static DialogSpec Project(Entity row, XElement form)
+    {
+        string Text(XElement n, string key) => (string?)n.Attribute(key) ?? "";
+        string Label(XElement n) => (string?)n.Element("labels")?.Element("label")?.Attribute("description") ?? "";
+        string Lib(string value) => value.StartsWith("$webresource:", StringComparison.Ordinal) ? value[13..] : value;
+        DialogControl[]? Controls(XElement? band)
+        {
+            if (band == null) return null;
+            return band.Elements("rows").Elements("row").Elements("cell").Select(cell =>
+            {
+                var c = cell.Element("control") ?? throw new DialogException("/form", "Unsupported spacer.");
+                var p = c.Element("parameters");
+                return new DialogControl(DialogSchema.Kind(c), Text(c, "id"), Label(cell), (bool?)cell.Attribute("visible"),
+                    (bool?)c.Attribute("disabled"), (bool?)c.Attribute("isrequired"), (bool?)p?.Element("IsTitle"),
+                    (int?)p?.Element("MaxLength"), (decimal?)p?.Element("MinValue"), (decimal?)p?.Element("MaxValue"), (int?)cell.Attribute("rowspan"),
+                    (int?)p?.Element("Precision"), DialogSchema.Kind(c) == "datetime" ? (string?)p?.Element("Format") : null);
+            }).ToArray();
+        }
+        var tabs = form.Elements("tabs").Elements("tab").Select(t => new DialogTab(Text(t, "name"),
+            t.Elements("columns").Elements("column").Elements("sections").Elements("section")
+                .Select(s => new DialogSection(Text(s, "name"), Controls(s)!, Label(s))).ToArray(),
+            Label(t), Controls(t.Element("tabheader")), Controls(t.Element("tabfooter")))).ToArray();
+        var events = form.Elements("events").Elements("event").SelectMany(e => e.Elements("Handlers").Elements("Handler")
+            .Select(h => new DialogEvent(Text(e, "name"), Lib(Text(h, "libraryName")), Text(h, "functionName"), (string?)e.Attribute("attribute"),
+                Text(h, "parameters") is { Length: > 2 } arg && arg.StartsWith("'") && arg.EndsWith("'") ? [arg[1..^1]] : null))).ToArray();
+        var parameters = form.Elements("formparameters").Elements("querystringparameter").Select(p => new DialogParameter(Text(p, "name"), Text(p, "type"))).ToArray();
+        return new DialogSpec(1, row.GetAttributeValue<string>("uniquename") ?? "", (int?)form.Descendants("label").FirstOrDefault()?.Attribute("languagecode") ?? 0,
+            tabs, row.GetAttributeValue<string>("description"), parameters, Controls(form.Element("header")), Controls(form.Element("footer")), events,
+            form.Elements("clientresources").Descendants("internaljscriptfile").Select(n => Lib(Text(n, "src"))).ToArray());
+    }
+    internal static void Describe(Entity row, JsonObject output, bool includeXml, bool includeSpec)
+    {
+        var xml = row.GetAttributeValue<string>("formxml") ?? "";
+        var issues = new JsonArray();
+        output["diagnostics"] = issues;
+        output["roundTripSafe"] = false;
+        if (xml.Length > Limit)
+        {
+            issues.Add(new JsonObject { ["code"] = "D8_XML_LIMIT", ["path"] = "/" });
+            return;
+        }
+        if (includeXml) output["formXml"] = xml;
+        try
+        {
+            var form = Parse(xml);
+            string[] known = ["tabs", "events", "formparameters", "header", "footer", "clientresources", "controlDescriptions", "formLibraries", "hiddencontrols"];
+            var unsupported = form.Elements().Where(e => !known.Contains(e.Name.ToString())).Take(100).Select(e => "/form/" + e.Name).ToArray();
+            output["unsupportedPaths"] = JsonSerializer.SerializeToNode(unsupported);
+            if (unsupported.Length > 0 || form.Element("tabs") == null) issues.Add(new JsonObject { ["code"] = "D8_UNSUPPORTED", ["path"] = "/form" });
+            var diagnostics = DialogSchema.Validate(form).Concat(DialogSchema.Semantics(form)).Take(100).ToList();
+            if (diagnostics.Count == 0)
+            {
+                try
+                {
+                    var model = Project(row, form);
+                    if (DialogCompiler.Equivalent(form, DialogCompiler.Build(model)))
+                    {
+                        output["roundTripSafe"] = true;
+                        if (includeSpec) output["spec"] = JsonSerializer.SerializeToNode(model, DialogCompiler.Json);
+                    }
+                    else diagnostics.Add(new("D8_UNSUPPORTED", "/form", "Unmodeled content must be preserved."));
+                }
+                catch (DialogException e) { diagnostics.Add(e.Issue); }
+                catch (Exception e) when (e is OverflowException or FormatException) { diagnostics.Add(new("D8_VALUE", "/form", "Unsupported attribute value.")); }
+            }
+            if (diagnostics.Count > 0)
+            {
+                output["diagnostics"] = JsonSerializer.SerializeToNode(diagnostics, DialogCompiler.Output);
+                output["unsupportedPaths"] = JsonSerializer.SerializeToNode(diagnostics.Select(d => d.Path).Distinct());
+            }
+            if (includeSpec) output["preview"] = new JsonObject { ["tabs"] = form.Descendants("tab").Count(), ["controls"] = form.Descendants("control").Count(), ["events"] = form.Descendants("event").Count() };
+        }
+        catch (XmlException)
+        {
+            issues.Add(new JsonObject { ["code"] = "D8_INVALID_XML", ["path"] = "/" });
+        }
+    }
+}
