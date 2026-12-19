@@ -245,9 +245,15 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 return;
             }
 
-            var createdId = await Deployment.CreateReportAsync(reportName, fileName, bodyText, languageCode.Value, targetSolutionUniqueName);
+            var parent = await TryResolveParentReportAsync(languageCode.Value, selfReportId: null);
+            if (!parent.Ok)
+                return;
+
+            var createdId = await Deployment.CreateReportAsync(reportName, fileName, bodyText, languageCode.Value, targetSolutionUniqueName, parent.ParentId);
             CreatedReportId = createdId;
             SpectreLog.ActionWithLevel1(CliAction.CREATED, $"report '{reportName}'", $" ({createdId:D})", $"from {GetDisplayFile(file)}", $"language {languageCode.Value}");
+            if (parent.ParentId.HasValue)
+                SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"report '{reportName}'", $" ({createdId:D})", $"parentReport='{parent.ParentName}' ({parent.ParentId.Value:D})");
 
             if (!string.IsNullOrEmpty(targetSolutionUniqueName))
             {
@@ -365,7 +371,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 return;
             }
             XrmHelper.COUNT_RetrieveAsync++;
-            var existing = await OrgServiceAsync.RetrieveAsync("report", report.ReportId, new ColumnSet("bodytext", "iscustomizable", "ispersonal"));
+            var existing = await OrgServiceAsync.RetrieveAsync("report", report.ReportId, new ColumnSet("bodytext", "iscustomizable", "ispersonal", "parentreportid"));
             if (existing == null)
             {
                 Fail($"Report not found: {report.DisplayReportName}");
@@ -377,6 +383,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 Fail($"Report is not customizable, cannot deploy: {report.DisplayReportName}");
                 return;
             }
+            var parent = await TryResolveParentReportAsync(report.LanguageCode > 0 ? report.LanguageCode : (int?)null, selfReportId: report.ReportId);
+            if (!parent.Ok)
+                return;
             if (hasFile)
             {
                 if (Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), bodyText))
@@ -401,11 +410,113 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             if (targetVisibility != null || targetEntities != null)
                 await SyncReportCategorizationAsync(report.ReportId, report.ReportName, targetVisibility, targetEntities);
+            if (parent.Specified)
+            {
+                var currentParentRef = existing.GetAttributeValue<EntityReference>("parentreportid");
+                var currentParentId = currentParentRef != null && currentParentRef.Id != Guid.Empty ? currentParentRef.Id : (Guid?)null;
+                if (currentParentId != parent.ParentId)
+                {
+                    await Deployment.UpdateReportParentAsync(report.ReportId, parent.ParentId);
+                    var parentSummary = parent.Clear
+                        ? "parentReport=cleared"
+                        : $"parentReport='{parent.ParentName}' ({parent.ParentId.Value:D})";
+                    SpectreLog.ActionWithLevel1(CliAction.UPDATED, $"report '{report.ReportName}'", $" ({report.ReportId:D})", parentSummary);
+                }
+                else
+                {
+                    SpectreLog.ActionWithLevel0(CliAction.DO_NOTHING, $"report '{report.ReportName}'", $" ({report.ReportId:D})", "parentReport unchanged");
+                }
+            }
             if (hasFile)
             {
                 await SaveReportMappingAsync(file, report);
             }
             IsOk = true;
+        }
+
+        private async Task<(bool Ok, bool Specified, bool Clear, Guid? ParentId, string ParentName)> TryResolveParentReportAsync(int? languageCode, Guid? selfReportId)
+        {
+            if (Arg.ParentReport == null)
+                return (true, false, false, null, null);
+
+            var trimmed = Arg.ParentReport.Trim();
+            if (string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, "none", StringComparison.OrdinalIgnoreCase))
+                return (true, true, true, null, null);
+
+            List<DeployReport> matches;
+            if (Guid.TryParse(trimmed, out var parsedGuid))
+            {
+                if (parsedGuid == Guid.Empty)
+                {
+                    Fail("--parent: GUID cannot be empty.");
+                    return (false, true, false, null, null);
+                }
+                if (selfReportId.HasValue && parsedGuid == selfReportId.Value)
+                {
+                    Fail($"--parent: Report ({selfReportId.Value:D}) cannot be its own parent.");
+                    return (false, true, false, null, null);
+                }
+                matches = await Deployment.GetReportsAsync(parsedGuid.ToString(), null);
+            }
+            else
+            {
+                matches = await Deployment.GetReportsAsync(trimmed, languageCode);
+                if (matches.Count == 0 && languageCode.HasValue)
+                    matches = await Deployment.GetReportsAsync(trimmed, null);
+            }
+
+            if (matches.Count == 0)
+            {
+                Fail($"--parent: Parent report '{trimmed}' not found.");
+                return (false, true, false, null, null);
+            }
+            if (matches.Count > 1)
+            {
+                Fail($"--parent: Multiple parent reports match '{trimmed}'. Pass the parent report GUID.");
+                return (false, true, false, null, null);
+            }
+
+            var resolved = matches[0];
+            if (selfReportId.HasValue && resolved.ReportId == selfReportId.Value)
+            {
+                Fail($"--parent: Report '{resolved.ReportName}' ({selfReportId.Value:D}) cannot be its own parent.");
+                return (false, true, false, null, null);
+            }
+
+            if (selfReportId.HasValue && await HasParentReportCycleAsync(selfReportId.Value, resolved.ReportId))
+            {
+                Fail($"--parent: Setting parent report '{resolved.ReportName}' ({resolved.ReportId:D}) would create a circular parentreportid cycle.");
+                return (false, true, false, null, null);
+            }
+
+            return (true, true, false, resolved.ReportId, resolved.ReportName ?? trimmed);
+        }
+
+        private async Task<bool> HasParentReportCycleAsync(Guid targetReportId, Guid candidateParentId)
+        {
+            var visited = new HashSet<Guid> { targetReportId };
+            var currentId = candidateParentId;
+            for (var depth = 0; depth < 20 && currentId != Guid.Empty; depth++)
+            {
+                if (!visited.Add(currentId))
+                    break;
+                try
+                {
+                    XrmHelper.COUNT_RetrieveAsync++;
+                    var ancestor = await OrgServiceAsync.RetrieveAsync("report", currentId, new ColumnSet("parentreportid"));
+                    var nextParent = ancestor?.GetAttributeValue<EntityReference>("parentreportid");
+                    if (nextParent == null || nextParent.Id == Guid.Empty)
+                        return false;
+                    if (nextParent.Id == targetReportId)
+                        return true;
+                    currentId = nextParent.Id;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+            return false;
         }
 
         private bool TryResolveCategorizationTargets(out List<int> visibility, out List<string> entities)

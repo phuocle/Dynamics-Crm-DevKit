@@ -23,7 +23,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "file_path", "description", "language", "name_filter", "max_records",
             "dataset_name", "fetchxml", "entity_name", "output_folder", "prefilter", "backup_path", "force",
-            "visibility", "related_entities"
+            "visibility", "related_entities", "parent_report"
         ];
 
         [McpServerTool(
@@ -138,13 +138,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         backup_path: p.GetString("backup_path"),
                         force: p.GetBool("force", false),
                         visibility: GetOptionalStringList(p, "visibility"),
-                        related_entities: GetOptionalStringList(p, "related_entities")).ConfigureAwait(false);
+                        related_entities: GetOptionalStringList(p, "related_entities"),
+                        parent_report: GetOptionalClearableString(p, "parent_report")).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {
                     return Error(ex.Message, "Check payload types and retry.");
                 }
             }, cancellationToken);
+        }
+
+        private static string? GetOptionalClearableString(McpPayload payload, string key)
+        {
+            if (!payload.HasKey(key))
+                return null;
+            var el = payload.GetJsonElement(key);
+            if (el is { ValueKind: System.Text.Json.JsonValueKind.Null })
+                return "";
+            if (el is { ValueKind: System.Text.Json.JsonValueKind.String })
+                return el.Value.GetString() ?? "";
+            throw new ArgumentException($"payload.{key} must be a string.");
         }
 
         private static string[]? GetOptionalStringList(McpPayload payload, string key)

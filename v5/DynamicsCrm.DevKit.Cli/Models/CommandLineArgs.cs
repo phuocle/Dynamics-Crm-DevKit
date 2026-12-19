@@ -79,5 +79,10 @@ namespace DynamicsCrm.DevKit.Shared.Models
         /// Runtime carrier — comma-separated related entity logical names for 'devkit report --type upload'.
         /// </summary>
         public string Entities { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — parent report GUID, name, filename, or 'none' to clear for 'devkit report --type upload'.
+        /// </summary>
+        public string ParentReport { get; set; }
     }
 }

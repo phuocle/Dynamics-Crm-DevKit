@@ -112,7 +112,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string backup_path = "",
             bool force = false,
             string[] visibility = null,
-            string[] related_entities = null)
+            string[] related_entities = null,
+            string parent_report = null)
         {
             try
             {
@@ -129,7 +130,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(report_id),
                     "create" => await HandleCreate(file_path, name, workspaceFolder, output_folder),
                     "download" => await HandleDownload(report_id, workspaceFolder, output_folder),
-                    "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder, visibility, related_entities),
+                    "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder, visibility, related_entities, parent_report),
                     "delete" => await HandleDeleteAsync(report_id, workspaceFolder, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name, workspaceFolder),
                     "list_datasets" => HandleListDatasetsLocal(file_path, workspaceFolder),
@@ -513,6 +514,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var description = McpUndoPipeline.GetString(data, "description");
             var defaultFilter = McpUndoPipeline.GetString(data, "defaultFilter");
             var bodyText = McpUndoPipeline.GetString(data, "bodyText");
+            var hasParentReportId = McpUndoPipeline.TryGetPropertyIgnoreCase(data, "parentReportId", out _);
+            var parentReportId = McpUndoPipeline.GetGuid(data, "parentReportId");
+            var parentReportName = McpUndoPipeline.GetString(data, "parentReportName");
+            var restoredParentIdStr = parentReportId.HasValue && parentReportId.Value != Guid.Empty ? parentReportId.Value.ToString() : null;
 
             if (_options.DryRun || _context.MutationsBlocked)
                 return DryRun(
@@ -523,7 +528,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Status = "not_executed",
                         TotalCount = 1,
                         BackupPath = loaded.ResolvedPath,
-                        Reports = [new ReportEntry { ReportId = reportId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText?.Length }]
+                        ParentReportId = restoredParentIdStr,
+                        ParentReportName = parentReportName,
+                        Reports = [new ReportEntry { ReportId = reportId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText?.Length, ParentReportId = restoredParentIdStr, ParentReportName = parentReportName }]
                     });
 
             var update = new Entity("report", reportId);
@@ -533,6 +540,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "description", out _)) update["description"] = description;
             if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "defaultFilter", out _)) update["defaultfilter"] = defaultFilter;
             if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "bodyText", out _)) update["bodytext"] = bodyText;
+            if (hasParentReportId)
+                update["parentreportid"] = parentReportId.HasValue && parentReportId.Value != Guid.Empty
+                    ? new EntityReference("report", parentReportId.Value)
+                    : null;
 
             DataverseMutationExecutor.Update(_context, _orgServiceAsync, update);
 
@@ -544,7 +555,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Status = "undone",
                     TotalCount = 1,
                     BackupPath = loaded.ResolvedPath,
-                    Reports = [new ReportEntry { ReportId = reportId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText?.Length }]
+                    ParentReportId = restoredParentIdStr,
+                    ParentReportName = parentReportName,
+                    Reports = [new ReportEntry { ReportId = reportId.ToString(), Name = reportName, FileName = fileName, LanguageCode = languageCode, BodyTextSize = bodyText?.Length, ParentReportId = restoredParentIdStr, ParentReportName = parentReportName }]
                 });
         }
 
@@ -627,7 +640,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(resolved.Error.Split("\r\n")[0], DiscoverReportsHint);
             var entity = RetrieveById(resolved.Id.Value, new ColumnSet(
                 "reportid", "name", "filename", "languagecode", "ismanaged", "iscustomizable",
-                "description", "bodytext", "createdby", "createdon", "modifiedby", "modifiedon"));
+                "description", "bodytext", "parentreportid", "createdby", "createdon", "modifiedby", "modifiedon"));
             if (entity == null)
                 return Error($"Report '{reportId}' not found.",
                              "Use action='list' to find valid report IDs.");
@@ -673,10 +686,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 TryReadReportChildInts("reportvisibility", "visibilitycode", resolved.Id.Value));
             entry.RelatedEntities = ReportCategorizationHelper.FormatRelatedEntities(
                 TryReadReportChildStrings("reportentity", "objecttypecode", resolved.Id.Value));
+            if (!string.IsNullOrEmpty(entry.ParentReportId) && string.IsNullOrWhiteSpace(entry.ParentReportName) && Guid.TryParse(entry.ParentReportId, out var detailParentGuid))
+            {
+                try { entry.ParentReportName = NullIfEmpty(RetrieveById(detailParentGuid, new ColumnSet("name"))?.GetAttributeValue<string>("name")); }
+                catch { }
+            }
+            var detailLinks = TryReadReportLinks(resolved.Id.Value);
+            entry.ReportLinks = detailLinks;
             var structured = new ManageReportResult
             {
                 Action = "detail",
                 TotalCount = 1,
+                ParentReportId = entry.ParentReportId,
+                ParentReportName = entry.ParentReportName,
+                ReportLinks = detailLinks,
                 Reports = [entry]
             };
             return Success($"Report '{entry.Name}' ({entry.ReportId}), language {entry.Language} ({entry.LanguageCode}).", structured);
@@ -1770,7 +1793,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private async Task<CallToolResult> HandleUpdate(string reportId, string filePath, string description, string language, string workspaceFolder,
-            string[] visibility = null, string[] relatedEntities = null)
+            string[] visibility = null, string[] relatedEntities = null, string parentReport = null)
         {
             if (string.IsNullOrWhiteSpace(reportId))
                 return Error("report_id is required for 'update'.",
@@ -1820,15 +1843,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                  "Use action='list' to get the report GUID and pass it as report_id.");
                 id = matches[0].Id;
             }
-            var existing = RetrieveById(id, new ColumnSet("reportid", "name", "filename", "languagecode", "ismanaged", "iscustomizable", "description", "bodytext", "defaultfilter"));
+            var existing = RetrieveById(id, new ColumnSet("reportid", "name", "filename", "languagecode", "ismanaged", "iscustomizable", "description", "bodytext", "defaultfilter", "parentreportid"));
             if (existing == null)
                 return Error($"Report '{reportId}' not found.",
                              "Use action='list' to find valid report IDs.");
             var isManaged = existing.GetAttributeValue<bool?>("ismanaged");
             var isCustomizable = existing.GetAttributeValue<BooleanManagedProperty>("iscustomizable");
-            if (isManaged == true && isCustomizable?.Value == false)
-                return Error($"Cannot update report '{reportId}' — it is managed and not customizable.",
-                             "Only unmanaged reports can be updated — use action='list' to find one (isManaged=false), or action='create' your own.");
+            if (isManaged == true && (parentReport != null || isCustomizable?.Value == false))
+                return Error(
+                    parentReport != null
+                        ? $"Cannot update parent_report on report '{reportId}' — it is managed."
+                        : $"Cannot update report '{reportId}' — it is managed and not customizable.",
+                    "Only unmanaged reports can be updated — use action='list' to find one (isManaged=false), or action='create' your own.");
             string newBodyText = null;
             if (!string.IsNullOrWhiteSpace(filePath))
             {
@@ -1855,9 +1881,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!ok) return Error(err, "Provide Dataverse table logical names (e.g. ['account', 'contact']).");
                 targetEntities = list;
             }
+            var parentSpec = ResolveParentReportForUpdate(parentReport, id, existing.GetAttributeValue<int?>("languagecode"));
+            if (!parentSpec.IsValid)
+                return Error(parentSpec.Error, parentSpec.Hint ?? DiscoverReportsHint);
+            var existingParentRef = existing.GetAttributeValue<EntityReference>("parentreportid");
+            var existingParentId = existingParentRef != null && existingParentRef.Id != Guid.Empty ? existingParentRef.Id : (Guid?)null;
+            var existingParentName = NullIfEmpty(existingParentRef?.Name);
+            var parentChanged = parentSpec.Specified && (parentSpec.Clear ? existingParentId.HasValue : existingParentId != parentSpec.ParentId);
             var hasDescription = !string.IsNullOrWhiteSpace(description);
-            if (newBodyText == null && !hasDescription && targetVisibility == null && targetEntities == null)
-                return Error("No fields to update.", "Provide at least one of: file_path, description, visibility, related_entities.");
+            if (newBodyText == null && !hasDescription && targetVisibility == null && targetEntities == null && !parentSpec.Specified)
+                return Error("No fields to update.", "Provide at least one of: file_path, description, visibility, related_entities, parent_report.");
             // Dataverse extracts ReportFilter into report.defaultfilter only when the report is
             // created — bodytext updates never re-sync it, so a stale filter survives deploys and
             // keeps breaking the Edit Filter dialog. Sync it here from the RDL being uploaded.
@@ -1865,13 +1898,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var defaultFilterChanged = newDefaultFilter != null
                 && !string.Equals(newDefaultFilter, existing.GetAttributeValue<string>("defaultfilter") ?? "", StringComparison.Ordinal);
             var bodyUnchanged = newBodyText != null && !defaultFilterChanged && DynamicsCrm.DevKit.Shared.Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), newBodyText);
-            if (bodyUnchanged && !hasDescription && targetVisibility == null && targetEntities == null)
+            if (bodyUnchanged && !hasDescription && targetVisibility == null && targetEntities == null && !parentChanged)
                 return Success($"Report '{existing.GetAttributeValue<string>("name")}' ({id}) is up-to-date — bodytext identical, nothing to do.",
                     new ManageReportResult
                     {
                         Action = "update",
                         Status = "no_change",
                         TotalCount = 1,
+                        ParentReportId = existingParentId?.ToString(),
+                        ParentReportName = existingParentName,
                         Reports = [MapEntry(existing)]
                     });
             var update = new Entity("report", id);
@@ -1891,17 +1926,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 update["defaultfilter"] = newDefaultFilter;
                 fieldsUpdated++;
             }
+            if (parentChanged)
+            {
+                update["parentreportid"] = parentSpec.Clear ? null : new EntityReference("report", parentSpec.ParentId.Value);
+                fieldsUpdated++;
+            }
             var existingName = existing.GetAttributeValue<string>("name") ?? "";
             var formattedVisibility = targetVisibility != null ? ReportCategorizationHelper.FormatVisibilityCodes(targetVisibility) : null;
+            var effectiveParentId = parentSpec.Specified
+                ? (parentSpec.Clear ? null : parentSpec.ParentId?.ToString())
+                : existingParentId?.ToString();
+            var effectiveParentName = parentSpec.Specified
+                ? (parentSpec.Clear ? null : parentSpec.ParentName)
+                : existingParentName;
             if (_options.DryRun)
                 return DryRun($"Would UPDATE report '{existingName}' ({id}), {fieldsUpdated} field(s)" +
                     (formattedVisibility != null ? $", visibility=[{string.Join(", ", formattedVisibility)}]" : "") +
                     (targetEntities != null ? $", relatedEntities=[{string.Join(", ", targetEntities)}]" : "") +
+                    (parentSpec.Specified ? (parentSpec.Clear ? ", parentReport=none" : $", parentReport='{effectiveParentName}' ({effectiveParentId})") : "") +
                     ". No publish needed for reports.", new ManageReportResult
                 {
                     Action = "update",
                     Status = "not_executed",
                     TotalCount = 1,
+                    ParentReportId = effectiveParentId,
+                    ParentReportName = effectiveParentName,
                     Reports =
                     [
                         new ReportEntry
@@ -1914,7 +1963,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             BodyTextSize = newBodyText?.Length,
                             Description = hasDescription ? description.Trim() : null,
                             Visibility = formattedVisibility,
-                            RelatedEntities = targetEntities
+                            RelatedEntities = targetEntities,
+                            ParentReportId = effectiveParentId,
+                            ParentReportName = effectiveParentName
                         }
                     ]
                 });
@@ -1928,7 +1979,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 existing.GetAttributeValue<string>("bodytext"),
                 workspaceFolder,
                 _envFolder,
-                McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host));
+                McpUndoPipeline.ResolveHost(_orgServiceAsync, _connectionInfo?.ConnectedOrgUri?.Host),
+                existingParentId,
+                existingParentName);
             if (fieldsUpdated > 0)
                 DataverseMutationExecutor.Update(_context, _orgServiceAsync, update);
             CategorizationSyncResult visSync = null;
@@ -1947,6 +2000,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     e => { DataverseMutationExecutor.Create(_context, _orgServiceAsync, e); return Task.CompletedTask; },
                     (name, rowId) => { DataverseMutationExecutor.Delete(_context, _orgServiceAsync, name, rowId); return Task.CompletedTask; });
             }
+            var reportLinks = parentSpec.Specified ? TryReadReportLinks(id) : null;
             if (fieldsUpdated == 0 && visSync?.Changed != true && entSync?.Changed != true)
                 return Success($"Report '{existingName}' ({id}) is up-to-date — nothing to do.",
                     new ManageReportResult
@@ -1955,6 +2009,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Status = "no_change",
                         TotalCount = 1,
                         BackupPath = backupPath,
+                        ParentReportId = effectiveParentId,
+                        ParentReportName = effectiveParentName,
+                        ReportLinks = reportLinks,
                         Reports =
                         [
                             new ReportEntry
@@ -1965,18 +2022,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 LanguageCode = existing.GetAttributeValue<int?>("languagecode"),
                                 IsManaged = isManaged ?? false,
                                 Visibility = formattedVisibility,
-                                RelatedEntities = targetEntities
+                                RelatedEntities = targetEntities,
+                                ParentReportId = effectiveParentId,
+                                ParentReportName = effectiveParentName,
+                                ReportLinks = reportLinks
                             }
                         ]
                     });
             var extraSummary = "";
             if (visSync?.Changed == true) extraSummary += $", visibility (+{visSync.Added}/-{visSync.Removed})";
             if (entSync?.Changed == true) extraSummary += $", relatedEntities (+{entSync.Added}/-{entSync.Removed})";
+            if (parentChanged)
+                extraSummary += parentSpec.Clear
+                    ? ", parentReport=cleared"
+                    : $", parentReport='{effectiveParentName}' ({effectiveParentId})";
+            if (reportLinks?.Count > 0)
+                extraSummary += $", reportLinks={reportLinks.Count}";
             return Success($"Updated report '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}{extraSummary}. Backup saved. No publish needed for reports.", new ManageReportResult
             {
                 Action = "updated",
                 TotalCount = 1,
                 BackupPath = backupPath,
+                ParentReportId = effectiveParentId,
+                ParentReportName = effectiveParentName,
+                ReportLinks = reportLinks,
                 Reports =
                 [
                     new ReportEntry
@@ -1989,7 +2058,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         BodyTextSize = newBodyText?.Length,
                         Description = hasDescription ? description.Trim() : null,
                         Visibility = formattedVisibility,
-                        RelatedEntities = targetEntities
+                        RelatedEntities = targetEntities,
+                        ParentReportId = effectiveParentId,
+                        ParentReportName = effectiveParentName,
+                        ReportLinks = reportLinks
                     }
                 ]
             });
@@ -2014,6 +2086,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var modifiedBy = e.GetAttributeValue<EntityReference>("modifiedby");
             var modifiedOn = e.GetAttributeValue<DateTime?>("modifiedon");
+            var parentRef = e.GetAttributeValue<EntityReference>("parentreportid");
             return new ReportEntry
             {
                 ReportId = e.Id.ToString(),
@@ -2023,9 +2096,150 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Language = e.GetAttributeValue<AliasedValue>("l.language")?.Value?.ToString(),
                 IsManaged = e.GetAttributeValue<bool?>("ismanaged") ?? false,
                 ModifiedOn = modifiedOn?.ToString("yyyy-MM-dd HH:mm:ss"),
-                ModifiedBy = modifiedBy != null ? (modifiedBy.Name ?? modifiedBy.Id.ToString()) : null
+                ModifiedBy = modifiedBy != null ? (modifiedBy.Name ?? modifiedBy.Id.ToString()) : null,
+                ParentReportId = parentRef != null && parentRef.Id != Guid.Empty ? parentRef.Id.ToString() : null,
+                ParentReportName = NullIfEmpty(parentRef?.Name)
             };
         }
+
+        private (bool IsValid, bool Specified, bool Clear, Guid? ParentId, string ParentName, string Error, string Hint)
+            ResolveParentReportForUpdate(string parentReportInput, Guid targetReportId, int? targetLanguageCode)
+        {
+            if (parentReportInput == null)
+                return (true, false, false, null, null, null, null);
+
+            var trimmed = parentReportInput.Trim();
+            if (string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, "none", StringComparison.OrdinalIgnoreCase))
+                return (true, true, true, null, null, null, null);
+
+            Entity parentEntity = null;
+            if (Guid.TryParse(trimmed, out var parentGuid))
+            {
+                if (parentGuid == Guid.Empty)
+                    return (false, true, false, null, null, "parent_report GUID cannot be empty.", "Pass a valid parent report GUID, name, or filename, or ''/'none' to clear.");
+                if (parentGuid == targetReportId)
+                    return (false, true, false, null, null, $"Report ({targetReportId:D}) cannot be its own parent.", "Specify a different parent report or pass ''/'none' to clear parent_report.");
+                parentEntity = RetrieveById(parentGuid, new ColumnSet("reportid", "name", "filename", "parentreportid"));
+                if (parentEntity == null)
+                    return (false, true, false, null, null, $"Parent report '{trimmed}' not found.", DiscoverReportsHint);
+            }
+            else
+            {
+                var safe = EscapeXml(trimmed);
+                var withExt = trimmed.EndsWith(".rdl", StringComparison.OrdinalIgnoreCase) ? safe : EscapeXml(trimmed + ".rdl");
+                var fetch = "<fetch>\n" +
+                    "  <entity name='report'>\n" +
+                    "    <attribute name='reportid'/>\n" +
+                    "    <attribute name='name'/>\n" +
+                    "    <attribute name='filename'/>\n" +
+                    "    <attribute name='languagecode'/>\n" +
+                    "    <attribute name='parentreportid'/>\n" +
+                    "    <filter type='or'>\n" +
+                    $"      <condition attribute='name' operator='eq' value='{safe}'/>\n" +
+                    $"      <condition attribute='filename' operator='eq' value='{safe}'/>\n" +
+                    $"      <condition attribute='filename' operator='eq' value='{withExt}'/>\n" +
+                    "    </filter>\n" +
+                    "  </entity>\n" +
+                    "</fetch>";
+                var candidates = _orgServiceAsync.RetrieveMultiple(new FetchExpression(fetch))?.Entities?.ToList() ?? [];
+                if (candidates.Count > 1 && targetLanguageCode.HasValue)
+                {
+                    var sameLang = candidates.Where(c => c.GetAttributeValue<int?>("languagecode") == targetLanguageCode.Value).ToList();
+                    if (sameLang.Count > 0)
+                        candidates = sameLang;
+                }
+                if (candidates.Count == 0)
+                    return (false, true, false, null, null, $"Parent report '{trimmed}' not found.", DiscoverReportsHint);
+                if (candidates.Count > 1)
+                    return (false, true, false, null, null, $"Multiple parent reports match '{trimmed}'.", "Pass the parent report GUID in payload.parent_report.");
+                parentEntity = candidates[0];
+            }
+
+            var resolvedId = parentEntity.Id != Guid.Empty ? parentEntity.Id : parentEntity.GetAttributeValue<Guid>("reportid");
+            var resolvedName = NullIfEmpty(parentEntity.GetAttributeValue<string>("name")) ?? trimmed;
+            if (resolvedId == targetReportId)
+                return (false, true, false, null, null, $"Report '{resolvedName}' ({targetReportId:D}) cannot be its own parent.", "Specify a different parent report or pass ''/'none' to clear parent_report.");
+
+            if (HasParentReportCycle(targetReportId, parentEntity))
+                return (false, true, false, null, null, $"Setting parent report '{resolvedName}' ({resolvedId:D}) would create a circular parentreportid cycle.", "Choose a parent report that does not already descend from this report.");
+
+            return (true, true, false, resolvedId, resolvedName, null, null);
+        }
+
+        private bool HasParentReportCycle(Guid targetReportId, Entity candidateParent)
+        {
+            var visited = new HashSet<Guid> { targetReportId };
+            var currentId = candidateParent.Id != Guid.Empty ? candidateParent.Id : candidateParent.GetAttributeValue<Guid>("reportid");
+            var nextParentRef = candidateParent.GetAttributeValue<EntityReference>("parentreportid");
+            for (var depth = 0; depth < 20 && nextParentRef != null && nextParentRef.Id != Guid.Empty; depth++)
+            {
+                if (nextParentRef.Id == targetReportId)
+                    return true;
+                if (!visited.Add(currentId))
+                    break;
+                currentId = nextParentRef.Id;
+                try
+                {
+                    var ancestor = RetrieveById(currentId, new ColumnSet("parentreportid"));
+                    nextParentRef = ancestor?.GetAttributeValue<EntityReference>("parentreportid");
+                }
+                catch
+                {
+                    break;
+                }
+            }
+            return false;
+        }
+
+        private List<ReportLinkEntry> TryReadReportLinks(Guid reportId)
+        {
+            try
+            {
+                var q = new QueryExpression("reportlink")
+                {
+                    ColumnSet = new ColumnSet("reportlinkid", "reportid", "linkedreportid", "linkedreportname", "linktypecode"),
+                    Criteria = new FilterExpression(LogicalOperator.Or)
+                    {
+                        Conditions =
+                        {
+                            new ConditionExpression("reportid", ConditionOperator.Equal, reportId),
+                            new ConditionExpression("linkedreportid", ConditionOperator.Equal, reportId)
+                        }
+                    }
+                };
+                var rows = _orgServiceAsync.RetrieveMultiple(q)?.Entities;
+                if (rows == null || rows.Count == 0)
+                    return null;
+                return rows.Select(r =>
+                {
+                    var ownerRef = r.GetAttributeValue<EntityReference>("reportid");
+                    var linkedRef = r.GetAttributeValue<EntityReference>("linkedreportid");
+                    var linkTypeCode = r.GetAttributeValue<OptionSetValue>("linktypecode")?.Value;
+                    return new ReportLinkEntry
+                    {
+                        ReportLinkId = r.Id.ToString(),
+                        ReportId = ownerRef?.Id.ToString(),
+                        ReportName = NullIfEmpty(ownerRef?.Name),
+                        LinkedReportId = linkedRef?.Id.ToString(),
+                        LinkedReportName = NullIfEmpty(r.GetAttributeValue<string>("linkedreportname")) ?? NullIfEmpty(linkedRef?.Name),
+                        LinkTypeCode = linkTypeCode,
+                        LinkType = FormatReportLinkType(linkTypeCode)
+                    };
+                }).ToList();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string FormatReportLinkType(int? code) => code switch
+        {
+            1 => "DrillThrough",
+            2 => "SubReport",
+            3 => "DrillThroughAndSubReport",
+            _ => null
+        };
 
         private (Guid? Id, string Error) ResolveReportIdInput(string reportInput)
         {

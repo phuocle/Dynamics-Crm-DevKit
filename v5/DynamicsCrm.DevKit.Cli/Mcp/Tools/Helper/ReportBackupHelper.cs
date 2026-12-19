@@ -48,7 +48,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string bodyText,
             string workspaceFolder,
             string envFolder = "default",
-            string environmentHost = null)
+            string environmentHost = null,
+            Guid? parentReportId = null,
+            string parentReportName = null)
         {
             return McpUndoPipeline.SaveEnvelopeBackup(
                 workspaceFolder: workspaceFolder,
@@ -69,7 +71,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     languageCode,
                     description,
                     defaultFilter,
-                    bodyText
+                    bodyText,
+                    parentReportId = parentReportId?.ToString(),
+                    parentReportName
                 });
         }
     }

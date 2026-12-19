@@ -69,5 +69,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("relatedEntities")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string> RelatedEntities { get; set; }
+
+        [JsonPropertyName("parentReportId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ParentReportId { get; set; }
+
+        [JsonPropertyName("parentReportName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ParentReportName { get; set; }
+
+        [JsonPropertyName("reportLinks")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ReportLinkEntry> ReportLinks { get; set; }
+    }
+
+    internal sealed class ReportLinkEntry
+    {
+        [JsonPropertyName("reportLinkId")]
+        public string ReportLinkId { get; set; }
+
+        [JsonPropertyName("reportId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ReportId { get; set; }
+
+        [JsonPropertyName("reportName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ReportName { get; set; }
+
+        [JsonPropertyName("linkedReportId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string LinkedReportId { get; set; }
+
+        [JsonPropertyName("linkedReportName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string LinkedReportName { get; set; }
+
+        [JsonPropertyName("linkTypeCode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? LinkTypeCode { get; set; }
+
+        [JsonPropertyName("linkType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string LinkType { get; set; }
     }
 }

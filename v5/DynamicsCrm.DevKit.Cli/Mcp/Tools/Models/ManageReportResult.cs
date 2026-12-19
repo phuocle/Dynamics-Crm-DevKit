@@ -82,5 +82,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("datasets")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public object Datasets { get; set; }
+
+        [JsonPropertyName("parentReportId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ParentReportId { get; set; }
+
+        [JsonPropertyName("parentReportName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ParentReportName { get; set; }
+
+        [JsonPropertyName("reportLinks")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ReportLinkEntry> ReportLinks { get; set; }
     }
 }

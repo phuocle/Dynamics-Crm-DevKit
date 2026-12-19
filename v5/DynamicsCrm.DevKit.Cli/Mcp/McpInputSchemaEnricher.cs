@@ -745,6 +745,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["force"] = Bool("report delete_dataset: delete even if referenced", false),
                     ["visibility"] = StrArray("report update: reports_area|form|list or 1|2|3"),
                     ["related_entities"] = StrArray("report update: table logical names"),
+                    ["parent_report"] = Str("report update: parent report GUID, name, or filename ('' or 'none' to clear)"),
                     ["backup_path"] = Str("undo: v2 .meta.json or companion file"),
                     ["publish"] = Bool("webresource batch: false then manage_admin publish once", true),
                 }),

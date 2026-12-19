@@ -250,10 +250,16 @@ public sealed class ManageReportCoverageTests
         Assert.IsTrue(((CallToolResult)InvokeTask(tool, "HandleUpdate", "", "", "", "", "")).Contains("report_id is required"));
     }
 
-    private static object Invoke(object instance, string name, params object[] arguments) =>
-        typeof(ManageReportTool).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
-            .Single(m => m.Name == name && m.GetParameters().Length == arguments.Length)
-            .Invoke(instance, arguments)!;
+    private static object Invoke(object instance, string name, params object[] arguments)
+    {
+        var method = typeof(ManageReportTool).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Single(m => m.Name == name && m.GetParameters().Length >= arguments.Length &&
+                         m.GetParameters().Skip(arguments.Length).All(p => p.HasDefaultValue));
+        var parameters = method.GetParameters();
+        if (parameters.Length > arguments.Length)
+            arguments = arguments.Concat(parameters.Skip(arguments.Length).Select(p => p.DefaultValue!)).ToArray();
+        return method.Invoke(instance, arguments)!;
+    }
 
     private static object InvokeStatic(string name, params object[] arguments)
     {

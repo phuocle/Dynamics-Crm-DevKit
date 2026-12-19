@@ -180,7 +180,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
             await _orgServiceAsync.UpdateAsync(update);
         }
 
-        public async Task<Guid> CreateReportAsync(string name, string fileName, string bodyText, int languageCode, string solutionUniqueName = null)
+        public async Task<Guid> CreateReportAsync(string name, string fileName, string bodyText, int languageCode, string solutionUniqueName = null, Guid? parentReportId = null)
         {
             var entity = new Entity("report")
             {
@@ -191,6 +191,8 @@ namespace DynamicsCrm.DevKit.Shared.Services
                 ["languagecode"] = languageCode,
                 ["ispersonal"] = false
             };
+            if (parentReportId.HasValue && parentReportId.Value != Guid.Empty)
+                entity["parentreportid"] = new EntityReference("report", parentReportId.Value);
             if (!string.IsNullOrWhiteSpace(solutionUniqueName))
             {
                 var request = new CreateRequest { Target = entity };
@@ -205,6 +207,18 @@ namespace DynamicsCrm.DevKit.Shared.Services
             }
             XrmHelper.COUNT_CreateAsync++;
             return await _orgServiceAsync.CreateAsync(entity);
+        }
+
+        public async Task UpdateReportParentAsync(Guid reportId, Guid? parentReportId)
+        {
+            var update = new Entity("report", reportId)
+            {
+                ["parentreportid"] = parentReportId.HasValue && parentReportId.Value != Guid.Empty
+                    ? new EntityReference("report", parentReportId.Value)
+                    : null
+            };
+            XrmHelper.COUNT_UpdateAsync++;
+            await _orgServiceAsync.UpdateAsync(update);
         }
 
         public async Task SetReportOrganizationOwnedAsync(Guid reportId)

@@ -73,5 +73,9 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [CommandOption("--entities|--related-entities")]
         [Description("upload: Related Record Types, comma-separated table logical names (or none to clear)")]
         public string Entities { get; set; }
+
+        [CommandOption("--parent|--parent-report")]
+        [Description("upload: Parent Report GUID, name, or filename for a subreport (or none to clear)")]
+        public string ParentReport { get; set; }
     }
 }

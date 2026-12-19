@@ -22,7 +22,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static readonly Dictionary<string, string[]> AllowedOptions = new(StringComparer.OrdinalIgnoreCase)
         {
             ["dataset"] = new[] { "file", "action", "name", "new-name", "fetchxml", "fetchxml-file", "prefilter", "force" },
-            ["upload"] = new[] { "file", "report", "reportid", "language", "create", "solution", "visibility", "entities" },
+            ["upload"] = new[] { "file", "report", "reportid", "language", "create", "solution", "visibility", "entities", "parent" },
             ["download"] = Array.Empty<string>(),
         };
 
@@ -84,8 +84,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (!Guid.TryParse(settings.ReportId.Trim(), out _))
                 throw new DevKitValidationException($"--reportid '{settings.ReportId}': not a valid GUID.");
             if (string.IsNullOrEmpty(settings.File) && string.IsNullOrEmpty(settings.Solution) &&
-                settings.Visibility == null && settings.Entities == null)
-                throw new DevKitValidationException("--reportid: requires --file (deploy that single file straight to the report id), --solution (register the existing report in an unmanaged solution), --visibility, or --entities.");
+                settings.Visibility == null && settings.Entities == null && settings.ParentReport == null)
+                throw new DevKitValidationException("--reportid: requires --file (deploy that single file straight to the report id), --solution (register the existing report in an unmanaged solution), --visibility, --entities, or --parent.");
             if (!string.IsNullOrEmpty(settings.Report))
                 throw new DevKitValidationException("use only one: pass either --report or --reportid, not both.");
         }
@@ -149,6 +149,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (!string.IsNullOrEmpty(settings?.Solution)) rows.Add(new[] { "           --solution", settings.Solution });
             if (settings?.Visibility != null) rows.Add(new[] { "           --visibility", settings.Visibility });
             if (settings?.Entities != null) rows.Add(new[] { "           --entities", settings.Entities });
+            if (settings?.ParentReport != null) rows.Add(new[] { "           --parent", settings.ParentReport });
             return rows;
         }
 
@@ -189,6 +190,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 new("solution", !string.IsNullOrEmpty(settings.Solution)),
                 new("visibility", settings.Visibility != null),
                 new("entities", settings.Entities != null),
+                new("parent", settings.ParentReport != null),
             };
             foreach (var (option, isProvided) in provided)
             {
@@ -254,7 +256,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 CreateReport = settings.Create,
                 Solution = settings.Solution,
                 Visibility = settings.Visibility,
-                Entities = settings.Entities
+                Entities = settings.Entities,
+                ParentReport = settings.ParentReport
             };
             var task = new TaskUploadReport(args, profile);
             await task.RunAsync();
