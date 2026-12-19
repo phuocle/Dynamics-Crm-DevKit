@@ -20,11 +20,11 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 | 7 | Sampling | `test mcp sampling` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
 | 8 | Roots | `test mcp roots` | Auto | [-] | [ ] | [x] | [-] | [ ] | [-] |
 | 9 | Cancellation | `test mcp cancellation` | Manual (Click Stop) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
-| 10 | Annotations ReadOnly | `test mcp annotations readonly` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 11 | Annotations Destructive | `test mcp annotations destructive` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 10 | Annotations ReadOnly | `test mcp annotations readonly` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
+| 11 | Annotations Destructive | `test mcp annotations destructive` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
 | 12 | MCP Prompts | `test_mcp_prompt` | Manual (Slash cmd) | [x] | [ ] | [x] | [-] | [ ] | [ ] |
-| 13 | Resource Static | `đọc resource test://info` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 14 | Resource Template | `đọc resource test://echo/hello-mcp` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 13 | Resource Static | `đọc resource test://info` | Auto | [x] | [ ] | [x] | [x] | [ ] | [-] |
+| 14 | Resource Template | `đọc resource test://echo/hello-mcp` | Auto | [x] | [ ] | [x] | [x] | [ ] | [-] |
 | 15 | Elicitation (URL Mode) | `test mcp elicitation url` | Manual (URL prompt) | [x] | [ ] | [x] | [-] | [ ] | [-] |
 | 16 | Image Content Block | `test mcp image` | Auto | [x] | [ ] | [x] | [x] | [ ] | [x] |
 | 17 | Output Schema | `test mcp output schema` | Auto | [-] | [ ] | [x] | [x] | [ ] | [x] |
@@ -36,8 +36,8 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 | 23 | Dynamic List Changed | `test mcp list changed` | Auto | [x] | [ ] | [x] | [-] | [ ] | [-] |
 | 24 | Completions | `test mcp completions` | Manual (Prompt UI) | [-] | [ ] | [-] | [-] | [ ] | [ ] |
 | 25 | Resource Subscriptions | `test mcp subscribe` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
-| 26 | Binary Blob Resource | `đọc resource test://logo.png` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
-| 27 | Server Instructions | `test mcp instructions` | Auto | [x] | [ ] | [x] | [x] | [ ] | [ ] |
+| 26 | Binary Blob Resource | `đọc resource test://logo.png` | Auto | [x] | [ ] | [x] | [x] | [ ] | [-] |
+| 27 | Server Instructions | `test mcp instructions` | Auto | [x] | [ ] | [x] | [x] | [ ] | [-] |
 | 28 | Tool & Resource Icons | `test mcp icons` | Manual (Visual UI) | [-] | [ ] | [-] | [x] | [ ] | [ ] |
 | 29 | Elicitation (Advanced) | `test mcp elicitation advanced` | Manual (Form UI) | [x] | [ ] | [x] | [-] | [ ] | [x] |
 | 30 | Elicitation (URL Error) | `test mcp elicitation url required` | Auto | [-] | [ ] | [x] | [-] | [ ] | [-] |
@@ -46,7 +46,7 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 | 33 | MCP App (Extended) | `test mcp app extended` | Manual (Click UI btns) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
 | 34 | MCP App (File Entrypoint) | `test mcp app file` | Manual (File UI) | [x] | [ ] | [-] | [x] | [ ] | [ ] |
 | 35 | MCP Tasks (SEP-2663) | `test mcp task` | Auto | [-] | [ ] | [x] | [-] | [ ] | [-] |
-| 36 | MCP Skills (SEP-2640) | `test mcp skills` | Auto | [-] | [ ] | [-] | [-] | [ ] | [ ] |
+| 36 | MCP Skills (SEP-2640) | `test mcp skills` | Auto | [-] | [ ] | [-] | [-] | [ ] | [-] |
 
 ---
 
@@ -661,100 +661,121 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 
 - [x] **Capabilities** (`test mcp capabilities`)
   ```text
-  Client: zcode (v0.18.4). Negotiated protocol 2026-07-28; declares elicitation FORM only (elicitationForm=true, elicitationUrl=false) and extension io.modelcontextprotocol/ui (mimeTypes: ["text/html;profile=mcp-app"]) — MCP App capability declared. Sampling=false, roots=false, no io.modelcontextprotocol/tasks or /skills. Server MRTR supported (isMrtrSupported=true).
+  Client: zcode (v0.18.4). Negotiated protocol 2026-07-28; declares elicitation FORM only (elicitationForm=true, elicitationUrl=false) and extension io.modelcontextprotocol/ui (mimeTypes: ["text/html;profile=mcp-app"]) — MCP App capability declared. Sampling=false, roots=false, no io.modelcontextprotocol/tasks or /skills extension declared. Server MRTR supported (isMrtrSupported=true). Re-run 2026-12-19: identical to the 2026-12-12 result.
   ```
 - [x] **Progress (Process)** (`test mcp process`)
   ```text
-  Client: zcode (v0.18.4). progressTokenPresent=true (token="3"), notificationsSent=7 over 3 determinate steps (delays 5305/6613/2933ms, elapsedMs=14886). ZCode supplied a progressToken and server notifications/progress were sent.
+  Client: zcode (v0.18.4). progressTokenPresent=true (token="21"), notificationsSent=7 over 3 determinate steps (delays 3621/7722/6709ms, elapsedMs=18084). ZCode supplied a progressToken and server notifications/progress were sent. Re-run 2026-12-19.
   ```
 - [x] **Elicitation** (`test mcp elicitation`)
   ```text
-  Client: zcode (v0.18.4). clientDeclaredCapability=true (form), supported=true. Attempt 1: form dialog appeared but no user input within the 600s connector deadline → tool call timed out (connection stayed alive afterwards). Attempt 2 with user watching: action=accept, isAccepted=true, content={"userName":"ABCD","confirmFlag":true,"sampleCount":6,"environment":"UAT"}. ZCode now renders and completes form elicitation end-to-end (the 2026-12-05 'UI does not surface elicitation' issue is fixed in this build).
+  Client: zcode (v0.18.4). clientDeclaredCapability=true (form), supported=true. Re-run 2026-12-19 with aP at the screen: action=accept, isAccepted=true, content={"userName":"PhuocLe","confirmFlag":true,"sampleCount":3,"environment":"Dev"}. Form dialog rendered and completed end-to-end on the current build. (2026-12-12 note still valid: an unanswered form blocks the call until the 600s connector deadline; the connection stays alive afterwards.)
   ```
 - [x] **MCP App (Dialog UI)** (`test mcp app`)
   ```text
-  Client: zcode (v0.18.4). test_mcp_app opened ui://test-mcp/dialog.html (mimeType text/html;profile=mcp-app); user confirmed the iframe dialog rendered with Textbox, Single Checkbox, Multiple Checkboxes, OK and Cancel buttons, and clicked OK. ZCode declares io.modelcontextprotocol/ui and renders MCP App dialogs.
+  Client: zcode (v0.18.4). Re-run 2026-12-19: test_mcp_app (title "ZCode dialog 1") opened ui://test-mcp/dialog.html (mimeType text/html;profile=mcp-app) and aP submitted it through the dialog's OK button; the submission carried the textbox, single checkbox and multi-checkbox values, so the iframe dialog rendered and was interactive. ZCode declares io.modelcontextprotocol/ui and renders MCP App dialogs.
   ```
 - [x] **MCP App Callback** (`gọi test_mcp_app_last_result`)
   ```text
-  Client: zcode (v0.18.4). After user clicked OK, test_mcp_app_last_result returned hasSubmission=true, Action="ok", TextValue="Hello MCP App", SingleCheckbox=true, MultiCheckboxes=["Option A - Progress","Option D - Sampling"], SubmittedAtUtc="2026-12-12T02:07:28.2715119Z" (first poll was too early and returned hasSubmission=false; submission arrived between polls via test_mcp_app_submit).
+  Client: zcode (v0.18.4). Re-run 2026-12-19: after aP clicked OK, test_mcp_app_last_result returned hasSubmission=true, Action="ok", TextValue="Hello from ZCode 1", SingleCheckbox=true, MultiCheckboxes=["Option B - Elicitation","Option C - Logging"], SubmittedAtUtc="2026-12-19T01:09:36.7658956Z" (the first poll right after opening the dialog returned hasSubmission=false; the submission arrived via test_mcp_app_submit after the click).
   ```
 - [x] **Logging** (`test mcp logging`)
   ```text
-  Client: zcode (v0.18.4). sentCount=4 across Debug, Info, Warning, Error (notifications/message sent successfully). currentLoggingLevel=null. Note: log notifications are host-side; no log lines surfaced into the model context, but the call completed without error.
+  Client: zcode (v0.18.4). sentCount=4 across Debug, Info, Warning, Error (notifications/message sent successfully). currentLoggingLevel=null. Log notifications are host-side; no log lines surfaced into the model context, but the call completed without error. Re-run 2026-12-19.
   ```
 - [-] **Sampling** (`test mcp sampling`)
   ```text
-  Client: zcode (v0.18.4). clientDeclaredCapability=false, supported=false; InvalidOperationException: "Client does not support sampling." Consistent with initialize result (no sampling capability declared).
+  Client: zcode (v0.18.4). clientDeclaredCapability=false, supported=false; InvalidOperationException: "Client does not support sampling." Consistent with initialize result (no sampling capability declared). Re-run 2026-12-19.
   ```
 - [-] **Roots** (`test mcp roots`)
   ```text
-  Client: zcode (v0.18.4). clientDeclaredCapability=false, supported=false; InvalidOperationException: "Client does not support roots." ZCode does not declare roots/list in client capabilities.
+  Client: zcode (v0.18.4). clientDeclaredCapability=false, supported=false; InvalidOperationException: "Client does not support roots." ZCode does not declare roots/list in client capabilities. Re-run 2026-12-19.
   ```
 - [ ] **Cancellation** (`test mcp cancellation`)
-- [ ] **Annotations ReadOnly** (`test mcp annotations readonly`)
-- [ ] **Annotations Destructive** (`test mcp annotations destructive`)
+- [x] **Annotations ReadOnly** (`test mcp annotations readonly`)
+  ```text
+  Client: zcode (v0.18.4). test_mcp_annotations_readonly (ReadOnly=true) executed and returned mode="readOnly" (executedAtUtc 2026-12-19T00:54:35Z) with no confirmation step (same ~50ms window as 20 parallel calls). The session ran in ZCode's full-access permission mode (confirmed by aP), so this only shows the tool is not blocked; whether the readOnly hint changes anything in a stricter mode was not tested.
+  ```
+- [x] **Annotations Destructive** (`test mcp annotations destructive`)
+  ```text
+  Client: zcode (v0.18.4). test_mcp_annotations_destructive (Destructive=true, OpenWorld=true, safe no-op) executed and returned mode="destructive (no-op)" (executedAtUtc 2026-12-19T00:54:35Z) without any confirmation dialog (same ~50ms window as the parallel batch). The session ran in ZCode's full-access permission mode (confirmed by aP), which approves tool calls automatically, so it is unknown whether the destructiveHint would trigger a prompt in a stricter mode.
+  ```
 - [ ] **MCP Prompts** (`test_mcp_prompt`)
-- [ ] **Resource Static** (`đọc resource test://info`)
-- [ ] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+- [-] **Resource Static** (`đọc resource test://info`)
+  ```text
+  Client: zcode (v0.18.4). The model has no MCP resource-read path: ZCode exposes no list/read-resource tool in the session toolset, so test://info could not be read by the model. A ResourceLinkBlock for test://info arrives only as inert JSON metadata (see Resource Link & Embedded). The desktop bundle's resource handlers (readMcpResourceForUi / listMcpResourcesForUi) serve the MCP App / plugin UI host bridge, not a user-facing resource browser. Tested 2026-12-19.
+  ```
+- [-] **Resource Template** (`đọc resource test://echo/hello-mcp`)
+  ```text
+  Client: zcode (v0.18.4). The model has no MCP resource-read path: ZCode exposes no list/read-resource tool in the session toolset, so the template resource test://echo/hello-mcp could not be read by the model. Tested 2026-12-19.
+  ```
 - [-] **Elicitation (URL Mode)** (`test mcp elicitation url`)
   ```text
-  Client: zcode (v0.18.4). clientDeclaredUrlCapability=false, supported=false; InvalidOperationException: "Client does not support URL mode elicitation requests." ZCode declares FORM elicitation only; failed fast with no hang (unlike the pre-restart build behavior).
+  Client: zcode (v0.18.4). clientDeclaredUrlCapability=false, supported=false; InvalidOperationException: "Client does not support URL mode elicitation requests." ZCode declares FORM elicitation only; failed fast with no hang. Re-run 2026-12-19.
   ```
 - [x] **Image Content Block** (`test mcp image`)
   ```text
-  Client: zcode (v0.18.4). Returned TextContentBlock + 64x64 teal PNG ImageContentBlock (mimeType: image/png); the image was attached to and rendered in the model context.
+  Client: zcode (v0.18.4). Returned TextContentBlock + 64x64 teal PNG ImageContentBlock (mimeType: image/png); the image was attached to the model context and rendered (model saw the teal square). Re-run 2026-12-19.
   ```
 - [x] **Output Schema** (`test mcp output schema`)
   ```text
-  Client: zcode (v0.18.4). Returned valid structuredContent matching outputSchema: {"status":"ok","itemCount":3,"tags":["mcp","outputSchema","structuredContent"],"generatedAtUtc":"2026-12-12T01:31:44.7112316Z"}.
+  Client: zcode (v0.18.4). Returned valid structuredContent matching outputSchema: {"status":"ok","itemCount":3,"tags":["mcp","outputSchema","structuredContent"],"generatedAtUtc":"2026-12-19T00:54:35.6037498Z"}. Re-run 2026-12-19.
   ```
 - [ ] **MCP App (Side Pane / Global)** (`test mcp app pane`)
 - [-] **Audio Content Block** (`test mcp audio`)
   ```text
-  Client: zcode (v0.18.4). Tool ran without error; TextContentBlock ("Returned a 0.25s 440Hz WAV AudioContentBlock (2044 bytes, mimeType: audio/wav).") reached the model, but the binary AudioContentBlock was omitted — model context shows placeholder "[MCP audio content omitted: audio/wav]" instead of audio media input.
+  Client: zcode (v0.18.4). Tool ran without error; TextContentBlock ("Returned a 0.25s 440Hz WAV AudioContentBlock (2044 bytes, mimeType: audio/wav).") reached the model, but the binary AudioContentBlock was omitted — model context shows placeholder "[MCP audio content omitted: audio/wav]" instead of audio media input. Re-run 2026-12-19.
   ```
 - [x] **Resource Link & Embedded** (`test mcp resource blocks`)
   ```text
-  Client: zcode (v0.18.4). Received ResourceLinkBlock (test://info) serialized as JSON metadata (name/title/icons/uri/mimeType, type: resource_link) and inline EmbeddedResourceBlock (test://embedded/sample.txt: "Embedded resource content delivered inline inside CallToolResult."). Note: ResourceLinkBlock is delivered as metadata to the model, not auto-expanded or rendered as clickable link text.
+  Client: zcode (v0.18.4). Received ResourceLinkBlock (test://info) serialized as JSON metadata (name/title/icons/uri/description/mimeType, type: resource_link) and inline EmbeddedResourceBlock (test://embedded/sample.txt: "Embedded resource content delivered inline inside CallToolResult."). Note: ResourceLinkBlock is delivered as metadata to the model, not auto-expanded or rendered as clickable link text. Re-run 2026-12-19.
   ```
 - [x] **Content Annotations** (`test mcp content annotations`)
   ```text
-  Client: zcode (v0.18.4). Received all three TextContentBlocks ([AUDIENCE=USER_ONLY, PRIORITY=1.0], [AUDIENCE=ASSISTANT_ONLY, PRIORITY=0.9], [AUDIENCE=BOTH, PRIORITY=0.5]). ZCode passes all blocks, including AUDIENCE=ASSISTANT_ONLY and USER_ONLY, into the model context without audience filtering.
+  Client: zcode (v0.18.4). Received all three TextContentBlocks ([AUDIENCE=USER_ONLY, PRIORITY=1.0], [AUDIENCE=ASSISTANT_ONLY, PRIORITY=0.9], [AUDIENCE=BOTH, PRIORITY=0.5]). ZCode passes all blocks, including AUDIENCE=ASSISTANT_ONLY and USER_ONLY, into the model context without audience filtering. Re-run 2026-12-19.
   ```
 - [x] **Tool Error Handling** (`test mcp error`)
   ```text
-  Client: zcode (v0.18.4). mode="tool_error" (isError=true) surfaced cleanly to the model as "MCP tool returned an error: Simulated tool execution error (isError: true)..."; mode="protocol_error" (McpProtocolException InvalidParams) surfaced as "Simulated JSON-RPC protocol error (InvalidParams) from test_mcp_error." Both error paths delivered without crashing the connection.
+  Client: zcode (v0.18.4). mode="tool_error" (isError=true) surfaced cleanly to the model as "MCP tool returned an error: Simulated tool execution error (isError: true)..."; mode="protocol_error" (McpProtocolException InvalidParams) surfaced as "Simulated JSON-RPC protocol error (InvalidParams) from test_mcp_error." Both error paths delivered without crashing the connection. Re-run 2026-12-19.
   ```
 - [-] **Dynamic List Changed** (`test mcp list changed`)
   ```text
-  Client: zcode (v0.18.4). Server-side enable/disable worked (totalToolCount 29→30→29, dynamicToolPresent toggled, notifications/tools/list_changed emitted and confirmed via status action). However, while enabled, test_mcp_dynamic_ping never appeared in the model's callable tool surface — ZCode fixes the MCP tool list at session start and does not refresh it mid-session on list_changed notifications, so the dynamic tool could not be executed without restart.
+  Client: zcode (v0.18.4). Server-side enable/disable worked (totalToolCount 29→30→29, dynamicToolPresent toggled, notifications/tools/list_changed emitted and confirmed via status action). However, while enabled, test_mcp_dynamic_ping never appeared in the model's callable tool surface — ZCode fixes the MCP tool list at session start and does not refresh it mid-session on list_changed notifications, so the dynamic tool could not be executed without restart. Re-run 2026-12-19.
   ```
 - [ ] **Completions** (`test mcp completions`)
 - [-] **Resource Subscriptions** (`test mcp subscribe`)
   ```text
-  Client: zcode (v0.18.4). test_mcp_counter_bump incremented counter=1 with notificationSent=true, but wasSubscribed=false; ZCode exposes no resources/subscribe client API to the model (server has resourcesSubscribe=true).
+  Client: zcode (v0.18.4). test_mcp_counter_bump incremented counter=1 with notificationSent=true, but wasSubscribed=false; ZCode exposes no resources/subscribe path to the model (server has resourcesSubscribe=true). Note: the ZCode bundle contains UI-side subscribe handlers (subscribeMcpResourceForUi) for the MCP App host bridge that were not exercised from the model. Re-run 2026-12-19.
   ```
-- [ ] **Binary Blob Resource** (`đọc resource test://logo.png`)
-- [ ] **Server Instructions** (`test mcp instructions`)
+- [-] **Binary Blob Resource** (`đọc resource test://logo.png`)
+  ```text
+  Client: zcode (v0.18.4). The model has no MCP resource-read path: ZCode exposes no list/read-resource tool in the session toolset, so the binary blob test://logo.png could not be read by the model. Tested 2026-12-19.
+  ```
+- [-] **Server Instructions** (`test mcp instructions`)
+  ```text
+  Client: zcode (v0.18.4). InitializeResult.instructions were not injected into the model context: at session start the system prompt had no MCP Server Instructions section and no [TESTMCP_INSTRUCTIONS_TOKEN=...] text (the token value was only learned afterwards by reading the server source). There is also no resource path for the model to read test://info. Tested 2026-12-19.
+  ```
 - [ ] **Tool & Resource Icons** (`test mcp icons`)
 - [x] **Elicitation (Advanced)** (`test mcp elicitation advanced`)
   ```text
-  Client: zcode (v0.18.4). clientDeclaredCapability=true, supported=true, action=accept (isAccepted=true). All 5 advanced form fields returned: contactEmail (format=email) "A@abco.com", targetDate (format=date) "2018-12-31", titledSingle (oneOf) "balanced", untitledMulti ["Tools","Resources"], titledMulti (anyOf) ["stdio"].
+  Client: zcode (v0.18.4). clientDeclaredCapability=true, supported=true, action=accept (isAccepted=true). Re-run 2026-12-19: all 5 advanced form fields returned — contactEmail (format=email) "test@example.com", targetDate (format=date) "2026-12-06", titledSingle (oneOf) "balanced", untitledMulti ["Tools","Resources"], titledMulti (anyOf) ["stdio"].
   ```
 - [-] **Elicitation (URL Error)** (`test mcp elicitation url required`)
   ```text
-  Client: zcode (v0.18.4). Tool's UrlElicitationRequiredException (-32042) passed through to the model as plain error text "URL-mode elicitation is required before this operation can proceed."; ZCode did not intercept the error code to offer a URL-opening prompt.
+  Client: zcode (v0.18.4). Tool's UrlElicitationRequiredException (-32042) passed through to the model as plain error text "URL-mode elicitation is required before this operation can proceed."; ZCode did not intercept the error code to offer a URL-opening prompt. Re-run 2026-12-19.
   ```
 - [-] **Logging SetLevel** (`test mcp logging setlevel`)
   ```text
-  Client: zcode (v0.18.4). serverCapabilitiesLogging=true, but configuredLoggingLevel='unset'; ZCode did not send logging/setLevel, server emitted all 4 levels (Debug, Info, Warning, Error).
+  Client: zcode (v0.18.4). serverCapabilitiesLogging=true, but configuredLoggingLevel='unset'; ZCode did not send logging/setLevel, server emitted all 4 levels (Debug, Info, Warning, Error). Re-run 2026-12-19.
   ```
 - [ ] **Prompt (Multi-Message)** (`test_mcp_prompt_multi`)
 - [ ] **MCP App (Extended)** (`test mcp app extended`)
 - [ ] **MCP App (File Entrypoint)** (`test mcp app file`)
 - [-] **MCP Tasks (SEP-2663)** (`test mcp task`)
   ```text
-  Client: zcode (v0.18.4). clientDeclaredTasksExtension=false (server declares io.modelcontextprotocol/tasks but ZCode does not); test_mcp_task (steps=2, delayMs=300) ran synchronously in 612ms via McpTaskExecutionMode.Optional fallback. No background task or task-notification surfaced.
+  Client: zcode (v0.18.4). clientDeclaredTasksExtension=false (server declares io.modelcontextprotocol/tasks but ZCode does not); test_mcp_task (steps=2, delayMs=300) ran synchronously in 618ms via McpTaskExecutionMode.Optional fallback. No background task or task-notification surfaced. Re-run 2026-12-19.
   ```
-- [ ] **MCP Skills (SEP-2640)** (`test mcp skills`)
+- [-] **MCP Skills (SEP-2640)** (`test mcp skills`)
+  ```text
+  Client: zcode (v0.18.4). Server declares io.modelcontextprotocol/skills and exposes the skill package test-mcp-diagnostic, but ZCode declares no skills extension, the skill was not listed in the model's available skills, and there is no skill:// read path to the model — the skill could not be loaded. Tested 2026-12-19.
+  ```
