@@ -38,6 +38,15 @@ internal static class DialogXmlReader
         string Text(XElement n, string key) => (string?)n.Attribute(key) ?? "";
         string Label(XElement n) => (string?)n.Element("labels")?.Element("label")?.Attribute("description") ?? "";
         string Lib(string value) => value.StartsWith("$webresource:", StringComparison.Ordinal) ? value[13..] : value;
+        var events = form.Elements("events").Elements("event").SelectMany(e => e.Elements("Handlers").Elements("Handler")
+            .Select(h => new DialogEvent(Text(e, "name"), Lib(Text(h, "libraryName")), Text(h, "functionName"), (string?)e.Attribute("attribute"),
+                Text(h, "parameters") is { Length: > 2 } arg && arg.StartsWith("'") && arg.EndsWith("'") ? [arg[1..^1]] : null))).ToArray();
+        var dynamicInitializer = events
+            .Where(e => e.Name == "onload" && !string.IsNullOrWhiteSpace(e.Function))
+            .GroupBy(e => e.Function)
+            .Where(g => g.Count() == 1)
+            .Select(g => g.Key)
+            .FirstOrDefault();
         var descByControl = form.Elements("controlDescriptions").Elements("controlDescription")
             .Where(d => Guid.TryParse((string?)d.Attribute("forControl"), out _))
             .GroupBy(d => Guid.Parse((string)d.Attribute("forControl")!))
@@ -80,20 +89,116 @@ internal static class DialogXmlReader
                         pcf = new DialogPcf(pcfName, factors, bindings.ToArray(), configResource);
                     }
                 }
+                DialogSource? source = null;
+                JsonElement? defaultValue = null;
+                if (kind is "choice" or "multi_choice" or "checkbox" or "boolean_select")
+                {
+                    bool binary = kind is "checkbox" or "boolean_select";
+                    var defaultText = p?.Element("DefaultValue")?.Value;
+                    if (p?.Element("OptionSetId") is { } optEl &&
+                        Guid.TryParse(optEl.Value, out var optId) && optId == Guid.Empty)
+                    {
+                        DialogOption[] options;
+                        if (binary)
+                        {
+                            options = [new DialogOption(0, "No"), new DialogOption(1, "Yes")];
+                            if (bool.TryParse(defaultText, out var bVal))
+                                defaultValue = JsonSerializer.SerializeToElement(bVal);
+                        }
+                        else if (int.TryParse(defaultText, out var iVal))
+                        {
+                            options = [new DialogOption(iVal, "Default")];
+                            defaultValue = JsonSerializer.SerializeToElement(iVal);
+                        }
+                        else
+                        {
+                            options = [new DialogOption(0, "Dynamic")];
+                        }
+                        source = new DialogSource("dynamic", Options: options, Initializer: dynamicInitializer);
+                    }
+                    else if (p?.Element("OptionSetName")?.Value is { Length: > 0 } optName)
+                    {
+                        source = new DialogSource("global", Name: optName);
+                        if (binary && bool.TryParse(defaultText, out var bVal))
+                            defaultValue = JsonSerializer.SerializeToElement(bVal);
+                        else if (!binary && int.TryParse(defaultText, out var iVal))
+                            defaultValue = JsonSerializer.SerializeToElement(iVal);
+                    }
+                }
+
+                DialogTarget[]? targets = null;
+                bool? disableViewPicker = null, disableQuickFind = null, disableMru = null, autoResolve = null,
+                    useMainFormDialogForCreate = null, useMainFormDialogForEdit = null;
+                if (kind == "lookup" && p != null)
+                {
+                    var availableIds = ((string?)p.Element("AvailableViewIds") ?? "")
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    var rawTargets = p.Element("TargetEntities")?.Elements("TargetEntity")
+                        .Select(te => new DialogTarget(
+                            (string?)te.Element("EntityLogicalName") ?? "",
+                            (string?)te.Element("DefaultViewId") ?? ""))
+                        .Where(t => !string.IsNullOrWhiteSpace(t.Entity) && !string.IsNullOrWhiteSpace(t.DefaultView))
+                        .ToArray();
+                    if (rawTargets is { Length: > 0 })
+                    {
+                        if (availableIds.Length > 1 ||
+                            (availableIds.Length == 1 && !string.Equals(availableIds[0], rawTargets[0].DefaultView, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            rawTargets[0] = rawTargets[0] with { AvailableViews = availableIds };
+                        }
+                        targets = rawTargets;
+                    }
+                    disableViewPicker = (bool?)p.Element("DisableViewPicker");
+                    disableQuickFind = (bool?)p.Element("DisableQuickFind");
+                    disableMru = (bool?)p.Element("DisableMru");
+                    autoResolve = (bool?)p.Element("AutoResolve");
+                    useMainFormDialogForCreate = (bool?)p.Element("useMainFormDialogForCreate");
+                    useMainFormDialogForEdit = (bool?)p.Element("useMainFormDialogForEdit");
+                }
+
+                DialogTarget? view = null;
+                string? visualization = null;
+                if (kind is "grid" or "chart" && p != null)
+                {
+                    var targetEntity = (string?)p.Element("TargetEntityType");
+                    var viewId = (string?)p.Element("ViewId");
+                    if (!string.IsNullOrWhiteSpace(targetEntity) && !string.IsNullOrWhiteSpace(viewId))
+                    {
+                        var viewIds = ((string?)p.Element("ViewIds") ?? "")
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                        var availableViews = viewIds.Length > 1 ||
+                            (viewIds.Length == 1 && !string.Equals(viewIds[0], viewId, StringComparison.OrdinalIgnoreCase))
+                            ? viewIds
+                            : null;
+                        view = new DialogTarget(targetEntity, viewId, availableViews);
+                    }
+                    if (kind == "chart")
+                        visualization = (string?)p.Element("VisualizationId");
+                }
+
+                string? resource = null;
+                if (kind == "iframe" && p?.Element("Url")?.Value is { Length: > 0 } iframeUrl)
+                {
+                    resource = iframeUrl.StartsWith("/WebResources/", StringComparison.OrdinalIgnoreCase)
+                        ? iframeUrl["/WebResources/".Length..]
+                        : iframeUrl;
+                }
+
                 return new DialogControl(kind, Text(c, "id"), Label(cell), (bool?)cell.Attribute("visible"),
                     (bool?)c.Attribute("disabled"), (bool?)c.Attribute("isrequired"), (bool?)p?.Element("IsTitle"),
                     (int?)p?.Element("MaxLength"), (decimal?)p?.Element("MinValue"), (decimal?)p?.Element("MaxValue"), rows,
                     (int?)p?.Element("Precision"), kind is "datetime" or "placeholder" ? (string?)p?.Element("Format") : null,
-                    Pcf: pcf);
+                    Source: source, DefaultValue: defaultValue, Targets: targets,
+                    DisableViewPicker: disableViewPicker, DisableQuickFind: disableQuickFind, DisableMru: disableMru,
+                    AutoResolve: autoResolve, UseMainFormDialogForCreate: useMainFormDialogForCreate,
+                    UseMainFormDialogForEdit: useMainFormDialogForEdit,
+                    Pcf: pcf, View: view, Visualization: visualization, Resource: resource);
             }).ToArray();
         }
         var tabs = form.Elements("tabs").Elements("tab").Select(t => new DialogTab(Text(t, "name"),
             t.Elements("columns").Elements("column").Elements("sections").Elements("section")
                 .Select(s => new DialogSection(Text(s, "name"), Controls(s)!, Label(s), (bool?)s.Attribute("showlabel") == true ? true : null)).ToArray(),
             Label(t), Controls(t.Element("tabheader")), Controls(t.Element("tabfooter")))).ToArray();
-        var events = form.Elements("events").Elements("event").SelectMany(e => e.Elements("Handlers").Elements("Handler")
-            .Select(h => new DialogEvent(Text(e, "name"), Lib(Text(h, "libraryName")), Text(h, "functionName"), (string?)e.Attribute("attribute"),
-                Text(h, "parameters") is { Length: > 2 } arg && arg.StartsWith("'") && arg.EndsWith("'") ? [arg[1..^1]] : null))).ToArray();
         var parameters = form.Elements("formparameters").Elements("querystringparameter").Select(p => new DialogParameter(Text(p, "name"), Text(p, "type"))).ToArray();
         return new DialogSpec(1, row.GetAttributeValue<string>("uniquename") ?? "", (int?)form.Descendants("label").FirstOrDefault()?.Attribute("languagecode") ?? 0,
             tabs, row.GetAttributeValue<string>("description"), parameters, Controls(form.Element("header")), Controls(form.Element("footer")), events,

@@ -142,4 +142,25 @@ public sealed class DialogCreateTests
         Assert.AreEqual("blocked", AuthoringFixture.Status(f.Writer.Publish(d.Id, d.RowVersion, "wrong")));
         Assert.AreEqual("published", AuthoringFixture.Status(f.Writer.Publish(d.Id, d.RowVersion, DialogRecords.Digest(d))));
     }
+
+    [TestMethod]
+    public void Create_RecognizesSolutionComponentSolutionIdAsEntityReference()
+    {
+        var f = new AuthoringFixture();
+        var prevQuery = f.Service.Query;
+        f.Service.Query = q =>
+        {
+            if (q.EntityName == "solutioncomponent")
+                return new(f.Linked
+                    ? [new Entity("solutioncomponent") { ["objectid"] = f.Id, ["solutionid"] = new EntityReference("solution", f.Org.Solution.Id) }]
+                    : []);
+            return prevQuery(q);
+        };
+
+        var result = f.Create(publish: true);
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        Assert.AreEqual("created", AuthoringFixture.Status(result), result.StructuredContent?.GetRawText());
+        Assert.IsTrue(result.StructuredContent!.Value.GetProperty("isAddToSolution").GetBoolean());
+        Assert.IsTrue(result.StructuredContent!.Value.GetProperty("published").GetBoolean());
+    }
 }

@@ -111,7 +111,7 @@ internal sealed partial class DialogWriter(ConnectionBundle connection, Cancella
             DialogRecords.Digest(row!) != digest || !Member(id, null)) return Block("publish", "Draft, version or solution mismatch.");
         var form = DialogXmlReader.Parse(row!.GetAttributeValue<string>("formxml"));
         if (DialogSchema.Validate(form).Count > 0 || DialogSchema.Semantics(form).Count > 0 ||
-            !DialogCompiler.Equivalent(form, DialogCompiler.Build(DialogXmlReader.Project(row, form))))
+            !DialogCompiler.Equivalent(form, DialogCompiler.ResolveAndBuild(DialogXmlReader.Project(row, form), records)))
             return Block("publish", "Unsupported draft.");
         return Finish(new Receipt("publish", row, true) { Id = id, Linked = true }, "published");
     }

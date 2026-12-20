@@ -66,8 +66,16 @@ internal sealed class DialogRecords(ConnectionBundle connection, CancellationTok
             link.LinkCriteria.AddCondition("uniquename", ConditionOperator.NotIn, "Default", "Active");
         }
         return Read(q).Entities.Any(e => e.GetAttributeValue<Guid>("objectid") == id &&
-            (!solution.HasValue || e.GetAttributeValue<Guid>("solutionid") == solution.Value));
+            (!solution.HasValue || SolutionId(e) == solution.Value));
     }
+
+    private static Guid SolutionId(Entity e) =>
+        e.Contains("solutionid") ? e["solutionid"] switch
+        {
+            EntityReference er => er.Id,
+            Guid g => g,
+            _ => Guid.Empty
+        } : Guid.Empty;
 
     internal Entity? Solution(string selector)
     {
