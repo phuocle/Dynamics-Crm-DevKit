@@ -130,7 +130,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     }
 
                     var manifest = PowerAppsGridControlBuilder.TryResolveManifest(orgService, effectiveControlName);
-                    var newParams = PowerAppsGridControlBuilder.BuildParameterElements(payload, manifest, nestedGridAsDatasetElement: false);
+                    var newParams = PowerAppsGridControlBuilder.BuildParameterElements(payload, manifest);
                     PowerAppsGridControlBuilder.ApplyControlDescriptionsBinding(
                         descriptions,
                         effectiveControlName,

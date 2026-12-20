@@ -127,7 +127,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
                     {
                         ["target_entity"] = "abiz_holidaydetail",
                         ["view_id"] = nestedViewId.ToString("D"),
-                        ["relationship_name"] = "abiz_holiday_details"
+                        ["relationship_name"] = "abiz_holiday_details",
+                        ["parent_entity_reference"] = "abiz_holiday_id"
                     }
                 });
             Assert.IsTrue(bindRes.IsError != true, GetText(bindRes));
@@ -139,17 +140,26 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             Assert.AreEqual(JsonValueKind.Null, bindJson.GetProperty("solutionWarning").ValueKind);
             Assert.AreEqual(1, publishCount);
             StringAssert.Contains(currentXml, "<data-set name=\"Items\"><columnsDefaultView /></data-set>");
+            StringAssert.Contains(currentXml, "<data-set name=\"ChildItems\">");
+            Assert.IsFalse(currentXml!.Contains("<ChildItems>", StringComparison.Ordinal));
+            StringAssert.Contains(currentXml, "<IsUserView>false</IsUserView>");
+            StringAssert.Contains(currentXml, "<EnableViewPicker>false</EnableViewPicker>");
+            StringAssert.Contains(currentXml, "<ParentId type=\"Lookup.Simple\">abiz_holiday_id</ParentId>");
             StringAssert.Contains(currentXml, "<EnableDropdownColor type=\"Enum\" static=\"true\">yes</EnableDropdownColor>");
             StringAssert.Contains(currentXml, "<EnableEditing type=\"Enum\" static=\"true\">yes</EnableEditing>");
             StringAssert.Contains(currentXml, "<GridCustomizerControlFullName type=\"SingleLine.Text\" static=\"true\">Contoso.HolidayGridCustomizer</GridCustomizerControlFullName>");
             StringAssert.Contains(currentXml, "<RelationshipName>abiz_holiday_details</RelationshipName>");
 
-            // 4. Detail after bind
+            // 4. Detail after bind (verifies data-set:ChildItems round-trips in detail output)
             var detailAfter = await tool.InvokeAsync(resource: "table_grid", action: "detail", entity_name: "abiz_holiday");
             Assert.IsFalse(detailAfter.IsError == true);
             StringAssert.Contains(GetText(detailAfter), "3 custom control binding(s)");
+            var detailControls = detailAfter.StructuredContent!.Value.GetProperty("customControls");
+            var webDetailParams = detailControls.EnumerateArray().Single(c => c.GetProperty("formFactor").GetInt32() == 2).GetProperty("parameters");
+            Assert.IsTrue(webDetailParams.TryGetProperty("data-set:ChildItems", out var detailChildItems));
+            StringAssert.Contains(detailChildItems.GetString()!, "<ParentId type=\"Lookup.Simple\">abiz_holiday_id</ParentId>");
 
-            // 5. Update control (merge on Web only, preserving nested_grid and EnableDropdownColor)
+            // 5. Update control (merge on Web only, preserving data-set:ChildItems and EnableDropdownColor)
             var updRes = await tool.InvokeAsync(
                 resource: "table_grid",
                 action: "update_control",
@@ -164,11 +174,45 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             StringAssert.Contains(currentXml, "<EnableDropdownColor type=\"Enum\" static=\"true\">yes</EnableDropdownColor>");
             StringAssert.Contains(currentXml, "<GridCustomizerControlFullName type=\"SingleLine.Text\" static=\"true\">Contoso.HolidayGridCustomizer</GridCustomizerControlFullName>");
             StringAssert.Contains(currentXml, "<RelationshipName>abiz_holiday_details</RelationshipName>");
-            var webItemsCount = System.Xml.Linq.XDocument.Parse(currentXml!).Root!
+            var webParamsAfterUpdate = System.Xml.Linq.XDocument.Parse(currentXml!).Root!
                 .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "2")
-                .Element("parameters")!.Elements("data-set")
-                .Count(ds => (string?)ds.Attribute("name") == "Items");
-            Assert.AreEqual(1, webItemsCount);
+                .Element("parameters")!;
+            Assert.AreEqual(1, webParamsAfterUpdate.Elements("data-set").Count(ds => (string?)ds.Attribute("name") == "Items"));
+            var webChildItemsAfterUpdate = webParamsAfterUpdate.Elements("data-set").Single(ds => (string?)ds.Attribute("name") == "ChildItems");
+            Assert.AreEqual("abiz_holiday_id", webChildItemsAfterUpdate.Element("ParentId")!.Value);
+            Assert.IsNull(webParamsAfterUpdate.Element("ChildItems"));
+
+            // 5b. Update control WITH new nested_grid replaces data-set:ChildItems cleanly
+            var updatedNestedViewId = Guid.NewGuid();
+            var updNestedRes = await tool.InvokeAsync(
+                resource: "table_grid",
+                action: "update_control",
+                entity_name: "abiz_holiday",
+                payload: new JsonObject
+                {
+                    ["enable_aggregation"] = true,
+                    ["nested_grid"] = new JsonObject
+                    {
+                        ["target_entity"] = "abiz_document_detail",
+                        ["view_id"] = updatedNestedViewId.ToString("D"),
+                        ["relationship_name"] = "abiz_document_detail_document_id_abiz_document",
+                        ["parent_entity_reference"] = "abiz_document_id"
+                    },
+                    ["form_factors"] = new JsonArray(2)
+                });
+            Assert.IsFalse(updNestedRes.IsError == true, GetText(updNestedRes));
+            var webParamsAfterNestedUpdate = System.Xml.Linq.XDocument.Parse(currentXml!).Root!
+                .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "2")
+                .Element("parameters")!;
+            Assert.IsNull(webParamsAfterNestedUpdate.Element("ChildItems"));
+            var replacedChildItems = webParamsAfterNestedUpdate.Elements("data-set").Single(ds => (string?)ds.Attribute("name") == "ChildItems");
+            Assert.AreEqual(updatedNestedViewId.ToString("B").ToUpperInvariant(), replacedChildItems.Element("ViewId")!.Value);
+            Assert.AreEqual("abiz_document_detail", replacedChildItems.Element("TargetEntityType")!.Value);
+            Assert.AreEqual("false", replacedChildItems.Element("IsUserView")!.Value);
+            Assert.AreEqual("false", replacedChildItems.Element("EnableViewPicker")!.Value);
+            Assert.AreEqual("abiz_document_detail_document_id_abiz_document", replacedChildItems.Element("RelationshipName")!.Value);
+            Assert.AreEqual("Lookup.Simple", replacedChildItems.Element("ParentId")!.Attribute("type")!.Value);
+            Assert.AreEqual("abiz_document_id", replacedChildItems.Element("ParentId")!.Value);
             var backupPath = updRes.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
             Assert.IsTrue(File.Exists(backupPath));
 

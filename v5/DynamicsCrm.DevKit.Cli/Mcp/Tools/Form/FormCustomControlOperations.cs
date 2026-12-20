@@ -168,7 +168,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             var effectiveControlName = manifest?.Name ?? controlName;
             var primaryDatasetName = manifest?.Datasets.FirstOrDefault()?.Name ?? "Items";
-            var newParams = PowerAppsGridControlBuilder.BuildParameterElements(tryGet, manifest, nestedGridAsDatasetElement: true);
+            var newParams = PowerAppsGridControlBuilder.BuildParameterElements(tryGet, manifest);
             var nativeGrid = target.Element("parameters") ?? fallback?.Element("parameters");
 
             foreach (var factor in factors)

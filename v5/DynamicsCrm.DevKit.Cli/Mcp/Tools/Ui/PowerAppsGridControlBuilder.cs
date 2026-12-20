@@ -151,14 +151,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
         internal static List<XElement> BuildParameterElements(
             McpPayload payload,
-            CustomControlDefinition? manifest = null,
-            bool nestedGridAsDatasetElement = false) =>
-            BuildParameterElements(FromPayload(payload), manifest, nestedGridAsDatasetElement);
+            CustomControlDefinition? manifest = null) =>
+            BuildParameterElements(FromPayload(payload), manifest);
 
         internal static List<XElement> BuildParameterElements(
             Func<string, JsonElement?> tryGet,
-            CustomControlDefinition? manifest = null,
-            bool nestedGridAsDatasetElement = false)
+            CustomControlDefinition? manifest = null)
         {
             var elements = new List<XElement>();
 
@@ -230,23 +228,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 var targetEntity = nested.TryGetProperty("target_entity", out var te) && te.ValueKind == JsonValueKind.String ? te.GetString()?.Trim() : null;
                 var viewIdRaw = nested.TryGetProperty("view_id", out var vi) && vi.ValueKind == JsonValueKind.String ? vi.GetString()?.Trim() : null;
                 var relName = nested.TryGetProperty("relationship_name", out var rn) && rn.ValueKind == JsonValueKind.String ? rn.GetString()?.Trim() : null;
-                var parentRef = nested.TryGetProperty("parent_entity_reference", out var pr) && pr.ValueKind == JsonValueKind.String ? pr.GetString()?.Trim() : null;
+                var parentRef = nested.TryGetProperty("parent_entity_reference", out var pr) && pr.ValueKind == JsonValueKind.String
+                    ? pr.GetString()?.Trim()
+                    : (nested.TryGetProperty("parent_id", out var pi) && pi.ValueKind == JsonValueKind.String ? pi.GetString()?.Trim() : null);
 
                 if (string.IsNullOrWhiteSpace(targetEntity) || string.IsNullOrWhiteSpace(viewIdRaw) || string.IsNullOrWhiteSpace(relName))
                     throw new InvalidOperationException("payload.nested_grid requires 'target_entity', 'view_id', and 'relationship_name'.");
                 if (!Guid.TryParse(viewIdRaw.Trim('{', '}'), out var nestedViewGuid) || nestedViewGuid == Guid.Empty)
                     throw new InvalidOperationException($"payload.nested_grid.view_id '{viewIdRaw}' is not a valid GUID.");
 
-                var childItems = nestedGridAsDatasetElement
-                    ? new XElement("data-set", new XAttribute("name", "ChildItems"))
-                    : new XElement("ChildItems");
+                XmlConvert.VerifyXmlChars(targetEntity);
+                XmlConvert.VerifyXmlChars(relName);
 
-                childItems.Add(
+                var childItems = new XElement("data-set", new XAttribute("name", "ChildItems"),
                     new XElement("ViewId", nestedViewGuid.ToString("B").ToUpperInvariant()),
                     new XElement("TargetEntityType", targetEntity),
+                    new XElement("IsUserView", "false"),
+                    new XElement("EnableViewPicker", "false"),
                     new XElement("RelationshipName", relName));
                 if (!string.IsNullOrWhiteSpace(parentRef))
-                    childItems.Add(new XElement("ParentEntityReference", parentRef));
+                {
+                    XmlConvert.VerifyXmlChars(parentRef);
+                    childItems.Add(new XElement("ParentId", new XAttribute("type", "Lookup.Simple"), parentRef));
+                }
                 elements.Add(childItems);
             }
 
@@ -377,6 +381,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 {
                     paramRoot.Elements("data-set")
                         .Where(e => string.Equals(e.Attribute("name")?.Value, dsName, StringComparison.OrdinalIgnoreCase))
+                        .Remove();
+                    paramRoot.Elements()
+                        .Where(e => string.Equals(e.Name.LocalName, dsName, StringComparison.OrdinalIgnoreCase))
                         .Remove();
                     paramRoot.Add(new XElement(p));
                 }

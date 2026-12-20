@@ -89,16 +89,22 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                     {
                         ["target_entity"] = "contact",
                         ["view_id"] = nestedViewId.ToString("D"),
-                        ["relationship_name"] = "contact_customer_accounts"
+                        ["relationship_name"] = "contact_customer_accounts",
+                        ["parent_entity_reference"] = "parentcustomerid"
                     }
                 });
             Assert.IsFalse(bindRes.IsError == true);
             StringAssert.Contains(currentLayout, ViewCustomControlOperations.PowerAppsOneGridName);
             StringAssert.Contains(currentLayout, "<data-set name=\"Items\"><columnsDefaultView /></data-set>");
+            StringAssert.Contains(currentLayout, "<data-set name=\"ChildItems\">");
+            Assert.IsFalse(currentLayout.Contains("<ChildItems>", StringComparison.Ordinal));
+            StringAssert.Contains(currentLayout, "<IsUserView>false</IsUserView>");
+            StringAssert.Contains(currentLayout, "<EnableViewPicker>false</EnableViewPicker>");
+            StringAssert.Contains(currentLayout, "<ParentId type=\"Lookup.Simple\">parentcustomerid</ParentId>");
             StringAssert.Contains(currentLayout, "<EnableEditing type=\"Enum\" static=\"true\">yes</EnableEditing>");
             StringAssert.Contains(currentLayout, "<RelationshipName>contact_customer_accounts</RelationshipName>");
 
-            // 3. Update control (merge)
+            // 3. Update control (merge without nested_grid preserves data-set:ChildItems)
             var updRes = await tool.InvokeAsync(
                 resource: "view",
                 action: "update_control",
@@ -110,11 +116,44 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 });
             Assert.IsFalse(updRes.IsError == true);
             StringAssert.Contains(currentLayout, "<EnableJumpBar type=\"Enum\" static=\"true\">yes</EnableJumpBar>");
-            var phoneItemsCount = System.Xml.Linq.XDocument.Parse(currentLayout).Root!
+            var phoneParams = System.Xml.Linq.XDocument.Parse(currentLayout).Root!
                 .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "0")
-                .Element("parameters")!.Elements("data-set")
-                .Count(ds => (string?)ds.Attribute("name") == "Items");
-            Assert.AreEqual(1, phoneItemsCount);
+                .Element("parameters")!;
+            Assert.AreEqual(1, phoneParams.Elements("data-set").Count(ds => (string?)ds.Attribute("name") == "Items"));
+            Assert.AreEqual(1, phoneParams.Elements("data-set").Count(ds => (string?)ds.Attribute("name") == "ChildItems"));
+            Assert.IsNull(phoneParams.Element("ChildItems"));
+
+            // 3b. Update control WITH new nested_grid replaces data-set:ChildItems
+            var updatedNestedViewId = Guid.NewGuid();
+            var updNestedRes = await tool.InvokeAsync(
+                resource: "view",
+                action: "update_control",
+                id: viewId.ToString("D"),
+                payload: new JsonObject
+                {
+                    ["enable_aggregation"] = true,
+                    ["nested_grid"] = new JsonObject
+                    {
+                        ["target_entity"] = "abiz_document_detail",
+                        ["view_id"] = updatedNestedViewId.ToString("D"),
+                        ["relationship_name"] = "abiz_document_detail_document_id_abiz_document",
+                        ["parent_entity_reference"] = "abiz_document_id"
+                    },
+                    ["form_factors"] = new JsonArray(0)
+                });
+            Assert.IsFalse(updNestedRes.IsError == true);
+            var phoneParamsAfterNested = System.Xml.Linq.XDocument.Parse(currentLayout).Root!
+                .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "0")
+                .Element("parameters")!;
+            Assert.IsNull(phoneParamsAfterNested.Element("ChildItems"));
+            var replacedChildItems = phoneParamsAfterNested.Elements("data-set").Single(ds => (string?)ds.Attribute("name") == "ChildItems");
+            Assert.AreEqual(updatedNestedViewId.ToString("B").ToUpperInvariant(), replacedChildItems.Element("ViewId")!.Value);
+            Assert.AreEqual("abiz_document_detail", replacedChildItems.Element("TargetEntityType")!.Value);
+            Assert.AreEqual("false", replacedChildItems.Element("IsUserView")!.Value);
+            Assert.AreEqual("false", replacedChildItems.Element("EnableViewPicker")!.Value);
+            Assert.AreEqual("abiz_document_detail_document_id_abiz_document", replacedChildItems.Element("RelationshipName")!.Value);
+            Assert.AreEqual("Lookup.Simple", replacedChildItems.Element("ParentId")!.Attribute("type")!.Value);
+            Assert.AreEqual("abiz_document_id", replacedChildItems.Element("ParentId")!.Value);
 
             // 4. Unbind control
             var unbindRes = await tool.InvokeAsync(

@@ -106,15 +106,21 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             Assert.AreEqual("Contoso.GridCustomizer", GetVal("GridCustomizerControlFullName"));
             Assert.AreEqual("SingleLine.Text", GetTypeAttr("GridCustomizerControlFullName"));
 
-            var childItems = elements.Single(e => e.Name.LocalName == "ChildItems");
+            Assert.IsNull(elements.FirstOrDefault(e => e.Name.LocalName == "ChildItems"));
+            var childItems = elements.Single(e => e.Name.LocalName == "data-set" && (string?)e.Attribute("name") == "ChildItems");
             Assert.AreEqual(nestedViewId.ToString("B").ToUpperInvariant(), childItems.Element("ViewId")!.Value);
             Assert.AreEqual("contact", childItems.Element("TargetEntityType")!.Value);
+            Assert.AreEqual("false", childItems.Element("IsUserView")!.Value);
+            Assert.AreEqual("false", childItems.Element("EnableViewPicker")!.Value);
             Assert.AreEqual("contact_customer_accounts", childItems.Element("RelationshipName")!.Value);
-            Assert.AreEqual("parentcustomerid", childItems.Element("ParentEntityReference")!.Value);
+            var parentId = childItems.Element("ParentId")!;
+            Assert.AreEqual("Lookup.Simple", parentId.Attribute("type")!.Value);
+            Assert.AreEqual("parentcustomerid", parentId.Value);
+            Assert.IsNull(childItems.Element("ParentEntityReference"));
         }
 
         [TestMethod]
-        public void BuildParameterElements_NestedGridAsDatasetElement_EmitsDataSetNode()
+        public void BuildParameterElements_NestedGridWithoutParentRef_AndMergeReplacesLegacyChildItems()
         {
             var nestedViewId = Guid.NewGuid();
             var payload = McpPayload.From(new JsonObject
@@ -128,11 +134,26 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
                 }
             });
 
-            var elements = PowerAppsGridControlBuilder.BuildParameterElements(payload, nestedGridAsDatasetElement: true);
+            var elements = PowerAppsGridControlBuilder.BuildParameterElements(payload);
             Assert.AreEqual("yes", elements.Single(e => e.Name.LocalName == "EnableJumpBar").Value);
             var ds = elements.Single(e => e.Name.LocalName == "data-set");
             Assert.AreEqual("ChildItems", ds.Attribute("name")!.Value);
             Assert.AreEqual("contact", ds.Element("TargetEntityType")!.Value);
+            Assert.AreEqual("false", ds.Element("IsUserView")!.Value);
+            Assert.AreEqual("false", ds.Element("EnableViewPicker")!.Value);
+            Assert.IsNull(ds.Element("ParentId"));
+
+            // Merging replaces legacy simple <ChildItems> and existing <data-set name="ChildItems">
+            var paramRoot = XElement.Parse("""
+                <parameters>
+                  <data-set name="Items"><columnsDefaultView /></data-set>
+                  <ChildItems><TargetEntityType>old</TargetEntityType></ChildItems>
+                </parameters>
+                """);
+            PowerAppsGridControlBuilder.MergeParameters(paramRoot, elements);
+            Assert.IsNull(paramRoot.Element("ChildItems"));
+            Assert.AreEqual(1, paramRoot.Elements("data-set").Count(e => (string?)e.Attribute("name") == "ChildItems"));
+            Assert.AreEqual(1, paramRoot.Elements("data-set").Count(e => (string?)e.Attribute("name") == "Items"));
         }
 
         [TestMethod]
