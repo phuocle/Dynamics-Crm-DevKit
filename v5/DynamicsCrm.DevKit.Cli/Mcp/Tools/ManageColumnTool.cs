@@ -4955,10 +4955,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private static bool IsVirtualEntity(EntityMetadata entity) =>
-            entity != null &&
-            ((entity.DataProviderId.HasValue && entity.DataProviderId.Value != Guid.Empty) ||
-             (entity.DataSourceId.HasValue && entity.DataSourceId.Value != Guid.Empty) ||
-             string.Equals(entity.TableType, "Virtual", StringComparison.OrdinalIgnoreCase));
+            GetTablesTool.IsVirtualTable(entity);
 
         private CallToolResult DryRunCreatePreview(string entityName, string logicalName, string schemaName,
             AttributeMetadata attribute, string displayName, AttributeRequiredLevel reqLevel, string solutionName,

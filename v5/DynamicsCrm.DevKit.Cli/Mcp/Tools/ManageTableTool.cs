@@ -698,9 +698,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Call manage_admin(resource='audit', action='set_table', target='" + entityName + "', payload={\"is_audit_enabled\": " + (isAuditEnabled.Value ? "true" : "false") + "}).");
 
             var isActivity = existingMetadata.IsActivity == true;
-            var isVirtual = (existingMetadata.DataProviderId.HasValue && existingMetadata.DataProviderId.Value != Guid.Empty) ||
-                            (existingMetadata.DataSourceId.HasValue && existingMetadata.DataSourceId.Value != Guid.Empty) ||
-                            string.Equals(existingMetadata.TableType, "Virtual", StringComparison.OrdinalIgnoreCase);
+            var isVirtual = GetTablesTool.IsVirtualTable(existingMetadata);
 
             var dataProviderIdRaw = DataProviderId?.Trim() ?? "";
             var dataSourceIdRaw = DataSourceId?.Trim() ?? "";
@@ -899,7 +897,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 warnings.Add($"ownership_type is immutable after create and was ignored (current: {existingMetadata.OwnershipType}).");
             }
-            var existingTableType = isActivity ? "Activity" : isVirtual ? "Virtual" : existingMetadata.TableType ?? "Standard";
+            var existingTableType = GetTablesTool.ResolveTableType(existingMetadata);
             if (!string.IsNullOrWhiteSpace(tableType) &&
                 !tableType.Equals(existingTableType, StringComparison.OrdinalIgnoreCase))
             {

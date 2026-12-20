@@ -473,6 +473,110 @@ public sealed class VirtualTableSchemaTests
     }
 
     [TestMethod]
+    public async Task ElasticTable_ColumnCreateUpsertAndTableUpdate_NotMisclassifiedAsVirtual()
+    {
+        var elasticProviderId = new Guid("1d9bde74-9ebd-4da9-8ff5-aa74945b9f74");
+        var elasticSourceId = new Guid("19897b6e-b2c2-461c-8f32-5a2413028030");
+
+        var elasticEntity = new EntityMetadata
+        {
+            MetadataId = Guid.NewGuid(),
+            LogicalName = "abiz_portal_log",
+            SchemaName = "abiz_portal_log",
+            TableType = "Elastic",
+            DataProviderId = elasticProviderId,
+            DataSourceId = elasticSourceId,
+            DisplayName = new Label("Portal Log", 1033)
+        };
+        _entities.Add(elasticEntity);
+        _attributes["abiz_portal_log"] = [];
+
+        // Even if TableType is null, Microsoft's Elastic DataProviderId must resolve as Elastic (not Virtual)
+        var elasticByProviderOnly = new EntityMetadata
+        {
+            LogicalName = "abiz_portal_log_partial",
+            DataProviderId = elasticProviderId,
+            DataSourceId = elasticSourceId
+        };
+        Assert.AreEqual("Elastic", GetTablesTool.ResolveTableType(elasticEntity));
+        Assert.IsFalse(GetTablesTool.IsVirtualTable(elasticEntity));
+        Assert.AreEqual("Elastic", GetTablesTool.ResolveTableType(elasticByProviderOnly));
+        Assert.IsFalse(GetTablesTool.IsVirtualTable(elasticByProviderOnly));
+
+        // Create string column on Elastic table WITHOUT external_name -> succeeds
+        var created = await NewTool().InvokeAsync(
+            resource: "column",
+            action: "create",
+            entity_name: "abiz_portal_log",
+            name: "ab_employee_code",
+            solution_name: "DevKitSolution",
+            payload: new JsonObject
+            {
+                ["attribute_type"] = "string",
+                ["schema_name"] = "ab_employee_code",
+                ["display_name"] = "Employee Code",
+                ["description"] = "Employee code (e.g., HSAPVN005).",
+                ["format"] = "Text",
+                ["max_length"] = 100,
+                ["publish"] = false
+            });
+        Assert.IsFalse(created.IsError == true, Text(created));
+        Assert.IsNotNull(_capturedCreateAttribute);
+        Assert.IsNull(_capturedCreateAttribute.Attribute.ExternalName);
+
+        // Upsert column on Elastic table WITHOUT external_name -> succeeds
+        _capturedCreateAttribute = null;
+        var upserted = await NewTool().InvokeAsync(
+            resource: "column",
+            action: "upsert",
+            entity_name: "abiz_portal_log",
+            name: "ab_retry_count",
+            solution_name: "DevKitSolution",
+            payload: new JsonObject
+            {
+                ["attribute_type"] = "integer",
+                ["schema_name"] = "ab_retry_count",
+                ["display_name"] = "Retry Count",
+                ["publish"] = false
+            });
+        Assert.IsFalse(upserted.IsError == true, Text(upserted));
+        Assert.IsNotNull(_capturedCreateAttribute);
+        Assert.IsNull(_capturedCreateAttribute.Attribute.ExternalName);
+
+        // Passing external_name on Elastic table is rejected (not a Virtual table)
+        var withExt = await NewTool().InvokeAsync(
+            resource: "column",
+            action: "create",
+            entity_name: "abiz_portal_log",
+            solution_name: "DevKitSolution",
+            payload: new JsonObject
+            {
+                ["attribute_type"] = "string",
+                ["display_name"] = "Should Reject ExternalName",
+                ["external_name"] = "ext_col"
+            });
+        Assert.IsTrue(withExt.IsError == true);
+        StringAssert.Contains(Text(withExt), "not a Virtual table");
+
+        // Table update on Elastic table rejects Virtual-only properties
+        var tableVirtualProp = await NewTool().InvokeAsync(
+            resource: "table",
+            action: "update",
+            entity_name: "abiz_portal_log",
+            payload: new JsonObject { ["external_name"] = "ext_log" });
+        Assert.IsTrue(tableVirtualProp.IsError == true);
+        StringAssert.Contains(Text(tableVirtualProp), "not a Virtual table");
+
+        // Table update on Elastic table succeeds for normal properties (display_name)
+        var tableUpdated = await NewTool().InvokeAsync(
+            resource: "table",
+            action: "update",
+            entity_name: "abiz_portal_log",
+            payload: new JsonObject { ["display_name"] = "Portal Audit Log", ["publish"] = false });
+        Assert.IsFalse(tableUpdated.IsError == true, Text(tableUpdated));
+    }
+
+    [TestMethod]
     public void ManageSchema_InputSchema_IncludesVirtualTableTypeAndVirtualProperties()
     {
         var tool = new Tool

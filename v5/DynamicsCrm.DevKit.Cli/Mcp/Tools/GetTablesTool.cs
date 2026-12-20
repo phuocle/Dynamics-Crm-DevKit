@@ -257,6 +257,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             IsAuditEnabled = metadata.IsAuditEnabled?.Value == true
         };
 
+        internal static readonly Guid ElasticDataProviderId = new("1d9bde74-9ebd-4da9-8ff5-aa74945b9f74");
+
         internal static string ResolveTableType(EntityMetadata metadata)
         {
             var raw = metadata?.TableType?.Trim();
@@ -272,6 +274,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return raw;
             }
 
+            if (NormalizeGuid(metadata?.DataProviderId) == ElasticDataProviderId)
+                return "Elastic";
+
             if (NormalizeGuid(metadata?.DataSourceId).HasValue || NormalizeGuid(metadata?.DataProviderId).HasValue)
                 return "Virtual";
 
@@ -280,6 +285,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             return "Standard";
         }
+
+        internal static bool IsVirtualTable(EntityMetadata metadata) =>
+            metadata != null &&
+            string.Equals(ResolveTableType(metadata), "Virtual", StringComparison.OrdinalIgnoreCase);
 
         private static Guid? NormalizeGuid(Guid? value) =>
             value.HasValue && value.Value != Guid.Empty ? value.Value : null;
