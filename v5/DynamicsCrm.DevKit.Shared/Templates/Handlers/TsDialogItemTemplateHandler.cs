@@ -114,23 +114,15 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
         }
 
         /// <summary>
-        /// Resolves the picked dialog: the wizard's FormItem fills its
-        /// "Dialog" combo with MetadataService.GetEntityDialogFormsAsync
-        /// (the org's active unmanaged dialogs, ordered by display name)
-        /// and the pick is by display Name — the typed --name is that
-        /// pick, matched case-insensitively (a duplicated Name resolves to
-        /// the first, the list's own order).
+        /// Resolves the picked dialog from MetadataService.GetEntityDialogFormsAsync
+        /// by matching --name case-insensitively against either UniqueName or display Name.
+        /// Prefers an exact UniqueName match, and reports ambiguity when multiple dialogs match.
         /// </summary>
         protected virtual async Task<SystemForm> ResolveDialogAsync(ItemTemplateInput input, string dialogName, ScaffoldResult result)
         {
             var dialogs = await GetDialogFormsAsync(input, result);
             if (dialogs == null) return null;
-            var dialog = dialogs.FirstOrDefault(x => string.Equals(x.Name, dialogName, StringComparison.OrdinalIgnoreCase));
-            if (dialog == null)
-            {
-                result.AddError($"--name '{dialogName}': dialog not found in the current instance.");
-            }
-            return dialog;
+            return JsDialogItemTemplateHandler.ResolveDialogByNameOrUniqueName(dialogs, dialogName, result);
         }
 
         /// <summary>

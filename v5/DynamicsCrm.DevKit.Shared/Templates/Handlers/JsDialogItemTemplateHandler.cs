@@ -129,23 +129,46 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
         }
 
         /// <summary>
-        /// Resolves the picked dialog: the wizard's FormItem fills its
-        /// "Dialog" combo with MetadataService.GetEntityDialogFormsAsync
-        /// (the org's active unmanaged dialogs, ordered by display name)
-        /// and the pick is by display Name — the typed --name is that
-        /// pick, matched case-insensitively (a duplicated Name resolves to
-        /// the first, the list's own order).
+        /// Resolves the picked dialog from MetadataService.GetEntityDialogFormsAsync
+        /// by matching --name case-insensitively against either UniqueName or display Name.
+        /// Prefers an exact UniqueName match, and reports ambiguity when multiple dialogs match.
         /// </summary>
         protected virtual async Task<SystemForm> ResolveDialogAsync(ItemTemplateInput input, string dialogName, ScaffoldResult result)
         {
             var dialogs = await GetDialogFormsAsync(input, result);
             if (dialogs == null) return null;
-            var dialog = dialogs.FirstOrDefault(x => string.Equals(x.Name, dialogName, StringComparison.OrdinalIgnoreCase));
-            if (dialog == null)
+            return ResolveDialogByNameOrUniqueName(dialogs, dialogName, result);
+        }
+
+        internal static SystemForm ResolveDialogByNameOrUniqueName(List<SystemForm> dialogs, string dialogName, ScaffoldResult result)
+        {
+            var target = (dialogName ?? string.Empty).Trim();
+            var uniqueMatches = dialogs
+                .Where(x => !string.IsNullOrWhiteSpace(x.UniqueName) && string.Equals(x.UniqueName.Trim(), target, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (uniqueMatches.Count == 1)
+                return uniqueMatches[0];
+            if (uniqueMatches.Count > 1)
             {
-                result.AddError($"--name '{dialogName}': dialog not found in the current instance.");
+                var candidates = string.Join(", ", uniqueMatches.Select(x => $"{x.Name} ({x.UniqueName})"));
+                result.AddError($"--name '{dialogName}': multiple dialogs match ({candidates}).");
+                return null;
             }
-            return dialog;
+
+            var nameMatches = dialogs
+                .Where(x => !string.IsNullOrWhiteSpace(x.Name) && string.Equals(x.Name.Trim(), target, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (nameMatches.Count == 1)
+                return nameMatches[0];
+            if (nameMatches.Count > 1)
+            {
+                var candidates = string.Join(", ", nameMatches.Select(x => $"{x.Name} ({x.UniqueName})"));
+                result.AddError($"--name '{dialogName}': multiple dialogs match display name ({candidates}). Specify the dialog unique name instead.");
+                return null;
+            }
+
+            result.AddError($"--name '{dialogName}': dialog not found in the current instance.");
+            return null;
         }
 
         /// <summary>

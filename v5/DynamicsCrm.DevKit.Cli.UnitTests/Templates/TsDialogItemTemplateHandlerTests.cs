@@ -104,12 +104,12 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
         /// controls plus two dialog querystring parameters (their types
         /// ride the parameter mapping, not the classid one).
         /// </summary>
-        private static SystemForm DialogForm()
+        private static SystemForm DialogForm(string name = "Confirm Dialog", string uniqueName = "ConfirmDialog")
         {
             return new SystemForm
             {
-                Name = "Confirm Dialog",
-                UniqueName = "ConfirmDialog",
+                Name = name,
+                UniqueName = uniqueName,
                 FormType = FormType.Dialog,
                 FormXml = FormXml(),
             };
@@ -342,6 +342,35 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             Assert.AreEqual("Created", result.Files.Single(file => file.FileName == "ConfirmDialog.ts").Action);
+        }
+
+        [TestMethod]
+        public async Task ScaffoldAsync_DialogUniqueNameMatchedCaseInsensitively()
+        {
+            var custom = DialogForm(name: "New Document with Employees", uniqueName: "abiz_document_new_with_employees");
+            UseFakeHandler(custom);
+
+            var result = await ScaffoldingEngine.ScaffoldItemAsync(Input(dialog: "abiz_document_new_with_employees"));
+
+            Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
+            Assert.AreEqual("Created", result.Files.Single(file => file.FileName == "abiz_document_new_with_employees.ts").Action);
+            Assert.AreEqual("Created", result.Files.Single(file => file.FileName == "abiz_document_new_with_employees.dialog.ts").Action);
+        }
+
+        [TestMethod]
+        public async Task ScaffoldAsync_AmbiguousDisplayName_FailsAndUniqueNameDisambiguates()
+        {
+            var first = DialogForm(name: "Confirm Dialog", uniqueName: "abiz_confirm_v1");
+            var second = DialogForm(name: "Confirm Dialog", uniqueName: "abiz_confirm_v2");
+            UseFakeHandler(first, second);
+
+            var ambiguous = await ScaffoldingEngine.ScaffoldItemAsync(Input(dialog: "Confirm Dialog"));
+            Assert.IsFalse(ambiguous.Success);
+            StringAssert.Contains(ambiguous.Errors[0], "multiple dialogs match");
+
+            var exact = await ScaffoldingEngine.ScaffoldItemAsync(Input(dialog: "abiz_confirm_v2"));
+            Assert.IsTrue(exact.Success, string.Join("; ", exact.Errors));
+            Assert.AreEqual("Created", exact.Files.Single(file => file.FileName == "abiz_confirm_v2.ts").Action);
         }
     }
 }
