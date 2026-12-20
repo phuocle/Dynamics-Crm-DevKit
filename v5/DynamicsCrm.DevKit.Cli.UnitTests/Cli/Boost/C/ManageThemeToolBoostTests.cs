@@ -46,6 +46,45 @@ public sealed class ManageThemeToolBoostTests
             new Entity("theme", _customId) { ["name"] = "Custom", ["isdefaulttheme"] = false, ["type"] = true, ["maincolor"] = "#AABBCC", ["logotooltip"] = "t" },
             new Entity("theme", _sysId) { ["name"] = "System", ["isdefaulttheme"] = false, ["type"] = false },
         });
+        var overrideDefId = Guid.NewGuid();
+        var customDefId = Guid.NewGuid();
+        var appId = Guid.NewGuid();
+        s.List("settingdefinition").AddRange(new[]
+        {
+            new Entity("settingdefinition", overrideDefId) { ["uniquename"] = "OverrideAppHeaderColor", ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(0) },
+            new Entity("settingdefinition", customDefId) { ["uniquename"] = "CustomThemeDefinition", ["isoverridable"] = true, ["overridablelevel"] = new OptionSetValue(0) },
+        });
+        s.List("appmodule").Add(new Entity("appmodule", appId) { ["uniquename"] = "myapp", ["name"] = "My App" });
+        s.ExecuteOverride = req =>
+        {
+            if (req.RequestName == "SaveSettingValue")
+            {
+                var defName = (string)req["SettingName"];
+                var defId = defName == "CustomThemeDefinition" ? customDefId : overrideDefId;
+                var val = (string)req["Value"];
+                if (req.Parameters.ContainsKey("AppUniqueName"))
+                {
+                    s.List("appsetting").RemoveAll(e => e.GetAttributeValue<EntityReference>("settingdefinitionid")?.Id == defId);
+                    s.List("appsetting").Add(new Entity("appsetting", Guid.NewGuid())
+                    {
+                        ["parentappmoduleid"] = new EntityReference("appmodule", appId),
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", defId),
+                        ["value"] = val
+                    });
+                }
+                else
+                {
+                    s.List("organizationsetting").RemoveAll(e => e.GetAttributeValue<EntityReference>("settingdefinitionid")?.Id == defId);
+                    s.List("organizationsetting").Add(new Entity("organizationsetting", Guid.NewGuid())
+                    {
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", defId),
+                        ["value"] = val
+                    });
+                }
+                return new OrganizationResponse();
+            }
+            return null;
+        };
         return s;
     }
 

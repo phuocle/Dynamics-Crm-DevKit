@@ -225,6 +225,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
                 return gate;
 
+            string? solutionUniqueName = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var solution = SolutionResolverHelper.Resolve(orgService, solutionName, requireUnmanaged: true);
+                if (!solution.IsSuccess)
+                    return McpToolResults.Error(solution.Error);
+                solutionUniqueName = solution.UniqueName;
+            }
+
+            var (settingDef, settingDefError) = ResolveSettingDefinition(orgService, settingName, !string.IsNullOrWhiteSpace(appUniqueName));
+            if (settingDefError != null || settingDef == null)
+                return settingDefError!;
+            var canonicalSettingName = settingDef.GetAttributeValue<string>("uniquename") ?? settingName;
+
+            Entity? appModule = null;
+            string? canonicalAppUniqueName = null;
+            if (!string.IsNullOrWhiteSpace(appUniqueName))
+            {
+                var (resolvedApp, appError) = ResolveAppModule(orgService, appUniqueName);
+                if (appError != null || resolvedApp == null)
+                    return appError!;
+                appModule = resolvedApp;
+                canonicalAppUniqueName = appModule.GetAttributeValue<string>("uniquename") ?? appUniqueName;
+            }
+
             var existingQuery = new QueryExpression("webresource")
             {
                 ColumnSet = new ColumnSet("webresourceid", "name"),
@@ -255,23 +280,104 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             }
 
             var addedToSolution = false;
-            if (!string.IsNullOrWhiteSpace(solutionName))
+            if (solutionUniqueName != null)
                 addedToSolution = SolutionComponentCreateHelper.AddExistingComponent(
-                    connection.Context, orgService, wrId, WebResourceComponentType, solutionName.Trim()).IsAddToSolution;
+                    connection.Context, orgService, wrId, WebResourceComponentType, solutionUniqueName).IsAddToSolution;
 
             var saveSettingReq = new OrganizationRequest("SaveSettingValue")
             {
-                ["SettingName"] = settingName,
+                ["SettingName"] = canonicalSettingName,
                 ["Value"] = wrName
             };
-            if (!string.IsNullOrWhiteSpace(appUniqueName))
-                saveSettingReq["AppUniqueName"] = appUniqueName;
+            if (canonicalAppUniqueName != null)
+                saveSettingReq["AppUniqueName"] = canonicalAppUniqueName;
+            if (solutionUniqueName != null)
+                saveSettingReq["SolutionUniqueName"] = solutionUniqueName;
             DataverseMutationExecutor.Execute(connection.Context, orgService, saveSettingReq);
 
-            var published = PublishWebResource(connection, wrId);
+            // Publish WebResource and target AppModule BEFORE published readback:
+            // SaveSettingValue creates/updates appsetting in unpublished state (componentstate=1),
+            // which only becomes visible to standard RetrieveMultiple after PublishAppModule.
+            var wrPublished = PublishWebResource(connection, wrId);
+            var appPublished = appModule == null || PublishHelper.PublishAppModule(connection.Context, orgService, appModule.Id);
+
+            var overrideTable = appModule != null ? "appsetting" : "organizationsetting";
+            var verifiedRow = ReadSettingOverride(orgService, settingDef.Id, appModule?.Id);
+            var persistenceMethod = "SaveSettingValue";
+            if (verifiedRow == null || !string.Equals(verifiedRow.GetAttributeValue<string>("value"), wrName, StringComparison.Ordinal))
+            {
+                var existingOverride = verifiedRow ?? ReadSettingOverrideUnpublished(orgService, settingDef.Id, appModule?.Id);
+                if (existingOverride != null)
+                {
+                    DataverseMutationExecutor.Update(connection.Context, orgService, new Entity(overrideTable, existingOverride.Id)
+                    {
+                        ["value"] = wrName
+                    });
+                    persistenceMethod = $"{overrideTable}_update_fallback";
+                }
+                else
+                {
+                    var createOverride = new Entity(overrideTable)
+                    {
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", settingDef.Id),
+                        ["value"] = wrName
+                    };
+                    if (appModule != null)
+                        createOverride["parentappmoduleid"] = new EntityReference("appmodule", appModule.Id);
+                    DataverseMutationExecutor.Create(connection.Context, orgService, createOverride);
+                    persistenceMethod = $"{overrideTable}_create_fallback";
+                }
+
+                if (appModule != null)
+                    appPublished = PublishHelper.PublishAppModule(connection.Context, orgService, appModule.Id);
+
+                verifiedRow = ReadSettingOverride(orgService, settingDef.Id, appModule?.Id);
+            }
+
+            var published = wrPublished && appPublished;
+            var persistedValue = verifiedRow?.GetAttributeValue<string>("value");
+            if (verifiedRow == null || !string.Equals(persistedValue, wrName, StringComparison.Ordinal))
+            {
+                return McpToolResults.Error(
+                    $"XML web resource '{wrName}' ({wrAction}, {wrId:D}) was saved, but binding '{canonicalSettingName}'{(canonicalAppUniqueName != null ? $" on app '{canonicalAppUniqueName}'" : " (environment-wide)")} failed readback verification (expected '{wrName}', actual '{persistedValue ?? "<null>"}').",
+                    "Inspect the setting via manage_ui(resource='app', action='get_settings') or manage_admin(resource='setting') before retrying.");
+            }
+
+            var settingAddedToSolution = false;
+            if (solutionUniqueName != null)
+            {
+                var (settingComponentType, _) = SolutionComponentDefinitions.ResolveType(orgService, overrideTable);
+                if (settingComponentType > 0)
+                {
+                    settingAddedToSolution = SolutionComponentCreateHelper.AddExistingComponent(
+                        connection.Context, orgService, verifiedRow.Id, settingComponentType, solutionUniqueName).IsAddToSolution;
+                }
+            }
+
             return McpToolResults.Success(
-                $"Applied modern theme via XML web resource '{wrName}' ({wrAction}, {wrId:D}) and bound to '{settingName}'{(published ? " and published" : "")}.",
-                new { action = "apply_modern", status = published ? "applied" : "applied_publish_failed", webResourceId = wrId, webResourceName = wrName, webResourceAction = wrAction, settingName, appUniqueName, published, isAddToSolution = addedToSolution, xml });
+                $"Applied modern theme via XML web resource '{wrName}' ({wrAction}, {wrId:D}) and bound to '{canonicalSettingName}'{(canonicalAppUniqueName != null ? $" on app '{canonicalAppUniqueName}'" : "")}{(published ? " and published" : "")}.",
+                new
+                {
+                    action = "apply_modern",
+                    status = published ? "applied" : "applied_publish_failed",
+                    webResourceId = wrId,
+                    webResourceName = wrName,
+                    webResourceAction = wrAction,
+                    settingName = canonicalSettingName,
+                    settingDefinitionId = settingDef.Id,
+                    settingOverrideId = verifiedRow.Id,
+                    settingScope = appModule != null ? "app" : "environment",
+                    persistedValue,
+                    persistenceMethod,
+                    appModuleId = appModule?.Id,
+                    appUniqueName = canonicalAppUniqueName,
+                    published,
+                    webResourcePublished = wrPublished,
+                    appPublished,
+                    isAddToSolution = addedToSolution,
+                    settingAddedToSolution,
+                    xml
+                });
         }
 
         private static CallToolResult HandleClone(ConnectionBundle connection, string? id, string? name, McpPayload payload)
@@ -652,6 +758,114 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
         {
             if (!HexColorRegex.IsMatch(value))
                 throw new InvalidOperationException($"payload.{field} '{value}' must be a 6-digit HEX color like '#12783F'.");
+        }
+
+        private static (Entity? SettingDef, CallToolResult? Error) ResolveSettingDefinition(
+            IOrganizationService orgService,
+            string settingName,
+            bool isAppScoped)
+        {
+            var query = new QueryExpression("settingdefinition")
+            {
+                ColumnSet = new ColumnSet("settingdefinitionid", "uniquename", "isoverridable", "overridablelevel"),
+                TopCount = 2
+            };
+            query.Criteria.AddCondition("uniquename", ConditionOperator.Equal, settingName);
+            var defs = orgService.RetrieveMultiple(query)?.Entities;
+            if (defs == null || defs.Count == 0)
+                return (null, McpToolResults.Error($"Setting definition '{settingName}' was not found in this environment."));
+            if (defs.Count > 1)
+                return (null, McpToolResults.Error($"Multiple setting definitions matched '{settingName}'."));
+
+            var def = defs[0];
+            var canonicalName = def.GetAttributeValue<string>("uniquename") ?? settingName;
+            var isOverridable = def.GetAttributeValue<bool?>("isoverridable") ?? true;
+            var level = def.GetAttributeValue<OptionSetValue>("overridablelevel")?.Value;
+
+            if (isAppScoped)
+            {
+                if (!isOverridable || (level != null && level is not (0 or 2)))
+                    return (null, McpToolResults.Error($"Setting '{canonicalName}' cannot be overridden at App level."));
+            }
+            else
+            {
+                if (!isOverridable || (level != null && level is not (0 or 1)))
+                    return (null, McpToolResults.Error($"Setting '{canonicalName}' cannot be overridden at Environment level."));
+            }
+
+            return (def, null);
+        }
+
+        private static (Entity? AppModule, CallToolResult? Error) ResolveAppModule(
+            IOrganizationService orgService,
+            string appUniqueName)
+        {
+            var byUnique = new QueryExpression("appmodule")
+            {
+                ColumnSet = new ColumnSet("appmoduleid", "uniquename", "name"),
+                TopCount = 2
+            };
+            byUnique.Criteria.AddCondition("uniquename", ConditionOperator.Equal, appUniqueName);
+            var matches = orgService.RetrieveMultiple(byUnique)?.Entities;
+            if (matches == null || matches.Count == 0)
+            {
+                var byName = new QueryExpression("appmodule")
+                {
+                    ColumnSet = new ColumnSet("appmoduleid", "uniquename", "name"),
+                    TopCount = 2
+                };
+                byName.Criteria.AddCondition("name", ConditionOperator.Equal, appUniqueName);
+                matches = orgService.RetrieveMultiple(byName)?.Entities;
+            }
+
+            if (matches == null || matches.Count == 0)
+                return (null, McpToolResults.Error(
+                    $"Model-driven app '{appUniqueName}' was not found.",
+                    "Use manage_ui(resource='app', action='list') to discover app unique names."));
+            if (matches.Count > 1)
+                return (null, McpToolResults.Error(
+                    $"Multiple model-driven apps matched '{appUniqueName}'. Pass the exact app unique name in payload.app_unique_name."));
+
+            return (matches[0], null);
+        }
+
+        private static Entity? ReadSettingOverride(IOrganizationService orgService, Guid settingDefinitionId, Guid? appModuleId)
+        {
+            var query = BuildSettingOverrideQuery(settingDefinitionId, appModuleId);
+            return orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
+        }
+
+        private static Entity? ReadSettingOverrideUnpublished(IOrganizationService orgService, Guid settingDefinitionId, Guid? appModuleId)
+        {
+            try
+            {
+                var query = BuildSettingOverrideQuery(settingDefinitionId, appModuleId);
+                var resp = orgService.Execute(new RetrieveUnpublishedMultipleRequest { Query = query });
+                if (resp is RetrieveUnpublishedMultipleResponse typed)
+                    return typed.EntityCollection?.Entities?.FirstOrDefault();
+                if (resp?.Results != null && resp.Results.TryGetValue("EntityCollection", out var raw) && raw is EntityCollection ec)
+                    return ec.Entities?.FirstOrDefault();
+            }
+            catch
+            {
+                // Ignore if environment/test harness does not support RetrieveUnpublishedMultipleRequest
+            }
+            return null;
+        }
+
+        private static QueryExpression BuildSettingOverrideQuery(Guid settingDefinitionId, Guid? appModuleId)
+        {
+            var table = appModuleId.HasValue ? "appsetting" : "organizationsetting";
+            var idCol = table + "id";
+            var query = new QueryExpression(table)
+            {
+                ColumnSet = new ColumnSet(idCol, "settingdefinitionid", "value"),
+                TopCount = 1
+            };
+            query.Criteria.AddCondition("settingdefinitionid", ConditionOperator.Equal, settingDefinitionId);
+            if (appModuleId.HasValue)
+                query.Criteria.AddCondition("parentappmoduleid", ConditionOperator.Equal, appModuleId.Value);
+            return query;
         }
 
         private static bool PublishWebResource(ConnectionBundle connection, Guid webResourceId)

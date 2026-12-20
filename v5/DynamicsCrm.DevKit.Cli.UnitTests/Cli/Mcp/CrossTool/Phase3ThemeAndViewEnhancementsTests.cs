@@ -30,13 +30,30 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
         {
             using var fake = new FakeSdkClient();
             var wrId = Guid.NewGuid();
+            var settingDefId = Guid.NewGuid();
+            var orgSettingId = Guid.NewGuid();
             var created = new List<Entity>();
+            Entity? persistedOrgSetting = null;
             OrganizationRequest? savedSettingReq = null;
 
             fake.OnRetrieveMultiple = q =>
             {
                 if (q is FetchExpression)
                     return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe)
+                {
+                    if (qe.EntityName == "settingdefinition")
+                    {
+                        return new EntityCollection([new Entity("settingdefinition", settingDefId)
+                        {
+                            ["uniquename"] = "CustomThemeDefinition",
+                            ["isoverridable"] = true,
+                            ["overridablelevel"] = new OptionSetValue(0)
+                        }]);
+                    }
+                    if (qe.EntityName == "organizationsetting" && persistedOrgSetting != null)
+                        return new EntityCollection([persistedOrgSetting]);
+                }
                 return new EntityCollection();
             };
             fake.OnCreate = e => { created.Add(e); return wrId; };
@@ -47,6 +64,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 if (req.RequestName == "SaveSettingValue")
                 {
                     savedSettingReq = req;
+                    persistedOrgSetting = new Entity("organizationsetting", orgSettingId)
+                    {
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", settingDefId),
+                        ["value"] = (string)req["Value"]
+                    };
                     return new OrganizationResponse();
                 }
                 if (req is PublishXmlRequest)
@@ -79,6 +101,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Assert.IsNotNull(savedSettingReq);
             Assert.AreEqual("CustomThemeDefinition", savedSettingReq!["SettingName"]);
             Assert.AreEqual("cnt_customtheme", savedSettingReq["Value"]);
+            Assert.AreEqual("cnt_customtheme", res.StructuredContent!.Value.GetProperty("persistedValue").GetString());
+            Assert.AreEqual("SaveSettingValue", res.StructuredContent!.Value.GetProperty("persistenceMethod").GetString());
 
             // Invalid HEX rejected
             var badHex = await tool.InvokeAsync(
@@ -90,6 +114,330 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                     ["colors"] = new JsonObject { ["background"] = "not-a-hex" }
                 });
             Assert.IsTrue(badHex.IsError == true);
+        }
+
+        [TestMethod]
+        public async Task Theme_ApplyModern_WithAppAndSolution_PublishesAppBeforeReadback_AndNeverDuplicatesUnpublishedAppSetting()
+        {
+            using var fake = new FakeSdkClient();
+            var wrId = Guid.NewGuid();
+            var settingDefId = Guid.NewGuid();
+            var appModuleId = Guid.NewGuid();
+            var appSettingId = Guid.NewGuid();
+            var solutionId = Guid.NewGuid();
+            var publisherId = Guid.NewGuid();
+            const int appSettingComponentType = 10042;
+
+            Entity? unpublishedAppSetting = null;
+            Entity? publishedAppSetting = null;
+            OrganizationRequest? savedSettingReq = null;
+            var appSettingCreateCalled = false;
+            var addedComponents = new List<(Guid ComponentId, int ComponentType, string Solution)>();
+            var publishedXmls = new List<string>();
+
+            fake.OnRetrieve = (entityName, id, _) =>
+            {
+                if (entityName == "publisher" && id == publisherId)
+                {
+                    return new Entity("publisher", publisherId)
+                    {
+                        ["customizationprefix"] = "abiz",
+                        ["customizationoptionvalueprefix"] = 10000
+                    };
+                }
+                throw new InvalidOperationException($"Unexpected Retrieve({entityName}, {id})");
+            };
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe)
+                {
+                    if (qe.EntityName == "solution")
+                    {
+                        return new EntityCollection([new Entity("solution", solutionId)
+                        {
+                            ["uniquename"] = "abiz_union_hub",
+                            ["friendlyname"] = "Union Hub",
+                            ["ismanaged"] = false,
+                            ["publisherid"] = new EntityReference("publisher", publisherId)
+                        }]);
+                    }
+                    if (qe.EntityName == "settingdefinition")
+                    {
+                        return new EntityCollection([new Entity("settingdefinition", settingDefId)
+                        {
+                            ["uniquename"] = "CustomThemeDefinition",
+                            ["isoverridable"] = true,
+                            ["overridablelevel"] = new OptionSetValue(0)
+                        }]);
+                    }
+                    if (qe.EntityName == "appmodule")
+                    {
+                        return new EntityCollection([new Entity("appmodule", appModuleId)
+                        {
+                            ["uniquename"] = "abiz_union_hub",
+                            ["name"] = "Union Hub"
+                        }]);
+                    }
+                    // Standard RetrieveMultiple only returns published appsetting rows (componentstate=0)
+                    if (qe.EntityName == "appsetting" && publishedAppSetting != null)
+                        return new EntityCollection([publishedAppSetting]);
+                    if (qe.EntityName == "solutioncomponentdefinition")
+                    {
+                        return new EntityCollection([new Entity("solutioncomponentdefinition", Guid.NewGuid())
+                        {
+                            ["solutioncomponenttype"] = appSettingComponentType,
+                            ["primaryentityname"] = "appsetting",
+                            ["name"] = "AppSetting"
+                        }]);
+                    }
+                }
+                return new EntityCollection();
+            };
+            fake.OnCreate = e =>
+            {
+                if (e.LogicalName == "webresource")
+                    return wrId;
+                if (e.LogicalName == "appsetting")
+                {
+                    appSettingCreateCalled = true;
+                    throw new InvalidOperationException("0x80072013: Duplicate AppSetting should never be created when SaveSettingValue + PublishAppModule succeeds.");
+                }
+                return Guid.NewGuid();
+            };
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } };
+                if (req.RequestName == "SaveSettingValue")
+                {
+                    // Simulate real Dataverse: SaveSettingValue writes an UNPUBLISHED appsetting (invisible until PublishAppModule)
+                    savedSettingReq = req;
+                    unpublishedAppSetting = new Entity("appsetting", appSettingId)
+                    {
+                        ["parentappmoduleid"] = new EntityReference("appmodule", appModuleId),
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", settingDefId),
+                        ["value"] = (string)req["Value"]
+                    };
+                    return new OrganizationResponse();
+                }
+                if (req is AddSolutionComponentRequest addReq)
+                {
+                    addedComponents.Add((addReq.ComponentId, addReq.ComponentType, addReq.SolutionUniqueName));
+                    return new AddSolutionComponentResponse();
+                }
+                if (req is PublishXmlRequest pubReq)
+                {
+                    publishedXmls.Add(pubReq.ParameterXml);
+                    // Publishing the AppModule promotes unpublished appsetting -> published
+                    if (pubReq.ParameterXml.Contains("<appmodule>", StringComparison.OrdinalIgnoreCase) && unpublishedAppSetting != null)
+                        publishedAppSetting = unpublishedAppSetting;
+                    return new PublishXmlResponse();
+                }
+                return new OrganizationResponse();
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "theme",
+                action: "apply_modern",
+                solution_name: "abiz_union_hub",
+                payload: new JsonObject
+                {
+                    ["webresource_name"] = "abiz_/themes/union_hub_orange.xml",
+                    ["app_unique_name"] = "abiz_union_hub",
+                    ["font"] = "Segoe UI",
+                    ["colors"] = new JsonObject
+                    {
+                        ["base_palette_color"] = "#D9531E",
+                        ["background"] = "#C2410C",
+                        ["foreground"] = "#FFFFFF"
+                    }
+                });
+
+            Assert.IsFalse(res.IsError == true);
+            Assert.IsFalse(appSettingCreateCalled);
+            Assert.IsNotNull(savedSettingReq);
+            Assert.AreEqual("CustomThemeDefinition", savedSettingReq!["SettingName"]);
+            Assert.AreEqual("abiz_union_hub", savedSettingReq["AppUniqueName"]);
+            Assert.AreEqual("abiz_union_hub", savedSettingReq["SolutionUniqueName"]);
+            Assert.IsTrue(addedComponents.Any(c => c.ComponentId == wrId && c.ComponentType == 61 && c.Solution == "abiz_union_hub"));
+            Assert.IsTrue(addedComponents.Any(c => c.ComponentId == appSettingId && c.ComponentType == appSettingComponentType && c.Solution == "abiz_union_hub"));
+            Assert.IsTrue(publishedXmls.Any(x => x.Contains("<webresource>", StringComparison.OrdinalIgnoreCase)));
+            Assert.IsTrue(publishedXmls.Any(x => x.Contains("<appmodule>", StringComparison.OrdinalIgnoreCase) && x.Contains(appModuleId.ToString("D"), StringComparison.OrdinalIgnoreCase)));
+
+            var sc = res.StructuredContent!.Value;
+            Assert.AreEqual("SaveSettingValue", sc.GetProperty("persistenceMethod").GetString());
+            Assert.AreEqual("abiz_/themes/union_hub_orange.xml", sc.GetProperty("persistedValue").GetString());
+            Assert.AreEqual(appSettingId.ToString("D"), sc.GetProperty("settingOverrideId").GetString());
+            Assert.IsTrue(sc.GetProperty("appPublished").GetBoolean());
+            Assert.IsTrue(sc.GetProperty("settingAddedToSolution").GetBoolean());
+        }
+
+        [TestMethod]
+        public async Task Theme_ApplyModern_FallbackUsesRetrieveUnpublishedMultiple_ToUpdateInsteadOfDuplicateCreate()
+        {
+            using var fake = new FakeSdkClient();
+            var wrId = Guid.NewGuid();
+            var settingDefId = Guid.NewGuid();
+            var appModuleId = Guid.NewGuid();
+            var existingUnpublishedId = Guid.NewGuid();
+            Entity? publishedAppSetting = null;
+            var updatedExisting = false;
+            var createCalled = false;
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe)
+                {
+                    if (qe.EntityName == "settingdefinition")
+                    {
+                        return new EntityCollection([new Entity("settingdefinition", settingDefId)
+                        {
+                            ["uniquename"] = "CustomThemeDefinition",
+                            ["isoverridable"] = true,
+                            ["overridablelevel"] = new OptionSetValue(0)
+                        }]);
+                    }
+                    if (qe.EntityName == "appmodule")
+                    {
+                        return new EntityCollection([new Entity("appmodule", appModuleId)
+                        {
+                            ["uniquename"] = "abiz_union_hub",
+                            ["name"] = "Union Hub"
+                        }]);
+                    }
+                    if (qe.EntityName == "appsetting" && publishedAppSetting != null)
+                        return new EntityCollection([publishedAppSetting]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnCreate = e =>
+            {
+                if (e.LogicalName == "webresource")
+                    return wrId;
+                if (e.LogicalName == "appsetting")
+                {
+                    createCalled = true;
+                    throw new InvalidOperationException("0x80072013");
+                }
+                return Guid.NewGuid();
+            };
+            fake.OnUpdate = e =>
+            {
+                if (e.LogicalName == "appsetting" && e.Id == existingUnpublishedId)
+                {
+                    updatedExisting = true;
+                    publishedAppSetting = new Entity("appsetting", existingUnpublishedId)
+                    {
+                        ["parentappmoduleid"] = new EntityReference("appmodule", appModuleId),
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", settingDefId),
+                        ["value"] = e["value"]
+                    };
+                }
+            };
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } };
+                if (req is RetrieveUnpublishedMultipleRequest)
+                {
+                    var resp = new RetrieveUnpublishedMultipleResponse();
+                    resp.Results["EntityCollection"] = new EntityCollection([new Entity("appsetting", existingUnpublishedId)
+                    {
+                        ["parentappmoduleid"] = new EntityReference("appmodule", appModuleId),
+                        ["settingdefinitionid"] = new EntityReference("settingdefinition", settingDefId),
+                        ["value"] = "old_theme.xml"
+                    }]);
+                    return resp;
+                }
+                if (req is PublishXmlRequest)
+                    return new PublishXmlResponse();
+                return new OrganizationResponse();
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "theme",
+                action: "apply_modern",
+                payload: new JsonObject
+                {
+                    ["webresource_name"] = "abiz_/themes/union_hub_orange.xml",
+                    ["app_unique_name"] = "abiz_union_hub",
+                    ["font"] = "Segoe UI",
+                    ["colors"] = new JsonObject { ["base_palette_color"] = "#D9531E" }
+                });
+
+            Assert.IsFalse(res.IsError == true);
+            Assert.IsFalse(createCalled);
+            Assert.IsTrue(updatedExisting);
+            Assert.AreEqual("appsetting_update_fallback", res.StructuredContent!.Value.GetProperty("persistenceMethod").GetString());
+            Assert.AreEqual("abiz_/themes/union_hub_orange.xml", res.StructuredContent!.Value.GetProperty("persistedValue").GetString());
+        }
+
+        [TestMethod]
+        public async Task Theme_ApplyModern_WhenSettingReadbackFails_ReturnsErrorInsteadOfFalseSuccess()
+        {
+            using var fake = new FakeSdkClient();
+            var wrId = Guid.NewGuid();
+            var settingDefId = Guid.NewGuid();
+            var appModuleId = Guid.NewGuid();
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression)
+                    return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                if (q is QueryExpression qe)
+                {
+                    if (qe.EntityName == "settingdefinition")
+                    {
+                        return new EntityCollection([new Entity("settingdefinition", settingDefId)
+                        {
+                            ["uniquename"] = "CustomThemeDefinition",
+                            ["isoverridable"] = true,
+                            ["overridablelevel"] = new OptionSetValue(0)
+                        }]);
+                    }
+                    if (qe.EntityName == "appmodule")
+                    {
+                        return new EntityCollection([new Entity("appmodule", appModuleId)
+                        {
+                            ["uniquename"] = "abiz_union_hub",
+                            ["name"] = "Union Hub"
+                        }]);
+                    }
+                }
+                // appsetting always returns 0 records (simulates failed persistence)
+                return new EntityCollection();
+            };
+            fake.OnCreate = e => e.LogicalName == "webresource" ? wrId : Guid.NewGuid();
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } };
+                if (req is PublishXmlRequest)
+                    return new PublishXmlResponse();
+                return new OrganizationResponse();
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var res = await tool.InvokeAsync(
+                resource: "theme",
+                action: "apply_modern",
+                payload: new JsonObject
+                {
+                    ["webresource_name"] = "abiz_/themes/union_hub_orange.xml",
+                    ["app_unique_name"] = "abiz_union_hub",
+                    ["font"] = "Segoe UI",
+                    ["colors"] = new JsonObject { ["base_palette_color"] = "#D9531E" }
+                });
+
+            Assert.IsTrue(res.IsError == true);
+            var text = string.Join("\n", res.Content.OfType<TextContentBlock>().Select(b => b.Text));
+            StringAssert.Contains(text, "failed readback verification");
         }
 
         [TestMethod]
