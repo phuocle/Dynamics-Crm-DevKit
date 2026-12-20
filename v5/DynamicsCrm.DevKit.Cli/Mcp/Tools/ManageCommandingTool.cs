@@ -39,7 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Dataverse command bar. DEFAULT to resource='ribbon' (classic RibbonDiffXml) for buttons, Ribbon Workbench and JS. Use resource='command' ONLY for explicit modern appaction, Power Fx command or Command Designer requests.\n" +
             "Before wiring JS, inspect the web resource and match handler and enable parameters exactly. Map parameters/enable_parameters/javascript_parameters explicitly. Pass [] for zero arguments.\n" +
-            "- 'ribbon': list | buttons | detail | update | undo (entity ribbons & global ApplicationRibbon via entity_name='applicationribbon', add_flyout_static or add_flyout_dynamic)\n" +
+            "- 'ribbon': list | buttons | detail | update | undo | rebuild_cache (entity ribbons & global ApplicationRibbon via entity_name='applicationribbon', add_flyout_static or add_flyout_dynamic)\n" +
             "- 'command': list | detail | create | update | delete | revert | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_ribbon | sections: update=operation_contract, ribbon_js, ribbon_rules, ribbon_dependencies; dynamic_flyout\n" +
@@ -92,6 +92,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("backup_path")).ConfigureAwait(false);
                     }
 
+                    var labelArg = p.GetString("label");
+                    if (string.IsNullOrWhiteSpace(labelArg)
+                        && (string.Equals(action?.Trim(), "hide", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(action?.Trim(), "show", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        labelArg = p.GetString("name");
+                    }
+
                     return await new ManageCommandTool(conn.OrgService, conn.Options, conn.Context)
                     {
                         AskUser = Helper.InteractiveConfirmation.FormHandler(server),
@@ -104,7 +112,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         entity_name ?? "",
                         p.GetString("location"),
                         p.GetString("app_id"),
-                        p.GetString("label"),
+                        labelArg,
                         p.GetString("onclick_type"),
                         p.GetString("javascript_webresource"),
                         p.GetString("javascript_function"),

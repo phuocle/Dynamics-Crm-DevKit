@@ -73,7 +73,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- manage_assets(resource='webresource') → list/verify web resources used as button libraries and icons")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             McpServer server,
-            [Description("'list', 'buttons', 'detail', 'update', or 'undo'.")] string action = "",
+            [Description("'list', 'buttons', 'detail', 'update', 'undo', or 'rebuild_cache'.")] string action = "",
             [Description("Entity Display Name or logical name, or 'applicationribbon' (alias 'global') for the global ApplicationRibbon. Required: detail/update/undo/buttons.")] string entity_name = "",
             [Description(OperationsDescription)] string operations = "",
             [Description("undo: backup file path from result.backupPath. update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
@@ -89,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public async Task<CallToolResult> manage_ribbon(
             McpServer server,
-            [Description("'list', 'buttons', 'detail', 'update', or 'undo'.")] string action = "",
+            [Description("'list', 'buttons', 'detail', 'update', 'undo', or 'rebuild_cache'.")] string action = "",
             [Description("Entity Display Name or logical name, or 'applicationribbon' (alias 'global') for the global ApplicationRibbon. Required: detail/update/undo/buttons.")] string entity_name = "",
             [Description(OperationsDescription)] string operations = "",
             [Description("update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
@@ -99,7 +99,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (string.IsNullOrWhiteSpace(actionName))
                 return Error("action is required.",
-                    "Valid actions: 'list', 'buttons', 'detail', 'update', 'undo'.");
+                    "Valid actions: 'list', 'buttons', 'detail', 'update', 'undo', 'rebuild_cache'.");
 
             try
             {
@@ -183,9 +183,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             return undoBusy ?? UndoRibbon(entityName, backup_path.Trim());
                         }
 
+                    case "rebuild_cache":
+                        if (string.IsNullOrWhiteSpace(entity_name))
+                            return Error("entity_name is required for action='rebuild_cache'.",
+                                "Provide entity_name, e.g. entity_name='account'. Use inspect_metadata(resource='tables') to find valid entity names.");
+                        _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
+                        {
+                            var (rebuildEntityName, rebuildEntityError) = ResolveEntityLogicalName(entity_name);
+                            if (rebuildEntityError != null) return rebuildEntityError;
+                            var rebuildBusy = TryBlockRibbonActionWhenBusy("rebuild_cache", rebuildEntityName, isReadback: false);
+                            if (rebuildBusy != null) return rebuildBusy;
+
+                            if (RoleGateHelper.EnsureSystemAdministrator(_orgService) is { } rebuildGate)
+                                return rebuildGate;
+
+                            return RebuildRibbonCache(rebuildEntityName);
+                        }
+
                     default:
                         return Error($"Invalid action '{action}'.",
-                            "Valid actions: 'list', 'buttons', 'detail', 'update', 'undo'.");
+                            "Valid actions: 'list', 'buttons', 'detail', 'update', 'undo', 'rebuild_cache'.");
                 }
             }
             catch (Exception ex)

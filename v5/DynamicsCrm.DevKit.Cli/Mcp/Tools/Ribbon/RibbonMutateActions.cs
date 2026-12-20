@@ -1,3 +1,4 @@
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
@@ -7,6 +8,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Security;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -372,6 +374,164 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
+        // ── Action: rebuild_cache ────────────────────────────────────────
+
+        internal static XDocument InjectCacheRebuildMarker(XDocument originalDoc, int lcid, out string markerId)
+        {
+            if (originalDoc?.Root == null)
+                throw new ArgumentNullException(nameof(originalDoc));
+
+            var cloned = new XDocument(originalDoc);
+            var safeLcid = lcid > 0 ? lcid : 1033;
+            markerId = $"devkit.cache.rebuild.{Guid.NewGuid():N}";
+
+            var locLabels = RibbonXmlHelpers.GetOrCreateElement(cloned.Root, "LocLabels");
+            locLabels.Add(new XElement("LocLabel",
+                new XAttribute("Id", markerId),
+                new XElement("Titles",
+                    new XElement("Title",
+                        new XAttribute("description", "Ribbon cache rebuild marker"),
+                        new XAttribute("languagecode", safeLcid.ToString())))));
+            return cloned;
+        }
+
+        private CallToolResult RebuildRibbonCache(string entityName)
+        {
+            var validation = new RibbonValidation(_orgService);
+            var entityError = validation.ValidateEntityExists(entityName);
+            if (entityError != null)
+                return Error(entityError, "Use inspect_metadata(resource='tables') to find valid entity names.");
+
+            if (_options.DryRun || _context.MutationsBlocked)
+            {
+                var currentXml = ReadExistingRibbonDiffXml(entityName, McpProgressReporter.None, step: 1, totalSteps: 3);
+                var currentDoc = ParseRibbonDiffXml(currentXml);
+                var existingCount = RibbonXmlHelpers.CountExistingButtons(currentDoc);
+                return DryRun(
+                    $"Would REBUILD ribbon client metadata cache for '{entityName}' (currently {existingCount} unmanaged CustomAction(s)): " +
+                    "1) save .ribbon.json backup of current unmanaged RibbonDiffXml; " +
+                    "2) import temporary XSD-valid <LocLabel> marker and publish target ribbon to force ribbonclientmetadata recompile; " +
+                    "3) restore exact original RibbonDiffXml and trigger final PublishAllAsync.",
+                    new ManageRibbonResult
+                    {
+                        Action = "rebuild_cache",
+                        EntityName = entityName,
+                        Status = "not_executed",
+                        Published = false
+                    });
+            }
+
+            var reporter = McpProgressContext.Current;
+            reporter.Report(1, 6, $"Reading and backing up current ribbon for '{entityName}'...", force: true);
+            var originalXml = ReadExistingRibbonDiffXml(entityName, reporter, step: 1, totalSteps: 6);
+            var originalDoc = ParseRibbonDiffXml(originalXml);
+            var backupPath = SaveRibbonBackup(entityName, originalXml, "rebuild_cache");
+
+            var lcid = McpHelper.GetBaseLanguageCode(_orgService);
+            var markedDoc = InjectCacheRebuildMarker(originalDoc, lcid, out var markerId);
+            var markedXml = markedDoc.ToString(SaveOptions.None);
+
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(markedXml);
+            if (xsdErrors.Count > 0)
+                return Error($"Temporary cache-rebuild marker failed Ribbon XSD validation:\n{string.Join("\n", xsdErrors)}");
+            var (semanticErrors, _) = RibbonValidation.ValidateRibbonSemantics(markedXml);
+            if (semanticErrors.Count > 0)
+                return Error($"Temporary cache-rebuild marker failed semantic validation:\n{string.Join("\n", semanticErrors)}");
+
+            reporter.Report(2, 6, $"Importing temporary cache-rebuild marker '{markerId}' for '{entityName}'...", force: true);
+            var markerZip = BuildSolutionZip(entityName, new XElement(markedDoc.Root));
+            using (reporter.StartHeartbeat($"Importing temporary cache-rebuild marker for '{entityName}'", 2, 6))
+            {
+                SolutionImportHelper.Import(_context, _orgService, markerZip);
+            }
+
+            try
+            {
+                reporter.Report(3, 6, $"Publishing '{entityName}' ribbon to recompile ribbonclientmetadata...", force: true);
+                using (reporter.StartHeartbeat($"Publishing '{entityName}' ribbon (cache rebuild step 1/2)", 3, 6))
+                {
+                    PublishRebuildStep(entityName);
+                }
+
+                reporter.Report(4, 6, $"Restoring exact original RibbonDiffXml for '{entityName}'...", force: true);
+                var restoreZip = BuildSolutionZip(entityName, new XElement(originalDoc.Root));
+                using (reporter.StartHeartbeat($"Restoring original ribbon for '{entityName}'", 5, 6))
+                {
+                    SolutionImportHelper.Import(_context, _orgService, restoreZip);
+                }
+
+                if (PublishHelper.IsPublishSuppressed)
+                {
+                    return Success(
+                        $"manage_commanding(resource='ribbon') rebuild_cache — {entityName}: cache-rebuild marker imported/published and original RibbonDiffXml restored; final publish skipped (publish=false).",
+                        new ManageRibbonResult
+                        {
+                            Action = "rebuild_cache",
+                            EntityName = entityName,
+                            Status = "rebuilt",
+                            BackupPath = backupPath,
+                            Published = false,
+                            NeedsWait = false
+                        });
+                }
+
+                reporter.Report(6, 6, $"Starting final asynchronous PublishAll for '{entityName}' ribbon...", force: true);
+                var asyncJobId = PublishHelper.PublishAllAsync(_context, _orgService);
+
+                return Success(
+                    $"manage_commanding(resource='ribbon') rebuild_cache — {entityName}: temporary marker imported/published, original RibbonDiffXml restored cleanly, PublishAll started asynchronously ({asyncJobId}).",
+                    new ManageRibbonResult
+                    {
+                        Action = "rebuild_cache",
+                        EntityName = entityName,
+                        Status = "publish_in_progress",
+                        BackupPath = backupPath,
+                        Published = true,
+                        AsyncOperationId = asyncJobId.ToString(),
+                        NeedsWait = true,
+                        WaitTool = "inspect_diagnostics",
+                        PollAfterSeconds = 30,
+                        PollScheduleSeconds = NewPublishPollScheduleSeconds(),
+                        MaxPollAttempts = PublishMaxPollAttempts,
+                        MaxWaitSeconds = PublishMaxWaitSeconds,
+                        ReadbackAllowed = false,
+                        NextAllowedActions = new List<string> { "inspect_diagnostics" },
+                        WaitReason = "Final PublishAll started asynchronously after restoring original RibbonDiffXml; wait for the system job before ribbon readback or UCI verification.",
+                        WaitTimeoutAction = PublishWaitTimeoutAction,
+                        WaitTimeoutInstruction = PublishWaitTimeoutInstruction
+                    });
+            }
+            catch (Exception ex)
+            {
+                var undoHint = string.IsNullOrWhiteSpace(backupPath)
+                    ? "Inspect the entity ribbon with manage_commanding(resource='ribbon', action='detail') and remove any temporary devkit.cache.rebuild.* LocLabel."
+                    : $"Run manage_commanding(resource='ribbon', action='undo', entity_name='{entityName}', payload={{\"backup_path\":\"{backupPath.Replace("\\", "\\\\")}\"}}) to restore the original RibbonDiffXml cleanly.";
+                return Error(
+                    $"Cache rebuild for '{entityName}' imported temporary marker '{markerId}', but failed during publish/restore: {ex.Message}",
+                    undoHint,
+                    new ManageRibbonResult
+                    {
+                        Action = "rebuild_cache",
+                        EntityName = entityName,
+                        Status = "restore_failed",
+                        BackupPath = backupPath,
+                        Published = false
+                    });
+            }
+        }
+
+        private void PublishRebuildStep(string entityName)
+        {
+            var parameterXml = RibbonXmlHelpers.IsApplicationRibbon(entityName)
+                ? "<importexportxml><ribbons><ribbon></ribbon></ribbons></importexportxml>"
+                : $"<importexportxml><entities><entity>{SecurityElement.Escape(entityName)}</entity></entities><ribbons><ribbon></ribbon></ribbons></importexportxml>";
+
+            DataverseMutationExecutor.Execute(
+                _context,
+                _orgService,
+                new PublishXmlRequest { ParameterXml = parameterXml });
+        }
+
         // ── Solution ZIP builder (from template) ─────────────────────────
 
         private string ReadExistingRibbonDiffXml(string entityName, McpProgressReporter reporter, int step, int totalSteps)
@@ -574,11 +734,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // failure bubbles up to the caller, which decides whether to block the update.
             var fetcher = new RibbonSolutionFetcher(_orgService, _context);
             var currentXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+            return SaveRibbonBackup(entityName, currentXml, action);
+        }
 
+        private string SaveRibbonBackup(string entityName, string currentXml, string action = "update")
+        {
             if (string.IsNullOrWhiteSpace(currentXml))
                 return null; // Nothing to backup
 
-            var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "ribbon", entityName);
             var backupId = Guid.NewGuid();
             var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
 

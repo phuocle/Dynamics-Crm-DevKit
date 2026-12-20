@@ -22,9 +22,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         // ── List ──────────────────────────────────────────────
 
         private CallToolResult HandleList(string entityName, string location, string appName, string origin, string actionType, string nameFilter, bool includeRules, bool includeChildren, int maxRecords) =>
-            HandleListScoped(entityName, location, appName, origin, actionType, nameFilter, includeRules, includeChildren, maxRecords, "");
+            HandleListScoped(entityName, location, appName, origin, actionType, nameFilter, includeRules, includeChildren, maxRecords, "", "");
 
-        private CallToolResult HandleListScoped(string entityName, string location, string appName, string origin, string actionType, string nameFilter, bool includeRules, bool includeChildren, int maxRecords, string scope)
+        private CallToolResult HandleListScoped(string entityName, string location, string appName, string origin, string actionType, string nameFilter, bool includeRules, bool includeChildren, int maxRecords, string scope, string appId = "")
         {
             if (!string.IsNullOrWhiteSpace(scope) && !ValidScopes.Contains(scope.Trim()))
                 return Error($"Invalid scope '{scope.Trim()}'.",
@@ -66,23 +66,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             // Ribbon-style list when entity is specified and no extra filters narrow it down
-            if (!string.IsNullOrWhiteSpace(entityName) && string.IsNullOrWhiteSpace(appName)
+            // (including when app_name/app_id is supplied, so OOB ribbon commands + app overrides are merged).
+            if (!string.IsNullOrWhiteSpace(entityName)
                 && string.IsNullOrWhiteSpace(origin) && string.IsNullOrWhiteSpace(actionType)
                 && string.IsNullOrWhiteSpace(nameFilter) && string.IsNullOrWhiteSpace(scope))
             {
+                Guid? resolvedAppId = null;
+                if (!string.IsNullOrWhiteSpace(appName) || !string.IsNullOrWhiteSpace(appId))
+                {
+                    resolvedAppId = ResolveAppId(appId, appName, out var appResolveError);
+                    if (resolvedAppId == null)
+                        return Error((appResolveError ?? "Could not resolve app_name.").Split("\r\n")[0],
+                            "Use manage_ui(resource='app', action='list') to discover apps.");
+                }
                 var loc = string.IsNullOrWhiteSpace(location) ? null : location.Trim();
-                return GetListRibbonStyle(entityName, loc);
+                return GetListRibbonStyle(entityName, loc, resolvedAppId);
             }
 
-            return GetList(entityName, location, appName, origin, actionType, nameFilter, includeRules, includeChildren, maxRecords, scope);
+            return GetList(entityName, location, appName, origin, actionType, nameFilter, includeRules, includeChildren, maxRecords, scope, appId);
         }
 
         // Ribbon-style list: uses RetrieveEntityRibbonRequest to show ALL buttons (OOB + custom),
-        // then enriches with InAppAction flag from appaction entity.
-        private CallToolResult GetListRibbonStyle(string entityName, string locationFilter)
+        // then enriches with InAppAction flag from appaction entity (scoped to appModuleId when supplied).
+        private CallToolResult GetListRibbonStyle(string entityName, string locationFilter, Guid? appModuleId = null)
         {
-            // Collect all existing appaction records for this entity (label → id map)
-            var appActionLabels = GetAppActionLabelsForEntity(entityName);
+            // Collect all existing appaction records for this entity, indexed strictly by (location, normalized command name)
+            var (appActionByLocationName, allAppActions) = GetAppActionsForEntity(entityName, appModuleId);
 
             var surfaces = string.IsNullOrWhiteSpace(locationFilter)
                 ? CommandSurfaceMap
@@ -93,49 +102,83 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (surfaces.Count == 0)
             {
                 // location not in ribbon-style map (e.g. associated_grid, global_header) — fall back to regular list
-                return GetList(entityName, locationFilter, "", "", "", "", false, false, 500);
+                return GetList(entityName, locationFilter, "", "", "", "", false, false, 500, "", appModuleId?.ToString() ?? "");
             }
 
             // Load LocLabels from devkit_ribbon solution for label resolution
             var locLabels = LoadLocLabels(entityName);
 
             var allEntries = new List<CommandEntry>();
+            var matchedAppActionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var (surface, (filter, groupSuffix, locationValue)) in surfaces)
             {
                 var request = new RetrieveEntityRibbonRequest
                 {
-                        EntityName = entityName,
-                        RibbonLocationFilter = filter
-                    };
-                    var response = (RetrieveEntityRibbonResponse)_orgService.Execute(request);
-                    var ribbonXml = UnzipRibbonXml(response.CompressedEntityXml);
-                    var buttons = ParseButtonsFromRibbon(ribbonXml, entityName, groupSuffix, locLabels);
+                    EntityName = entityName,
+                    RibbonLocationFilter = filter
+                };
+                var response = (RetrieveEntityRibbonResponse)_orgService.Execute(request);
+                var ribbonXml = response?.CompressedEntityXml is { Length: > 0 }
+                    ? UnzipRibbonXml(response.CompressedEntityXml)
+                    : null;
+                var buttons = string.IsNullOrWhiteSpace(ribbonXml)
+                    ? []
+                    : ParseButtonsFromRibbonForSurface(ribbonXml, entityName, groupSuffix, locLabels, GetCommandSurfacePrefix(filter));
 
-                    foreach (var btn in buttons)
+                var locationLabel = LocationMap.TryGetValue(locationValue, out var lname) ? lname : surface;
+
+                foreach (var btn in buttons)
+                {
+                    var normalizedBtnName = NormalizeCommandName(btn.Id, entityName);
+                    AppActionInfo info = null;
+                    if (!string.IsNullOrWhiteSpace(normalizedBtnName))
+                        appActionByLocationName.TryGetValue((locationValue, normalizedBtnName), out info);
+                    if (info?.Id != null)
+                        matchedAppActionIds.Add(info.Id);
+
+                    allEntries.Add(new CommandEntry
                     {
-                        var normalizedLabel = btn.Label?.Trim() ?? "";
-                        appActionLabels.TryGetValue(normalizedLabel, out var info);
+                        Name = btn.Id,
+                        ButtonLabel = btn.Label,
+                        Location = locationLabel,
+                        Entity = entityName,
+                        Sequence = btn.Sequence,
+                        CommandId = info?.Id,
+                        Hidden = info?.Hidden ?? false,
+                        IsDisabled = info?.IsDisabled ?? false,
+                        Type = info?.Type,
+                        Origin = info?.Origin,
+                        OnClickEventType = info?.OnClickEventType,
+                        VisibilityType = info?.VisibilityType,
+                        FontIcon = info?.FontIcon,
+                        JavaScriptFunction = info?.JavaScriptFunction,
+                        IconWebResource = info?.IconWebResource,
+                    });
+                }
 
-                        allEntries.Add(new CommandEntry
-                        {
-                            Name = btn.Id,
-                            ButtonLabel = btn.Label,
-                            Location = LocationMap.TryGetValue(locationValue, out var lname) ? lname : surface,
-                            Entity = entityName,
-                            Sequence = btn.Sequence,
-                            CommandId = info?.Id,
-                            Hidden = info?.Hidden ?? false,
-                            IsDisabled = info?.IsDisabled ?? false,
-                            Type = info?.Type,
-                            Origin = info?.Origin,
-                            OnClickEventType = info?.OnClickEventType,
-                            VisibilityType = info?.VisibilityType,
-                            FontIcon = info?.FontIcon,
-                            JavaScriptFunction = info?.JavaScriptFunction,
-                            IconWebResource = info?.IconWebResource,
-                        });
-                    }
+                // Append modern-only or unmatched appaction commands on this surface that don't correspond to a ribbon button
+                foreach (var actionInfo in allAppActions.Where(a => a.LocationValue == locationValue && !matchedAppActionIds.Contains(a.Id)))
+                {
+                    allEntries.Add(new CommandEntry
+                    {
+                        Name = actionInfo.Name,
+                        ButtonLabel = actionInfo.ButtonLabel,
+                        Location = locationLabel,
+                        Entity = entityName,
+                        Sequence = actionInfo.Sequence,
+                        CommandId = actionInfo.Id,
+                        Hidden = actionInfo.Hidden,
+                        IsDisabled = actionInfo.IsDisabled,
+                        Type = actionInfo.Type,
+                        Origin = actionInfo.Origin,
+                        OnClickEventType = actionInfo.OnClickEventType,
+                        VisibilityType = actionInfo.VisibilityType,
+                        FontIcon = actionInfo.FontIcon,
+                        JavaScriptFunction = actionInfo.JavaScriptFunction,
+                        IconWebResource = actionInfo.IconWebResource,
+                    });
+                }
             }
 
             var ribbonText = $"Found {allEntries.Count} ribbon button(s) for '{entityName}' (OOB + custom, InAppAction = has appaction record)." +
@@ -152,13 +195,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success(ribbonText, structured);
         }
 
-        private Dictionary<string, AppActionInfo> GetAppActionLabelsForEntity(string entityName)
+        internal static string NormalizeCommandName(string commandName, string entityLogicalName)
         {
-            var result = new Dictionary<string, AppActionInfo>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(commandName))
+                return "";
+            var trimmed = commandName.Trim();
+            if (!string.IsNullOrWhiteSpace(entityLogicalName))
+                trimmed = trimmed.Replace("{!EntityLogicalName}", entityLogicalName.Trim(), StringComparison.OrdinalIgnoreCase);
+            return trimmed;
+        }
+
+        private (Dictionary<(int Location, string NormalizedName), AppActionInfo> ByLocationName, List<AppActionInfo> All)
+            GetAppActionsForEntity(string entityName, Guid? appModuleId = null)
+        {
+            var byLocationName = new Dictionary<(int, string), AppActionInfo>(LocationNameComparer.Instance);
+            var all = new List<AppActionInfo>();
+            var appCondition = appModuleId.HasValue
+                ? $"\n      <condition attribute='appmoduleid' operator='eq' value='{appModuleId.Value}'/>"
+                : "";
             var fetchXml = $@"<fetch>
   <entity name='appaction'>
     <attribute name='appactionid'/>
+    <attribute name='name'/>
     <attribute name='buttonlabeltext'/>
+    <attribute name='location'/>
+    <attribute name='sequence'/>
     <attribute name='hidden'/>
     <attribute name='type'/>
     <attribute name='origin'/>
@@ -173,44 +234,73 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <attribute name='isdisabled'/>
     <filter>
       <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>
-      <condition attribute='statecode' operator='eq' value='0'/>
+      <condition attribute='statecode' operator='eq' value='0'/>{appCondition}
     </filter>
   </entity>
 </fetch>";
-                var entities = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
-                foreach (var e in entities.Entities)
+            var entities = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            foreach (var e in entities.Entities)
+            {
+                var rawName = e.GetAttributeValue<string>("name") ?? "";
+                var lbl = e.GetAttributeValue<string>("buttonlabeltext") ?? "";
+                if (string.IsNullOrWhiteSpace(rawName) && string.IsNullOrWhiteSpace(lbl)) continue;
+
+                var locValue = e.GetAttributeValue<OptionSetValue>("location")?.Value ?? -1;
+                var typeValue = e.GetAttributeValue<OptionSetValue>("type")?.Value ?? 0;
+                var onClickValue = e.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value ?? 0;
+                var visValue = e.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value ?? 0;
+                var originValue = e.GetAttributeValue<OptionSetValue>("origin")?.Value ?? 0;
+                var iconRef = e.GetAttributeValue<EntityReference>("iconwebresourceid");
+
+                var info = new AppActionInfo
                 {
-                    var lbl = e.GetAttributeValue<string>("buttonlabeltext") ?? "";
-                    if (string.IsNullOrWhiteSpace(lbl)) continue;
-
-                    var typeValue = e.GetAttributeValue<OptionSetValue>("type")?.Value ?? 0;
-                    var onClickValue = e.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value ?? 0;
-                    var visValue = e.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value ?? 0;
-                    var originValue = e.GetAttributeValue<OptionSetValue>("origin")?.Value ?? 0;
-                    var iconRef = e.GetAttributeValue<EntityReference>("iconwebresourceid");
-
-                    result[lbl] = new AppActionInfo
+                    Id = e.Id.ToString(),
+                    Name = !string.IsNullOrWhiteSpace(rawName) ? rawName : lbl,
+                    ButtonLabel = lbl,
+                    LocationValue = locValue,
+                    Sequence = e.Contains("sequence") ? e["sequence"] switch
                     {
-                        Id = e.Id.ToString(),
-                        Hidden = e.GetAttributeValue<bool?>("hidden") ?? false,
-                        IsDisabled = e.GetAttributeValue<bool?>("isdisabled") ?? false,
-                        Type = TypeMap.TryGetValue(typeValue, out var t) ? t : typeValue.ToString(),
-                        Origin = OriginMap.TryGetValue(originValue, out var orig) ? orig : originValue.ToString(),
-                        OnClickEventType = OnClickEventTypeMap.TryGetValue(onClickValue, out var oc) ? oc : onClickValue.ToString(),
-                        VisibilityType = VisibilityTypeMap.TryGetValue(visValue, out var vis) ? vis : visValue.ToString(),
-                        FontIcon = NullIfEmpty(e.GetAttributeValue<string>("fonticon")),
-                        JavaScriptFunction = NullIfEmpty(e.GetAttributeValue<string>("onclickeventjavascriptfunctionname")),
-                        IconWebResource = iconRef != null ? (iconRef.Name ?? iconRef.Id.ToString()) : null,
-                        TooltipTitle = NullIfEmpty(e.GetAttributeValue<string>("buttontooltiptitle")),
-                        TooltipDescription = NullIfEmpty(e.GetAttributeValue<string>("buttontooltipdescription")),
-                    };
-                }
-            return result;
+                        int i => i,
+                        decimal d => (int)d,
+                        double dbl => (int)dbl,
+                        _ => 0
+                    } : 0,
+                    Hidden = e.GetAttributeValue<bool?>("hidden") ?? false,
+                    IsDisabled = e.GetAttributeValue<bool?>("isdisabled") ?? false,
+                    Type = TypeMap.TryGetValue(typeValue, out var t) ? t : typeValue.ToString(),
+                    Origin = OriginMap.TryGetValue(originValue, out var orig) ? orig : originValue.ToString(),
+                    OnClickEventType = OnClickEventTypeMap.TryGetValue(onClickValue, out var oc) ? oc : onClickValue.ToString(),
+                    VisibilityType = VisibilityTypeMap.TryGetValue(visValue, out var vis) ? vis : visValue.ToString(),
+                    FontIcon = NullIfEmpty(e.GetAttributeValue<string>("fonticon")),
+                    JavaScriptFunction = NullIfEmpty(e.GetAttributeValue<string>("onclickeventjavascriptfunctionname")),
+                    IconWebResource = iconRef != null ? (iconRef.Name ?? iconRef.Id.ToString()) : null,
+                    TooltipTitle = NullIfEmpty(e.GetAttributeValue<string>("buttontooltiptitle")),
+                    TooltipDescription = NullIfEmpty(e.GetAttributeValue<string>("buttontooltipdescription")),
+                };
+                var normalizedName = NormalizeCommandName(rawName, entityName);
+                if (locValue >= 0 && !string.IsNullOrWhiteSpace(normalizedName))
+                    byLocationName[(locValue, normalizedName)] = info;
+                all.Add(info);
+            }
+            return (byLocationName, all);
+        }
+
+        private sealed class LocationNameComparer : IEqualityComparer<(int Location, string NormalizedName)>
+        {
+            public static readonly LocationNameComparer Instance = new();
+            public bool Equals((int Location, string NormalizedName) x, (int Location, string NormalizedName) y) =>
+                x.Location == y.Location && string.Equals(x.NormalizedName, y.NormalizedName, StringComparison.OrdinalIgnoreCase);
+            public int GetHashCode((int Location, string NormalizedName) obj) =>
+                HashCode.Combine(obj.Location, StringComparer.OrdinalIgnoreCase.GetHashCode(obj.NormalizedName ?? ""));
         }
 
         private sealed class AppActionInfo
         {
             public string Id { get; set; }
+            public string Name { get; set; }
+            public string ButtonLabel { get; set; }
+            public int LocationValue { get; set; }
+            public int Sequence { get; set; }
             public bool Hidden { get; set; }
             public bool IsDisabled { get; set; }
             public string Type { get; set; }
@@ -224,37 +314,64 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string TooltipDescription { get; set; }
         }
 
+        private static string GetCommandSurfacePrefix(RibbonLocationFilters filter) => filter switch
+        {
+            RibbonLocationFilters.Form => "Mscrm.Form.",
+            RibbonLocationFilters.HomepageGrid => "Mscrm.HomepageGrid.",
+            RibbonLocationFilters.SubGrid => "Mscrm.SubGrid.",
+            _ => null
+        };
+
         private static List<(string Id, int Sequence, string Label, bool IsOob, bool IsCustom)> ParseButtonsFromRibbon(
-            string ribbonXml, string entityName, string groupSuffix, Dictionary<string, string> locLabels)
+            string ribbonXml, string entityName, string groupSuffix, Dictionary<string, string> locLabels) =>
+            ParseButtonsFromRibbonForSurface(ribbonXml, entityName, groupSuffix, locLabels, null);
+
+        private static List<(string Id, int Sequence, string Label, bool IsOob, bool IsCustom)> ParseButtonsFromRibbonForSurface(
+            string ribbonXml, string entityName, string groupSuffix, Dictionary<string, string> locLabels, string surfacePrefix)
         {
             var doc = XDocument.Parse(ribbonXml);
             var targetSuffix = $".{entityName}.{groupSuffix}";
+            var entityMainTabSegment = $".{entityName}.MainTab.";
+            var surfaceTabPrefix = string.IsNullOrWhiteSpace(surfacePrefix)
+                ? null
+                : $"{surfacePrefix}{entityName}.MainTab.";
 
-            var group = doc.Descendants("Group").FirstOrDefault(g =>
+            var groups = doc.Descendants("Group").Where(g =>
             {
                 var id = (string)g.Attribute("Id") ?? "";
-                return id.EndsWith(targetSuffix, StringComparison.OrdinalIgnoreCase);
-            });
+                if (surfaceTabPrefix != null)
+                    return id.StartsWith(surfaceTabPrefix, StringComparison.OrdinalIgnoreCase)
+                        || id.EndsWith(targetSuffix, StringComparison.OrdinalIgnoreCase)
+                        || (id.Contains(entityMainTabSegment, StringComparison.OrdinalIgnoreCase)
+                            && !id.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase));
+                return id.EndsWith(targetSuffix, StringComparison.OrdinalIgnoreCase)
+                    || id.Contains(entityMainTabSegment, StringComparison.OrdinalIgnoreCase);
+            }).ToList();
 
-            if (group == null) return [];
+            if (groups.Count == 0) return [];
 
-            var controls = group.Element("Controls");
-            if (controls == null) return [];
-
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var result = new List<(string, int, string, bool, bool)>();
-            foreach (var el in controls.Elements())
+            foreach (var group in groups)
             {
-                var tag = el.Name.LocalName;
-                if (tag != "Button" && tag != "FlyoutAnchor" && tag != "SplitButton") continue;
+                var controls = group.Element("Controls");
+                if (controls == null) continue;
 
-                var id = (string)el.Attribute("Id") ?? "";
-                if (!int.TryParse((string)el.Attribute("Sequence") ?? "0", out var seq)) seq = 0;
-                var labelRaw = (string)el.Attribute("LabelText") ?? "";
-                var label = ResolveLabel(labelRaw, id, locLabels);
-                var solutionName = (string)el.Attribute("SolutionUniqueName") ?? "";
-                var isOob = solutionName.Equals("System", StringComparison.OrdinalIgnoreCase);
+                foreach (var el in controls.Elements())
+                {
+                    var tag = el.Name.LocalName;
+                    if (tag != "Button" && tag != "FlyoutAnchor" && tag != "SplitButton") continue;
 
-                result.Add((id, seq, label, isOob, !isOob));
+                    var id = (string)el.Attribute("Id") ?? "";
+                    if (!string.IsNullOrWhiteSpace(id) && !seenIds.Add(id)) continue;
+                    if (!int.TryParse((string)el.Attribute("Sequence") ?? "0", out var seq)) seq = 0;
+                    var labelRaw = (string)el.Attribute("LabelText") ?? "";
+                    var label = ResolveLabel(labelRaw, id, locLabels);
+                    var solutionName = (string)el.Attribute("SolutionUniqueName") ?? "";
+                    var isOob = solutionName.Equals("System", StringComparison.OrdinalIgnoreCase);
+
+                    result.Add((id, seq, label, isOob, !isOob));
+                }
             }
 
             return result.OrderBy(b => b.Item2).ToList();
@@ -324,12 +441,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             using var ms = new MemoryStream(data);
             using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
             var entry = zip.GetEntry("RibbonXml.xml");
+            if (entry == null) return null;
             using var strm = entry.Open();
             using var reader = new StreamReader(strm, Encoding.UTF8);
             return reader.ReadToEnd();
         }
 
-        private CallToolResult GetList(string entityName, string location, string appName, string origin, string actionType, string nameFilter, bool includeRules, bool includeChildren, int maxRecords, string scope = "")
+        private CallToolResult GetList(string entityName, string location, string appName, string origin, string actionType, string nameFilter, bool includeRules, bool includeChildren, int maxRecords, string scope = "", string appId = "")
         {
             var filters = new StringBuilder();
             filters.AppendLine("      <condition attribute='statecode' operator='eq' value='0'/>");
@@ -368,9 +486,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrWhiteSpace(nameFilter))
                 filters.AppendLine($"      <condition attribute='name' operator='like' value='%{EscapeXml(nameFilter.Trim())}%'/>");
 
-            if (!string.IsNullOrWhiteSpace(appName))
+            if (!string.IsNullOrWhiteSpace(appName) || !string.IsNullOrWhiteSpace(appId))
             {
-                var resolvedAppId = ResolveAppId("", appName, out var appResolveError);
+                var resolvedAppId = ResolveAppId(appId, appName, out var appResolveError);
                 if (resolvedAppId == null)
                     return Error((appResolveError ?? "Could not resolve app_name.").Split("\r\n")[0],
                         "Use manage_ui(resource='app', action='list') to discover apps.");

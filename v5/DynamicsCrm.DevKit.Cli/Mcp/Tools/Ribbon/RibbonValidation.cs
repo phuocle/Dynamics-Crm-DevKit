@@ -21,6 +21,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
         string ValidateWebResourceExists(string webResourceName);
         bool IsOobButton(string entityName, string buttonId);
         XElement TryGetOobCommandDefinition(string entityName, string commandId) => null;
+        XElement TryGetOobCommandDefinition(string entityName, string commandId, out string diagnosticError)
+        {
+            diagnosticError = null;
+            return TryGetOobCommandDefinition(entityName, commandId);
+        }
         string TryResolveButtonCommandId(string entityName, string buttonId) => null;
     }
 
@@ -224,6 +229,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
         public XElement TryGetOobCommandDefinition(string entityName, string commandId) =>
             RibbonLayerReader.TryReadOobCommandDefinition(_orgService, entityName, commandId);
+
+        public XElement TryGetOobCommandDefinition(string entityName, string commandId, out string diagnosticError) =>
+            RibbonLayerReader.TryReadOobCommandDefinition(_orgService, entityName, commandId, out diagnosticError);
 
         public string TryResolveButtonCommandId(string entityName, string buttonId) =>
             RibbonLayerReader.TryResolveButtonCommandId(_orgService, entityName, buttonId);

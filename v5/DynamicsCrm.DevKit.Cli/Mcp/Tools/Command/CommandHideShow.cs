@@ -334,9 +334,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return solErr;
 
             var verb = wantHidden ? "hide" : "show";
-            var found = normalizedScope == "table"
-                ? FindCommandByLabelScoped(trimmedLabel, entityLogical, locationValue, "table")
-                : FindCommandByLabel(trimmedLabel, entityLogical, locationValue);
+
+            Guid? resolvedAppId = null;
+            if (normalizedScope == "app" && (!string.IsNullOrWhiteSpace(appId) || !string.IsNullOrWhiteSpace(appName)))
+            {
+                resolvedAppId = ResolveAppId(appId, appName, out var appResolveError2);
+                if (resolvedAppId == null)
+                    return Error((appResolveError2 ?? "Could not resolve app.").Split("\r\n")[0],
+                        "Pass app_id (app module GUID) or app_name. Use manage_ui(resource='app', action='list') to discover apps.");
+            }
+
+            var (resolvedOobName, resolvedButtonLabel, resolvedOobTemplate) =
+                ResolveCanonicalOobCommand(trimmedLabel, entityLogical, locationValue, overrideCommandName);
+
+            var found = !string.IsNullOrWhiteSpace(resolvedOobName)
+                ? FindCommandByNameScoped(resolvedOobName, entityLogical, locationValue, normalizedScope, resolvedAppId)
+                : FindCommandByLabelScoped(trimmedLabel, entityLogical, locationValue, normalizedScope, resolvedAppId);
 
             if (found != null)
             {
@@ -407,25 +420,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Success(noRecordMsg, noRecordResult);
             }
 
-            // Block if this label belongs to a custom classic ribbon button
-            if (IsClassicRibbonButton(trimmedLabel, entityLogical))
+            // Block if this label belongs solely to a custom classic ribbon button (not an OOB command)
+            if (string.IsNullOrWhiteSpace(resolvedOobName) && IsClassicRibbonButton(trimmedLabel, entityLogical))
                 return Error($"'{trimmedLabel}' is a classic ribbon button defined via manage_commanding(resource='ribbon') and cannot be hidden using manage_commanding(resource='command').",
                     "Use manage_commanding(resource='ribbon') to hide it instead.");
 
-            Guid? resolvedAppId = null;
-            if (normalizedScope == "app")
-            {
-                resolvedAppId = ResolveAppId(appId, appName, out var appResolveError2);
-                if (resolvedAppId == null)
-                    return Error((appResolveError2 ?? "Could not resolve app.").Split("\r\n")[0],
-                        "Pass app_id (app module GUID) or app_name. Use manage_ui(resource='app', action='list') to discover apps.");
-            }
-
             var oobNamePrefix = LocationOobNamePrefix(locationValue);
             var safeLabel = trimmedLabel.Replace(" ", "");
-            var overrideName = !string.IsNullOrWhiteSpace(overrideCommandName)
-                ? overrideCommandName
+            var overrideName = !string.IsNullOrWhiteSpace(resolvedOobName)
+                ? resolvedOobName
                 : $"Mscrm.{oobNamePrefix}.{{!EntityLogicalName}}.{safeLabel}";
+            var effectiveButtonLabel = !string.IsNullOrWhiteSpace(resolvedButtonLabel) ? resolvedButtonLabel : trimmedLabel;
             var appUniqueName = resolvedAppId.HasValue ? ResolveAppUniqueName(resolvedAppId.Value) : "global";
             var publisherPrefix = ResolvePublisherPrefix(entityLogical);
             _ = ResolveEntitySchemaName(entityLogical);
@@ -434,7 +439,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var contextEntityId = ResolveEntityId(entityLogical);
 
             // Look up OOB template to copy fonticon, sequence, onclickeventtype, etc.
-            var oobTemplate = oobTemplateOverride ?? FindOobTemplate(overrideName, locationValue);
+            var oobTemplate = oobTemplateOverride ?? resolvedOobTemplate ?? FindOobTemplate(overrideName, locationValue);
 
             var newEntity = new Entity("appaction");
             newEntity["name"] = overrideName;
@@ -444,7 +449,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (contextEntityId.HasValue)
                 newEntity["contextentity"] = new EntityReference("entity", contextEntityId.Value);
             newEntity["location"] = new OptionSetValue(locationValue);
-            newEntity["buttonlabeltext"] = trimmedLabel;
+            newEntity["buttonlabeltext"] = effectiveButtonLabel;
             newEntity["type"] = new OptionSetValue(0); // Standard Button
             newEntity["hidden"] = true;
             newEntity["origin"] = new OptionSetValue(2); // Enhanced Migrated — required for designer to show Hide option
@@ -527,17 +532,140 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 : commandName;
         }
 
-        private Entity FindCommandByLabel(string label, string entityName, int locationValue)
+        private (string CanonicalOobName, string DisplayLabel, Entity OobTemplate) ResolveCanonicalOobCommand(
+            string trimmedLabel, string entityLogical, int locationValue, string overrideCommandName)
         {
-            var fetchXml = $@"<fetch top='1'>
+            if (!string.IsNullOrWhiteSpace(overrideCommandName))
+                return (ToOobTemplateName(overrideCommandName, entityLogical), trimmedLabel, null);
+
+            if (trimmedLabel.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase))
+            {
+                var canonical = ToOobTemplateName(trimmedLabel, entityLogical);
+                var (_, ribbonLabel) = TryResolveOobCommandFromRibbon(trimmedLabel, entityLogical, locationValue);
+                return (canonical, !string.IsNullOrWhiteSpace(ribbonLabel) ? ribbonLabel : ExtractLabelFromCommandName(canonical), null);
+            }
+
+            var (ribbonOobName, ribbonDisplayLabel) = TryResolveOobCommandFromRibbon(trimmedLabel, entityLogical, locationValue);
+            if (!string.IsNullOrWhiteSpace(ribbonOobName))
+                return (ribbonOobName, ribbonDisplayLabel ?? trimmedLabel, null);
+
+            var templateByLabel = FindOobTemplateByLabel(trimmedLabel, locationValue);
+            if (templateByLabel != null)
+            {
+                var tplName = templateByLabel.GetAttributeValue<string>("name");
+                if (!string.IsNullOrWhiteSpace(tplName))
+                    return (ToOobTemplateName(tplName, entityLogical), trimmedLabel, templateByLabel);
+            }
+
+            return (null, trimmedLabel, null);
+        }
+
+        private (string CanonicalOobName, string DisplayLabel) TryResolveOobCommandFromRibbon(
+            string labelOrName, string entityLogical, int locationValue)
+        {
+            var surfaceEntry = CommandSurfaceMap.Values.FirstOrDefault(v => v.LocationValue == locationValue);
+            if (surfaceEntry.GroupSuffix == null)
+                return (null, null);
+
+            try
+            {
+                var request = new RetrieveEntityRibbonRequest
+                {
+                    EntityName = entityLogical,
+                    RibbonLocationFilter = surfaceEntry.Filter
+                };
+                if (_orgService.Execute(request) is not RetrieveEntityRibbonResponse response
+                    || response.CompressedEntityXml is not { Length: > 0 })
+                    return (null, null);
+
+                var ribbonXml = UnzipRibbonXml(response.CompressedEntityXml);
+                if (string.IsNullOrWhiteSpace(ribbonXml))
+                    return (null, null);
+
+                var locLabels = ribbonXml.Contains("$LocLabels:", StringComparison.OrdinalIgnoreCase)
+                    ? LoadLocLabels(entityLogical)
+                    : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                var buttons = ParseButtonsFromRibbonForSurface(
+                    ribbonXml, entityLogical, surfaceEntry.GroupSuffix, locLabels, GetCommandSurfacePrefix(surfaceEntry.Filter));
+                var oobButtons = buttons
+                    .Where(b => b.IsOob || b.Id.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (oobButtons.Count == 0)
+                    return (null, null);
+
+                var normalizedTarget = NormalizeCommandName(labelOrName, entityLogical);
+                var exactIdMatch = oobButtons.FirstOrDefault(b =>
+                    string.Equals(NormalizeCommandName(b.Id, entityLogical), normalizedTarget, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(exactIdMatch.Id))
+                    return (ToOobTemplateName(exactIdMatch.Id, entityLogical), exactIdMatch.Label);
+
+                var exactLabelMatches = oobButtons
+                    .Where(b => string.Equals(b.Label?.Trim(), labelOrName, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(b => b.Id.Contains("ForBPF", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                    .ThenBy(b => IsPrimaryOobButtonId(b.Id) ? 0 : 1)
+                    .ThenBy(b => b.Sequence)
+                    .ThenBy(b => b.Id.Length)
+                    .ToList();
+                if (exactLabelMatches.Count > 0)
+                    return (ToOobTemplateName(exactLabelMatches[0].Id, entityLogical), exactLabelMatches[0].Label);
+
+                var prefix = labelOrName + " ";
+                var prefixLabelMatches = oobButtons
+                    .Where(b => !string.IsNullOrWhiteSpace(b.Label)
+                        && b.Label.Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(b => IsPrimaryOobButtonId(b.Id) ? 0 : 1)
+                    .ThenBy(b => b.Id.Contains("ForBPF", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                    .ThenBy(b => b.Sequence)
+                    .ThenBy(b => b.Id.Length)
+                    .ToList();
+                if (prefixLabelMatches.Count > 0)
+                    return (ToOobTemplateName(prefixLabelMatches[0].Id, entityLogical), prefixLabelMatches[0].Label);
+
+                return (null, null);
+            }
+            catch (Exception ex) when (!IsAuthOrPermissionError(ex))
+            {
+                return (null, null);
+            }
+        }
+
+        private static bool IsPrimaryOobButtonId(string buttonId) =>
+            !string.IsNullOrWhiteSpace(buttonId)
+            && (buttonId.EndsWith(".NewRecord", StringComparison.OrdinalIgnoreCase)
+                || buttonId.EndsWith(".AddNewStandard", StringComparison.OrdinalIgnoreCase));
+
+        internal static string ToOobTemplateName(string commandName, string entityLogical)
+        {
+            if (string.IsNullOrWhiteSpace(commandName))
+                return commandName;
+            var trimmed = commandName.Trim();
+            if (!string.IsNullOrWhiteSpace(entityLogical)
+                && trimmed.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase))
+            {
+                var entitySegment = $".{entityLogical.Trim()}.";
+                if (trimmed.Contains(entitySegment, StringComparison.OrdinalIgnoreCase))
+                    trimmed = trimmed.Replace(entitySegment, ".{!EntityLogicalName}.", StringComparison.OrdinalIgnoreCase);
+            }
+            return trimmed;
+        }
+
+        private Entity FindOobTemplateByLabel(string label, int locationValue)
+        {
+            var fetchXml = $@"<fetch>
   <entity name='appaction'>
     <attribute name='appactionid'/>
     <attribute name='name'/>
-    <attribute name='hidden'/>
+    <attribute name='context'/>
     <attribute name='contextvalue'/>
-    <attribute name='origin'/>
+    <attribute name='sequence'/>
+    <attribute name='fonticon'/>
+    <attribute name='onclickeventtype'/>
+    <attribute name='onclickeventjavascriptfunctionname'/>
+    <attribute name='onclickeventjavascriptwebresourceid'/>
+    <attribute name='visibilitytype'/>
     <filter type='and'>
-      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>
+      <condition attribute='context' operator='eq' value='0'/>
       <condition attribute='location' operator='eq' value='{locationValue}'/>
       <condition attribute='buttonlabeltext' operator='eq' value='{EscapeXml(label)}'/>
       <condition attribute='statecode' operator='eq' value='0'/>
@@ -546,14 +674,93 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 </fetch>";
 
             var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
-            return result.Entities.Count > 0 ? result.Entities[0] : null;
+            var oobPrefix = $"Mscrm.{LocationOobNamePrefix(locationValue)}.";
+            var candidates = result.Entities
+                .Where(e =>
+                {
+                    var ctx = e.GetAttributeValue<OptionSetValue>("context")?.Value;
+                    var ctxVal = e.GetAttributeValue<string>("contextvalue");
+                    var isGlobal = ctx == 0 || string.Equals(ctxVal, "{!EntityLogicalName}", StringComparison.OrdinalIgnoreCase);
+                    var name = e.GetAttributeValue<string>("name") ?? "";
+                    return isGlobal
+                        && name.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase)
+                        && name.Contains("{!EntityLogicalName}", StringComparison.OrdinalIgnoreCase);
+                })
+                .OrderBy(e => (e.GetAttributeValue<string>("name") ?? "").StartsWith(oobPrefix, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(e => (e.GetAttributeValue<string>("name") ?? "").Contains("ForBPF", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenBy(e => IsPrimaryOobButtonId(e.GetAttributeValue<string>("name")) ? 0 : 1)
+                .ThenBy(e => e.Contains("sequence") ? e["sequence"] switch
+                {
+                    decimal d => d,
+                    int i => i,
+                    double dbl => (decimal)dbl,
+                    _ => decimal.MaxValue
+                } : decimal.MaxValue)
+                .ToList();
+
+            return candidates.Count > 0 ? candidates[0] : null;
         }
 
-        private Entity FindCommandByLabelScoped(string label, string entityName, int locationValue, string normalizedScope)
+        private Entity FindCommandByNameScoped(string canonicalCommandName, string entityName, int locationValue, string normalizedScope, Guid? appModuleId = null)
         {
-            var scopeConditions = normalizedScope == "global"
-                ? "      <condition attribute='context' operator='eq' value='0'/>\n      <condition attribute='appmoduleid' operator='null'/>"
-                : $"      <condition attribute='context' operator='eq' value='1'/>\n      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>\n      <condition attribute='appmoduleid' operator='null'/>";
+            var concreteName = NormalizeCommandName(canonicalCommandName, entityName);
+            var scopeConditions = normalizedScope == "table"
+                ? $"      <condition attribute='context' operator='eq' value='1'/>\n      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>\n      <condition attribute='appmoduleid' operator='null'/>"
+                : appModuleId.HasValue
+                    ? $"      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>\n      <condition attribute='appmoduleid' operator='eq' value='{appModuleId.Value}'/>"
+                    : $"      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>";
+
+            var nameCondition = string.Equals(canonicalCommandName, concreteName, StringComparison.OrdinalIgnoreCase)
+                ? $"      <condition attribute='name' operator='eq' value='{EscapeXml(canonicalCommandName)}'/>"
+                : $"      <filter type='or'>\n        <condition attribute='name' operator='eq' value='{EscapeXml(canonicalCommandName)}'/>\n        <condition attribute='name' operator='eq' value='{EscapeXml(concreteName)}'/>\n      </filter>";
+
+            var fetchXml = $@"<fetch>
+  <entity name='appaction'>
+    <attribute name='appactionid'/>
+    <attribute name='name'/>
+    <attribute name='hidden'/>
+    <attribute name='contextvalue'/>
+    <attribute name='origin'/>
+    <attribute name='appmoduleid'/>
+    <filter type='and'>
+{scopeConditions}
+      <condition attribute='location' operator='eq' value='{locationValue}'/>
+{nameCondition}
+      <condition attribute='statecode' operator='eq' value='0'/>
+    </filter>
+  </entity>
+</fetch>";
+
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            return result.Entities.FirstOrDefault(e =>
+            {
+                var rowName = e.GetAttributeValue<string>("name");
+                if (string.IsNullOrWhiteSpace(rowName))
+                    return false;
+                var normalizedRowName = NormalizeCommandName(rowName, entityName);
+                return string.Equals(normalizedRowName, concreteName, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        private Entity FindCommandByLabelScoped(string label, string entityName, int locationValue, string normalizedScope, Guid? appModuleId = null)
+        {
+            string scopeConditions;
+            if (normalizedScope == "global")
+            {
+                scopeConditions = "      <condition attribute='context' operator='eq' value='0'/>\n      <condition attribute='appmoduleid' operator='null'/>";
+            }
+            else if (normalizedScope == "table")
+            {
+                scopeConditions = $"      <condition attribute='context' operator='eq' value='1'/>\n      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>\n      <condition attribute='appmoduleid' operator='null'/>";
+            }
+            else if (appModuleId.HasValue)
+            {
+                scopeConditions = $"      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>\n      <condition attribute='appmoduleid' operator='eq' value='{appModuleId.Value}'/>";
+            }
+            else
+            {
+                scopeConditions = $"      <condition attribute='contextvalue' operator='eq' value='{EscapeXml(entityName)}'/>";
+            }
 
             var fetchXml = $@"<fetch top='1'>
   <entity name='appaction'>

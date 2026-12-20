@@ -662,7 +662,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["resource"] = ["ribbon", "command"],
                     ["action"] =
                     [
-                        "list", "buttons", "detail", "update", "undo", "create", "delete", "revert", "hide", "show",
+                        "list", "buttons", "detail", "update", "undo", "rebuild_cache", "create", "delete", "revert", "hide", "show",
                         "add_flyout", "update_flyout", "add_flyout_item", "remove_flyout_item",
                         "add_split_button", "update_split_button"
                     ]

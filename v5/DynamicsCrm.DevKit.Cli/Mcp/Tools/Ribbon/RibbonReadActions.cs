@@ -165,7 +165,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     surfaceResult.Items = xml == null
                         ? []
-                        : ParseButtonsFromRibbonWithProvenance(xml, entityToken, groupSuffix, locLabels, provenance);
+                        : ParseButtonsFromRibbonWithProvenance(xml, entityToken, groupSuffix, locLabels, provenance, GetSurfacePrefix(filter));
 
                     // Append custom controls placed in non-default groups (e.g. ExportData, Management) that weren't in the default group
                     foreach (var customBtn in customForSurface)
@@ -275,7 +275,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         IsOob = false,
                         IsCustom = true,
                         IsHide = false,
-                        Origin = "custom"
+                        Origin = "custom",
+                        Group = ExtractGroupNameFromLocation(location),
+                        Location = string.IsNullOrWhiteSpace(location) ? null : location
                     });
                 }
             }
@@ -326,68 +328,109 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static List<RibbonButtonInfo> ParseButtonsFromRibbon(string ribbonXml, string entityName, string groupSuffix, Dictionary<string, string> locLabels = null) =>
             ParseButtonsFromRibbonWithProvenance(ribbonXml, entityName, groupSuffix, locLabels, provenance: null);
 
+        private static string GetSurfacePrefix(RibbonLocationFilters filter) => filter switch
+        {
+            RibbonLocationFilters.Form => "Mscrm.Form.",
+            RibbonLocationFilters.HomepageGrid => "Mscrm.HomepageGrid.",
+            RibbonLocationFilters.SubGrid => "Mscrm.SubGrid.",
+            _ => null
+        };
+
+        private static string ExtractGroupNameFromLocation(string locationOrGroupId)
+        {
+            if (string.IsNullOrWhiteSpace(locationOrGroupId)) return null;
+            const string marker = ".MainTab.";
+            var idx = locationOrGroupId.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+            var rest = locationOrGroupId.Substring(idx + marker.Length);
+            var dot = rest.IndexOf('.');
+            var groupName = dot >= 0 ? rest.Substring(0, dot) : rest;
+            return string.IsNullOrWhiteSpace(groupName) ? null : groupName;
+        }
+
         private static List<RibbonButtonInfo> ParseButtonsFromRibbonWithProvenance(
             string ribbonXml,
             string entityName,
             string groupSuffix,
             Dictionary<string, string> locLabels,
-            Dictionary<string, string> provenance)
+            Dictionary<string, string> provenance,
+            string surfacePrefix = null)
         {
             var doc = XDocument.Parse(ribbonXml);
-
-            // Find the group whose Id ends with the expected suffix
-            // e.g. "Mscrm.Form.v4_mcp.MainTab.Save" or "Mscrm.HomepageGrid.v4_mcp.MainTab.Actions"
             var targetGroupIdSuffix = $".{entityName}.{groupSuffix}";
+            var entityMainTabSegment = $".{entityName}.MainTab.";
+            var surfaceTabPrefix = string.IsNullOrWhiteSpace(surfacePrefix)
+                ? null
+                : $"{surfacePrefix}{entityName}.MainTab.";
 
-            var group = doc.Descendants("Group")
-                .FirstOrDefault(g =>
+            var groups = doc.Descendants("Group")
+                .Where(g =>
                 {
                     var id = (string)g.Attribute("Id") ?? "";
-                    return id.EndsWith(targetGroupIdSuffix, StringComparison.OrdinalIgnoreCase);
-                });
+                    if (surfaceTabPrefix != null)
+                        return id.StartsWith(surfaceTabPrefix, StringComparison.OrdinalIgnoreCase)
+                            || id.EndsWith(targetGroupIdSuffix, StringComparison.OrdinalIgnoreCase)
+                            || (id.Contains(entityMainTabSegment, StringComparison.OrdinalIgnoreCase)
+                                && !id.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase));
+                    return id.EndsWith(targetGroupIdSuffix, StringComparison.OrdinalIgnoreCase)
+                        || id.Contains(entityMainTabSegment, StringComparison.OrdinalIgnoreCase);
+                })
+                .ToList();
 
-            if (group == null)
+            if (groups.Count == 0)
                 return [];
 
-            var controls = group.Element("Controls");
-            if (controls == null)
-                return [];
-
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var result = new List<RibbonButtonInfo>();
-            foreach (var el in controls.Elements())
+            foreach (var group in groups)
             {
-                var tagName = el.Name.LocalName;
-                if (tagName != "Button" && tagName != "FlyoutAnchor" && tagName != "SplitButton")
+                var groupId = (string)group.Attribute("Id") ?? "";
+                var groupName = ExtractGroupNameFromLocation(groupId);
+                var groupLocation = string.IsNullOrWhiteSpace(groupId) ? null : $"{groupId}.Controls._children";
+                var controls = group.Element("Controls");
+                if (controls == null)
                     continue;
 
-                var id = (string)el.Attribute("Id") ?? "";
-                var command = ((string)el.Attribute("Command"))?.Trim();
-                var seqStr = (string)el.Attribute("Sequence") ?? "0";
-                if (!int.TryParse(seqStr, out var seq)) seq = 0;
-
-                var labelText = (string)el.Attribute("LabelText") ?? "";
-                var label = ResolveLabel(labelText, id, locLabels);
-
-                var solutionName = (string)el.Attribute("SolutionUniqueName") ?? "";
-                var isOob = solutionName.Equals("System", StringComparison.OrdinalIgnoreCase);
-                var isCustom = !isOob;
-                string managedSolution = null;
-                if (provenance != null && provenance.TryGetValue(id, out var provSol))
-                    managedSolution = provSol;
-                var origin = managedSolution != null ? "managed" : (isOob ? "oob" : "custom");
-
-                result.Add(new RibbonButtonInfo
+                foreach (var el in controls.Elements())
                 {
-                    Id = id,
-                    Command = string.IsNullOrWhiteSpace(command) ? null : command,
-                    Sequence = seq,
-                    Label = label,
-                    IsOob = isOob,
-                    IsCustom = isCustom,
-                    IsHide = false,
-                    ManagedSolutionName = managedSolution,
-                    Origin = origin
-                });
+                    var tagName = el.Name.LocalName;
+                    if (tagName != "Button" && tagName != "FlyoutAnchor" && tagName != "SplitButton")
+                        continue;
+
+                    var id = (string)el.Attribute("Id") ?? "";
+                    if (!string.IsNullOrWhiteSpace(id) && !seenIds.Add(id))
+                        continue;
+
+                    var command = ((string)el.Attribute("Command"))?.Trim();
+                    var seqStr = (string)el.Attribute("Sequence") ?? "0";
+                    if (!int.TryParse(seqStr, out var seq)) seq = 0;
+
+                    var labelText = (string)el.Attribute("LabelText") ?? "";
+                    var label = ResolveLabel(labelText, id, locLabels);
+
+                    var solutionName = (string)el.Attribute("SolutionUniqueName") ?? "";
+                    var isOob = solutionName.Equals("System", StringComparison.OrdinalIgnoreCase);
+                    var isCustom = !isOob;
+                    string managedSolution = null;
+                    if (provenance != null && provenance.TryGetValue(id, out var provSol))
+                        managedSolution = provSol;
+                    var origin = managedSolution != null ? "managed" : (isOob ? "oob" : "custom");
+
+                    result.Add(new RibbonButtonInfo
+                    {
+                        Id = id,
+                        Command = string.IsNullOrWhiteSpace(command) ? null : command,
+                        Sequence = seq,
+                        Label = label,
+                        IsOob = isOob,
+                        IsCustom = isCustom,
+                        IsHide = false,
+                        ManagedSolutionName = managedSolution,
+                        Origin = origin,
+                        Group = groupName,
+                        Location = groupLocation
+                    });
+                }
             }
 
             return result.OrderBy(b => b.Sequence).ToList();

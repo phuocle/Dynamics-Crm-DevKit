@@ -261,9 +261,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 switch (actionName)
                 {
                     case "list":
-                        return string.IsNullOrWhiteSpace(scope)
+                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(app_id)
                             ? HandleList(entity_name, location, app_name, origin, action_type, name_filter, include_rules, include_children, max_records)
-                            : HandleListScoped(entity_name, location, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, scope);
+                            : HandleListScoped(entity_name, location, app_name, origin, action_type, name_filter, include_rules, include_children, max_records, scope, app_id);
 
                     case "detail":
                         if (string.IsNullOrWhiteSpace(command_id) && string.IsNullOrWhiteSpace(label))

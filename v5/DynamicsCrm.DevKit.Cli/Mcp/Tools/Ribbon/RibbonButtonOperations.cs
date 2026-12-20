@@ -825,10 +825,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             if (cmdDefEl == null)
             {
-                var oobCmd = _validation.TryGetOobCommandDefinition(entityName, commandId);
+                var oobCmd = _validation.TryGetOobCommandDefinition(entityName, commandId, out var lookupDiag);
                 if (oobCmd == null)
+                {
+                    var hint = string.IsNullOrWhiteSpace(lookupDiag)
+                        ? "Verify 'command_id' via manage_commanding(resource='ribbon', action='buttons') or check entity_name (use 'applicationribbon' for global commands)."
+                        : $"ribboncommands lookup diagnostic: {lookupDiag}. Verify 'command_id' via manage_commanding(resource='ribbon', action='buttons') or check entity_name.";
                     return ($"OOB CommandDefinition '{commandId}' was not found in Dataverse ribboncommands for '{entityName}'.",
-                            "Verify 'command_id' via manage_commanding(resource='ribbon', action='buttons') or check entity_name (use 'applicationribbon' for global commands).", null);
+                            hint, null);
+                }
 
                 cmdDefEl = new XElement(oobCmd);
                 cmdDefEl.SetAttributeValue("Id", commandId);

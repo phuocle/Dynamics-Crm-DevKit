@@ -398,49 +398,67 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             }
         }
 
-        internal static XElement? TryReadOobCommandDefinition(IOrganizationService? orgService, string entityName, string commandId)
+        internal static XElement? TryReadOobCommandDefinition(IOrganizationService? orgService, string entityName, string commandId) =>
+            TryReadOobCommandDefinition(orgService, entityName, commandId, out _);
+
+        internal static XElement? TryReadOobCommandDefinition(
+            IOrganizationService? orgService,
+            string entityName,
+            string commandId,
+            out string? diagnosticError)
         {
+            diagnosticError = null;
             if (orgService == null || string.IsNullOrWhiteSpace(entityName) || string.IsNullOrWhiteSpace(commandId))
                 return null;
 
             var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+            var normalizedEntity = entityName.Trim().ToLowerInvariant();
             var trimmedCommandId = commandId.Trim();
+            string? lastError = null;
 
-            try
+            // For entity ribbons, check entity-specific ribboncommands first, then fall back to global (entity eq null / '')
+            // since many OOB commands (e.g. Mscrm.RunReportReport, Mscrm.ReportMenu.Form/Grid) live on either entity or ApplicationRibbon.
+            if (!isApplicationRibbon)
             {
-                // For entity ribbons, check entity-specific ribboncommands first, then fall back to global (entity eq null)
-                // since many OOB commands (e.g. Mscrm.RunReportReport, Mscrm.ReportMenu.Form/Grid) live on ApplicationRibbon.
-                if (!isApplicationRibbon)
-                {
-                    var entityCmd = QueryOobCommandDefinition(orgService, entityName, trimmedCommandId);
-                    if (entityCmd != null)
-                        return entityCmd;
-                }
+                var entityCmd = QueryOobCommandDefinition(orgService, normalizedEntity, trimmedCommandId, ref lastError);
+                if (entityCmd != null)
+                    return entityCmd;
+            }
 
-                return QueryOobCommandDefinition(orgService, entityFilter: null, trimmedCommandId);
-            }
-            catch
-            {
-                return null;
-            }
+            var globalNullCmd = QueryOobCommandDefinition(orgService, entityFilter: null, trimmedCommandId, ref lastError);
+            if (globalNullCmd != null)
+                return globalNullCmd;
+
+            var globalEmptyCmd = QueryOobCommandDefinition(orgService, entityFilter: string.Empty, trimmedCommandId, ref lastError);
+            if (globalEmptyCmd != null)
+                return globalEmptyCmd;
+
+            diagnosticError = lastError;
+            return null;
         }
 
-        private static XElement? QueryOobCommandDefinition(IOrganizationService orgService, string? entityFilter, string commandId)
+        private static XElement? QueryOobCommandDefinition(
+            IOrganizationService orgService,
+            string? entityFilter,
+            string commandId,
+            ref string? lastError)
         {
-            var query = new QueryExpression("ribboncommands")
+            List<Entity>? rows = null;
+            foreach (var logicalName in new[] { "ribboncommands", "ribboncommand" })
             {
-                NoLock = true,
-                ColumnSet = new ColumnSet("command", "commanddefinition", "ismanaged", "solutionid"),
-                PageInfo = new PagingInfo { PageNumber = 1, Count = 50 }
-            };
-            query.Criteria.AddCondition("command", ConditionOperator.Equal, commandId);
-            if (entityFilter == null)
-                query.Criteria.AddCondition("entity", ConditionOperator.Null);
-            else
-                query.Criteria.AddCondition("entity", ConditionOperator.Equal, entityFilter);
+                // First try with ismanaged so we can prefer the managed System base definition;
+                // if Dataverse rejects extra columns or paging options, retry with the minimal ColumnSet.
+                if (TryRetrieveRibbonCommandRows(orgService, logicalName, entityFilter, commandId, includeIsManaged: true, out rows, out var err))
+                    break;
 
-            var rows = RetrieveAll(orgService, query);
-            if (rows.Count == 0)
+                lastError = err;
+                if (TryRetrieveRibbonCommandRows(orgService, logicalName, entityFilter, commandId, includeIsManaged: false, out rows, out var minimalErr))
+                    break;
+
+                lastError = minimalErr;
+            }
+
+            if (rows == null || rows.Count == 0)
                 return null;
 
             // Prefer managed base definition when available; otherwise take the first valid CommandDefinition.
@@ -451,13 +469,75 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             foreach (var row in ordered)
             {
                 var defXml = row.GetAttributeValue<string>("commanddefinition");
-                if (string.IsNullOrWhiteSpace(defXml))
-                    continue;
-                var el = TryParseElement(defXml);
-                if (el != null && string.Equals(el.Name.LocalName, "CommandDefinition", StringComparison.OrdinalIgnoreCase))
-                    return el;
+                var cmdEl = TryParseCommandDefinition(defXml, commandId);
+                if (cmdEl != null)
+                    return cmdEl;
             }
             return null;
+        }
+
+        private static bool TryRetrieveRibbonCommandRows(
+            IOrganizationService orgService,
+            string logicalName,
+            string? entityFilter,
+            string commandId,
+            bool includeIsManaged,
+            out List<Entity> rows,
+            out string? error)
+        {
+            try
+            {
+                var query = new QueryExpression(logicalName)
+                {
+                    NoLock = includeIsManaged,
+                    ColumnSet = includeIsManaged
+                        ? new ColumnSet("command", "commanddefinition", "ismanaged")
+                        : new ColumnSet("command", "commanddefinition")
+                };
+                if (includeIsManaged)
+                    query.PageInfo = new PagingInfo { PageNumber = 1, Count = 50 };
+
+                query.Criteria.AddCondition("command", ConditionOperator.Equal, commandId);
+                if (entityFilter == null)
+                    query.Criteria.AddCondition("entity", ConditionOperator.Null);
+                else
+                    query.Criteria.AddCondition("entity", ConditionOperator.Equal, entityFilter);
+
+                rows = includeIsManaged
+                    ? RetrieveAll(orgService, query)
+                    : (orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? []);
+                error = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                rows = [];
+                error = $"{logicalName}: {ex.Message}";
+                return false;
+            }
+        }
+
+        private static XElement? TryParseCommandDefinition(string? defXml, string commandId)
+        {
+            if (string.IsNullOrWhiteSpace(defXml))
+                return null;
+
+            var el = TryParseElement(defXml!);
+            if (el == null)
+                return null;
+
+            if (string.Equals(el.Name.LocalName, "CommandDefinition", StringComparison.OrdinalIgnoreCase))
+                return el;
+
+            var descendants = el.Descendants()
+                .Where(d => string.Equals(d.Name.LocalName, "CommandDefinition", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (descendants.Count == 0)
+                return null;
+
+            return descendants.FirstOrDefault(d =>
+                string.Equals((string?)d.Attribute("Id"), commandId, StringComparison.OrdinalIgnoreCase))
+                ?? descendants[0];
         }
 
         internal static string? TryResolveButtonCommandId(IOrganizationService? orgService, string entityName, string buttonId)
@@ -515,13 +595,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
         private static XElement? TryParseElement(string xml)
         {
+            if (string.IsNullOrWhiteSpace(xml))
+                return null;
+
+            var trimmed = xml.Trim().TrimStart('\uFEFF');
             try
             {
-                return XElement.Parse(xml);
+                return XDocument.Parse(trimmed).Root;
             }
             catch
             {
-                return null;
+                try
+                {
+                    return XElement.Parse(trimmed);
+                }
+                catch
+                {
+                    return null;
+                }
             }
         }
     }
