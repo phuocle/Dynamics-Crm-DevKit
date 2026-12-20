@@ -139,6 +139,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var fileNuget = file;
                     SpectreLog.ActionWithLevel1(CliAction.FILE, Path.GetFileName(fileNuget));
                     var fileNugetDll = GetDllFileFromNugetPackage(fileNuget);
+                    if (string.IsNullOrWhiteSpace(fileNugetDll))
+                    {
+                        SpectreLog.ActionError($"Could not locate plugin assembly inside package '{Path.GetFileName(fileNuget)}'.");
+                        continue;
+                    }
                     // Extract types first to check for workflow
                     var types = GetTypes(fileNugetDll);
                     // Check if package contains Workflow activities - NOT supported by Dataverse Plugin Packages
@@ -197,7 +202,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         }
         private async Task<string> DeployPackageAsync(string file)
         {
-            var packageArchiveReader = new PackageArchiveReader(file);
+            using var packageArchiveReader = new PackageArchiveReader(file);
             byte[] inArray = File.ReadAllBytes(file);
             var newContent = Convert.ToBase64String(inArray);
             var packageName = packageArchiveReader.NuspecReader.GetId();
@@ -607,7 +612,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             Helper.TryDeleteFile(tempFile);
             File.Copy(file, tempFile);
             using PackageArchiveReader packageArchiveReader = new(tempFile);
-            var folder = $"{CurrentFolder}\\DynamicsCrm.DevKit.Cli.Temp";
+            var folder = Path.Combine(CurrentFolder, "DynamicsCrm.DevKit.Cli.Temp");
             Helper.TryDeleteDirectory(folder);
             ExtractZip(packageArchiveReader, folder);
             var currentDllFiles = Directory.GetFiles(CurrentFolder, "*.dll", SearchOption.AllDirectories);
@@ -619,17 +624,40 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     File.Copy(dllFile, destFile);
                 }
             }
-            var files = Directory.GetFiles(folder).ToList();
-            var fileNameWithoutExtention = Path.GetFileNameWithoutExtension(file);
-            var nugetVerion = packageArchiveReader.NuspecReader.GetVersion().ToFullString();
-            fileNameWithoutExtention = fileNameWithoutExtention.Substring(0, fileNameWithoutExtention.Length - nugetVerion.Length);
-            var returnFiles = files.Where(x => x.Contains(fileNameWithoutExtention)).ToList();
-            if (returnFiles.Count == 1)
+            var dllFiles = Directory.GetFiles(folder, "*.dll").ToList();
+            var packageId = packageArchiveReader.NuspecReader.GetId();
+            var expectedDllName = $"{packageId}.dll";
+            var returnFile = dllFiles.FirstOrDefault(x =>
+                string.Equals(Path.GetFileName(x), expectedDllName, StringComparison.OrdinalIgnoreCase));
+
+            if (returnFile == null)
             {
-                var returnFile = returnFiles.First();
-                foreach (var _file in files)
+                var fileNameWithoutExtension = Path.GetFileNameWithoutExtension(file);
+                var nugetVersion = packageArchiveReader.NuspecReader.GetVersion();
+                var versionSuffixes = new[]
                 {
-                    if (_file == returnFile) continue;
+                    "." + nugetVersion.ToFullString(),
+                    "." + nugetVersion.ToNormalizedString(),
+                    "." + nugetVersion.Version.ToString()
+                }.Distinct(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var suffix in versionSuffixes)
+                {
+                    if (fileNameWithoutExtension.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var candidateDllName = fileNameWithoutExtension.Substring(0, fileNameWithoutExtension.Length - suffix.Length) + ".dll";
+                        returnFile = dllFiles.FirstOrDefault(x =>
+                            string.Equals(Path.GetFileName(x), candidateDllName, StringComparison.OrdinalIgnoreCase));
+                        if (returnFile != null) break;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(returnFile))
+            {
+                foreach (var _file in dllFiles)
+                {
+                    if (string.Equals(_file, returnFile, StringComparison.OrdinalIgnoreCase)) continue;
                     LoadAssemblyIntoCache(_file);
                 }
                 LoadAssemblyIntoCache(returnFile);
@@ -2032,11 +2060,13 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         {
             Helper.TryDeleteDirectory(folder);
             if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
-            var libFiles = packageArchiveReader.GetFiles("lib");
+            var libFiles = packageArchiveReader.GetFiles("lib")
+                .OrderBy(f => f.StartsWith("lib/net462/", StringComparison.OrdinalIgnoreCase) || f.StartsWith("lib\\net462\\", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
             foreach (var libFile in libFiles)
             {
                 var zip = packageArchiveReader.GetEntry(libFile);
-                zip.ExtractToFile($"{folder}\\{zip.Name}", true);
+                if (zip == null || string.IsNullOrEmpty(zip.Name)) continue;
+                zip.ExtractToFile(Path.Combine(folder, zip.Name), true);
             }
         }
         private int? GetObjectTypeCode(string entityName)
