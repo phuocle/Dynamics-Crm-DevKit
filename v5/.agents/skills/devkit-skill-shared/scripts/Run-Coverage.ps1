@@ -97,6 +97,7 @@ $allComponents = @(
 
 $root = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
 Set-Location $root
+$coverageWorkflowTimer = [System.Diagnostics.Stopwatch]::StartNew()
 
 # Read version from release config (same source as Release-DynamicsCrm-DevKit.ps1)
 $ConfigFile = Join-Path $PSScriptRoot "DevKit.ReleaseConfig.json"
@@ -163,6 +164,7 @@ if ($selected.Key -contains "2019") {
 $results = @()
 
 foreach ($c in $selected) {
+    $componentTimer = [System.Diagnostics.Stopwatch]::StartNew()
     $projDir = Join-Path $root $c.Project
     $csproj = Join-Path $projDir "$($c.Project).csproj"
     $testResults = Join-Path $projDir "TestResults"
@@ -170,6 +172,7 @@ foreach ($c in $selected) {
     Write-Header "$($c.Key): $($c.Project)"
 
     # Build
+    $buildTimer = [System.Diagnostics.Stopwatch]::StartNew()
     if ($c.Mode -eq "dotnet-coverage-vstest") {
         Write-Host "Building with VS MSBuild..." -ForegroundColor $ColorWarning
         & $VSMSBuild $csproj -restore -p:Configuration=Debug -v:q -nologo | Out-Null
@@ -178,9 +181,13 @@ foreach ($c in $selected) {
         Write-Host "Building..." -ForegroundColor $ColorWarning
         dotnet build $csproj -v:q -nologo | Out-Null
     }
+    $buildTimer.Stop()
+    Write-Host ("  Build elapsed: {0:N3} s" -f $buildTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Build failed for $($c.Project)!" -ForegroundColor $ColorError
         $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $false; Report = $null }
+        $componentTimer.Stop()
+        Write-Host ("  Component elapsed (build and test/report stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
         continue
     }
 
@@ -190,6 +197,7 @@ foreach ($c in $selected) {
 
     # Run tests + collect
     $testsPassed = $false
+    $testTimer = [System.Diagnostics.Stopwatch]::StartNew()
     switch ($c.Mode) {
         "coverlet-runsettings" {
             dotnet test $csproj --no-build --settings (Join-Path $projDir "coverlet.runsettings") -v:q --nologo
@@ -209,24 +217,33 @@ foreach ($c in $selected) {
             $testsPassed = ($LASTEXITCODE -eq 0)
         }
     }
+    $testTimer.Stop()
+    Write-Host ("  Test command + coverage collection elapsed: {0:N3} s" -f $testTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
 
     if (-not $testsPassed) {
         Write-Host "Tests failed for $($c.Project)!" -ForegroundColor $ColorError
         $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $false; Report = $null }
+        $componentTimer.Stop()
+        Write-Host ("  Component elapsed (build and test stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
         continue
     }
     Write-Host "Tests passed!" -ForegroundColor $ColorSuccess
 
     # Report
+    $reportTimer = [System.Diagnostics.Stopwatch]::StartNew()
     $reportDir = Join-Path $root (Join-Path $c.ReportDir "CoverageReport")
     reportgenerator -reports:"$testResults\**\coverage.cobertura.xml" `
         -targetdir:$reportDir `
         -reporttypes:"Html;HtmlSummary;Badges;XmlSummary" `
         -assemblyfilters:$c.Filter `
         -title:"$($c.Project) Code Coverage" | Out-Null
+    $reportTimer.Stop()
+    Write-Host ("  Report generation elapsed: {0:N3} s" -f $reportTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $reportDir "index.html"))) {
         Write-Host "ReportGenerator failed for $($c.Project)!" -ForegroundColor $ColorError
         $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $true; Report = $null }
+        $componentTimer.Stop()
+        Write-Host ("  Component elapsed (build, test, and report stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
         continue
     }
 
@@ -238,6 +255,8 @@ foreach ($c in $selected) {
     }
 
     $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $true; Report = (Join-Path $reportDir "index.html") }
+    $componentTimer.Stop()
+    Write-Host ("  Component elapsed (build + test/coverage + report): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
 }
 
 # Summary (line / branch / method per measured assembly, from XmlSummary)
@@ -349,6 +368,10 @@ foreach ($r in $results) {
 if ($OpenReport) {
     if (Test-Path $coverageMd) { Start-Process $coverageMd }
 }
+
+$coverageWorkflowTimer.Stop()
+Write-Header "Coverage Timing"
+Write-Host ("Total Run-Coverage.ps1 elapsed (setup, builds, test/coverage, reports, markdown): {0:N3} s" -f $coverageWorkflowTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
 
 if (-not $allPassed) { exit 1 }
 Write-Host ""
