@@ -263,6 +263,120 @@ public sealed class CustomApiInvokeTests
         Assert.AreEqual("A", ec.Entities[0]["name"]);
     }
 
+    [TestMethod]
+    public void CustomApiInvoker_RejectsMalformedPoliciesPlansAndArgumentValues()
+    {
+        AssertArgument(() => CustomApiInvoker.ParseRedactionPolicy("{"), "not valid JSON");
+        AssertArgument(() => CustomApiInvoker.ParseRedactionPolicy("{}"), "boolean or an array");
+        AssertArgument(() => CustomApiInvoker.ParseRedactionPolicy("[\"token\", 1]"), "non-empty string");
+
+        AssertArgument(() => CustomApiInvoker.BuildPlan("api", "Entity", "account", [], null, null), "record_id is required");
+        AssertArgument(() => CustomApiInvoker.BuildPlan("api", "Entity", "account", [], null, "bad-guid"), "valid GUID");
+        AssertArgument(() => CustomApiInvoker.BuildPlan("api", "Entity", null, [], null, Guid.NewGuid().ToString("D")), "without a bound entity");
+        AssertArgument(() => CustomApiInvoker.BuildPlan("api", "Global", null, [], "[]", null), "must be a JSON object");
+        AssertArgument(() => CustomApiInvoker.BuildPlan("api", "Global", null, [], "{", null), "not valid JSON");
+        AssertArgument(() => CustomApiInvoker.BuildPlan("api", "Global", null,
+            [new Entity("customapirequestparameter") { ["uniquename"] = "required", ["type"] = new OptionSetValue(10) }],
+            "{}", null), "Missing required argument 'required'");
+        AssertArgument(() => CustomApiInvoker.BuildPlan("api", "Global", null, [], "{\"extra\":1}", null), "Unknown argument(s)");
+
+        var ignoredRecordId = CustomApiInvoker.BuildPlan("api", "Global", null, [], null, Guid.NewGuid().ToString("D"));
+        Assert.AreEqual(1, ignoredRecordId.Warnings.Count);
+
+        var invalidValues = new (string Type, string Json, string? LogicalName, string Expected)[]
+        {
+            ("Boolean", "1", null, "JSON boolean"),
+            ("Integer", "1.5", null, "whole number"),
+            ("Integer", "2147483648", null, "Int32 range"),
+            ("Decimal", "\"1.5\"", null, "JSON number"),
+            ("Float", "\"1.5\"", null, "JSON number"),
+            ("String", "{}", null, "JSON string"),
+            ("StringArray", "[\"ok\",1]", null, "array of strings"),
+            ("DateTime", "\"yesterday\"", null, "ISO 8601"),
+            ("Guid", "\"bad\"", null, "valid GUID"),
+            ("Picklist", "{}", null, "option set value"),
+            ("Money", "true", null, "JSON number"),
+            ("EntityReference", "1", null, "EntityReference object"),
+            ("EntityReference", "\"bad\"", "account", "valid GUID string"),
+            ("EntityReference", "\"00000000-0000-0000-0000-000000000001\"", null, "no bound table"),
+            ("EntityReference", "{\"logicalName\":\"account\"}", null, "valid 'id' GUID"),
+            ("EntityReference", "{\"id\":\"00000000-0000-0000-0000-000000000001\"}", null, "logicalName"),
+            ("Entity", "[]", null, "JSON object"),
+            ("EntityCollection", "{}", null, "JSON array of Entity objects"),
+            ("Unknown", "null", null, "unsupported parameter type")
+        };
+
+        foreach (var (type, json, logicalName, expected) in invalidValues)
+            AssertArgument(() => CustomApiInvoker.ConvertValue("value", type, ParseJson(json), logicalName), expected);
+    }
+
+    [TestMethod]
+    public void CustomApiInvoker_MapsDynamicEntityShapesAndSdkResponseValues()
+    {
+        var entity = (Entity)CustomApiInvoker.ConvertValue("entity", "Entity", ParseJson(
+            "{\"logical_name\":\"contact\",\"id\":\"00000000-0000-0000-0000-000000000001\",\"attributes\":{" +
+            "\"integer\":7,\"long\":2147483648,\"decimal\":1.25,\"boolean\":true,\"nil\":null,\"nested\":{\"x\":1}}}"))!;
+        Assert.AreEqual("contact", entity.LogicalName);
+        Assert.AreEqual(7, entity["integer"]);
+        Assert.AreEqual(2147483648L, entity["long"]);
+        Assert.AreEqual(1.25m, entity["decimal"]);
+        Assert.AreEqual(true, entity["boolean"]);
+        Assert.IsNull(entity["nil"]);
+        Assert.AreEqual("{\"x\":1}", entity["nested"]);
+
+        var collection = (EntityCollection)CustomApiInvoker.ConvertValue("items", "EntityCollection", ParseJson(
+            "{\"entity_name\":\"account\",\"entities\":[{\"name\":\"Contoso\"}]}"))!;
+        Assert.AreEqual("account", collection.EntityName);
+        Assert.AreEqual("Contoso", collection.Entities.Single()["name"]);
+
+        var id = Guid.NewGuid();
+        var response = new OrganizationResponse
+        {
+            Results =
+            {
+                ["reference"] = new EntityReference("account", id) { Name = "Contoso" },
+                ["option"] = new OptionSetValue(3),
+                ["money"] = new Money(12.5m),
+                ["date"] = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+                ["guid"] = id,
+                ["array"] = new[] { "a", "b" },
+                ["entity"] = new Entity("account", id) { ["name"] = "Contoso" },
+                ["entities"] = new EntityCollection(new[] { new Entity("account", id) { ["name"] = "Contoso" } })
+            }
+        };
+        var properties = new[]
+        {
+            "reference", "option", "money", "date", "guid", "array", "entity", "entities", "missing", "secret"
+        }.Select(name => new Entity("customapiresponseproperty") { ["uniquename"] = name }).ToArray();
+        var redaction = new CustomApiInvoker.RedactionPolicy { ExplicitFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "secret" } };
+        var mapped = CustomApiInvoker.MapResponse(response, properties, redaction);
+
+        Assert.AreEqual(id.ToString("D"), ((Dictionary<string, object?>)mapped["reference"]!)["id"]);
+        Assert.AreEqual(3, mapped["option"]);
+        Assert.AreEqual(12.5m, mapped["money"]);
+        Assert.AreEqual(id.ToString("D"), mapped["guid"]);
+        Assert.AreEqual(JsonValueKind.Null, JsonDocument.Parse(JsonSerializer.Serialize(mapped["missing"])).RootElement.ValueKind);
+        Assert.AreEqual(CustomApiInvoker.RedactedMarker, mapped["secret"]);
+        Assert.AreEqual(1, ((List<object?>)mapped["entities"]!).Count);
+        Assert.AreEqual("account", ((Dictionary<string, object?>)((List<object?>)mapped["entities"]!)[0]!)["logicalName"]);
+
+        var omitted = CustomApiInvoker.MapResponse(null, properties);
+        Assert.IsNull(omitted["reference"]);
+        Assert.IsNull(omitted["missing"]);
+    }
+
+    private static JsonElement ParseJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static void AssertArgument(Action action, string expectedMessage)
+    {
+        var exception = Assert.ThrowsExactly<ArgumentException>(action);
+        StringAssert.Contains(exception.Message, expectedMessage);
+    }
+
     private static string Raw(CallToolResult r) => r.StructuredContent?.GetRawText() ?? "";
 
     private sealed class TestEnv : IDisposable

@@ -264,6 +264,33 @@ public sealed class MaskingRuleAndFieldSecurityTests
         return copy;
     }
 
+    private Entity SeedRule(string uniqueName, bool isManaged = false) =>
+        SeedEntity(_rules, new Entity("maskingrule", Guid.NewGuid())
+        {
+            ["name"] = uniqueName,
+            ["displayname"] = "Mask sample",
+            ["description"] = "Mask sample",
+            ["regularexpression"] = ".",
+            ["maskedcharacter"] = "*",
+            ["ismanaged"] = isManaged
+        });
+
+    private Entity SeedBinding(Entity rule, string entityName, string attributeName, bool isManaged = false) =>
+        SeedEntity(_bindings, new Entity("attributemaskingrule", Guid.NewGuid())
+        {
+            ["uniquename"] = $"abiz_{entityName}_{attributeName}",
+            ["entityname"] = entityName,
+            ["attributelogicalname"] = attributeName,
+            ["maskingruleid"] = new EntityReference("maskingrule", rule.Id) { Name = rule.GetAttributeValue<string>("name") },
+            ["ismanaged"] = isManaged
+        });
+
+    private static Entity SeedEntity(List<Entity> rows, Entity entity)
+    {
+        rows.Add(entity);
+        return entity;
+    }
+
     [TestMethod]
     public async Task MaskingRule_Test_MasksSampleInputsAndRejectsInvalidRegex()
     {
@@ -509,6 +536,230 @@ public sealed class MaskingRuleAndFieldSecurityTests
 
         Assert.IsFalse(multiSpan.IsError == true, multiSpan.GetText());
         Assert.AreEqual("****-****-****-****", multiSpan.StructuredContent!.Value.GetProperty("results")[0].GetProperty("masked").GetString());
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_DetailAndListBindings_ReturnSelectedRuleAndBindings()
+    {
+        var rule = SeedRule("abiz_mask_secret");
+        SeedBinding(rule, "contact", "abiz_secret");
+        SeedBinding(rule, "account", "abiz_api_key");
+        var tool = NewAdminTool();
+
+        var detail = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "detail",
+            target: rule.Id.ToString("D"));
+
+        Assert.IsFalse(detail.IsError == true, detail.GetText());
+        Assert.AreEqual(2, detail.StructuredContent!.Value.GetProperty("bindingCount").GetInt32());
+        Assert.AreEqual("abiz_mask_secret", detail.StructuredContent.Value.GetProperty("rule").GetProperty("uniqueName").GetString());
+
+        var filtered = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "list_bindings",
+            target: "abiz_mask_secret",
+            entity_name: "Contact");
+
+        Assert.IsFalse(filtered.IsError == true, filtered.GetText());
+        Assert.AreEqual(1, filtered.StructuredContent!.Value.GetProperty("totalCount").GetInt32());
+        Assert.AreEqual("contact", filtered.StructuredContent.Value.GetProperty("bindings")[0].GetProperty("entityLogicalName").GetString());
+
+        var all = await tool.InvokeAsync(resource: "masking_rule", action: "list_bindings");
+        Assert.IsFalse(all.IsError == true, all.GetText());
+        Assert.AreEqual(2, all.StructuredContent!.Value.GetProperty("totalCount").GetInt32());
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_DetailAndListBindings_ReportMissingSelectorsAndEntities()
+    {
+        var tool = NewAdminTool();
+
+        var missingDetail = await tool.InvokeAsync(resource: "masking_rule", action: "detail");
+        Assert.IsTrue(missingDetail.IsError == true);
+        StringAssert.Contains(missingDetail.GetText(), "target (masking rule GUID or uniquename) is required");
+
+        var missingRule = await tool.InvokeAsync(resource: "masking_rule", action: "detail", target: "missing_rule");
+        Assert.IsTrue(missingRule.IsError == true);
+        StringAssert.Contains(missingRule.GetText(), "was not found");
+
+        var missingEntity = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "list_bindings",
+            entity_name: "unknown_table");
+        Assert.IsTrue(missingEntity.IsError == true);
+        StringAssert.Contains(missingEntity.GetText(), "not found");
+
+        var missingBindingRule = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "list_bindings",
+            target: "missing_rule");
+        Assert.IsTrue(missingBindingRule.IsError == true);
+        StringAssert.Contains(missingBindingRule.GetText(), "was not found");
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_List_FiltersByUniqueNameAndDisplayNameCaseInsensitively()
+    {
+        SeedRule("abiz_mask_secret");
+        var other = SeedRule("abiz_mask_token");
+        other["displayname"] = "Mask API token";
+
+        var byName = await NewAdminTool().InvokeAsync(
+            resource: "masking_rule",
+            action: "list",
+            payload: new JsonObject { ["filter"] = "SECRET" });
+        Assert.AreEqual(1, byName.StructuredContent!.Value.GetProperty("totalCount").GetInt32());
+
+        var byDisplayName = await NewAdminTool().InvokeAsync(
+            resource: "masking_rule",
+            action: "list",
+            payload: new JsonObject { ["filter"] = "api token" });
+        Assert.AreEqual(1, byDisplayName.StructuredContent!.Value.GetProperty("totalCount").GetInt32());
+        Assert.AreEqual("abiz_mask_token", byDisplayName.StructuredContent.Value.GetProperty("rules")[0].GetProperty("uniqueName").GetString());
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_Test_UsesSavedRuleAndRejectsMissingSampleInputs()
+    {
+        SeedRule("abiz_mask_secret");
+        var tool = NewAdminTool();
+
+        var savedRule = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "test",
+            target: "abiz_mask_secret",
+            payload: new JsonObject { ["sample_input"] = "secret" });
+
+        Assert.IsFalse(savedRule.IsError == true, savedRule.GetText());
+        Assert.AreEqual("******", savedRule.StructuredContent!.Value.GetProperty("results")[0].GetProperty("masked").GetString());
+        Assert.AreEqual("abiz_mask_secret", savedRule.StructuredContent.Value.GetProperty("rule").GetString());
+
+        var noSelector = await tool.InvokeAsync(resource: "masking_rule", action: "test", payload: new JsonObject());
+        Assert.IsTrue(noSelector.IsError == true);
+        StringAssert.Contains(noSelector.GetText(), "Provide payload.regular_expression");
+
+        var noRule = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "test",
+            target: "missing_rule",
+            payload: new JsonObject { ["sample_input"] = "secret" });
+        Assert.IsTrue(noRule.IsError == true);
+        StringAssert.Contains(noRule.GetText(), "was not found");
+
+        var noSamples = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "test",
+            payload: new JsonObject { ["regular_expression"] = "." });
+        Assert.IsTrue(noSamples.IsError == true);
+        StringAssert.Contains(noSamples.GetText(), "Provide payload.sample_input");
+
+        var longMask = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "test",
+            payload: new JsonObject { ["regular_expression"] = ".", ["masked_character"] = "ab", ["sample_input"] = "secret" });
+        Assert.IsTrue(longMask.IsError == true);
+        StringAssert.Contains(longMask.GetText(), "single character");
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_Create_RejectsInvalidAndOversizedFields()
+    {
+        var cases = new (JsonObject Payload, string Expected)[]
+        {
+            (new JsonObject { ["display_name"] = "Mask", ["regular_expression"] = "." }, "payload.unique_name"),
+            (new JsonObject { ["unique_name"] = "invalid", ["display_name"] = "Mask", ["regular_expression"] = "." }, "Invalid unique_name"),
+            (new JsonObject { ["unique_name"] = "abiz_mask_secret", ["regular_expression"] = "." }, "payload.display_name"),
+            (new JsonObject { ["unique_name"] = "abiz_mask_secret", ["display_name"] = new string('x', 101), ["regular_expression"] = "." }, "at most 100 characters"),
+            (new JsonObject { ["unique_name"] = "abiz_mask_secret", ["display_name"] = "Mask", ["description"] = new string('x', 501), ["regular_expression"] = "." }, "description must be at most 500 characters"),
+            (new JsonObject { ["unique_name"] = "abiz_mask_secret", ["display_name"] = "Mask", ["regular_expression"] = "[" }, "Invalid .NET regular_expression"),
+            (new JsonObject { ["unique_name"] = "abiz_mask_secret", ["display_name"] = "Mask", ["regular_expression"] = new string('x', 501) }, "regular_expression must be at most 500 characters"),
+            (new JsonObject { ["unique_name"] = "abiz_mask_secret", ["display_name"] = "Mask", ["regular_expression"] = ".", ["masked_character"] = "##" }, "masked_character must be a single character")
+        };
+
+        foreach (var (payload, expected) in cases)
+        {
+            var result = await NewAdminTool().InvokeAsync(resource: "masking_rule", action: "create", payload: payload);
+            Assert.IsTrue(result.IsError == true, result.GetText());
+            StringAssert.Contains(result.GetText(), expected);
+        }
+
+        Assert.AreEqual(0, _rules.Count);
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_Update_RejectsManagedAndInvalidValuesAndReportsNoChanges()
+    {
+        var rule = SeedRule("abiz_mask_secret");
+        var tool = NewAdminTool();
+
+        var noChanges = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "update",
+            target: "abiz_mask_secret",
+            payload: new JsonObject());
+        Assert.IsFalse(noChanges.IsError == true, noChanges.GetText());
+        Assert.AreEqual("no_changes", noChanges.StructuredContent!.Value.GetProperty("status").GetString());
+
+        var managed = SeedRule("abiz_managed", isManaged: true);
+        var managedResult = await tool.InvokeAsync(
+            resource: "masking_rule",
+            action: "update",
+            target: managed.Id.ToString("D"),
+            payload: new JsonObject { ["description"] = "Cannot change" });
+        Assert.IsTrue(managedResult.IsError == true);
+        StringAssert.Contains(managedResult.GetText(), "cannot be updated");
+
+        var cases = new (JsonObject Payload, string Expected)[]
+        {
+            (new JsonObject { ["description"] = new string('x', 501) }, "description must be at most 500 characters"),
+            (new JsonObject { ["regular_expression"] = "[" }, "Invalid .NET regular_expression"),
+            (new JsonObject { ["regular_expression"] = new string('x', 501) }, "regular_expression must be at most 500 characters"),
+            (new JsonObject { ["masked_character"] = "##" }, "masked_character must be a single character")
+        };
+        foreach (var (payload, expected) in cases)
+        {
+            var result = await tool.InvokeAsync(resource: "masking_rule", action: "update", target: rule.Id.ToString("D"), payload: payload);
+            Assert.IsTrue(result.IsError == true, result.GetText());
+            StringAssert.Contains(result.GetText(), expected);
+        }
+    }
+
+    [TestMethod]
+    public async Task MaskingRule_Bind_ReportsMissingInputsUnknownRuleEntityAndExistingBinding()
+    {
+        var tool = NewAdminTool();
+
+        var noRule = await tool.InvokeAsync(resource: "masking_rule", action: "bind",
+            payload: new JsonObject { ["attribute_name"] = "secret" });
+        Assert.IsTrue(noRule.IsError == true);
+        StringAssert.Contains(noRule.GetText(), "target (or payload.rule");
+
+        var noEntity = await tool.InvokeAsync(resource: "masking_rule", action: "bind", target: "abiz_mask",
+            payload: new JsonObject { ["attribute_name"] = "secret" });
+        Assert.IsTrue(noEntity.IsError == true);
+        StringAssert.Contains(noEntity.GetText(), "entity_name");
+
+        var noAttribute = await tool.InvokeAsync(resource: "masking_rule", action: "bind", target: "abiz_mask", entity_name: "contact");
+        Assert.IsTrue(noAttribute.IsError == true);
+        StringAssert.Contains(noAttribute.GetText(), "attribute_name");
+
+        var missingRule = await tool.InvokeAsync(resource: "masking_rule", action: "bind", target: "abiz_missing",
+            entity_name: "contact", payload: new JsonObject { ["attribute_name"] = "secret" });
+        Assert.IsTrue(missingRule.IsError == true);
+        StringAssert.Contains(missingRule.GetText(), "was not found");
+
+        var rule = SeedRule("abiz_mask");
+        var unknownEntity = await tool.InvokeAsync(resource: "masking_rule", action: "bind", target: rule.Id.ToString("D"),
+            entity_name: "missing_table", payload: new JsonObject { ["attribute_name"] = "secret" });
+        Assert.IsTrue(unknownEntity.IsError == true);
+        StringAssert.Contains(unknownEntity.GetText(), "missing_table");
+
+        SeedBinding(rule, "contact", "secret");
+        var duplicate = await tool.InvokeAsync(resource: "masking_rule", action: "bind", target: rule.Id.ToString("D"),
+            entity_name: "contact", payload: new JsonObject { ["attribute_name"] = "secret" });
+        Assert.IsTrue(duplicate.IsError == true);
+        StringAssert.Contains(duplicate.GetText(), "already bound");
     }
 
     [TestMethod]

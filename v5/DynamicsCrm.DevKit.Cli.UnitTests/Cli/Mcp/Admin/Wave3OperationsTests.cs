@@ -355,6 +355,122 @@ public sealed class Wave3OperationsTests
         Assert.AreEqual(0, existingItems.Count);
     }
 
+    [TestMethod]
+    public void MobileOfflineProfile_CreateAndAddEntity_ValidatesNamesCriteriaAndMetadata()
+    {
+        var profileId = Guid.NewGuid();
+        var existingProfile = new Entity("mobileofflineprofile", profileId)
+        {
+            ["name"] = "Existing",
+            ["ismanaged"] = false
+        };
+        var accountMetadata = TestMetadata.Entity("account", "Account");
+        typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(accountMetadata, 1);
+        var createdProfiles = new List<Entity>();
+        using var fake = new FakeSdkClient
+        {
+            OnRetrieveMultiple = query => query is QueryExpression qe && qe.EntityName == "mobileofflineprofile"
+                ? new EntityCollection(qe.Criteria.Conditions.Any(c =>
+                    (c.AttributeName == "name" && c.Values.Contains("Existing")) ||
+                    (c.AttributeName == "mobileofflineprofileid" && c.Values.Contains(profileId)))
+                    ? new[] { existingProfile }
+                    : Array.Empty<Entity>())
+                : new EntityCollection(),
+            OnExecute = request => request switch
+            {
+                RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse
+                {
+                    Results = { ["EntityMetadata"] = new[] { accountMetadata } }
+                },
+                RetrieveEntityRequest => new RetrieveEntityResponse
+                {
+                    Results = { ["EntityMetadata"] = accountMetadata }
+                },
+                _ => new OrganizationResponse()
+            },
+            OnCreate = entity =>
+            {
+                entity.Id = Guid.NewGuid();
+                createdProfiles.Add(entity);
+                return entity.Id;
+            }
+        };
+
+        var missingName = MobileOfflineProfileOperations.Run(
+            MakeBundle(fake), "create", null, null, " ", McpPayload.From(null), CancellationToken.None);
+        Assert.IsTrue(missingName.IsError == true);
+        StringAssert.Contains(missingName.GetText(), "name is required");
+
+        var duplicate = MobileOfflineProfileOperations.Run(
+            MakeBundle(fake), "create", null, null, "Existing", McpPayload.From(null), CancellationToken.None);
+        Assert.IsTrue(duplicate.IsError == true);
+        StringAssert.Contains(duplicate.GetText(), "already exists");
+
+        var preview = MobileOfflineProfileOperations.Run(
+            MakeBundle(fake, dryRun: true), "create", null, null, " New ",
+            McpPayload.From(new JsonObject { ["description"] = " A profile " }), CancellationToken.None);
+        Assert.IsFalse(preview.IsError == true, preview.GetText());
+        Assert.AreEqual(0, createdProfiles.Count);
+        StringAssert.Contains(preview.GetText(), "Would create Mobile Offline Profile 'New'");
+
+        var invalidProfile = MobileOfflineProfileOperations.Run(
+            MakeBundle(fake), "add_entity", "account", Guid.NewGuid().ToString("D"), null,
+            McpPayload.From(new JsonObject()), CancellationToken.None);
+        Assert.IsTrue(invalidProfile.IsError == true);
+        StringAssert.Contains(invalidProfile.GetText(), "not found");
+
+        var noEntity = MobileOfflineProfileOperations.Run(
+            MakeBundle(fake), "add_entity", " ", profileId.ToString("D"), null,
+            McpPayload.From(new JsonObject()), CancellationToken.None);
+        Assert.IsTrue(noEntity.IsError == true);
+        StringAssert.Contains(noEntity.GetText(), "entity_name is required");
+
+        var noObjectTypeCode = TestMetadata.Entity("contact", "Contact");
+        typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(noObjectTypeCode, null);
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse
+            {
+                Results = { ["EntityMetadata"] = new[] { accountMetadata, noObjectTypeCode } }
+            },
+            RetrieveEntityRequest retrieve => new RetrieveEntityResponse
+            {
+                Results = { ["EntityMetadata"] = retrieve.LogicalName == "contact" ? noObjectTypeCode : accountMetadata }
+            },
+            _ => new OrganizationResponse()
+        };
+        var noCode = MobileOfflineProfileOperations.Run(
+            MakeBundle(fake), "add_entity", "contact", profileId.ToString("D"), null,
+            McpPayload.From(new JsonObject()), CancellationToken.None);
+        Assert.IsTrue(noCode.IsError == true);
+        StringAssert.Contains(noCode.GetText(), "does not have an ObjectTypeCode");
+
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse
+            {
+                Results = { ["EntityMetadata"] = new[] { accountMetadata } }
+            },
+            RetrieveEntityRequest => new RetrieveEntityResponse
+            {
+                Results = { ["EntityMetadata"] = accountMetadata }
+            },
+            _ => new OrganizationResponse()
+        };
+        foreach (var (criteria, expected) in new[]
+        {
+            ("not-a-criteria", "Invalid payload.criteria"),
+            ("custom_filter", "payload.filter_xml (FetchXML) is required")
+        })
+        {
+            var result = MobileOfflineProfileOperations.Run(
+                MakeBundle(fake), "add_entity", "account", profileId.ToString("D"), null,
+                McpPayload.From(new JsonObject { ["criteria"] = criteria }), CancellationToken.None);
+            Assert.IsTrue(result.IsError == true, result.GetText());
+            StringAssert.Contains(result.GetText(), expected);
+        }
+    }
+
     private static T SetFlag<T>(ref bool flag, T response)
     {
         flag = true;

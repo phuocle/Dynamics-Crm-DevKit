@@ -362,6 +362,65 @@ public sealed class ManageReportGapWave2CoverageTests
         StringAssert.Contains(result.GetText(), "Multiple reports match 'Gap Report' for language 1033");
     }
 
+    [TestMethod]
+    public async Task Update_ParentReport_RejectsInvalidAndCircularParentsAndSupportsClear()
+    {
+        var reportId = _report.Id;
+
+        var emptyGuid = await NewTool().manage_report(null!, "update", report_id: reportId.ToString("D"),
+            parent_report: Guid.Empty.ToString("D"));
+        Assert.IsTrue(emptyGuid.IsError == true);
+        StringAssert.Contains(emptyGuid.GetText(), "parent_report GUID cannot be empty");
+
+        var self = await NewTool().manage_report(null!, "update", report_id: reportId.ToString("D"),
+            parent_report: reportId.ToString("D"));
+        Assert.IsTrue(self.IsError == true);
+        StringAssert.Contains(self.GetText(), "cannot be its own parent");
+
+        _namedReportFetchResult = new List<Entity>();
+        var missing = await NewTool().manage_report(null!, "update", report_id: reportId.ToString("D"),
+            parent_report: "No Parent");
+        Assert.IsTrue(missing.IsError == true);
+        StringAssert.Contains(missing.GetText(), "Parent report 'No Parent' not found");
+
+        var ambiguousA = new Entity("report", Guid.NewGuid())
+        {
+            ["name"] = "Parent",
+            ["filename"] = "parent-a.rdl",
+            ["languagecode"] = 1036
+        };
+        var ambiguousB = new Entity("report", Guid.NewGuid())
+        {
+            ["name"] = "Parent",
+            ["filename"] = "parent-b.rdl",
+            ["languagecode"] = 1036
+        };
+        _namedReportFetchResult = new List<Entity> { ambiguousA, ambiguousB };
+        var ambiguous = await NewTool().manage_report(null!, "update", report_id: reportId.ToString("D"),
+            parent_report: "Parent");
+        Assert.IsTrue(ambiguous.IsError == true);
+        StringAssert.Contains(ambiguous.GetText(), "Multiple parent reports match 'Parent'");
+
+        var circularParent = new Entity("report", Guid.NewGuid())
+        {
+            ["name"] = "Child of target",
+            ["filename"] = "child.rdl",
+            ["languagecode"] = 1033,
+            ["parentreportid"] = new EntityReference("report", reportId)
+        };
+        _namedReportFetchResult = new List<Entity> { circularParent };
+        var circular = await NewTool().manage_report(null!, "update", report_id: reportId.ToString("D"),
+            parent_report: "Child of target");
+        Assert.IsTrue(circular.IsError == true);
+        StringAssert.Contains(circular.GetText(), "circular parentreportid cycle");
+
+        _report["parentreportid"] = new EntityReference("report", Guid.NewGuid()) { Name = "Old Parent" };
+        var clear = await NewTool().manage_report(null!, "update", report_id: reportId.ToString("D"),
+            parent_report: " none ");
+        Assert.IsFalse(clear.IsError == true, clear.GetText());
+        StringAssert.Contains(clear.GetText(), "parentReport=cleared");
+    }
+
     // ── download: name resolver error ────────────────────────────────────
 
     [TestMethod]

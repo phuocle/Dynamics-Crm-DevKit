@@ -57,4 +57,28 @@ public sealed class TaskNewItemGateWave3Tests
         var exception = await Assert.ThrowsExactlyAsync<DevKitValidationException>(() => TaskNewItem.RunAsync(args));
         Assert.IsFalse(string.IsNullOrWhiteSpace(exception.Message));
     }
+
+    [TestMethod]
+    public async Task SpecializedItems_RequireTheInputsShownByTheirWizardFields()
+    {
+        var cases = new (string Type, string[] Expected)[]
+        {
+            ("Workflow", ["--name <class-name>"]),
+            ("DataProvider", ["--datasource <data-source-logical-name>"]),
+            ("UiTest", ["--name <class-name>"]),
+            ("ResourceString", ["--language <lcid>", "--name <class-name>"]),
+            ("BatFile", ["--name <utility-file>"]),
+            ("TsDialog", ["--name <dialog-name>"]),
+            ("JsDialog", ["--name <dialog-name>"]),
+            ("Report", ["--entity <schema-name>"])
+        };
+
+        foreach (var (type, expected) in cases)
+        {
+            var args = new NewItemCommandArgs { Type = type, Project = "MyProj" };
+            var exception = await Assert.ThrowsExactlyAsync<DevKitValidationException>(() => TaskNewItem.RunAsync(args));
+            foreach (var requiredArgument in expected)
+                StringAssert.Contains(exception.Message, requiredArgument, $"Template '{type}' should require {requiredArgument}.");
+        }
+    }
 }
