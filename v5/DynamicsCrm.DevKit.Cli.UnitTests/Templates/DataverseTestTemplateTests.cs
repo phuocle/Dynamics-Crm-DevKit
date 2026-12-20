@@ -317,6 +317,30 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             Assert.AreEqual(4, (int)counters.Attribute("passed"));
         }
 
+        [TestMethod]
+        public async Task DataverseTest_AcceptsPackageProjectAsServerProject_AndUsesDefault1000Version()
+        {
+            EnsureSuccess(await ScaffoldingEngine.ScaffoldProjectAsync(Project("Contoso.Shared", "Shared")));
+            EnsureSuccess(await ScaffoldingEngine.ScaffoldProjectAsync(Project("Contoso.ProxyTypes", "ProxyTypes")));
+            EnsureSuccess(await ScaffoldingEngine.ScaffoldProjectAsync(Project("Contoso.ServerPkg", "Package")));
+
+            var pkgCsproj = Path.Combine(_root, "Contoso.ServerPkg", "Contoso.ServerPkg.csproj");
+            var candidates = DataverseTestProjectHandler.FindServerProjects(_solution);
+            CollectionAssert.Contains(candidates, pkgCsproj);
+
+            var testInput = Project("Contoso.ServerPkg.DataverseTests");
+            testInput.ServerProjectFile = Path.Combine("Contoso.ServerPkg", "Contoso.ServerPkg.csproj");
+            EnsureSuccess(await ScaffoldingEngine.ScaffoldProjectAsync(testInput));
+
+            var testCsprojPath = Path.Combine(_root, "Contoso.ServerPkg.DataverseTests", "Contoso.ServerPkg.DataverseTests.csproj");
+            var testCsproj = File.ReadAllText(testCsprojPath);
+            StringAssert.Contains(testCsproj, "../Contoso.ServerPkg/Contoso.ServerPkg.csproj");
+            StringAssert.Contains(testCsproj, "<Version>1.0.0.0</Version>");
+            StringAssert.Contains(testCsproj, "<AssemblyVersion>1.0.0.0</AssemblyVersion>");
+            StringAssert.Contains(testCsproj, "<FileVersion>1.0.0.0</FileVersion>");
+            Assert.IsFalse(testCsproj.Contains("<Version>4.44.44.44</Version>"));
+        }
+
         private async Task CreateFixtureAsync(bool createTestProject = true)
         {
             await CreatePrerequisitesAsync();

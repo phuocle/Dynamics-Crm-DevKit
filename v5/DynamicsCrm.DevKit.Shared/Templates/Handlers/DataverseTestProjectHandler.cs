@@ -154,10 +154,20 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
             foreach (var path in members.Where(path => IsCSharpProject(path) && File.Exists(path)))
             {
                 var project = XDocument.Load(path);
+                var packageRefs = Elements(project, "PackageReference")
+                    .Select(reference => (string)reference.Attribute("Include"))
+                    .Where(name => !string.IsNullOrWhiteSpace(name))
+                    .ToArray();
+                var isServerAssembly =
+                    string.Equals(Value(project, "SignAssembly"), "true", StringComparison.OrdinalIgnoreCase) ||
+                    packageRefs.Any(name => string.Equals(name, "Microsoft.CrmSdk.Workflow", StringComparison.OrdinalIgnoreCase));
+                var isPluginPackage =
+                    packageRefs.Any(name => string.Equals(name, "Microsoft.PowerApps.MSBuild.Plugin", StringComparison.OrdinalIgnoreCase)) ||
+                    (string.Equals(Value(project, "GeneratePackageOnBuild"), "true", StringComparison.OrdinalIgnoreCase) &&
+                     packageRefs.Any(name => string.Equals(name, "Microsoft.CrmSdk.CoreAssemblies", StringComparison.OrdinalIgnoreCase)));
                 if (Value(project, "TargetFramework") == TargetFramework &&
                     !string.Equals(Value(project, "IsTestProject"), "true", StringComparison.OrdinalIgnoreCase) &&
-                    (string.Equals(Value(project, "SignAssembly"), "true", StringComparison.OrdinalIgnoreCase) ||
-                     Elements(project, "PackageReference").Any(reference => (string)reference.Attribute("Include") == "Microsoft.CrmSdk.Workflow")) &&
+                    (isServerAssembly || isPluginPackage) &&
                     ProductionImports(path, project).Any())
                 {
                     servers.Add(path);
