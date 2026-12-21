@@ -309,6 +309,48 @@ public sealed class BusinessRuleFixturesAndCompilerTests
         return (xaml, text!);
     }
 
+    [TestMethod]
+    public void Compiler_XmlnsMxsq_ReferencesMicrosoftXrmSdkAssembly()
+    {
+        var json = JsonNode.Parse("""
+        {
+          "name": "Boolean Condition With Else",
+          "description": "When v4_boolean is No, set v4_dateonly as optional and lock it. Otherwise, set v4_dateonly as required and unlock it.",
+          "scope": "entity",
+          "branches": [
+            {
+              "name": "Flag is No",
+              "logic": "and",
+              "conditions": [
+                { "field": "v4_boolean", "operator": "equal", "value": false }
+              ],
+              "actions": [
+                { "type": "set_optional", "field": "v4_dateonly" },
+                { "type": "lock", "field": "v4_dateonly" }
+              ]
+            },
+            {
+              "is_else": true,
+              "actions": [
+                { "type": "set_required", "field": "v4_dateonly" },
+                { "type": "unlock", "field": "v4_dateonly" }
+              ]
+            }
+          ]
+        }
+        """)!;
+
+        var (xaml, compiledText) = ValidateCompileAndDecompile(json);
+        var doc = XDocument.Parse(xaml);
+        var mxsq = doc.Root!.Attribute(XNamespace.Xmlns + "mxsq")?.Value;
+
+        Assert.AreEqual(
+            "clr-namespace:Microsoft.Xrm.Sdk.Query;assembly=Microsoft.Xrm.Sdk, Version=9.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35",
+            mxsq);
+        Assert.IsFalse(xaml.Contains("assembly=Microsoft.Xrm.Sdk.Query", StringComparison.Ordinal));
+        Assert.IsFalse(string.IsNullOrWhiteSpace(compiledText));
+    }
+
     private static string DecompileText(string xaml)
     {
         var entry = new BusinessRuleDetailEntry();
