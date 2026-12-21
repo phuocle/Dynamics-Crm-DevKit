@@ -71,7 +71,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 _ => SystemJobOptionKeys
             };
             var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_diagnostics({normalizedResource})",
-                normalizedResource is "record_access" or "poa_report" ? "docs://data_operations_guide" : null);
+                normalizedResource is "record_access" or "poa_report" ? "docs://data_operations_guide" : null,
+                ["resource", "record_id", "entity_name", "minutes_ago", "max_records", "correlation_id", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

@@ -292,7 +292,7 @@ Pass `entity_name`, the column's logical name in top-level `name` on update, and
 {"resource":"column","action":"update","entity_name":"prefix_ticket","name":"prefix_total","payload":{"formula_expression":"=1+2"}}
 ```
 
-- In `inspect_metadata(resource='tables')` with `detail_level="full"`, `formulaDefinition` is the `entity:attribute` clone reference. `rawFormulaDefinition` is the exact Dataverse formula text or XML, including whitespace. For Calculated columns (`SourceType = 1`), `formulaText` provides a concise human-readable DSL decompiled from the XAML. An empty string indicates an unset definition. Compact and standard details omit formula fields.
+- In `inspect_metadata(resource='tables')` with `detail_level="full"`, `formulaDefinition` is the `entity:attribute` clone reference. `rawFormulaDefinition` is the exact Dataverse formula text or XML, including whitespace. For Calculated (`SourceType = 1`) and Rollup (`SourceType = 2`) columns, `formulaText` provides a concise human-readable DSL decompiled from the XAML. An empty string indicates an unset definition. Compact and standard details omit formula fields.
 - Use `formula_definition` on create or on update of an existing formula column. Copy the `formulaDefinition` reference from `inspect_metadata(resource='tables')` in the form `source_table_logical_name:source_column_logical_name`. The tool reads the source formula and rewrites references for the target. A Power Fx target requires a Power Fx source.
 - **Structured Calculated Column authoring (`calculated_definition`)**: Preferred way to create or update Calculated columns (`SourceType = 1`) without hand-writing XAML. Pass `payload.calculated_definition` as a JSON object with either top-level `value` (unconditional) or `branches` (ordered `IF` / `ELSE IF` / optional `ELSE`). Mutually exclusive with `formula_definition`, `formula_expression`, and `raw_formula_definition`. Supported output `attribute_type`: `string`, `integer`, `decimal`, `money`, `boolean`, `datetime`, `picklist`.
   - **Conditions**: `{ "field": "col" | "lookup.col", "operator": "equal|not_equal|greater_than|greater_equal|less_than|less_equal|contains|does_not_contain|begins_with|does_not_begin_with|ends_with|does_not_end_with|null|not_null", "value": <literal> | "value_field": "other_col" }`, combined via `logic: "and" | "or"` (default `"and"`). Final fallback branch uses `"is_else": true` (omit for no `ELSE`).
@@ -306,6 +306,25 @@ Pass `entity_name`, the column's logical name in top-level `name` on update, and
        "value":{"fn":"Concat","args":[{"literal":"Contact: "},{"field":"primarycontactid.emailaddress1"}]}},
       {"is_else":true,"value":{"literal":"No Contact"}}
     ]}}}
+  ```
+- **Structured Rollup Column authoring (`rollup_definition`)**: Preferred way to create or update Rollup columns (`SourceType = 2`) without hand-writing XAML. Pass `payload.rollup_definition` as a JSON object with `aggregate` (`{ "function": "count|sum|average|minimum|maximum", "field": "<col>" }` — `avg`/`min`/`max` accepted as aliases; `field` optional for `count` and defaults to target primary ID), plus optional `use_hierarchy` (bool, default `false`), `hierarchy_relationship`, `source_filter`, `related_entity`, `relationship`, and `related_filter`. Mutually exclusive with `calculated_definition`, `formula_definition`, `formula_expression`, and `raw_formula_definition`. Supported output `attribute_type`: `integer`, `decimal`, `money`, `datetime`.
+  - **Scope modes**: (1) Related 1:N (`related_entity` set, optional `relationship` — auto-selected if unambiguous), (2) Hierarchy + Related 1:N (`use_hierarchy: true` + `related_entity`), (3) Self-Hierarchy (`use_hierarchy: true`, omit `related_entity` — rolls up the source table's own hierarchy).
+  - **Filters (`source_filter` / `related_filter`)**: `{ "logic": "and"|"or", "conditions": [{ "field": "<col>", "operator": "equal|not_equal|greater_than|greater_equal|less_than|less_equal|contains|does_not_contain|begins_with|does_not_begin_with|ends_with|does_not_end_with|null|not_null", "value": <literal> }] }` (omit `value` for `null`/`not_null`). Option labels or integer codes are accepted for `State`/`Status`/`Picklist`.
+  - **Metadata validation guardrails**: Enforces output-type & aggregate compatibility (`datetime` supports only `minimum`/`maximum` with matching `DateTimeBehavior`; `count` requires `integer` output); validates `IsHierarchical=true` self-1:N and 1:N relationships; rejects Rollup-over-Rollup (`SourceType = 2`) and Rollup-over-Calculated that use `NOW()` (`timeDependent`) or cross-table lookups; rejects `Memo`, `Customer`, `File`, `Image`, and `MultiSelectPicklist` in filters; runs internal round-trip decompile verification before writing; saves pre-change `.formula.json` backup on update.
+  ```json
+  {"resource":"column","action":"create","entity_name":"account","solution_name":"MySolution",
+   "payload":{"display_name":"Active Contact Credit","schema_name":"prefix_activecontactcredit","attribute_type":"money",
+    "rollup_definition":{
+      "use_hierarchy":true,
+      "source_filter":{"logic":"or","conditions":[{"field":"statecode","operator":"equal","value":0}]},
+      "related_entity":"contact",
+      "relationship":"contact_customer_accounts",
+      "related_filter":{"logic":"and","conditions":[
+        {"field":"statecode","operator":"equal","value":0},
+        {"field":"emailaddress1","operator":"not_null"}
+      ]},
+      "aggregate":{"function":"sum","field":"creditlimit"}
+    }}}
   ```
 - To enter Power Fx directly, pass `formula_expression` (for example, `=Text(ab_union_fee_id.ab_date, "yyyy-mm-dd")`) on CREATE (with `payload.attribute_type` and `payload.display_name`) or UPDATE. Omit `formula_definition`, `formula_source_type`, and `raw_formula_definition`. Power Fx supports `string`, `integer`, `decimal`, `float`/`double`, `boolean`, `datetime`, and `picklist` (money, memo, and min/max bounds are rejected).
 - To set or update a Calculated or Rollup formula directly with raw XAML (`<Activity ...>`), pass `raw_formula_definition` as either a path to an existing XAML/XML file (or `.formula.json` backup file) or the inline `<Activity ...>` XML string (taken from `rawFormulaDefinition` in `inspect_metadata(resource='tables', detail_level="full")` and remapped for table/column/relationship names as needed). The XAML must be well-formed XML with an `<Activity ...>` root element. On UPDATE, target an existing Calculated (`SourceType = 1`) or Rollup (`SourceType = 2`) column by top-level `name`. On CREATE, pass `raw_formula_definition` with `formula_source_type="calculated"` or `"rollup"` (or let the tool infer the kind from the XAML). `raw_formula_definition` is mutually exclusive with `formula_definition` and `formula_expression`.

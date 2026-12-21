@@ -66,7 +66,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var (allowedKeys, docUri) = normalizedResource == "ribbon"
                 ? (RibbonKeys, "docs://instructions_for_manage_ribbon")
                 : (CommandKeys, "docs://instructions_for_manage_command");
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_commanding({normalizedResource})", docUri);
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_commanding({normalizedResource})", docUri,
+                ["resource", "action", "entity_name", "id", "solution_name", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

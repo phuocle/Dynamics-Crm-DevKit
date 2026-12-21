@@ -15,6 +15,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public sealed class ManageSchemaTool(IMcpConnectionResolver connections) : McpToolBase
     {
+        private static readonly string[] TopLevelKeys = ["resource", "action", "entity_name", "name", "solution_name", "env"];
         private static readonly string[] TableKeys =
         [
             "display_name", "display_collection_name", "description", "primary_attribute_name",
@@ -40,7 +41,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_secured", "is_sortable", "is_global_filter_enabled", "default_value", "schema_name", "formula_definition",
             "formula_source_type", "can_store_full_image", "is_primary_image", "auto_number_format",
             "clear_auto_number", "auto_number_seed", "formula_expression",
-            "raw_formula_definition", "calculated_definition", "cascade_preset", "cascade_assign",
+            "raw_formula_definition", "calculated_definition", "rollup_definition", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent",
             "cascade_share", "cascade_unshare", "enforce_state_transitions", "external_name", "publish"
         ];
@@ -127,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "choice" when normalizedAction == "undo" => ChoiceUndoKeys,
                 _ => ChoiceKeys
             };
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide");
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide", TopLevelKeys);
             if (keyError != null)
                 return keyError;
 
@@ -291,6 +292,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         {
                             var logicalName = name ?? "";
                             p.TryGetNode("calculated_definition", out var calculatedDefinitionNode);
+                            p.TryGetNode("rollup_definition", out var rollupDefinitionNode);
                             var worker = new ManageColumnTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi, connections)
                             {
                                 _envFolder = conn.EnvFolderName,
@@ -299,6 +301,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 AskUser = InteractiveConfirmation.FormHandler(server),
                                 RequestedAction = normalizedAction,
                                 CalculatedDefinitionNode = calculatedDefinitionNode,
+                                RollupDefinitionNode = rollupDefinitionNode,
                                 CascadePreset = p.GetString("cascade_preset"),
                                 CascadeAssign = p.GetString("cascade_assign"),
                                 CascadeDelete = p.GetString("cascade_delete"),

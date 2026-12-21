@@ -187,7 +187,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "search_index" => SearchIndexKeys,
                 _ => PublishKeys
             };
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})", "docs://instructions_for_manage_admin");
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_admin({normalizedResource})", "docs://instructions_for_manage_admin",
+                ["resource", "action", "target", "entity_name", "solution_name", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

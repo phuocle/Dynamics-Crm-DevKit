@@ -17,6 +17,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public sealed class InspectMetadataTool(IMcpConnectionResolver connections) : McpToolBase
     {
+        private static readonly string[] TopLevelKeys = ["resource", "name", "filter", "detail_level", "max_records", "env"];
         private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type"];
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
@@ -36,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Inspect Dataverse metadata. For entities/attributes use resource='tables', never execute_webapi EntityDefinitions.\n" +
-            "- 'tables' (default): list or detail by name. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured.\n" +
+            "- 'tables' (default): list or detail by top-level name, filter, detail_level (compact|standard|full), max_records. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured.\n" +
             "- 'solution_components': filter by options.component_type, check ActiveLayer\n" +
             "- 'component_layers': layer order and unmanaged Active layer\n" +
             "- 'custom_controls': field/dataset PCF\n" +
@@ -79,7 +80,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 _ => CustomControlOptionKeys
             };
             var docUri = normalizedResource is "tables" or "dependencies" or "component_layers" ? "docs://schema_tools_guide" : null;
-            var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_metadata({normalizedResource})", docUri);
+            var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_metadata({normalizedResource})", docUri, TopLevelKeys);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

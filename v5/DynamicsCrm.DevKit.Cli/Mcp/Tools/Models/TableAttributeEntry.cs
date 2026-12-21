@@ -208,8 +208,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string FormulaExpression { get; set; }
 
         /// <summary>
-        /// Human-readable DSL decompiled from a Calculated Column's XAML definition
-        /// (<c>SourceType == 1</c>). Omitted when empty or for non-calculated columns.
+        /// Human-readable DSL decompiled from a Calculated (<c>SourceType == 1</c>) or
+        /// Rollup (<c>SourceType == 2</c>) Column's XAML definition. Omitted when empty or for other column types.
         /// </summary>
         [JsonPropertyName("formulaText")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

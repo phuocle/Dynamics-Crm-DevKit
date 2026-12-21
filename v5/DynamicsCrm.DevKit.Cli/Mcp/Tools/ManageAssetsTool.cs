@@ -65,7 +65,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var (allowedKeys, docUri) = normalizedResource == "webresource"
                 ? (WebResourceKeys, "docs://instructions_for_manage_webresource")
                 : (ReportKeys, "docs://instructions_for_manage_report");
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_assets({normalizedResource})", docUri);
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_assets({normalizedResource})", docUri,
+                ["resource", "action", "id", "name", "solution_name", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

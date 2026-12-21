@@ -50,12 +50,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing
 
         /// <summary>
         /// Rejects any key in payload not present in <paramref name="allowedSnakeKeys"/> (compared via NormalizeKey).
+        /// When <paramref name="topLevelKeys"/> is supplied, any unknown key matching a top-level tool parameter
+        /// produces an explicit hint telling the caller to pass it at top level instead of inside options/payload.
         /// Returns null when valid, or an actionable Error CallToolResult naming unknown and allowed keys.
         /// </summary>
         internal CallToolResult? ValidateAllowedKeys(
             IEnumerable<string> allowedSnakeKeys,
             string contextLabel,
-            string? docUri = null)
+            string? docUri = null,
+            IEnumerable<string>? topLevelKeys = null)
         {
             if (_rawKeys.Count == 0) return null;
 
@@ -63,6 +66,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing
             var allowedNorm = allowedList.Select(NormalizeKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var unknown = _rawKeys.Where(k => !allowedNorm.Contains(NormalizeKey(k))).ToArray();
             if (unknown.Length == 0) return null;
+
+            var misplacedHint = "";
+            if (topLevelKeys != null)
+            {
+                var topLevelMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var tk in topLevelKeys)
+                {
+                    var norm = NormalizeKey(tk);
+                    if (!string.IsNullOrEmpty(norm) && !topLevelMap.ContainsKey(norm))
+                        topLevelMap[norm] = tk;
+                }
+
+                var misplaced = unknown
+                    .Select(k => topLevelMap.TryGetValue(NormalizeKey(k), out var canonical) ? canonical : null)
+                    .Where(k => k != null)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (misplaced.Length > 0)
+                    misplacedHint = $"Pass {string.Join(", ", misplaced)} as top-level argument(s), not inside options/payload. ";
+            }
 
             var allowedText = allowedList.Length > 0
                 ? string.Join(", ", allowedList)
@@ -73,7 +96,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing
 
             return McpToolResults.Error(
                 $"Unknown option/payload key(s) for {contextLabel}: {string.Join(", ", unknown)}.",
-                $"Allowed keys: {allowedText}.{docHint}");
+                $"{misplacedHint}Allowed keys: {allowedText}.{docHint}");
         }
 
         internal string GetString(string key, string defaultValue = "")
