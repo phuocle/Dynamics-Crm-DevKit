@@ -739,7 +739,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["response_properties"] = CustomApiItems("custom_api", includeIsOptional: false),
                     ["include_microsoft"] = Bool("custom_api list: managed including 3rd-party", false),
                     ["status"] = StrEnum("custom_api list", ["active", "inactive", "all"], "active"),
-                    ["definition_json"] = ObjectWith("function validate", new JsonObject
+                    ["definition_json"] = ObjectWith("function validate or business_rule validate/create/update", new JsonObject
                     {
                         ["displayName"] = Str(),
                         ["formula"] = Str("Power Fx record starting with {"),
@@ -748,6 +748,46 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["outputs"] = FunctionParameters("Outputs"),
                         ["tableReferences"] = StrArray("Logical names")
                     }),
+                    ["definition"] = ObjectWith("business_rule validate/create/update JSON definition. See docs://server_logic_guide section business_rule_authoring.", new JsonObject
+                    {
+                        ["name"] = Str("Rule name (max 100 chars; optional if top-level name is set)"),
+                        ["description"] = Str(),
+                        ["scope"] = StrEnum("Default 'entity'", ["entity", "all_forms", "form"], "entity"),
+                        ["form"] = Str("Required when scope='form': Main form name or GUID"),
+                        ["branches"] = ArrayOf("Ordered flat IF / ELSE IF / ELSE branches (no nested IF)", ObjectWith("Branch", new JsonObject
+                        {
+                            ["name"] = Str("Optional condition label"),
+                            ["is_else"] = Bool("Last branch only; omit conditions", false),
+                            ["logic"] = StrEnum("When multiple conditions", ["and", "or"], "and"),
+                            ["conditions"] = ArrayOf("Condition rules", ObjectWith("Condition", new JsonObject
+                            {
+                                ["field"] = Str("Primary table column logical name"),
+                                ["operator"] = StrEnum(null, ["equal", "not_equal", "greater_than", "greater_or_equal", "less_than", "less_or_equal", "contains", "does_not_contain", "begins_with", "does_not_begin_with", "ends_with", "does_not_end_with", "null", "not_null"]),
+                                ["value"] = TypedValue("Scalar literal, option label/code, or ISO date"),
+                                ["compare_field"] = Str("Another column on the same table"),
+                                ["lookup"] = ObjectWith("Lookup/Customer/Owner target", new JsonObject { ["entity"] = Str(), ["id"] = Str("GUID"), ["name"] = Str("Optional display name") }),
+                                ["formula"] = ObjectWith("Numeric or Date formula", new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("Numeric literal"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() })
+                            })),
+                            ["actions"] = ArrayOf("Actions on branch", ObjectWith("Action", new JsonObject
+                            {
+                                ["type"] = StrEnum(null, ["lock", "unlock", "show", "hide", "set_required", "set_optional", "set_value", "clear", "set_default", "show_error", "recommendation"]),
+                                ["field"] = Str("Target column logical name"),
+                                ["label"] = Str("Optional Designer step label"),
+                                ["value"] = TypedValue("set_value/set_default scalar literal"),
+                                ["source_field"] = Str("set_value/set_default from another column"),
+                                ["lookup"] = ObjectWith("Lookup/Customer/Owner target", new JsonObject { ["entity"] = Str(), ["id"] = Str("GUID"), ["name"] = Str() }),
+                                ["formula"] = ObjectWith("Numeric or Date formula", new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("Numeric literal"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() }),
+                                ["message"] = Str("show_error text"),
+                                ["title"] = Str("recommendation title"),
+                                ["details"] = Str("recommendation details"),
+                                ["language_code"] = Int("Default 1033", 1033),
+                                ["actions"] = ArrayOf("recommendation Apply actions (set_value/clear)", ObjectWith("Apply action", new JsonObject { ["type"] = StrEnum(null, ["set_value", "clear"]), ["field"] = Str(), ["value"] = TypedValue("Value") }))
+                            }))
+                        }))
+                    }, acceptString: true),
+                    ["activate"] = Bool("business_rule create (default true) / update (default preserve previous state)"),
+                    ["include_xaml"] = Bool("business_rule validate/create/update: include compiled XAML in response", false),
+                    ["expected_version"] = Str("business_rule update: optional row versionnumber concurrency guard"),
                     ["arguments_json"] = ObjectWith("invoke: inputs by name", new JsonObject
                     {
                         ["inputName"] = TypedValue("Example. Use name/type from detail")

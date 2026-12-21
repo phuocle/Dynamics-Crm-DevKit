@@ -258,6 +258,59 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 - Detail mode reports parsed conditions, actions, and XAML parse status; read the workflow record's `xaml` field with `manage_data(resource='record')` when the raw definition is needed.
 - Business rules execute client-side (form) or server-side depending on scope
 
+## `business_rule_authoring` — manage_logic(resource='business_rule')
+
+Author, validate, and update Dataverse Business Rules from structured JSON definitions (`validate`, `create`, `update`) alongside lifecycle actions (`activate`, `deactivate`, `delete`, `undo`).
+
+### Actions
+
+| Action | Required Arguments | Optional Arguments |
+|---|---|---|
+| `validate` | `entity_name`, `payload.definition` (or `definition_json`) | `name`, `payload.include_xaml` |
+| `create` | `entity_name`, `payload.definition` (or `definition_json`) | `name`, `solution_name`, `payload.activate` (default `true`), `payload.include_xaml` |
+| `update` | `id` (definition GUID), `payload.definition` (or `definition_json`) | `entity_name`, `name`, `solution_name`, `payload.activate` (default preserve state), `payload.expected_version`, `payload.include_xaml` |
+
+### JSON Definition Schema
+
+```json
+{
+  "name": "Account VIP Discount Check",
+  "description": "Optional rule description",
+  "scope": "all_forms",
+  "branches": [
+    {
+      "name": "High value check",
+      "logic": "and",
+      "conditions": [
+        { "field": "creditonhold", "operator": "equal", "value": true },
+        { "field": "revenue", "operator": "greater_than", "formula": { "field": "creditlimit", "op": "add", "value": 1000 } }
+      ],
+      "actions": [
+        { "type": "set_required", "field": "description" },
+        { "type": "lock", "field": "revenue" },
+        { "type": "show_error", "field": "revenue", "message": "Revenue exceeds allowed limit" }
+      ]
+    },
+    {
+      "is_else": true,
+      "actions": [
+        { "type": "unlock", "field": "revenue" },
+        { "type": "clear", "field": "description" }
+      ]
+    }
+  ]
+}
+```
+
+### Supported Values & Rules
+- **Scopes:** `entity` (`processtriggerscope=2`, generates server-side `type=2` Activation), `all_forms` (`processtriggerscope=1`), `form` (`processtriggerscope=1` + `form` Main form name or GUID).
+- **Flat chains only:** Dataverse Business Rules do not support nested IFs; flatten into ordered top-level `IF / ELSE IF / ELSE` branches (`is_else: true` only on the last branch).
+- **Condition operators:** `equal`, `not_equal`, `greater_than`, `greater_or_equal`, `less_than`, `less_or_equal`, `contains`, `does_not_contain`, `begins_with`, `does_not_begin_with`, `ends_with`, `does_not_end_with`, `null`, `not_null`.
+- **Condition operands:** `value` (scalar, choice label or code, ISO date), `compare_field` (same table), `lookup` (`{"entity","id","name"?}` — display name resolved & encoded automatically), or `formula` (`{"field","op":"add|subtract|multiply|divide","value"|"value_field"|timespan}`).
+- **Action types:** `lock`, `unlock`, `show`, `hide`, `set_required`, `set_optional`, `set_value` (`value` | `source_field` | `lookup` | `formula`), `clear`, `set_default`, `show_error` (`message`), `recommendation` (`title`, optional `details`, child `actions` with `set_value`/`clear`).
+- **Limits & guardrails:** `name` max 100 chars; Multi-select and File columns rejected; Image allowed only with `null`/`not_null`; dot-path related fields (e.g. `primarycontactid.emailaddress1`) return `RELATED_FIELD_NOT_SUPPORTED` with the 2-step Power Fx / Calculated column workaround.
+- **Lifecycle safety:** `create` rolls back the draft if activation fails; `update` saves a JSON backup, deactivates if active, updates XAML, re-activates as requested, and attempts automatic restore on failure. Both return the decompiled `ruleText` DSL preview.
+
 ## `messages` — inspect_automation(resource='messages')
 
 For list mode, omit `name`. Use optional `entity_name` (omitted or `none` for global), integer `max_records` (default 100), and `options.include_custom_actions=false` for SDK messages only. Pass top-level `name` for detail. Inspect and convert one legacy Custom Action at a time.

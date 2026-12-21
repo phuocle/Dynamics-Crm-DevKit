@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Cli\Mcp\ManageDialog\Fixtures\*" LogicalName="DialogFixtures.%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="Cli\Mcp\GetBusinessRules\Fixtures\*" LogicalName="BusinessRuleFixtures.%(Filename)%(Extension)" WithCulture="false" />
     <Compile Remove="Lib\**\*.cs" />
     <Compile Include="Lib\CSharpLateBoundTest.cs" />
     <Compile Include="..\DynamicsCrm.DevKit.Vsix.UnitTests\Lib\DevKitJsonRoundTripTests.cs" Link="Cli\DevKitJsonRoundTripTests.cs" />

@@ -30,6 +30,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
         private static readonly string[] AutomationStateKeys = [];
         private static readonly string[] AutomationUndoKeys = ["backup_path"];
+        private static readonly string[] BusinessRuleAuthoringKeys =
+        [
+            "definition", "definition_json", "activate", "include_xaml", "expected_version"
+        ];
 
         [McpServerTool(
             Name = "manage_logic",
@@ -43,20 +47,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Custom API definitions, Dataverse Power Fx functions, and automation activation.\n" +
             "- 'custom_api': list | detail | create | update | delete | undo | invoke\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n" +
-            "- 'flow' | 'workflow' | 'business_rule': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
+            "- 'business_rule': validate | create | update | activate | deactivate | delete | undo\n" +
+            "- 'flow' | 'workflow': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
             "- 'bpf': activate | deactivate | delete (JSON backup only; undo not supported due to backing-entity lifecycle)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://server_logic_guide | sections: custom_api, function; activate/deactivate=set_state\n" +
+            "- docs://server_logic_guide | sections: custom_api, function, business_rule_authoring; activate/deactivate=set_state\n" +
             "Inspection: inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             string? resource = null,
             string? action = null,
-            [Description("API/function display/unique name or GUID")] string? name = null,
-            [Description("custom_api bound display/logical name")] string? entity_name = null,
+            [Description("API/function display/unique name or GUID; optional business_rule name override")] string? name = null,
+            [Description("custom_api bound or business_rule target table display/logical name")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("invoke: arguments_json, record_id if bound. function: definition_json.")] JsonObject? payload = null,
+            [Description("invoke: arguments_json, record_id if bound. function: definition_json. business_rule: definition, activate, include_xaml, expected_version.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
-            [Description("Automation definition GUID. Omit name, entity_name, solution_name.")] string? id = null,
+            [Description("Automation definition GUID (activate/deactivate/delete and business_rule update).")] string? id = null,
             McpServer? server = null,
             CancellationToken cancellationToken = default)
         {
@@ -68,6 +73,51 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource is "flow" or "workflow" or "business_rule" or "bpf")
             {
                 var stateAction = action?.Trim().ToLowerInvariant();
+                if (normalizedResource == "business_rule" && stateAction is "validate" or "create" or "update")
+                {
+                    var brKeyError = p.ValidateAllowedKeys(BusinessRuleAuthoringKeys, "manage_logic(business_rule)", "docs://server_logic_guide");
+                    if (brKeyError != null)
+                        return Task.FromResult(brKeyError);
+
+                    Guid? existingBrId = null;
+                    if (stateAction == "update")
+                    {
+                        if (!Guid.TryParse(id?.Trim(), out var parsedBrId) || parsedBrId == Guid.Empty)
+                            return Task.FromResult(Error("id must be a non-empty business rule definition GUID for 'update'.",
+                                "Use inspect_automation(resource='business_rules') to find the ruleId."));
+                        existingBrId = parsedBrId;
+                    }
+                    else
+                    {
+                        if (!string.IsNullOrWhiteSpace(id))
+                            return Task.FromResult(Error($"business_rule '{stateAction}' does not accept id. Omit id and pass entity_name and payload.definition."));
+                        if (string.IsNullOrWhiteSpace(entity_name))
+                            return Task.FromResult(Error($"entity_name is required for business_rule '{stateAction}'.",
+                                "Pass the target table logical or display name in entity_name."));
+                    }
+
+                    return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                    {
+                        try
+                        {
+                            return await BusinessRuleAuthoring.RunAsync(
+                                conn,
+                                stateAction,
+                                entity_name,
+                                name,
+                                solution_name,
+                                existingBrId,
+                                p,
+                                () => Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            return Error(ex.Message, "Check payload types and retry. See docs://server_logic_guide (section: business_rule_authoring).");
+                        }
+                    }, cancellationToken);
+                }
+
                 if (normalizedResource == "bpf" && stateAction == "undo")
                     return Task.FromResult(Error("BPF action must be 'activate', 'deactivate', or 'delete'."));
                 if (stateAction == "undo")
@@ -83,9 +133,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             cancellationToken), cancellationToken);
                 }
                 if (stateAction is not ("activate" or "deactivate" or "delete"))
-                    return Task.FromResult(Error(normalizedResource == "bpf"
-                        ? "BPF action must be 'activate', 'deactivate', or 'delete'."
-                        : "Automation action must be 'activate', 'deactivate', 'delete', or 'undo'."));
+                    return Task.FromResult(Error(normalizedResource switch
+                    {
+                        "bpf" => "BPF action must be 'activate', 'deactivate', or 'delete'.",
+                        "business_rule" => "Business rule action must be 'validate', 'create', 'update', 'activate', 'deactivate', 'delete', or 'undo'.",
+                        _ => "Automation action must be 'activate', 'deactivate', 'delete', or 'undo'."
+                    }));
                 if (!Guid.TryParse(id?.Trim(), out var workflowId) || workflowId == Guid.Empty)
                     return Task.FromResult(Error("id must be a non-empty process definition GUID.",
                         "Use inspect_automation to find the workflowid for the requested resource."));
