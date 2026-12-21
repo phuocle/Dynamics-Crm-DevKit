@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Rollup Column · Phân tích để DevKit MCP hỗ trợ JSON authoring</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:30px}body{margin:0;background:#f4f6f9;color:#1a3044;font:16px/1.62 "Segoe UI",Arial,sans-serif;--navy:#102f47;--green:#036e66;--line:#dce3ea;--pale:#e7f5f1;--muted:#52667b}
+a{color:#075e93;text-underline-offset:3px}strong,b,h1,h2,h3{color:var(--navy)}
+.shell{max-width:1480px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:34px;padding:32px 4vw 60px}
+aside{position:sticky;top:32px;height:fit-content;max-height:calc(100vh - 62px);overflow:auto}
+.brand{font-weight:750;color:var(--navy);font-size:18px;line-height:1.25;margin:6px 4px 22px}.brand small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted)}
+nav a{display:flex;gap:10px;text-decoration:none;padding:8px 10px;font-size:14px;border-radius:6px;color:#344e68;line-height:1.38}
+nav span{font:12px Consolas,monospace;color:#58738c;min-width:20px}nav a:hover{color:#005e56;background:#daeeea}
+section,header{padding:clamp(22px,3vw,40px);background:white;border:1px solid var(--line);border-radius:14px;margin-bottom:22px;min-width:0}
+header{background:#102f47;color:#e1ebf2;border:0}
+.cap{color:var(--green);font-size:12px;letter-spacing:1.6px;font-weight:750;text-transform:uppercase;margin-bottom:8px}header .cap{color:#88ded0}
+h1{color:white;letter-spacing:-1px;font-size:clamp(30px,3.2vw,48px);line-height:1.15;margin:14px 0 14px;font-weight:710}
+header p{font-size:17px;max-width:920px}header strong{color:#fff}
+h2{font-size:clamp(23px,2.2vw,30px);letter-spacing:-.4px;line-height:1.28;margin:0 0 14px}h3{font-size:18px;margin:24px 0 8px}
+p{margin:8px 0 13px}li+li{margin-top:6px}ul,ol{padding-left:22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:24px 0 0;border-top:1px solid #456176;padding-top:18px}
+.stats b{font-size:30px;color:white;display:block;line-height:1.1}.stats span{font-size:13px;color:#c2d7e6}
+code,pre{font:.9em/1.5 Consolas,"Courier New",monospace;overflow-wrap:anywhere}code{padding:1px 4px;color:#145073;background:#eff5fa;border-radius:4px}
+pre{margin:12px 0;border-radius:7px;padding:14px 16px;background:#102c41;color:#dbf6f3;white-space:pre-wrap;font-size:13px;max-height:520px;overflow:auto}
+pre.dsl{background:#0f3a33;color:#e4fff7}
+.note,.alert,.bad{border-radius:7px;padding:14px 18px;margin:16px 0;background:var(--pale);border-left:4px solid #078c7e}
+.alert{background:#fff6e5;border-color:#c98114;color:#65471e}.bad{background:#fdeeee;border-color:#c0392b;color:#6b2323}
+.table{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:14px 0}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;line-height:1.5}
+th,td{padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{font-weight:650;background:#f0f5f9;color:#37516a}
+tr:last-child td{border:0}td:first-child{font-weight:600;color:var(--navy)}
+.tag{font-size:12px;display:inline-block;border-radius:4px;padding:2px 7px;font-weight:700;white-space:nowrap}
+.ok{background:#e2f6ec;color:#11683f}.pend{background:#fff1d6;color:#8a5a00}.no{background:#fde4e4;color:#9b2222}.p1{background:#dcecff;color:#0d4f8b}.p2{background:#eee;color:#555}
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:16px 0}.flow div{flex:1 1 180px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#f8fafc;font-size:14px}.flow div b{display:block;margin-bottom:4px}
+.case{border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0;background:#fbfdfe}
+.case.done{border-color:#9bd5c4;background:#f4fbf8}
+.case h4{margin:0 0 6px;font-size:16px;color:var(--navy);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.case label{font-size:13px;color:var(--muted);margin-left:auto;cursor:pointer}.case.done label{color:#11683f;font-weight:600}
+.case .why,.case .meta{font-size:14px;color:var(--muted)}.case .meta{margin-top:4px}
+.case .learned{margin:8px 0 4px;padding:9px 12px;border-radius:6px;background:#e4f6ef;border-left:3px solid #0b8a6a;font-size:13.5px;color:#0e4739}
+.case .learned b{color:#094435}
+button.copy{font-size:12px;border:1px solid #c1cfdb;background:white;border-radius:5px;padding:3px 9px;cursor:pointer;float:right}
+@media(max-width:980px){.shell{grid-template-columns:1fr}aside{position:static}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+  <div class="brand"><small>DynamicsCrm.DevKit · MCP</small>Rollup Column authoring</div>
+  <nav>
+    <a href="#scope"><span>01</span>Kế thừa từ BR &amp; Calculated</a>
+    <a href="#codeaudit"><span>02</span>Hiện trạng code MCP</a>
+    <a href="#storage"><span>03</span>Lưu trữ &amp; 4 kiểu cột</a>
+    <a href="#anatomy"><span>04</span>Giải phẫu XAML Rollup</a>
+    <a href="#matrix"><span>05</span>Bảng cú pháp XAML cần học</a>
+    <a href="#pitfalls"><span>06</span>Ràng buộc &amp; bẫy Dataverse</a>
+    <a href="#shortcut"><span>07</span>Cách giảm 80% việc tay</a>
+    <a href="#plan"><span>08</span>Danh sách cột aP cấu hình</a>
+    <a href="#design"><span>09</span>Đề xuất thiết kế JSON/MCP</a>
+    <a href="#next"><span>10</span>Bước tiếp theo</a>
+  </nav>
+</aside>
+<main>
+
+<header>
+  <div class="cap">DEVKITV4 · entity <code style="background:#24455f;color:#d9f2ee">account</code> · solution <code style="background:#24455f;color:#d9f2ee">devkitv4</code> · Bước 2: Rollup Column</div>
+  <h1>Rollup Column: phân tích để DevKit MCP hỗ trợ JSON authoring</h1>
+  <p>Rollup Column (<code>SourceType = 2</code>) có cấu trúc XAML <strong>còn gọn hơn cả Calculated Column</strong>! Thay vì <code>ConditionSequence</code> nhiều nhánh, một Rollup Column luôn gói gọn trong đúng <strong>1 <code>Sequence DisplayName="RollupRuleStep1"</code> gồm 3 khối cố định</strong>: <code>Source</code> (Hierarchy + Source Filter) → <code>Target</code> (Quan hệ 1:N + Related Filter) → <code>Aggregate</code> (1 hàm <code>COUNT / SUM / MIN / MAX / AVG</code>).</p>
+  <p>File hướng dẫn từng bước cho AI: <a style="color:#9fe6da" href="MCP-RollupColumn-Authoring-Steps.md">MCP-RollupColumn-Authoring-Steps.md</a> · Kho mẫu XAML thật: <a style="color:#9fe6da" href="RollupColumn-Samples/">RollupColumn-Samples/</a> (đã thu sẵn mẫu nền <code>R00 devkit_active_contact_count_rollup.xml</code> trên DEVKITV4!).</p>
+  <div class="stats">
+    <div><b>3 khối</b><span>Cấu trúc XAML siêu gọn: <code>Source</code> → <code>Target</code> → <code>Aggregate</code> (chỉ ~84 dòng XML!)</span></div>
+    <div><b>4 kiểu</b><span>Kiểu dữ liệu hỗ trợ: <code>Integer</code>, <code>Decimal</code>, <code>Money</code>, <code>DateTime</code></span></div>
+    <div><b>5 hàm</b><span>Hàm tổng hợp: <code>COUNT</code> (đã thu), <code>SUM</code>, <code>MIN</code>, <code>MAX</code>, <code>AVG</code></span></div>
+    <div><b>9 / 11 + 3 GEN</b><span>Đủ 9/9 P1 + <b>3 cột Proof of Generation (<code>DKRU-GEN-01..03</code>)</b> chạy <code>CalculateRollupField</code> PASS 100%!</span></div>
+  </div>
+</header>
+
+<section id="scope">
+  <div class="cap">01 · Kế thừa từ Business Rule &amp; Calculated Column</div>
+  <h2>Mảnh ghép cuối cùng cho bộ 3 XAML Authoring trên DevKit MCP</h2>
+  <div class="flow">
+    <div><b>✅ Business Rule (Xong)</b><code>workflow</code> (cat=2). JSON <code>definition</code> → <code>manage_logic</code>. 38 fixture nhúng unit test.</div>
+    <div><b>✅ Bước 1: Calculated (Xong)</b><code>SourceType = 1</code>. JSON <code>calculated_definition</code> → <code>manage_schema</code> + <code>formulaText</code>. 19 fixture + 4/4 live MCP PASS!</div>
+    <div><b>🚧 Bước 2: Rollup (Hiện tại)</b><code>SourceType = 2</code>. JSON <code>rollup_definition</code> → <code>manage_schema</code> + <code>formulaText</code>. Kế thừa trực tiếp bộ parser/condition/validator dưới <code>Mcp/Tools/Schema/Formula/</code>!</div>
+  </div>
+  <div class="note"><b>Lợi thế lớn:</b> Toàn bộ hạ tầng <code>EvaluateCondition</code>, <code>EvaluateLogicalCondition</code>, <code>CreateCrmType</code>, pre-change backup <code>.formula.json</code>, dry-run, và <code>formulaText</code> trên <code>inspect_metadata</code> đều đã chạy mượt ở Bước 1. Bước 2 chỉ cần mở khoá đúng 3 khối XAML riêng của Rollup (<code>Source</code>, <code>Target</code>, <code>Aggregate</code>) và kiểm chứng bằng <code>CalculateRollupField</code> live!</div>
+</section>
+
+<section id="codeaudit">
+  <div class="cap">02 · Hiện trạng code DevKit MCP cho Rollup</div>
+  <h2>Code hiện tại đã có gì, và còn thiếu gì?</h2>
+  <div class="table"><table>
+    <tr><th>Thành phần</th><th>Trạng thái</th><th>Chi tiết từ source code</th></tr>
+    <tr><td>Ghi cột Rollup qua SDK</td><td><span class="tag ok">✅ Đã có</span></td><td><code>manage_schema(resource='column', action='create|update')</code> hỗ trợ <code>formula_source_type='rollup'</code> và <code>raw_formula_definition</code> (gán <code>SourceType = 2</code> + <code>FormulaDefinition</code>).</td></tr>
+    <tr><td>Kiểm tra 4 kiểu dữ liệu hợp lệ</td><td><span class="tag ok">✅ Đã có</span></td><td><code>ManageColumnTool.ValidateFormulaAttributeType</code> đã chặn đúng: <code>rollup</code> chỉ cho <code>integer, decimal, money, datetime</code> (từ chối <code>string, memo, boolean, float, picklist...</code>).</td></tr>
+    <tr><td>Tự nhận diện XAML Rollup &amp; remap 1:N khi clone</td><td><span class="tag ok">✅ Đã có</span></td><td><code>TryInferRawFormulaSourceType</code> nhận diện <code>RollupRuleStep</code> / <code>relatedlinked_</code> / <code>DisplayName="Aggregate"</code>; <code>ApplyCrossEnvFormulaRewrites</code> parse mẫu <code>relatedlinked_{relationship}#{lookup}#{relatedEntity}#</code>.</td></tr>
+    <tr><td>Backup <code>.formula.json</code> trước khi update</td><td><span class="tag ok">✅ Đã có</span></td><td><code>SaveFormulaBackup()</code> tự lưu snapshot cho <code>SourceType = 2</code> trước khi gọi <code>UpdateAttributeRequest</code>.</td></tr>
+    <tr><td>Ẩn cột hệ thống <code>_date</code> / <code>_state</code></td><td><span class="tag ok">✅ Đã có</span></td><td><code>GetTablesTool</code> tự lọc 2 cột ảo <code>&lt;col&gt;_date</code> (Last Updated On) &amp; <code>&lt;col&gt;_state</code> (State) khỏi danh sách mặc định để tránh nhiễu.</td></tr>
+    <tr><td><strong>Authoring bằng JSON <code>rollup_definition</code></strong></td><td><span class="tag no">❌ Chưa có</span></td><td>Chưa có <code>RollupColumnDefinition</code>, <code>RollupColumnValidator</code>, <code>RollupColumnXamlCompiler</code> — AI hiện vẫn phải viết tay XAML vào <code>raw_formula_definition</code>.</td></tr>
+    <tr><td><strong>Decompile XAML → <code>formulaText</code></strong></td><td><span class="tag no">❌ Chưa có</span></td><td><code>GetTablesTool</code> mới sinh <code>formulaText</code> cho <code>SourceType == 1</code> (Calculated). Cần thêm <code>RollupColumnXamlDecompiler</code> cho <code>SourceType == 2</code>!</td></tr>
+    <tr><td><strong>Phân tích phụ thuộc 1:N chính xác</strong></td><td><span class="tag pend">⚠️ Cần kiểm tra</span></td><td><code>FormulaReferenceHelper.ExtractFromXaml</code> đọc <code>GetEntityProperty(EntityName="contact")</code> nhưng chưa ghi rõ <code>viaRelationship</code> / <code>Hierarchy</code> cho Rollup — sẽ kiểm tra và chuẩn hoá luôn khi implement.</td></tr>
+  </table></div>
+</section>
+
+<section id="storage">
+  <div class="cap">03 · Mô hình lưu trữ &amp; 4 kiểu cột Rollup</div>
+  <h2>Rollup Column khác Calculated Column ở những điểm nào?</h2>
+  <div class="table"><table>
+    <tr><th>Tiêu chí</th><th>Calculated Column (Bước 1)</th><th>Rollup Column (Bước 2)</th></tr>
+    <tr><td><code>SourceType</code></td><td><code>1</code></td><td><code>2</code></td></tr>
+    <tr><td>Thời điểm tính toán</td><td>Đọc realtime (SQL computed view)</td><td><strong>Bất đồng bộ (Async job)</strong> định kỳ mỗi 12 giờ (mặc định), hoặc tính tức thời theo từng bản ghi qua SDK/WebAPI <code>CalculateRollupField</code>!</td></tr>
+    <tr><td>Cột phụ Dataverse tự sinh</td><td>Chỉ <code>_base</code> (nếu kiểu Money)</td><td>Tự sinh thêm <strong>2 cột hệ thống</strong>: <code>&lt;col&gt;_date</code> (DateTime: lần tính gần nhất) và <code>&lt;col&gt;_state</code> (Integer: <code>0=NotCalculated, 1=Calculated, 2=OverflowError, 3=OtherError, 4=RetryLimitExceeded, 5=HierarchicalRecursionLimitReached, 6=LoopDetected</code>) (+ <code>_base</code> nếu Money).</td></tr>
+    <tr><td>Hướng quan hệ</td><td>Đọc bảng cha <strong>N:1</strong> (1 cấp)</td><td>Tổng hợp bảng con <strong>1:N</strong> (1 cấp) và/hoặc <strong>cây phân cấp Hierarchy</strong> (self 1:N có <code>IsHierarchical = true</code>, VD: <code>account_parent_account</code>).</td></tr>
+    <tr><td>Kiểu dữ liệu hỗ trợ</td><td>7 kiểu (<code>string, integer, decimal, money, boolean, datetime, picklist</code>)</td><td><strong>Chỉ 4 kiểu:</strong> <code>integer</code>, <code>decimal</code>, <code>money</code>, <code>datetime</code>.</td></tr>
+  </table></div>
+
+  <h3>Ma trận 4 kiểu dữ liệu × 5 hàm tổng hợp Rollup</h3>
+  <div class="table"><table>
+    <tr><th>Kiểu cột Rollup</th><th><code>attribute_type</code></th><th>Hàm tổng hợp cho phép</th><th>Trạng thái mẫu XAML</th></tr>
+    <tr><td>Whole Number</td><td><code>integer</code></td><td><code>COUNT</code>, <code>SUM</code>, <code>MIN</code>, <code>MAX</code>, <code>AVG</code></td><td><code>Count</code> <span class="tag ok">✅ R00, C02</span> · <code>Sum</code> <span class="tag ok">✅ C01</span></td></tr>
+    <tr><td>Decimal</td><td><code>decimal</code></td><td><code>SUM</code>, <code>MIN</code>, <code>MAX</code>, <code>AVG</code></td><td><code>Average</code> <span class="tag ok">✅ A02</span> · Over Calc <span class="tag p2">P2 D02</span></td></tr>
+    <tr><td>Currency</td><td><code>money</code></td><td><code>SUM</code>, <code>MIN</code>, <code>MAX</code>, <code>AVG</code></td><td><code>Sum</code> <span class="tag ok">✅ A01, B01, B02</span></td></tr>
+    <tr><td>Date and Time</td><td><code>datetime</code></td><td><strong>Chỉ <code>MIN</code>, <code>MAX</code></strong> (không có <code>SUM/AVG/COUNT</code>!)</td><td><code>Minimum</code> (UserLocal) <span class="tag ok">✅ A03</span> · <code>Maximum</code> (DateOnly) <span class="tag ok">✅ A04</span></td></tr>
+  </table></div>
+</section>
+
+<section id="anatomy">
+  <div class="cap">04 · Giải phẫu mẫu Rollup thật đã thu sẵn trên DEVKITV4 (<code>R00</code>)</div>
+  <h2>Bất ngờ: XAML Rollup chỉ dài 84 dòng với 3 <code>Sequence</code> cực rõ!</h2>
+  <p>Em vừa thu sẵn mẫu thật <code>devkit_active_contact_count_rollup</code> (<code>R00</code>) đang có sẵn trên bảng <code>account</code> của DEVKITV4 vào <a href="RollupColumn-Samples/devkit_active_contact_count_rollup.xml">RollupColumn-Samples/devkit_active_contact_count_rollup.xml</a>:</p>
+<pre>&lt;mxswa:Workflow&gt;
+  &lt;Sequence DisplayName="RollupRuleStep1"&gt;
+    &lt;!-- 1. SOURCE: Hierarchy toggle + (dự kiến) Source Entity Filters --&gt;
+    &lt;Sequence DisplayName="Source"&gt;
+      &lt;Sequence.Variables&gt;
+        &lt;Variable x:TypeArguments="x:String" Default="[Nothing]" Name="HierarchicalRelationshipName" /&gt;
+      &lt;/Sequence.Variables&gt;
+    &lt;/Sequence&gt;
+
+    &lt;!-- 2. TARGET: Quan hệ 1:N + Related Entity Filters --&gt;
+    &lt;Sequence DisplayName="Target"&gt;
+      &lt;Sequence.Variables&gt; ... &lt;/Sequence.Variables&gt;
+      &lt;mcwc:SetAttributeValue
+        DisplayName="contact.parentcustomerid.contact_customer_accounts"
+        Entity="[CreatedEntities(&amp;quot;relatedlinked_contact_customer_accounts#parentcustomerid#contact#Temp&amp;quot;)]"
+        EntityName="contact" /&gt;
+      &lt;!-- Filter trên contact: statecode = 0 ("State") --&gt;
+      &lt;mxswa:GetEntityProperty Attribute="statecode" Entity="[InputEntities(&amp;quot;primaryEntity&amp;quot;)]" EntityName="contact" ... /&gt;
+      &lt;EvaluateExpression CreateCrmType OptionSetValue "0", "State" /&gt;
+      &lt;EvaluateCondition ConditionOperator="Equal" ... /&gt;
+    &lt;/Sequence&gt;
+
+    &lt;!-- 3. AGGREGATE: 1 hàm tổng hợp (Count / Sum / Min / Max / Avg) --&gt;
+    &lt;Sequence DisplayName="Aggregate"&gt;
+      &lt;mxswa:GetEntityProperty Attribute="contactid" Entity="[InputEntities(&amp;quot;primaryEntity&amp;quot;)]" EntityName="contact" ... /&gt;
+      &lt;EvaluateExpression ExpressionOperator="Count" Parameters="[New Object() { RollupRuleStep1_5 }]" TargetType="&lt;x:Null /&gt;" /&gt;
+    &lt;/Sequence&gt;
+  &lt;/Sequence&gt;
+&lt;/mxswa:Workflow&gt;</pre>
+  <div class="note"><b>4 điểm vàng đã VERIFIED ngay từ <code>R00</code>:</b>
+    <ol style="margin:6px 0 0">
+      <li><code>x:Class="XrmWorkflow00000000000000000000000000000000"</code> và bộ namespace giống hệt Calculated (thậm chí không cần <code>xmlns:sco</code>!).</li>
+      <li>Quan hệ 1:N được khai báo bằng đúng 1 thẻ <code>&lt;mcwc:SetAttributeValue DisplayName="{childEntity}.{lookupAttr}.{relSchemaName}" Entity="[CreatedEntities(&quot;relatedlinked_{relSchemaName}#{lookupAttr}#{childEntity}#Temp&quot;)]" EntityName="{childEntity}" /&gt;</code>!</li>
+      <li>Bên trong <code>Target</code> và <code>Aggregate</code>, các <code>GetEntityProperty</code> đọc cột bảng con dùng <code>Entity="[InputEntities(&quot;primaryEntity&quot;)]"</code> nhưng đặt <code>EntityName="{childEntity}"</code> (VD: <code>EntityName="contact"</code>)!</li>
+      <li>Trong <code>Aggregate</code>, cả <code>GetEntityProperty.TargetType</code> lẫn <code>EvaluateExpression.TargetType</code> đều dùng <code>&lt;x:Null /&gt;</code> (không phải OutputClrType như Calculated — cần kiểm chứng thêm ở <code>SUM/AVG/MIN/MAX</code>!).</li>
+    </ol>
+  </div>
+</section>
+
+<section id="matrix">
+  <div class="cap">05 · Bảng kiểm soát cú pháp XAML Rollup cần mở khoá</div>
+  <h2>Những gì đã VERIFIED vs còn PENDING cần thu mẫu</h2>
+  <div class="note"><b>3 phát hiện cực giá trị từ 9 mẫu Rollup thật (nhờ không đoán mà thu mẫu từ UI!):</b>
+    <ol style="margin:6px 0 0">
+      <li><strong>Tên <code>ExpressionOperator</code> đầy đủ của 5 hàm tổng hợp:</strong> <code>Count</code>, <code>Sum</code>, <b><code>Average</code></b> (KHÔNG phải <code>Avg</code>!), <b><code>Minimum</code></b> (KHÔNG phải <code>Min</code>!), <b><code>Maximum</code></b> (KHÔNG phải <code>Max</code>!) — và MỌI <code>TargetType</code> trong <code>Aggregate</code> đều là <code>&lt;x:Null /&gt;</code>!</li>
+      <li><strong>Self-Hierarchy không có Related Entity (<code>A04</code>, <code>B01</code>):</strong> <code>&lt;Variable Default="account_parent_account" Name="HierarchicalRelationshipName" /&gt;</code> + <code>&lt;Sequence DisplayName="Target" /&gt;</code> (rỗng, không có <code>mcwc:SetAttributeValue</code>, thậm chí bỏ luôn <code>xmlns:mcwc</code>!) + <code>Aggregate</code> đọc thẳng <code>EntityName="account"</code>.</li>
+      <li><strong>Source Filter gắn với Hierarchy (<code>B01</code>, <code>C01</code>):</strong> Mọi điều kiện lọc trên bảng gốc đặt trực tiếp trong <code>&lt;Sequence DisplayName="Source"&gt;</code> ngay sau biến <code>HierarchicalRelationshipName</code> (dùng <code>EntityName="account"</code>); khi dùng <code>Source Filter</code> trong <code>DKRU-C01</code>, Dataverse bật <code>HierarchicalRelationshipName="account_parent_account"</code>!</li>
+    </ol>
+  </div>
+  <div class="table"><table>
+    <tr><th>Nhóm</th><th>Cú pháp / tính năng XAML</th><th>Trạng thái</th><th>Cú pháp XAML đã xác nhận</th></tr>
+    <tr><td>Vỏ &amp; <code>COUNT</code></td><td><code>RollupRuleStep1</code>, <code>Source</code>/<code>Target</code>/<code>Aggregate</code>, <code>relatedlinked_</code>, <code>Count</code></td><td><span class="tag ok">✅ Verified</span> (R00, C02)</td><td><code>ExpressionOperator="Count"</code>, <code>TargetType=&lt;x:Null /&gt;</code>, <code>Attribute="contactid"</code>.</td></tr>
+    <tr><td>Hàm <code>SUM</code> &amp; không filter</td><td><code>Sum</code>, Money &amp; Integer output, <code>Target</code> không có filter</td><td><span class="tag ok">✅ Verified</span> (A01, B01, B02, C01)</td><td><code>ExpressionOperator="Sum"</code>; <code>Target</code> chỉ có 1 <code>mcwc:SetAttributeValue</code> (không <code>Sequence.Variables</code>); bỏ <code>xmlns:mxsq</code> khi 0 filter!</td></tr>
+    <tr><td>Hàm <code>AVG</code></td><td>Tên chính xác <code>ExpressionOperator</code> &amp; Decimal output</td><td><span class="tag ok">✅ Verified</span> (A02)</td><td><b><code>ExpressionOperator="Average"</code></b> (KHÔNG phải <code>Avg</code>!), <code>TargetType=&lt;x:Null /&gt;</code>!</td></tr>
+    <tr><td>Hàm <code>MIN</code> &amp; <code>MAX</code></td><td><code>Minimum</code> / <code>Maximum</code> trên DateTime <code>UserLocal</code> &amp; <code>DateOnly</code></td><td><span class="tag ok">✅ Verified</span> (A03, A04)</td><td><b><code>ExpressionOperator="Minimum"</code></b> &amp; <b><code>ExpressionOperator="Maximum"</code></b> (KHÔNG phải <code>Min/Max</code>!), <code>TargetType=&lt;x:Null /&gt;</code>!</td></tr>
+    <tr><td>Use Hierarchy = Yes (Self)</td><td><code>HierarchicalRelationshipName</code> &amp; Self-Rollup không có Related Entity</td><td><span class="tag ok">✅ Verified</span> (A04, B01)</td><td><code>Default="account_parent_account"</code>; <code>&lt;Sequence DisplayName="Target" /&gt;</code> rỗng; <code>Aggregate</code> đọc <code>EntityName="account"</code>.</td></tr>
+    <tr><td>Use Hierarchy = Yes + Related 1:N</td><td>Kết hợp <code>HierarchicalRelationshipName</code> + <code>relatedlinked_</code></td><td><span class="tag ok">✅ Verified</span> (B02, C01)</td><td><code>Source</code> đặt <code>Default="account_parent_account"</code> + <code>Target</code> đặt <code>mcwc:SetAttributeValue</code> cho <code>contact_customer_accounts</code>.</td></tr>
+    <tr><td>Source Entity Filters</td><td>Filter bên trong <code>&lt;Sequence DisplayName="Source"&gt;</code> (<code>AND</code> &amp; <code>OR</code>)</td><td><span class="tag ok">✅ Verified</span> (B01, C01)</td><td><code>GetEntityProperty(EntityName="account")</code> + <code>CreateCrmType</code> + <code>EvaluateCondition</code> + <code>EvaluateLogicalCondition(And|Or)</code> nằm ngay trong <code>Source</code>!</td></tr>
+    <tr><td>Related Entity Filters phức tạp</td><td>Nhiều điều kiện <code>AND</code> / <code>OR</code>, <code>Status</code>, <code>State</code>, <code>Boolean</code>, Text, <code>NotNull</code></td><td><span class="tag ok">✅ Verified</span> (R00, C01, C02)</td><td>Chained left-associative <code>EvaluateLogicalCondition(And|Or)</code>; <code>statecode</code>→<code>"State"</code>, <code>statuscode</code>→<code>"Status"</code>, <code>NotNull</code>→<code>&lt;x:Null x:Key="Parameters" /&gt;</code>.</td></tr>
+    <tr><td>Activity / Rollup over Calculated</td><td><code>DKRU-D01</code> (Activity) &amp; <code>DKRU-D02</code> (Rollup trên Calculated)</td><td><span class="tag p2">P2 tuỳ chọn</span></td><td>Không có cú pháp XAML mới bắt buộc (dùng cùng <code>relatedlinked_</code> &amp; <code>GetEntityProperty</code>).</td></tr>
+  </table></div>
+</section>
+
+<section id="pitfalls">
+  <div class="cap">06 · Ràng buộc &amp; bẫy Dataverse Rollup Column</div>
+  <h2>Các quy tắc bắt buộc <code>RollupColumnValidator</code> phải chặn sớm</h2>
+  <ol>
+    <li><strong>Giới hạn số lượng Rollup cứng của Dataverse:</strong> Tối đa <strong>100 cột Rollup / org</strong> và <strong>10 cột Rollup / bảng</strong>! (<em>Lưu ý cho lab DEVKITV4:</em> <code>account</code> hiện có 1 cột Rollup <code>devkit_active_contact_count_rollup</code> → ta chỉ còn tối đa <strong>9 slot Rollup</strong> trên <code>account</code>! Vì vậy bộ test P1 thiết kế đúng <strong>8 cột P1</strong> để vừa khít giới hạn 10 cột/bảng — hoặc anh P có thể xoá sau khi thu mẫu xong để chừa chỗ cho Proof of Generation!).</li>
+    <li><strong>Chỉ 4 kiểu đầu ra:</strong> <code>integer</code>, <code>decimal</code>, <code>money</code>, <code>datetime</code> — trong đó <code>datetime</code> <strong>chỉ hỗ trợ <code>MIN</code> / <code>MAX</code></strong> (cấm <code>SUM / AVG / COUNT</code>).</li>
+    <li><strong>Chỉ tổng hợp quan hệ 1:N (không hỗ trợ N:N!):</strong> Không thể tạo Rollup qua quan hệ N:N.</li>
+    <li><strong>Hierarchy bắt buộc quan hệ self 1:N có <code>IsHierarchical = true</code>:</strong> Trên <code>account</code> đã có sẵn <code>account_parent_account</code> (<code>parentaccountid</code>, <code>isHierarchical = true</code>). Nếu bảng không có quan hệ hierarchy, cấm đặt <code>use_hierarchy = true</code>!</li>
+    <li><strong>Cấm Rollup lồng Rollup (Rollup over Rollup):</strong> Không thể dùng một cột Rollup khác làm trường đầu vào cho <code>SUM/MIN/MAX/AVG</code>.</li>
+    <li><strong>Ràng buộc Rollup trên Calculated Column:</strong> Chỉ được tổng hợp trên Calculated Column <strong>đơn giản</strong> (chỉ dùng cột trên cùng bảng đó, KHÔNG dùng hàm thời gian <code>NOW()</code>, KHÔNG đọc bảng liên quan <code>related_*</code>).</li>
+    <li><strong>Khớp <code>DateTimeBehavior</code>:</strong> Tương tự Calculated, Rollup <code>DateTime</code> (<code>MIN/MAX</code>) yêu cầu khớp <code>DateTimeBehavior</code> giữa cột đích và cột nguồn (<code>DateOnly</code> ↔ <code>DateOnly</code>, <code>UserLocal</code> ↔ <code>UserLocal</code>).</li>
+    <li><strong>Không dùng cột <code>Memo</code> / <code>Customer</code> / <code>MultiSelectPicklist</code> / <code>File</code> / <code>Image</code> trong Filter</strong> (xác nhận tương tự Calculated).</li>
+    <li><strong>Async vs Synchronous verify:</strong> Sau khi tạo/publish cột Rollup, giá trị mặc định là <code>null</code> cho tới khi job 12 giờ chạy — khi chạy Proof of Generation, AI sẽ gọi <strong><code>CalculateRollupField</code></strong> (Web API function) trên từng bản ghi <code>account</code> để ép Dataverse tính tức thời và kiểm chứng kết quả SQL 100%!</li>
+  </ol>
+</section>
+
+<section id="shortcut">
+  <div class="cap">07 · Cách giảm 80% việc tay + Lưu ý giới hạn 10 Rollup / bảng</div>
+  <h2>Chỉ 8 cột P1 vừa khít giới hạn 10 cột Rollup trên <code>account</code>!</h2>
+  <div class="alert"><b>⚠️ Lưu ý cực quan trọng về quota Dataverse (10 cột Rollup / bảng):</b> Bảng <code>account</code> trên DEVKITV4 hiện đã có <b>1 cột</b> (<code>devkit_active_contact_count_rollup</code>) → còn đúng <b>9 slot trống</b>!
+    <ul style="margin:6px 0 0">
+      <li><b>Phương án gọn nhất (khuyên dùng):</b> Tạo trước đúng <b>8 cột P1</b> trên <code>account</code> (tổng 1 + 8 = <b>9 / 10 slot</b>, còn dư 1 slot!). Sau khi aP cấu hình xong &amp; AI thu hoạch toàn bộ XAML vào <code>.Docs/RollupColumn-Samples/</code>, ta có thể dùng 1 slot trống + (hoặc update đè lên cột P1 / hoặc dùng bảng phụ) cho 2 ca P2 &amp; Proof of Generation!</li>
+      <li>Hoặc nếu anh P muốn test luôn 2 cột P2 mà không chạm giới hạn 10 trên <code>account</code>, AI có thể tạo 8 cột P1 trên <code>account</code> trước, thu mẫu xong rồi mới bàn tiếp P2 &amp; Proof of Generation.</li>
+    </ul>
+  </div>
+  <div class="note"><b>✅ Đã hoàn tất thu mẫu 9 / 9 cột P1 thật vào <code>.Docs/RollupColumn-Samples/</code>!</b> Toàn bộ 5/5 hàm (<code>Count</code>, <code>Sum</code>, <code>Average</code>, <code>Minimum</code>, <code>Maximum</code>), 4/4 kiểu dữ liệu, 3 chế độ quan hệ, và bộ lọc <code>Source</code>/<code>Target</code> (<code>AND</code>/<code>OR</code>/<code>State</code>/<code>Status</code>/<code>Boolean</code>/<code>Text</code>/<code>NotNull</code>) đã được mở khoá 100%!</div>
+</section>
+
+<section id="plan">
+  <div class="cap">08 · Danh sách cột Rollup anh P cần cấu hình</div>
+  <h2>11 mẫu (1 đã thu sẵn <code>R00</code> + 8 P1 vừa khít quota + 2 P2 tuỳ chọn)</h2>
+  <p id="progress-summary" style="font-weight:650;color:var(--green)"></p>
+
+  <h3>Sẵn có · 1 mẫu nền đã thu sẵn từ DEVKITV4</h3>
+  <div id="cases-base"></div>
+
+  <h3>Nhóm A · Đủ 4 hàm còn lại (<code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code>) &amp; 4 kiểu dữ liệu (4 cột P1)</h3>
+  <div id="cases-a"></div>
+
+  <h3>Nhóm B · Hierarchy (Self-Rollup &amp; Related 1:N) + Source Filter (2 cột P1)</h3>
+  <div id="cases-b"></div>
+
+  <h3>Nhóm C · Bộ lọc phức tạp (Source OR + Target AND/OR + Text/Null/Status/Boolean) (2 cột P1)</h3>
+  <div id="cases-c"></div>
+
+  <h3>Nhóm D · Edge Cases: Activity/Regarding &amp; Rollup trên Calculated (2 cột P2 — làm sau để tránh vượt 10 slot/bảng)</h3>
+  <div id="cases-d"></div>
+</section>
+
+<section id="design">
+  <div class="cap">09 · Thiết kế JSON &amp; MCP API (đã implement &amp; pass unit test)</div>
+  <h2>Kế thừa 100% phong cách <code>calculated_definition</code> trên <code>manage_schema</code></h2>
+  <p>Tiếp tục gắn vào <code>manage_schema(resource='column')</code> (giữ nguyên 14 tool MCP) và mở rộng <code>inspect_metadata(resource='tables', detail_level='full')</code>:</p>
+  <ul>
+    <li><b>Input JSON mới:</b> <code>payload.rollup_definition</code> trên <code>manage_schema(resource='column', action='create|update')</code> (loại trừ nhau với <code>calculated_definition</code>, <code>formula_expression</code>, <code>formula_definition</code>, <code>raw_formula_definition</code>).</li>
+    <li><b>Output đọc mới:</b> <code>inspect_metadata(resource='tables', detail_level='full')</code> bổ sung <code>formulaText</code> cho cả <code>SourceType == 2</code> (Rollup), VD: <code>COUNT(contact.contactid via contact_customer_accounts WHERE statecode = 0)</code>!</li>
+  </ul>
+  <p>Ví dụ hình dáng <code>rollup_definition</code> JSON (sẽ chốt chi tiết sau khi thu đủ 8 mẫu P1):</p>
+<pre>{
+  "use_hierarchy": true,
+  "source_filter": {
+    "logic": "and",
+    "conditions": [
+      { "field": "statecode", "operator": "equal", "value": 0 }
+    ]
+  },
+  "related_entity": "contact",
+  "relationship": "contact_customer_accounts",   // tuỳ chọn nếu chỉ có 1 quan hệ 1:N duy nhất!
+  "related_filter": {
+    "logic": "and",
+    "conditions": [
+      { "field": "statecode", "operator": "equal", "value": 0 },
+      { "field": "donotemail", "operator": "equal", "value": false }
+    ]
+  },
+  "aggregate": {
+    "function": "sum",           // count | sum | min | max | avg
+    "field": "creditlimit"       // tuỳ chọn với count (mặc định PK của related_entity)
+  }
+}</pre>
+  <p>Với Self-Rollup theo Hierarchy (như <code>DKRU-B01</code>), chỉ cần bỏ <code>related_entity</code> &amp; <code>relationship</code> và đặt <code>"use_hierarchy": true</code>!</p>
+</section>
+
+<section id="next">
+  <div class="cap">10 · Bước tiếp theo</div>
+  <h2>Quy trình phối hợp Bước 2 (Rollup Column)</h2>
+  <ol>
+    <li><span class="tag ok">✅ Đã xong</span> Tạo sẵn <b>8 vỏ cột Rollup P1 rỗng</b> (<code>DKRU-A01</code> → <code>DKRU-C02</code>, tổng 9/10 slot trên <code>account</code>) trong solution <code>devkitv4</code> và đã publish.</li>
+    <li><span class="tag ok">✅ Đã xong</span> Anh P cấu hình xong toàn bộ 8/8 cột P1 trên Rollup Editor.</li>
+    <li><span class="tag ok">✅ Đã xong</span> AI thu hoạch toàn bộ <b>9 file XAML Rollup thật</b> vào <code>.Docs/RollupColumn-Samples/</code>, mở khoá <b>100% cú pháp (5/5 hàm + 4/4 kiểu + Hierarchy + Source/Target filters)</b> và cập nhật template <code>VERIFIED</code>.</li>
+    <li><span class="tag ok">✅ Đã xong (3/3 PASS)</span> <strong>Proof of Generation:</strong> AI tự compile JSON → XAML và tạo trực tiếp lên DEVKITV4 cho <b><code>DKRU-GEN-01</code></b>, <b><code>DKRU-GEN-02</code></b>, và <b><code>DKRU-GEN-03</code></b>; Web API <code>CalculateRollupField</code> trả <code>200 OK</code> (<code>state=1</code>) đúng giá trị thật!</li>
+    <li><span class="tag ok">✅ Đã xong (552/552 PASS + Release CLI)</span> <strong>Implement MCP + Unit Tests + Release CLI:</strong> Hoàn tất <code>RollupColumnDefinition / RollupColumnValidator / RollupColumnXamlCompiler / RollupColumnXamlDecompiler</code> dưới <code>Mcp/Tools/Schema/Formula/</code>, tích hợp <code>payload.rollup_definition</code> vào <code>manage_schema(resource='column')</code>, <code>formulaText</code> (<code>SourceType == 2</code>) vào <code>inspect_metadata(resource='tables', detail_level='full')</code>, cập nhật JSON Schema &amp; <code>schema_tools_guide.md</code>, nhúng toàn bộ <b>12 fixture XAML Rollup thật</b> vào <code>Cli.UnitTests</code> (552/552 tests PASS, 0 fail), và build/reinstall <code>devkit</code> CLI bản Release!</li>
+  </ol>
+</section>
+
+</main>
+</div>
+
+<script>
+// [name, prio, columnSpec, why, dsl, learned]
+const CASES = {
+ base: [
+  ["R00 devkit_active_contact_count_rollup","p1","Whole Number (Integer) · đã có sẵn trên Account","Mẫu nền xác nhận 3 Sequence (Source/Target/Aggregate), relatedlinked_{rel}#{lookup}#{child}#Temp, Count, và 1 Target Filter statecode = 0 ('State').",
+`SOURCE: Account (Use Hierarchy = No, không Source Filter)
+RELATED: Contacts (Company Name) [contact_customer_accounts]
+  FILTER: Status (statecode) = Active (0)
+AGGREGATE: COUNT(Contact)`,
+   "Đã thu (devkit_active_contact_count_rollup.xml, 84 dòng). Xác nhận RollupRuleStep1 -> Source (HierarchicalRelationshipName=[Nothing]) -> Target (SetAttributeValue relatedlinked_contact_customer_accounts#parentcustomerid#contact#Temp + GetEntityProperty EntityName='contact' + CreateCrmType OptionSetValue '0','State') -> Aggregate (ExpressionOperator='Count', TargetType=x:Null)."]
+ ],
+ a: [
+  ["DKRU-A01 Sum Money No Filter","p1","devkit_ru_a01_sum_money · Currency / Money (precision=2)","Học hàm SUM, kiểu kết quả Money, và cấu trúc Target khi KHÔNG đặt bộ lọc nào.",
+`SOURCE: Account (Use Hierarchy = No, không Source Filter)
+RELATED: Contacts (Company Name) [contact_customer_accounts]
+  FILTER: (Không thêm filter)
+AGGREGATE: SUM(Credit Limit [creditlimit])`,
+   "Đã thu (devkit_ru_a01_sum_money.xml, 52 dòng). Xác nhận ExpressionOperator='Sum', TargetType=x:Null, Target không filter chỉ có 1 thẻ mcwc:SetAttributeValue (không có Sequence.Variables) và bỏ luôn xmlns:mxsq!"],
+  ["DKRU-A02 Avg Decimal","p1","devkit_ru_a02_avg_dec · Decimal (precision=4)","Học tên chính xác ExpressionOperator của AVG ('Avg' hay 'Average'?) và kiểu kết quả Decimal.",
+`SOURCE: Account (Use Hierarchy = No, không Source Filter)
+RELATED: Contacts (Company Name) [contact_customer_accounts]
+  FILTER: (Không thêm filter)
+AGGREGATE: AVG(all_devkitjsondecimal)`,
+   "Đã thu (devkit_ru_a02_avg_dec.xml, 52 dòng). PHÁT HIỆN QUAN TRỌNG: Dataverse dùng ExpressionOperator='Average' (KHÔNG phải 'Avg'!), TargetType=x:Null!"],
+  ["DKRU-A03 Min DateTime UserLocal","p1","devkit_ru_a03_min_dt · DateTime (DateAndTime, UserLocal)","Học hàm MIN và kiểu kết quả DateTime (UserLocal).",
+`SOURCE: Account (Use Hierarchy = No, không Source Filter)
+RELATED: Contacts (Company Name) [contact_customer_accounts]
+  FILTER: (Không thêm filter)
+AGGREGATE: MIN(Created On [createdon])`,
+   "Đã thu (devkit_ru_a03_min_dt.xml, 52 dòng). PHÁT HIỆN QUAN TRỌNG: Dataverse dùng ExpressionOperator='Minimum' (KHÔNG phải 'Min'!), TargetType=x:Null!"],
+  ["DKRU-A04 Max DateOnly Self-Hierarchy","p1","devkit_ru_a04_max_dtonly · DateTime (DateOnly, Behavior=DateOnly)","Học 3 thứ cùng lúc: hàm MAX + kiểu DateOnly + Self-Hierarchy KHÔNG chọn Related Entity!",
+`SOURCE: Account (Use Hierarchy = YES [account_parent_account], không Source Filter)
+RELATED: (KHÔNG chọn Related Entity — Rollup trực tiếp trên chính cây Account!)
+AGGREGATE: MAX(DKCC-SRC DateOnly Source [devkit_src_dateonly])`,
+   "Đã thu (devkit_ru_a04_max_dtonly.xml, 50 dòng). PHÁT HIỆN QUAN TRỌNG: ExpressionOperator='Maximum' (KHÔNG phải 'Max'!); Self-Hierarchy dùng Default='account_parent_account' + <Sequence DisplayName='Target' /> rỗng (bỏ cả xmlns:mcwc!) + Aggregate đọc EntityName='account'!"]
+ ],
+ b: [
+  ["DKRU-B01 Hierarchy Self Sum + Source Filter","p1","devkit_ru_b01_hier_self · Currency / Money (precision=2)","Học Use Hierarchy = Yes trên chính Account + Source Entity Filter (AND: State + Money) + cấu trúc Sequence Source/Target khi không có Related Entity.",
+`SOURCE: Account (Use Hierarchy = YES)
+  SOURCE FILTER:
+    Status (statecode) = Active
+    AND Money (v4_money) > 0
+RELATED: (KHÔNG chọn Related Entity)
+AGGREGATE: SUM(Money [v4_money])`,
+   "Đã thu (devkit_ru_b01_hier_self.xml, 119 dòng). Xác nhận Source Filter nằm trực tiếp trong <Sequence DisplayName='Source'> ngay sau biến HierarchicalRelationshipName='account_parent_account', dùng EntityName='account', Target rỗng, biến đánh số liên tục RollupRuleStep1_1..9!"],
+  ["DKRU-B02 Hierarchy + Related 1:N Sum","p1","devkit_ru_b02_hier_rel · Currency / Money (precision=2)","Học kết hợp Use Hierarchy = Yes VỚI Related Entity 1:N (tổng Annual Income của toàn bộ Contact thuộc cây Account con).",
+`SOURCE: Account (Use Hierarchy = YES)
+  SOURCE FILTER: (Không thêm filter)
+RELATED: Contacts (Company Name) [contact_customer_accounts]
+  FILTER: (Không thêm filter)
+AGGREGATE: SUM(Annual Income [annualincome])`,
+   "Đã thu (devkit_ru_b02_hier_rel.xml, 52 dòng). Xác nhận kết hợp cực sạch: Source đặt HierarchicalRelationshipName='account_parent_account' + Target đặt mcwc:SetAttributeValue cho contact_customer_accounts + Aggregate Sum(annualincome)!"]
+ ],
+ c: [
+  ["DKRU-C01 Source OR + Target AND + Sum Int","p1","devkit_ru_c01_filters_or · Whole Number / Integer","Học 3 thứ trong 1 cột: Source Filter dùng OR (Boolean + Integer), Target Filter dùng nhiều AND (State + Boolean + Text Contains), và Integer SUM!",
+`SOURCE: Account (Use Hierarchy = YES)
+  SOURCE FILTER (OR):
+    Credit Hold (creditonhold) = No
+    OR Integer (v4_integer) >= 10
+RELATED: Contacts (Company Name) [contact_customer_accounts]
+  FILTER (AND):
+    Status (statecode) = Active
+    AND Do not allow Emails (donotemail) = Yes/No
+    AND Email (emailaddress1) CONTAINS "@"
+AGGREGATE: SUM(No. of Children [numberofchildren])`,
+   "Đã thu (devkit_ru_c01_filters_or.xml, 231 dòng). Xác nhận: Source Filter dùng LogicalOperator='Or' (Boolean '0' OR Integer '10'); Target Filter chain 3 điều kiện AND liên tiếp (State '0', Boolean '1', String '@' Contains); Aggregate Sum(numberofchildren); biến liên tục RollupRuleStep1_1..20!"],
+  ["DKRU-C02 Related Filter OR + Null + Status","p1","devkit_ru_c02_rel_or_null · Whole Number / Integer","Học OR trong Related Entity Filter, toán tử NotNull (CONTAINS DATA), BeginsWith, và Status Reason (statuscode = Active -> 'Status').",
+`SOURCE: Account (Use Hierarchy = No, không Source Filter)
+RELATED: Contacts (Company Name) [contact_customer_accounts]
+  FILTER (OR):
+    Email (emailaddress1) CONTAINS DATA
+    OR Credit Limit (creditlimit) >= 1000
+    OR Status Reason (statuscode) = Active
+    OR Full Name (fullname) BEGINS WITH "A"
+AGGREGATE: COUNT(Contact)`,
+   "Đã thu (devkit_ru_c02_rel_or_null.xml, 190 dòng). Xác nhận: 4 điều kiện OR chuỗi trái trong Target; NotNull dùng Parameters=x:Null; statuscode dùng CreateCrmType(OptionSetValue, '1', 'Status'); BeginsWith dùng String 'A'; Aggregate Count(contactid)!"]
+ ],
+ d: [
+  ["DKRU-D01 Activity / Tasks Rollup","p2","devkit_ru_d01_activity · Whole Number / Integer (làm sau khi giải phóng slot)","Học XAML khi tổng hợp Activity (Tasks Regarding hoặc Activities ActivityParty) — xem có node activityparty đặc biệt nào không.",
+`SOURCE: Account (Use Hierarchy = No)
+RELATED: Tasks (Regarding) [Account_Tasks]  (hoặc Activities (Activity Party))
+  FILTER: Activity Status (statecode) = Open
+AGGREGATE: COUNT(Task)`],
+  ["DKRU-D02 Rollup Over Calculated","p2","devkit_ru_d02_over_calc · Decimal (precision=4) (làm sau khi giải phóng slot)","Kiểm chứng XAML khi Rollup tổng hợp 1 cột Calculated đơn giản (devkit_calc_b01_decmath, không NOW(), không related_*) qua Hierarchy.",
+`SOURCE: Account (Use Hierarchy = YES)
+RELATED: (Không chọn Related Entity)
+AGGREGATE: SUM(DKCC-B01 Decimal Nested Math [devkit_calc_b01_decmath])`]
+ ]
+};
+
+const KEY = "dkru-progress-account";
+const done = JSON.parse(localStorage.getItem(KEY) || "{}");
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+let totalAll = 0, doneAll = 0, totalP1 = 0, doneP1 = 0;
+for (const [group, list] of Object.entries(CASES)) {
+  const host = document.getElementById("cases-" + group);
+  for (const [name, prio, colSpec, why, dsl, learned] of list) {
+    const id = name.split(" ")[0];
+    const isChecked = learned ? true : !!done[id];
+    totalAll++; if (isChecked) doneAll++;
+    if (prio === "p1") { totalP1++; if (isChecked) doneP1++; }
+    const div = document.createElement("div");
+    div.className = "case" + (isChecked ? " done" : "");
+    div.innerHTML = `<h4><code>${esc(name)}</code><span class="tag ${prio}">${prio.toUpperCase()}</span>` +
+      (learned ? `<span class="tag ok">✅ AI đã thu &amp; học</span>` : (prio === "p1" ? `<span class="tag ok">✅ Đã tạo vỏ cột (sẵn sàng Edit)</span>` : `<span class="tag pend">⏳ P2 (làm sau để giữ quota 10 slot)</span>`)) +
+      `<label><input type="checkbox" data-id="${id}" ${isChecked ? "checked" : ""}> đã cấu hình + Save</label></h4>` +
+      `<div class="meta"><b>Cột:</b> <code>${esc(colSpec)}</code></div>` +
+      `<div class="why"><b>Để học:</b> ${esc(why)}</div>` +
+      (learned ? `<div class="learned"><b>Đã học được từ mẫu thật:</b> ${esc(learned)}</div>` : "") +
+      `<button class="copy" type="button">Copy</button><pre class="dsl">${esc(dsl)}</pre>`;
+    host.appendChild(div);
+  }
+}
+const summaryEl = document.getElementById("progress-summary");
+if (summaryEl) summaryEl.textContent = `Tiến độ: ${doneAll} / ${totalAll} cột Rollup (P1: ${doneP1} / ${totalP1})`;
+document.addEventListener("change", e => {
+  const id = e.target.dataset && e.target.dataset.id;
+  if (!id) return;
+  done[id] = e.target.checked;
+  localStorage.setItem(KEY, JSON.stringify(done));
+  const card = e.target.closest(".case");
+  if (card) card.classList.toggle("done", e.target.checked);
+});
+document.addEventListener("click", e => {
+  if (!e.target.classList.contains("copy")) return;
+  navigator.clipboard.writeText(e.target.nextElementSibling.textContent);
+  e.target.textContent = "Copied";
+  setTimeout(() => e.target.textContent = "Copy", 1200);
+});
+</script>
+</body>
+</html>
