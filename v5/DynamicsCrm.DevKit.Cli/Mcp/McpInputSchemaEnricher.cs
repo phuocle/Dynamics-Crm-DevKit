@@ -75,55 +75,63 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         private static JsonObject UserSettingFields(bool overrides)
         {
             var desc = overrides
-                ? "apply_preset: typed settings except Send As"
-                : "Typed user_setting map for set/bulk_set/save_preset. Never mix with setting/value. Send As only on set. Keys via detail/read_instruction.";
+                ? "apply_preset overrides (no Send As)"
+                : "user_setting map (not with setting/value; see detail)";
             var schema = ObjectWith(desc, new JsonObject
             {
-                ["time_zone"] = StringOrInt("Example: zone code, standard name, city or UTC offset")
+                ["time_zone"] = StringOrInt("Zone code/name/offset")
             });
             schema["minProperties"] = 1;
             return schema;
         }
 
-        private static JsonObject StrArray(string desc) => ArrayOf(desc, new JsonObject { ["type"] = "string" });
-        private static JsonObject StrEnumArray(string desc, string[] values)
+        private static JsonObject StrArray(string? desc = null) => ArrayOf(desc, new JsonObject { ["type"] = "string" });
+        private static JsonObject StrEnumArray(string? desc, string[] values)
         {
             var arr = new JsonArray();
             foreach (var v in values) arr.Add(v);
             return ArrayOf(desc, new JsonObject { ["type"] = "string", ["enum"] = arr });
         }
-        private static JsonObject ArrayOf(string desc, JsonObject items, bool acceptString = false) => new()
+        private static JsonObject ArrayOf(string? desc, JsonObject items, bool acceptString = false)
         {
-            ["type"] = acceptString ? new JsonArray("array", "string") : JsonValue.Create("array"),
-            ["description"] = desc,
-            ["items"] = items
-        };
+            var obj = new JsonObject
+            {
+                ["type"] = acceptString ? new JsonArray("array", "string") : JsonValue.Create("array"),
+                ["items"] = items
+            };
+            if (desc != null) obj["description"] = desc;
+            return obj;
+        }
 
-        private static JsonObject ObjectWith(string desc, JsonObject properties, bool acceptString = false) => new()
+        private static JsonObject ObjectWith(string? desc, JsonObject properties, bool acceptString = false)
         {
-            ["type"] = acceptString ? new JsonArray("object", "string") : JsonValue.Create("object"),
-            ["description"] = desc,
-            ["properties"] = properties,
-            ["additionalProperties"] = true
-        };
+            var obj = new JsonObject
+            {
+                ["type"] = acceptString ? new JsonArray("object", "string") : JsonValue.Create("object"),
+                ["properties"] = properties,
+                ["additionalProperties"] = true
+            };
+            if (desc != null) obj["description"] = desc;
+            return obj;
+        }
 
-        private static JsonObject DialogControls() => ArrayOf("Dialog controls", ObjectWith("Typed control",new()
+        private static JsonObject DialogControls() => ArrayOf(null, ObjectWith(null, new()
         {
             ["kind"]=Str(),["id"]=Str(),["label"]=Str(),["required"]=Bool(),["disabled"]=Bool(),
             ["visible"]=Bool(),["title"]=Bool(),["max_length"]=Int(),["rows"]=Int(),["min"]=Prop("number",null),["max"]=Prop("number",null),
             ["precision"]=Int(),["format"]=Str(),["default_value"]=new JsonObject{["type"]=new JsonArray("integer","boolean")},
-            ["targets"]=ArrayOf("Lookup targets",ObjectWith("Target",new(){["entity"]=Str(),["default_view"]=Str(),["available_views"]=StrArray("Views")})),
+            ["targets"]=ArrayOf(null,ObjectWith(null,new(){["entity"]=Str(),["default_view"]=Str(),["available_views"]=StrArray()})),
             ["disable_view_picker"]=Bool(),["disable_quick_find"]=Bool(),["disable_mru"]=Bool(),["auto_resolve"]=Bool(),
             ["use_main_form_dialog_for_create"]=Bool(),["use_main_form_dialog_for_edit"]=Bool(),
-            ["pcf"]=ObjectWith("Allowlisted adapter",new()
+            ["pcf"]=ObjectWith(null,new()
             {
-                ["name"]=Str(),["factors"]=ArrayOf("Form factors",Int()),["config_resource"]=Str(),
-                ["bindings"]=ArrayOf("References",ObjectWith("Binding",new(){["property"]=Str(),["target"]=Str()}))
+                ["name"]=Str(),["factors"]=ArrayOf(null,Int()),["config_resource"]=Str(),
+                ["bindings"]=ArrayOf(null,ObjectWith(null,new(){["property"]=Str(),["target"]=Str()}))
             }),
-            ["view"]=ObjectWith("Public view",new(){["entity"]=Str(),["default_view"]=Str(),["available_views"]=StrArray("Views")}),
-            ["visualization"]=Str(),["resource"]=Str("HTML web resource"),
-            ["source"]=ObjectWith("Choice",new(){["mode"]=Str(),["name"]=Str(),["entity"]=Str(),["column"]=Str(),["initializer"]=Str(),
-                ["options"]=ArrayOf("Options",ObjectWith("Option",new(){["value"]=Int(),["label"]=Str()}))})
+            ["view"]=ObjectWith(null,new(){["entity"]=Str(),["default_view"]=Str(),["available_views"]=StrArray()}),
+            ["visualization"]=Str(),["resource"]=Str(),
+            ["source"]=ObjectWith(null,new(){["mode"]=Str(),["name"]=Str(),["entity"]=Str(),["column"]=Str(),["initializer"]=Str(),
+                ["options"]=ArrayOf(null,ObjectWith(null,new(){["value"]=Int(),["label"]=Str()}))})
         }));
 
         private static JsonObject Prop(string type, string? desc, object? defaultValue = null)
@@ -157,55 +165,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         };
 
         private static JsonObject Operations(string desc) =>
-            ArrayOf(desc, ObjectWith("Operation parameters depend on the action.", new JsonObject
+            ArrayOf(desc, ObjectWith(null, new JsonObject
             {
                 ["action"] = Str()
             }), acceptString: true);
 
         private static JsonObject CellUpdates() =>
-            ArrayOf("view create/update. Patch cells in an existing, custom, or auto-generated LayoutXML grid.", ObjectWith("Layout cell patch.", new JsonObject
+            ArrayOf("view: patch LayoutXML cells", ObjectWith(null, new JsonObject
             {
                 ["cell_name"] = Str(),
-                ["set_attributes"] = ObjectWith("Attributes to set.", new JsonObject
+                ["set_attributes"] = ObjectWith(null, new JsonObject
                 {
-                    ["width"] = Str("Pixels as XML text"),
+                    ["width"] = Str("px"),
                     ["imageproviderwebresource"] = Str(),
                     ["imageproviderfunctionname"] = Str()
                 }),
-                ["remove_attributes"] = StrArray("Attribute names to remove.")
+                ["remove_attributes"] = StrArray()
             }), acceptString: true);
 
         private static JsonObject ChoiceOptions(string desc) =>
-            ArrayOf(desc, ObjectWith("Choice option.", new JsonObject
+            ArrayOf(desc, ObjectWith(null, new JsonObject
             {
                 ["label"] = Str(),
                 ["value"] = Int(),
-                ["state"] = Int("Status Reason state code"),
-                ["color"] = Str("Column choice/status #RRGGBB"),
-                ["allowed_transitions"] = ArrayOf("statuscode targets: codes or localized labels, [] terminal. See column_status.", new JsonObject { ["type"] = new JsonArray("integer", "string") })
+                ["state"] = Int("Status state"),
+                ["color"] = Str("#RRGGBB"),
+                ["allowed_transitions"] = ArrayOf("statuscode targets; [] terminal", new JsonObject { ["type"] = new JsonArray("integer", "string") })
             }), acceptString: true);
 
         private static JsonObject CustomApiItems(string desc, bool includeIsOptional = true)
         {
             var props = new JsonObject
             {
-                ["name"] = Str("Unique name"),
+                ["name"] = Str(),
                 ["display_name"] = Str(),
-                ["type"] = StringOrInt("Dataverse name/code"),
-                ["logical_entity_name"] = Str("Entity/reference table logical name"),
+                ["type"] = StringOrInt("Name/code"),
+                ["logical_entity_name"] = Str(),
             };
             if (includeIsOptional)
                 props["is_optional"] = Bool();
             props["description"] = Str();
             props["action"] = StrEnum(null, ["add", "update", "remove"]);
-            return ArrayOf(desc, ObjectWith("Custom API parameter or property.", props));
+            return ArrayOf(desc, ObjectWith(null, props));
         }
 
         private static JsonObject FunctionParameters(string desc) =>
-            ArrayOf(desc, ObjectWith("Function parameter.", new JsonObject
+            ArrayOf(desc, ObjectWith(null, new JsonObject
             {
                 ["name"] = Str(),
-                ["type"] = StrEnum("Lowercase Power Fx type", ["boolean", "datetime", "decimal", "float", "integer", "string"]),
+                ["type"] = StrEnum(null, ["boolean", "datetime", "decimal", "float", "integer", "string"]),
                 ["description"] = Str()
             }));
 
@@ -253,6 +261,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_intersect"] = Bool("tables", false),
                     ["names"] = Str("tables: CSV logical names"),
                     ["table_type"] = StrEnum("tables", ["standard", "virtual", "elastic", "activity"]),
+                    ["include_relationships"] = Bool("tables detail: false omits relationships", true),
+                    ["include_raw_formula"] = Bool("tables detail full: false omits rawFormulaDefinition", true),
                     ["include_active_layers"] = Bool("solution_components/env_diff: unmanaged layers", false),
                     ["active_layers_only"] = Bool("solution_components", false),
                     ["component_type"] = ComponentTypeFilter(),
@@ -385,24 +395,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_interaction_centric_enabled"] = Bool("table: interactive dashboards"),
                     ["enforce_state_transitions"] = Bool("table/statuscode via temporary solution import"),
                     ["status_transitions"] = ArrayOf(
-                        "table update only: multiple tables in one temporary solution import",
+                        "table update: batch status transitions",
                         new JsonObject
                         {
                             ["type"] = "object",
                             ["properties"] = new JsonObject
                             {
-                                ["entity_name"] = Str("Logical/display name"),
+                                ["entity_name"] = Str(),
                                 ["enforce_state_transitions"] = Bool(),
                                 ["update_options"] = ArrayOf(
-                                    "statuscode transition rules",
+                                    null,
                                     new JsonObject
                                     {
                                         ["type"] = "object",
                                         ["properties"] = new JsonObject
                                         {
-                                            ["value"] = new JsonObject { ["type"] = new JsonArray("integer", "string"), ["description"] = "Source statuscode integer value or localized label." },
-                                            ["label"] = Str("Source status if value omitted"),
-                                            ["allowed_transitions"] = ArrayOf("Target codes/labels, [] terminal", new JsonObject { ["type"] = new JsonArray("integer", "string") })
+                                            ["value"] = new JsonObject { ["type"] = new JsonArray("integer", "string") },
+                                            ["label"] = Str(),
+                                            ["allowed_transitions"] = ArrayOf(null, new JsonObject { ["type"] = new JsonArray("integer", "string") })
                                         }
                                     })
                             }
@@ -412,76 +422,76 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["max_length"] = Int("column"),
                     ["min_value"] = Prop("number", "column"),
                     ["max_value"] = Prop("number", "column"),
-                    ["precision"] = Int("Column decimal places"),
-                    ["format"] = StrEnum("column: see schema_tools_guide section column for formats by type", ["Text", "Email", "Url", "Phone", "TextArea", "TickerSymbol", "RichText", "None", "Duration", "TimeZone", "Language", "Locale", "DateOnly", "DateAndTime"]),
+                    ["precision"] = Int("column"),
+                    ["format"] = StrEnum("column: see docs", ["Text", "Email", "Url", "Phone", "TextArea", "TickerSymbol", "RichText", "None", "Duration", "TimeZone", "Language", "Locale", "DateOnly", "DateAndTime"]),
                     ["behavior"] = StrEnum("column", ["UserLocal", "DateOnly", "TimeZoneIndependent"]),
-                    ["precision_source"] = IntEnum("money: 0 attribute (default), 1 org, 2 currency", [0, 1, 2]),
-                    ["options"] = ChoiceOptions("Column array. Global choice: labels or value:label separated by semicolons"),
-                    ["global_optionset_name"] = Str("Global choice unique name"),
-                    ["lookup_target"] = Str("Target logical name"),
-                    ["lookup_relationship_name"] = Str("Relationship schema name"),
+                    ["precision_source"] = IntEnum("money: 0 attr, 1 org, 2 currency", [0, 1, 2]),
+                    ["options"] = ChoiceOptions("column array or choice semicolon list"),
+                    ["global_optionset_name"] = Str("choice unique name"),
+                    ["lookup_target"] = Str("target logical name"),
+                    ["lookup_relationship_name"] = Str("rel schema name"),
                     ["true_label"] = Str(),
                     ["false_label"] = Str(),
-                    ["add_options"] = ChoiceOptions("Same as options"),
-                    ["update_options"] = ChoiceOptions("Column array. Global choice: Old:New separated by semicolons"),
-                    ["delete_options"] = ArrayOf("column. Option values to delete.", new JsonObject { ["type"] = "integer" }, acceptString: true),
+                    ["add_options"] = ChoiceOptions("same as options"),
+                    ["update_options"] = ChoiceOptions("column array or choice Old:New;..."),
+                    ["delete_options"] = ArrayOf("column option codes", new JsonObject { ["type"] = "integer" }, acceptString: true),
                     ["is_valid_for_advanced_find"] = Bool("column"),
                     ["is_secured"] = Bool("column"),
                     ["is_sortable"] = Bool("column"),
-                    ["is_global_filter_enabled"] = Bool("Column: interactive dashboards"),
-                    ["default_value"] = TypedValue("Match column type"),
-                    ["formula_definition"] = Str("Clone source_table:source_column. For new formulas: formula_expression or raw_formula_definition"),
-                    ["formula_source_type"] = StrEnum("column. Formula source type.", ["powerfx", "calculated", "rollup"]),
+                    ["is_global_filter_enabled"] = Bool("column"),
+                    ["default_value"] = TypedValue("column default"),
+                    ["formula_definition"] = Str("clone source_table:source_column"),
+                    ["formula_source_type"] = StrEnum("column", ["powerfx", "calculated", "rollup"]),
                     ["can_store_full_image"] = Bool("column"),
-                    ["is_primary_image"] = Bool("Image column"),
+                    ["is_primary_image"] = Bool("image"),
                     ["auto_number_format"] = Str("column"),
                     ["clear_auto_number"] = Bool("column"),
-                    ["auto_number_seed"] = Int("Next sequence"),
-                    ["formula_expression"] = Str("Power Fx expression"),
-                    ["raw_formula_definition"] = Str("Raw formula"),
-                    ["calculated_definition"] = ObjectWith("Structured Calculated Column JSON ({value} or {branches:[{logic?,conditions?,is_else?,value}]}). Compiles to XAML and validates against metadata. Mutually exclusive with formula_definition, formula_expression, raw_formula_definition.", new JsonObject
+                    ["auto_number_seed"] = Int("next sequence"),
+                    ["formula_expression"] = Str("Power Fx"),
+                    ["raw_formula_definition"] = Str("raw XAML"),
+                    ["calculated_definition"] = ObjectWith("Calculated Column JSON ({value}|{branches}); see column_formula", new JsonObject
                     {
-                        ["value"] = ObjectWith("Unconditional expression ({field}|{literal}|{fn,args?}|{op,left,right})", new JsonObject
+                        ["value"] = ObjectWith(null, new JsonObject
                         {
-                            ["field"] = Str("Column logical name or 1-level N:1 lookup.column"),
-                            ["literal"] = TypedValue("String, number, or boolean literal"),
-                            ["fn"] = Str("Built-in function (Concat, TrimLeft, TrimRight, Now, Add*, Subtract*, DiffIn*)"),
-                            ["args"] = ArrayOf("Function arguments", ObjectWith("Function argument expression", new JsonObject
+                            ["field"] = Str(),
+                            ["literal"] = TypedValue("literal"),
+                            ["fn"] = Str(),
+                            ["args"] = ArrayOf(null, ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Column or lookup.column"),
-                                ["literal"] = TypedValue("Literal value"),
-                                ["fn"] = Str("Nested function"),
-                                ["op"] = Str("Nested arithmetic operator")
+                                ["field"] = Str(),
+                                ["literal"] = TypedValue("literal"),
+                                ["fn"] = Str(),
+                                ["op"] = Str()
                             })),
-                            ["op"] = Str("Arithmetic operator (+, -, *, /, negate)"),
-                            ["left"] = ObjectWith("Left arithmetic operand", new JsonObject
+                            ["op"] = Str(),
+                            ["left"] = ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Column or lookup.column"),
-                                ["literal"] = TypedValue("Numeric literal")
+                                ["field"] = Str(),
+                                ["literal"] = TypedValue("literal")
                             }),
-                            ["right"] = ObjectWith("Right arithmetic operand", new JsonObject
+                            ["right"] = ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Column or lookup.column"),
-                                ["literal"] = TypedValue("Numeric literal")
+                                ["field"] = Str(),
+                                ["literal"] = TypedValue("literal")
                             })
                         }),
-                        ["branches"] = ArrayOf("Ordered IF / ELSE IF / ELSE branches", ObjectWith("Calculated branch", new JsonObject
+                        ["branches"] = ArrayOf(null, ObjectWith(null, new JsonObject
                         {
-                            ["logic"] = StrEnum("Condition combiner", ["and", "or"]),
-                            ["is_else"] = Bool("Final unconditional fallback branch"),
-                            ["conditions"] = ArrayOf("Branch conditions", ObjectWith("Calculated condition", new JsonObject
+                            ["logic"] = StrEnum(null, ["and", "or"]),
+                            ["is_else"] = Bool(),
+                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Column logical name or 1-level N:1 lookup.column"),
-                                ["operator"] = Str("equal, not_equal, greater_than, greater_equal, less_than, less_equal, contains, does_not_contain, begins_with, does_not_begin_with, ends_with, does_not_end_with, null, not_null"),
-                                ["value"] = TypedValue("Comparison literal"),
-                                ["value_field"] = Str("Field-vs-field comparison column")
+                                ["field"] = Str(),
+                                ["operator"] = Str(),
+                                ["value"] = TypedValue("literal"),
+                                ["value_field"] = Str()
                             })),
-                            ["value"] = ObjectWith("Branch result expression ({field}|{literal}|{fn,args?}|{op,left,right})", new JsonObject
+                            ["value"] = ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Column logical name or 1-level N:1 lookup.column"),
-                                ["literal"] = TypedValue("String, number, or boolean literal"),
-                                ["fn"] = Str("Built-in function"),
-                                ["op"] = Str("Arithmetic operator (+, -, *, /, negate)")
+                                ["field"] = Str(),
+                                ["literal"] = TypedValue("literal"),
+                                ["fn"] = Str(),
+                                ["op"] = Str()
                             })
                         }))
                     }),
@@ -490,37 +500,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["entity1"] = Str("create_nn"),
                     ["entity2"] = Str("create_nn"),
                     ["intersect_entity_name"] = Str("create_nn"),
-                    ["attribute_name"] = Str("Lookup logical name"),
-                    ["cascade_preset"] = StrEnum("relationship or lookup/customer create", ["Parental", "Referential", "ReferentialRestrictDelete"]),
-                    ["cascade_assign"] = StrEnum("relationship or lookup/customer create", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
-                    ["cascade_delete"] = StrEnum("relationship or lookup/customer create", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
-                    ["cascade_merge"] = StrEnum("relationship or lookup/customer create", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
-                    ["cascade_reparent"] = StrEnum("relationship or lookup/customer create", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
-                    ["cascade_share"] = StrEnum("relationship or lookup/customer create", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
-                    ["cascade_unshare"] = StrEnum("relationship or lookup/customer create", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["attribute_name"] = Str("lookup logical name"),
+                    ["cascade_preset"] = StrEnum("rel/lookup", ["Parental", "Referential", "ReferentialRestrictDelete"]),
+                    ["cascade_assign"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_delete"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_merge"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_reparent"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_share"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_unshare"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
                     ["menu_behavior"] = StrEnum("relationship", ["UseCollectionName", "UseLabel", "DoNotDisplay"]),
                     ["menu_group"] = StrEnum("relationship", ["Details", "Sales", "Service", "Marketing"]),
                     ["menu_order"] = Int("relationship", 10000),
-                    ["lookup_display_name"] = Str("Generated lookup label"),
+                    ["lookup_display_name"] = Str("lookup label"),
                     ["is_hierarchical"] = Bool("relationship", false),
-                    ["filter"] = Str("choice list. Filter by name or label."),
-                    ["remove_options"] = Str("choice: CSV labels/codes"),
-                    ["option_colors"] = Str("choice only: label:#RRGGBB or value:#RRGGBB separated by semicolons. Column: item color"),
-                    ["on_external_created"] = Bool("virtual_events: omit to preserve"),
-                    ["on_external_updated"] = Bool("virtual_events: omit to preserve"),
-                    ["on_external_deleted"] = Bool("virtual_events: omit to preserve"),
-                    ["has_notes"] = Bool("enable_capabilities"),
-                    ["has_activities"] = Bool("enable_capabilities"),
-                    ["has_feedback"] = Bool("enable_capabilities"),
-                    ["change_tracking"] = Bool("enable_capabilities"),
-                    ["is_bpf_enabled"] = Bool("enable_capabilities"),
-                    ["is_connections_enabled"] = Bool("enable_capabilities"),
-                    ["is_queues_enabled"] = Bool("enable_capabilities"),
-                    ["is_sending_email_enabled"] = Bool("enable_capabilities"),
-                    ["is_sla_enabled"] = Bool("enable_capabilities: irreversible SLA support"),
-                    ["key_attributes"] = StrArray("key. Column logical names in the alternate key."),
-                    ["backup_path"] = Str("key/choice/column undo: v2 file"),
-                    ["publish"] = Bool("Batch: false then manage_admin publish once", true),
+                    ["filter"] = Str("choice list"),
+                    ["remove_options"] = Str("choice CSV"),
+                    ["option_colors"] = Str("choice only: label/value:#RRGGBB;... (column: item color)"),
+                    ["on_external_created"] = Bool("virtual_events"),
+                    ["on_external_updated"] = Bool("virtual_events"),
+                    ["on_external_deleted"] = Bool("virtual_events"),
+                    ["has_notes"] = Bool("capability"),
+                    ["has_activities"] = Bool("capability"),
+                    ["has_feedback"] = Bool("capability"),
+                    ["change_tracking"] = Bool("capability"),
+                    ["is_bpf_enabled"] = Bool("capability"),
+                    ["is_connections_enabled"] = Bool("capability"),
+                    ["is_queues_enabled"] = Bool("capability"),
+                    ["is_sending_email_enabled"] = Bool("capability"),
+                    ["is_sla_enabled"] = Bool("capability"),
+                    ["key_attributes"] = StrArray("key columns"),
+                    ["backup_path"] = Str("undo v2 file"),
+                    ["publish"] = Bool("false to batch publish", true),
                 }),
 
             ["manage_ui"] = new(
@@ -540,166 +550,166 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["form_type"] = IntEnum("form. 2 Main, 4 Preview, 5 Mobile, 6 Quick View, 7 Quick Create, 8 Dialog, 11 Card, 12 MainInteractive. Use dashboard for dashboards.", [2, 4, 5, 6, 7, 8, 11, 12]),
-                    ["include_formxml"] = Bool("Detail defaults true for form/dashboard and false for dialog. Dialog validation defaults false."),
-                    ["formxml"] = Str("form/dashboard: inline"),
-                    ["backup_path"] = Str("undo v2 file. View update: .fetchxml.xml"),
-                    ["backup_path2"] = Str("view update undo: paired .layoutxml.xml"),
-                    ["operations"] = Operations("form/app edits. App: add/update/move/remove area/group/item, set_navigation_options"),
-                    ["role_ids"] = StrArray("form/app set_roles GUIDs. Empty form array: Everyone"),
+                    ["form_type"] = IntEnum("form: 2 Main, 6 QV, 7 QC, 8 Dialog, 11 Card, 12 MainInt", [2, 4, 5, 6, 7, 8, 11, 12]),
+                    ["include_formxml"] = Bool("form/dashboard default true, dialog false"),
+                    ["formxml"] = Str("form/dashboard XML"),
+                    ["backup_path"] = Str("undo v2 or .fetchxml.xml"),
+                    ["backup_path2"] = Str("view undo: .layoutxml.xml"),
+                    ["operations"] = Operations("form/app edit ops"),
+                    ["role_ids"] = StrArray("form/app role GUIDs"),
                     ["is_fallback"] = Bool("form set_roles"),
-                    ["form_ids"] = StrArray("form set_order (ordered) or app components: GUIDs"),
-                    ["state"] = StrEnum("form/view set_state", ["active", "inactive"]),
-                    ["new_name"] = Str("form/view copy or theme clone"),
+                    ["form_ids"] = StrArray("form/app GUIDs"),
+                    ["state"] = StrEnum("form/view", ["active", "inactive"]),
+                    ["new_name"] = Str("copy/clone name"),
                     ["description"] = Str(),
                     ["is_personal_view"] = Bool("view", false),
                     ["fetchxml"] = Str("view"),
-                    ["layoutxml"] = Str("view: checked against FetchXML. Omit for auto layout preserving existing grid/cell attributes. Undo needs both paths"),
+                    ["layoutxml"] = Str("view LayoutXML (omit for auto)"),
                     ["cell_updates_json"] = CellUpdates(),
-                    ["include_layoutjson"] = Bool("view: include layout JSON in text", false),
-                    ["include_view_definition"] = Bool("view list/detail: false for columns without XML, layout JSON or formatting", true),
-                    ["user_id"] = Str("view share/unshare: one principal GUID"),
-                    ["team_id"] = Str("view share/unshare: one principal GUID"),
-                    ["publish"] = Bool("form/view/table_grid/chart/dashboard/app/sitemap. Batch: false then manage_admin publish once", true),
-                    ["view_type"] = StrEnum("view grid selector if no id", ["public", "associated", "quick_find", "lookup", "advanced_find"]),
-                    ["custom_control_name"] = Str("table_grid/view PCF. Default Microsoft.PowerApps.PowerAppsOneGrid"),
-                    ["form_factors"] = ArrayOf("table_grid/view: 0 Phone, 1 Tablet, 2 Web", new JsonObject { ["type"] = "integer", ["enum"] = new JsonArray(0, 1, 2) }),
-                    ["enable_dropdown_color"] = Bool("table_grid/view: choice/status colors"),
-                    ["enable_status_icons"] = Bool("table_grid/view"),
-                    ["enable_type_icons"] = Bool("table_grid/view"),
-                    ["enable_status_column"] = Bool("table_grid/view"),
-                    ["enable_editing"] = Bool("table_grid/view"),
-                    ["disable_child_items_editing"] = Bool("table_grid/view"),
-                    ["enable_filtering"] = Bool("table_grid/view"),
-                    ["enable_sorting"] = Bool("table_grid/view"),
-                    ["enable_grouping"] = Bool("table_grid/view"),
-                    ["enable_aggregation"] = Bool("table_grid/view"),
-                    ["enable_column_moving"] = Bool("table_grid/view"),
-                    ["enable_multiple_selection"] = Bool("table_grid/view"),
-                    ["enable_range_selection"] = Bool("table_grid/view"),
+                    ["include_layoutjson"] = Bool("view layout JSON", false),
+                    ["include_view_definition"] = Bool("view: false omits XML/layout", true),
+                    ["user_id"] = Str("view share GUID"),
+                    ["team_id"] = Str("view share GUID"),
+                    ["publish"] = Bool("false to batch publish", true),
+                    ["view_type"] = StrEnum("view grid selector", ["public", "associated", "quick_find", "lookup", "advanced_find"]),
+                    ["custom_control_name"] = Str("grid PCF name"),
+                    ["form_factors"] = ArrayOf("grid: 0 Phone, 1 Tablet, 2 Web", new JsonObject { ["type"] = "integer", ["enum"] = new JsonArray(0, 1, 2) }),
+                    ["enable_dropdown_color"] = Bool("grid"),
+                    ["enable_status_icons"] = Bool("grid"),
+                    ["enable_type_icons"] = Bool("grid"),
+                    ["enable_status_column"] = Bool("grid"),
+                    ["enable_editing"] = Bool("grid"),
+                    ["disable_child_items_editing"] = Bool("grid"),
+                    ["enable_filtering"] = Bool("grid"),
+                    ["enable_sorting"] = Bool("grid"),
+                    ["enable_grouping"] = Bool("grid"),
+                    ["enable_aggregation"] = Bool("grid"),
+                    ["enable_column_moving"] = Bool("grid"),
+                    ["enable_multiple_selection"] = Bool("grid"),
+                    ["enable_range_selection"] = Bool("grid"),
                     ["enable_jump_bar"] = new JsonObject
                     {
                         ["type"] = new JsonArray("boolean", "string"),
-                        ["description"] = "table_grid/view: bool or yes/auto/no"
+                        ["description"] = "grid: bool|yes|auto|no"
                     },
-                    ["enable_pagination"] = Bool("table_grid/view"),
-                    ["navigation_types_allowed"] = StrEnum("table_grid/view", ["all", "primaryOnly", "none"]),
-                    ["reflow_behavior"] = StrEnum("table_grid/view", ["Reflow", "GridOnly", "ListOnly"]),
-                    ["show_avatar"] = Bool("table_grid/view"),
-                    ["show_column_names_for_list_view"] = Bool("table_grid/view"),
-                    ["enable_banded_rows_for_list_view"] = Bool("table_grid/view"),
-                    ["number_of_list_columns"] = Int("table_grid/view"),
-                    ["show_footer"] = Bool("table_grid/view"),
-                    ["show_column_headers"] = Bool("table_grid/view"),
-                    ["date_time_format"] = StrEnum("table_grid/view", ["longDate", "shortDate", "shortDateTime", "none"]),
-                    ["date_only_format"] = StrEnum("table_grid/view", ["longDate", "shortDate", "none"]),
-                    ["grid_customizer_control_full_name"] = Str("table_grid/view"),
-                    ["nested_grid"] = ObjectWith("table_grid/view", new JsonObject
+                    ["enable_pagination"] = Bool("grid"),
+                    ["navigation_types_allowed"] = StrEnum("grid", ["all", "primaryOnly", "none"]),
+                    ["reflow_behavior"] = StrEnum("grid", ["Reflow", "GridOnly", "ListOnly"]),
+                    ["show_avatar"] = Bool("grid"),
+                    ["show_column_names_for_list_view"] = Bool("grid"),
+                    ["enable_banded_rows_for_list_view"] = Bool("grid"),
+                    ["number_of_list_columns"] = Int("grid"),
+                    ["show_footer"] = Bool("grid"),
+                    ["show_column_headers"] = Bool("grid"),
+                    ["date_time_format"] = StrEnum("grid", ["longDate", "shortDate", "shortDateTime", "none"]),
+                    ["date_only_format"] = StrEnum("grid", ["longDate", "shortDate", "none"]),
+                    ["grid_customizer_control_full_name"] = Str("grid"),
+                    ["nested_grid"] = ObjectWith("grid", new JsonObject
                     {
-                        ["target_entity"] = Str("Related logical name"),
-                        ["view_id"] = Str("GUID"),
-                        ["relationship_name"] = Str("Schema name"),
-                        ["parent_entity_reference"] = Str("Parent reference column")
+                        ["target_entity"] = Str(),
+                        ["view_id"] = Str(),
+                        ["relationship_name"] = Str(),
+                        ["parent_entity_reference"] = Str()
                     }),
-                    ["parameters"] = ObjectWith("table_grid/view: PCF string map", new JsonObject
+                    ["parameters"] = ObjectWith("grid PCF map", new JsonObject
                     {
-                        ["EnableDropdownColor"] = Str("Example")
+                        ["EnableDropdownColor"] = Str()
                     }),
                     ["chart_type"] = StrEnum("chart", ["Column", "Bar", "Line", "Pie", "Doughnut", "Funnel", "Area", "Bubble", "Radar", "StackedColumn", "StackedColumn100", "StackedBar", "StackedBar100", "StackedArea", "StackedArea100"]),
-                    ["group_by_column"] = Str("chart: logical name"),
-                    ["secondary_group_by_column"] = Str("chart: stacked/multi-category logical name"),
-                    ["date_grouping"] = StrEnum("chart: group_by_column DateTime", ["day", "week", "month", "quarter", "year"]),
-                    ["top_count"] = Int("chart: highest primary aggregates, excludes bottom_count", minimum: 1),
-                    ["bottom_count"] = Int("chart: lowest primary aggregates, excludes top_count", minimum: 1),
-                    ["series_colors"] = ArrayOf("chart: #RRGGBB array or semicolon list", Str("#RRGGBB hex color."), acceptString: true),
-                    ["aggregate_column"] = Str("chart: logical name"),
+                    ["group_by_column"] = Str("chart"),
+                    ["secondary_group_by_column"] = Str("chart"),
+                    ["date_grouping"] = StrEnum("chart", ["day", "week", "month", "quarter", "year"]),
+                    ["top_count"] = Int("chart", minimum: 1),
+                    ["bottom_count"] = Int("chart", minimum: 1),
+                    ["series_colors"] = ArrayOf("chart #RRGGBB list", Str(), acceptString: true),
+                    ["aggregate_column"] = Str("chart"),
                     ["aggregate_type"] = StrEnum("chart", ["count", "countcolumn", "sum", "avg", "min", "max"]),
-                    ["measures"] = Str("chart: column:aggregate_type[:label[:chartType]] separated by semicolons"),
-                    ["filter"] = Str("chart clauses or app get_settings name/display substring"),
-                    ["presentationdescription"] = Str("chart create/update XML. Undo via backup_path"),
+                    ["measures"] = Str("chart col:agg[:label[:type]];..."),
+                    ["filter"] = Str("chart or app get_settings"),
+                    ["presentationdescription"] = Str("chart XML"),
                     ["validate"] = Bool("chart", true),
                     ["confirmed"] = Bool("chart create", false),
-                    ["app"] = Str("app fallback for id/name: GUID, unique/display name"),
-                    ["display_name"] = Str("app create/update"),
+                    ["app"] = Str("app GUID/name"),
+                    ["display_name"] = Str("app"),
                     ["unique_name"] = Str("app create"),
-                    ["icon_webresource"] = Str("app: name/GUID, 'default' resets"),
-                    ["welcome_page_webresource"] = Str("app: HTML name/GUID, '' or 'none' clears"),
-                    ["view_ids"] = StrArray("app component GUIDs"),
-                    ["dashboard_ids"] = StrArray("app component GUIDs"),
-                    ["chart_ids"] = StrArray("app component GUIDs"),
-                    ["page_ids"] = StrArray("app component GUIDs"),
-                    ["bpf_ids"] = StrArray("app component GUIDs"),
-                    ["offline_profile_ids"] = StrArray("app components: GUIDs/exact names"),
-                    ["setting_name"] = Str("app: unique name"),
-                    ["value"] = SettingValue("app set_setting: typed"),
-                    ["settings"] = ObjectWith("app set_settings: 1-50 typed values by unique name. One backup and publish", new JsonObject
+                    ["icon_webresource"] = Str("app: name/GUID/'default'"),
+                    ["welcome_page_webresource"] = Str("app: HTML name/GUID/'none'"),
+                    ["view_ids"] = StrArray("app GUIDs"),
+                    ["dashboard_ids"] = StrArray("app GUIDs"),
+                    ["chart_ids"] = StrArray("app GUIDs"),
+                    ["page_ids"] = StrArray("app GUIDs"),
+                    ["bpf_ids"] = StrArray("app GUIDs"),
+                    ["offline_profile_ids"] = StrArray("app GUIDs/names"),
+                    ["setting_name"] = Str("app"),
+                    ["value"] = SettingValue("app set_setting"),
+                    ["settings"] = ObjectWith("app set_settings (1-50)", new JsonObject
                     {
-                        ["AsyncOnSave"] = SettingValue("Example key from get_settings")
+                        ["AsyncOnSave"] = SettingValue("Setting value")
                     }),
-                    ["overridable_only"] = Bool("app get_settings", true),
-                    ["overridden_only"] = Bool("app get_settings", false),
-                    ["include_hidden"] = Bool("app get_settings", true),
-                    ["max_records"] = Int("app 100, offline_profile 50, dialog 1..200"),
+                    ["overridable_only"] = Bool("app", true),
+                    ["overridden_only"] = Bool("app", false),
+                    ["include_hidden"] = Bool("app", true),
+                    ["max_records"] = Int("app/offline/dialog"),
                     ["include_managed"] = Bool("dialog list", true),
-                    ["spec"] = ObjectWith("Dialog v1 for validate, create and update. See instructions_for_dialogxml.",new()
+                    ["spec"] = ObjectWith("Dialog v1 spec; see instructions_for_dialogxml",new()
                     {
-                        ["version"]=IntEnum("Dialog version",[1]), ["unique_name"]=Str("Publisher-prefixed logical name"),
-                        ["lcid"]=Int("Base language"), ["description"]=Str(), ["includes"]=StrArray("JS names"),
-                        ["parameters"]=ArrayOf("Parameters",ObjectWith("Parameter",new()
+                        ["version"]=IntEnum("Dialog version",[1]), ["unique_name"]=Str(),
+                        ["lcid"]=Int(), ["description"]=Str(), ["includes"]=StrArray(),
+                        ["parameters"]=ArrayOf(null,ObjectWith(null,new()
                         {
                             ["name"]=Str(), ["type"]=Str(),
-                            ["direction"]=StrEnum("Optional caller metadata. Dialog XML stores only name and type.", ["in", "out", "inout"], "inout")
+                            ["direction"]=StrEnum(null, ["in", "out", "inout"], "inout")
                         })),
                         ["header"]=DialogControls(),
-                        ["tabs"]=ArrayOf("Layout",ObjectWith("Tab",new()
+                        ["tabs"]=ArrayOf(null,ObjectWith(null,new()
                         {
-                            ["name"]=Str(),["label"]=Str(),["header"]=DialogControls(),["footer"]=DialogControls(),["sections"]=ArrayOf("Sections",ObjectWith("Section",new()
+                            ["name"]=Str(),["label"]=Str(),["header"]=DialogControls(),["footer"]=DialogControls(),["sections"]=ArrayOf(null,ObjectWith(null,new()
                             { ["name"]=Str(),["label"]=Str(),["controls"]=DialogControls() }))
                         })),
-                        ["footer"]=DialogControls(), ["events"]=ArrayOf("Handlers",ObjectWith("Event",new(){["name"]=Str(),["library"]=Str(),["function"]=Str(),["target"]=Str(),["args"]=StrArray("Destination tab")}))
+                        ["footer"]=DialogControls(), ["events"]=ArrayOf(null,ObjectWith(null,new(){["name"]=Str(),["library"]=Str(),["function"]=Str(),["target"]=Str(),["args"]=StrArray()}))
                     }),
-                    ["expected_version"] = Str("Dialog replacement preview, update, publish or undo. Use the matching version string."),
-                    ["expected_digest"] = Str("Dialog publish. Use the digest from the verified draft receipt."),
+                    ["expected_version"] = Str("dialog version guard"),
+                    ["expected_digest"] = Str("dialog publish digest"),
                     ["include_spec"] = Bool("dialog detail", true),
-                    ["continuation_token"] = Str("dialog list, same filters and connection"),
-                    ["kind"] = StrEnum("dashboard: all for list", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),
-                    ["layout"] = StrEnum("dashboard tiles", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
-                    ["tiles"] = ArrayOf("dashboard create/update",
-                        ObjectWith("Dashboard tile.", new JsonObject
+                    ["continuation_token"] = Str("dialog list"),
+                    ["kind"] = StrEnum("dashboard", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),
+                    ["layout"] = StrEnum("dashboard", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
+                    ["tiles"] = ArrayOf("dashboard tiles",
+                        ObjectWith(null, new JsonObject
                         {
-                            ["kind"] = StrEnum("tile: interactive_single counter", ["chart", "view", "tile", "webresource", "iframe"]),
+                            ["kind"] = StrEnum(null, ["chart", "view", "tile", "webresource", "iframe"]),
                             ["label"] = Str(),
-                            ["column"] = Int("1-based. Omit for automatic placement", minimum: 1),
+                            ["column"] = Int("1-based", minimum: 1),
                             ["rowspan"] = Int(),
                             ["control_id"] = Str(),
-                            ["entity"] = Str("Logical name"),
-                            ["view_id"] = Str("Backing view GUID"),
+                            ["entity"] = Str(),
+                            ["view_id"] = Str(),
                             ["chart_id"] = Str(),
-                            ["show_as_tile"] = Bool("interactive_single view counter on right", false),
-                            ["rows_per_page"] = Int("View", 10),
-                            ["enable_view_picker"] = Bool("Default true except chart"),
-                            ["enable_chart_picker"] = Bool("Default true for chart, false for view"),
+                            ["show_as_tile"] = Bool(null, false),
+                            ["rows_per_page"] = Int(null, 10),
+                            ["enable_view_picker"] = Bool(),
+                            ["enable_chart_picker"] = Bool(),
                             ["enable_quick_find"] = Bool(null, true),
-                            ["webresource"] = Str("Name/path"),
-                            ["url"] = Str("Iframe"),
+                            ["webresource"] = Str(),
+                            ["url"] = Str(),
                             ["pass_parameters"] = Bool(null, false),
                             ["border"] = Bool(),
-                            ["security"] = Bool("Restrict iframe scripts", true)
+                            ["security"] = Bool(null, true)
                         })),
-                    ["filter_by_column"] = Str("dashboard: logical name"),
-                    ["timeframe"] = StrEnum("interactive dashboard", ["Today", "Yesterday", "ThisWeek", "LastWeek", "ThisMonth", "LastMonth", "MonthToDate", "ThisQuarter", "LastQuarter"]),
-                    ["webresource_name"] = Str("theme apply_modern: XML name"),
-                    ["font"] = Str("theme apply_modern"),
-                    ["colors"] = ObjectWith("theme #RRGGBB map. See theme for modern/classic keys", new JsonObject
+                    ["filter_by_column"] = Str("dashboard"),
+                    ["timeframe"] = StrEnum("dashboard", ["Today", "Yesterday", "ThisWeek", "LastWeek", "ThisMonth", "LastMonth", "MonthToDate", "ThisQuarter", "LastQuarter"]),
+                    ["webresource_name"] = Str("theme"),
+                    ["font"] = Str("theme"),
+                    ["colors"] = ObjectWith("theme #RRGGBB map", new JsonObject
                     {
                         ["base_palette_color"] = Str("Modern"),
                         ["navbar_background_color"] = Str("Classic")
                     }),
-                    ["app_unique_name"] = Str("theme apply_modern"),
-                    ["logo_webresource"] = Str("classic theme"),
-                    ["logo_tooltip"] = Str("classic theme"),
-                    ["criteria"] = StrEnum("offline_profile add_entity: custom_filter needs filter_xml", ["related_only", "all_records", "other", "custom_filter"], "all_records"),
-                    ["filter_xml"] = Str("offline_profile: FetchXML"),
+                    ["app_unique_name"] = Str("theme"),
+                    ["logo_webresource"] = Str("theme"),
+                    ["logo_tooltip"] = Str("theme"),
+                    ["criteria"] = StrEnum("offline_profile", ["related_only", "all_records", "other", "custom_filter"], "all_records"),
+                    ["filter_xml"] = Str("offline_profile FetchXML"),
                 }),
 
             ["manage_commanding"] = new(
@@ -785,64 +795,64 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["response_properties"] = CustomApiItems("custom_api", includeIsOptional: false),
                     ["include_microsoft"] = Bool("custom_api list: managed including 3rd-party", false),
                     ["status"] = StrEnum("custom_api list", ["active", "inactive", "all"], "active"),
-                    ["definition_json"] = ObjectWith("function validate or business_rule validate/create/update", new JsonObject
+                    ["definition_json"] = ObjectWith("function/business_rule JSON", new JsonObject
                     {
                         ["displayName"] = Str(),
-                        ["formula"] = Str("Power Fx record starting with {"),
+                        ["formula"] = Str("Power Fx {..}"),
                         ["description"] = Str(),
                         ["inputs"] = FunctionParameters("Inputs"),
                         ["outputs"] = FunctionParameters("Outputs"),
-                        ["tableReferences"] = StrArray("Logical names")
+                        ["tableReferences"] = StrArray()
                     }),
-                    ["definition"] = ObjectWith("business_rule validate/create/update JSON definition. See docs://server_logic_guide section business_rule_authoring.", new JsonObject
+                    ["definition"] = ObjectWith("business_rule JSON; see business_rule_authoring", new JsonObject
                     {
-                        ["name"] = Str("Rule name (max 100 chars; optional if top-level name is set)"),
+                        ["name"] = Str(),
                         ["description"] = Str(),
-                        ["scope"] = StrEnum("Default 'entity'", ["entity", "all_forms", "form"], "entity"),
-                        ["form"] = Str("Required when scope='form': Main form name or GUID"),
-                        ["branches"] = ArrayOf("Ordered flat IF / ELSE IF / ELSE branches (no nested IF)", ObjectWith("Branch", new JsonObject
+                        ["scope"] = StrEnum(null, ["entity", "all_forms", "form"], "entity"),
+                        ["form"] = Str("scope='form' name/GUID"),
+                        ["branches"] = ArrayOf(null, ObjectWith(null, new JsonObject
                         {
-                            ["name"] = Str("Optional condition label"),
-                            ["is_else"] = Bool("Last branch only; omit conditions", false),
-                            ["logic"] = StrEnum("When multiple conditions", ["and", "or"], "and"),
-                            ["conditions"] = ArrayOf("Condition rules", ObjectWith("Condition", new JsonObject
+                            ["name"] = Str(),
+                            ["is_else"] = Bool(null, false),
+                            ["logic"] = StrEnum(null, ["and", "or"], "and"),
+                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Primary table column logical name"),
+                                ["field"] = Str(),
                                 ["operator"] = StrEnum(null, ["equal", "not_equal", "greater_than", "greater_or_equal", "less_than", "less_or_equal", "contains", "does_not_contain", "begins_with", "does_not_begin_with", "ends_with", "does_not_end_with", "null", "not_null"]),
-                                ["value"] = TypedValue("Scalar literal, option label/code, or ISO date"),
-                                ["compare_field"] = Str("Another column on the same table"),
-                                ["lookup"] = ObjectWith("Lookup/Customer/Owner target", new JsonObject { ["entity"] = Str(), ["id"] = Str("GUID"), ["name"] = Str("Optional display name") }),
-                                ["formula"] = ObjectWith("Numeric or Date formula", new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("Numeric literal"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() })
+                                ["value"] = TypedValue("literal"),
+                                ["compare_field"] = Str(),
+                                ["lookup"] = ObjectWith(null, new JsonObject { ["entity"] = Str(), ["id"] = Str(), ["name"] = Str() }),
+                                ["formula"] = ObjectWith(null, new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("number"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() })
                             })),
-                            ["actions"] = ArrayOf("Actions on branch", ObjectWith("Action", new JsonObject
+                            ["actions"] = ArrayOf(null, ObjectWith(null, new JsonObject
                             {
                                 ["type"] = StrEnum(null, ["lock", "unlock", "show", "hide", "set_required", "set_optional", "set_value", "clear", "set_default", "show_error", "recommendation"]),
-                                ["field"] = Str("Target column logical name"),
-                                ["label"] = Str("Optional Designer step label"),
-                                ["value"] = TypedValue("set_value/set_default scalar literal"),
-                                ["source_field"] = Str("set_value/set_default from another column"),
-                                ["lookup"] = ObjectWith("Lookup/Customer/Owner target", new JsonObject { ["entity"] = Str(), ["id"] = Str("GUID"), ["name"] = Str() }),
-                                ["formula"] = ObjectWith("Numeric or Date formula", new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("Numeric literal"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() }),
-                                ["message"] = Str("show_error text"),
-                                ["title"] = Str("recommendation title"),
-                                ["details"] = Str("recommendation details"),
-                                ["language_code"] = Int("Default 1033", 1033),
-                                ["actions"] = ArrayOf("recommendation Apply actions (set_value/clear)", ObjectWith("Apply action", new JsonObject { ["type"] = StrEnum(null, ["set_value", "clear"]), ["field"] = Str(), ["value"] = TypedValue("Value") }))
+                                ["field"] = Str(),
+                                ["label"] = Str(),
+                                ["value"] = TypedValue("literal"),
+                                ["source_field"] = Str(),
+                                ["lookup"] = ObjectWith(null, new JsonObject { ["entity"] = Str(), ["id"] = Str(), ["name"] = Str() }),
+                                ["formula"] = ObjectWith(null, new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("number"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() }),
+                                ["message"] = Str(),
+                                ["title"] = Str(),
+                                ["details"] = Str(),
+                                ["language_code"] = Int(null, 1033),
+                                ["actions"] = ArrayOf(null, ObjectWith(null, new JsonObject { ["type"] = StrEnum(null, ["set_value", "clear"]), ["field"] = Str(), ["value"] = TypedValue("value") }))
                             }))
                         }))
                     }, acceptString: true),
-                    ["activate"] = Bool("business_rule create (default true) / update (default preserve previous state)"),
-                    ["include_xaml"] = Bool("business_rule validate/create/update: include compiled XAML in response", false),
-                    ["expected_version"] = Str("business_rule update: optional row versionnumber concurrency guard"),
-                    ["arguments_json"] = ObjectWith("invoke: inputs by name", new JsonObject
+                    ["activate"] = Bool("business_rule"),
+                    ["include_xaml"] = Bool("business_rule XAML", false),
+                    ["expected_version"] = Str("business_rule version guard"),
+                    ["arguments_json"] = ObjectWith("invoke inputs", new JsonObject
                     {
-                        ["inputName"] = TypedValue("Example. Use name/type from detail")
+                        ["inputName"] = TypedValue("Input value")
                     }),
-                    ["record_id"] = Str("invoke: bound Entity GUID"),
-                    ["redact_fields"] = TypedValue("custom_api invoke: true for sensitive outputs or list output names"),
-                    ["max_records"] = Int("custom_api 100, function 50"),
+                    ["record_id"] = Str("invoke GUID"),
+                    ["redact_fields"] = TypedValue("custom_api invoke: bool or output names"),
+                    ["max_records"] = Int("custom_api/function"),
                     ["include_managed"] = Bool("function list", false),
-                    ["backup_path"] = Str("custom_api/flow/workflow/business_rule undo: v2 file"),
+                    ["backup_path"] = Str("undo v2 file"),
                 }),
 
             ["manage_assets"] = new(
@@ -967,125 +977,125 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["role_id"] = Str("user_setting GUID, default exact scope"),
-                    ["role_scope"] = StrEnum("role_name defaults to role_family", ["exact", "role_family"]),
-                    ["role_membership"] = StrEnum("user_setting: default effective", ["direct", "team", "effective"]),
-                    ["fetch_xml"] = Str("user_setting: systemuser, no paging/aggregate"),
-                    ["all_users"] = Bool("Org-wide writes require prepare_batch"),
+                    ["role_id"] = Str("user_setting GUID"),
+                    ["role_scope"] = StrEnum("user_setting", ["exact", "role_family"]),
+                    ["role_membership"] = StrEnum("user_setting", ["direct", "team", "effective"]),
+                    ["fetch_xml"] = Str("user_setting FetchXML"),
+                    ["all_users"] = Bool("use prepare_batch"),
                     ["exclude_self"] = Bool("user_setting"),
-                    ["exclude_admins"] = Bool("Org-wide defaults true. Direct/team admins"),
-                    ["exclude_user_ids"] = StrArray("User GUIDs"),
-                    ["include_excluded"] = Bool("list_targets: ineligible"),
-                    ["include_reason"] = Bool("list_targets: exclusions"),
-                    ["page"] = Int("user_setting reports/history: 1-based"),
-                    ["days"] = Int("user_setting history: 30 default"),
-                    ["checks"] = StrEnumArray("validate groups", Tools.Admin.UserSettingsRequest.Checks),
-                    ["plan_path"] = Str("apply_batch: original planPath"),
-                    ["batch_id"] = Str("batch_status/batch_detail/resume_batch: prepare_batch batchId"),
-                    ["targets"] = StrArray("user_setting bulk/import/export/apply_preset/manifest undo: 100 direct, 5000 prepared"),
-                    ["operation"] = StrEnum("preview. prepare_batch: bulk_set, bulk_copy, apply_preset, reset_regional, import", Tools.Admin.UserSettingsRequest.PreviewOperations),
-                    ["locale_id"] = Int("reset_regional: Windows LCID, defaults to user locale"),
-                    ["preset"] = Str("Preset ID. Built-ins read-only"),
-                    ["profile"] = Str("import: portable profile key"),
-                    ["user_mapping"] = ArrayOf("import: profile to user", ObjectWith("Profile mapping.", new JsonObject
+                    ["exclude_admins"] = Bool("user_setting"),
+                    ["exclude_user_ids"] = StrArray("user GUIDs"),
+                    ["include_excluded"] = Bool("list_targets"),
+                    ["include_reason"] = Bool("list_targets"),
+                    ["page"] = Int("1-based"),
+                    ["days"] = Int("history"),
+                    ["checks"] = StrEnumArray("validate", Tools.Admin.UserSettingsRequest.Checks),
+                    ["plan_path"] = Str("apply_batch"),
+                    ["batch_id"] = Str("batch_*"),
+                    ["targets"] = StrArray("user_setting targets"),
+                    ["operation"] = StrEnum("preview/prepare_batch", Tools.Admin.UserSettingsRequest.PreviewOperations),
+                    ["locale_id"] = Int("reset_regional LCID"),
+                    ["preset"] = Str("preset ID"),
+                    ["profile"] = Str("import profile"),
+                    ["user_mapping"] = ArrayOf("import mapping", ObjectWith(null, new JsonObject
                     {
-                        ["profile"] = Str(), ["target"] = Str("Destination user GUID, email or domain name.")
+                        ["profile"] = Str(), ["target"] = Str()
                     })),
-                    ["continue_on_error"] = Bool("user_setting bulk defaults false, role batch assign/unassign true", false),
-                    ["max_parallelism"] = Int("role batch assign/unassign: 1-8", 1),
-                    ["include_identity"] = Bool("export/list_targets: include email", false),
-                    ["overwrite"] = Bool("save_preset: confirm replacement", false),
+                    ["continue_on_error"] = Bool("bulk/batch", false),
+                    ["max_parallelism"] = Int("role batch 1-8", 1),
+                    ["include_identity"] = Bool("export/list_targets", false),
+                    ["overwrite"] = Bool("save_preset", false),
                     ["overrides"] = UserSettingFields(true),
-                    ["source_user"] = Str("bulk_copy/save_preset/copy/compare: GUID/email/domain. Last two require target"),
-                    ["groups"] = StrEnumArray("Defaults: timezone, regional, language, number", Tools.Admin.UserSettingsSelection.GroupNames),
-                    ["setting_names"] = StrArray("Combined with groups. Excludes Send As"),
-                    ["value"] = TypedValue("Typed env_var/env_setting/user_setting (with setting)"),
+                    ["source_user"] = Str("user_setting source"),
+                    ["groups"] = StrEnumArray("user_setting groups", Tools.Admin.UserSettingsSelection.GroupNames),
+                    ["setting_names"] = StrArray("user_setting keys"),
+                    ["value"] = TypedValue("env_var/env_setting/user_setting"),
                     ["settings"] = UserSettingFields(false),
-                    ["setting"] = Str("user_setting set with value. Keys via detail"),
-                    ["sync_date_separator"] = Bool("set/bulk_set with date_format_string only"),
-                    ["filter"] = Str("list_definitions name or user_setting preset/lookup: ID, code, name, LCID, GUID, city, offset"),
+                    ["setting"] = Str("user_setting key"),
+                    ["sync_date_separator"] = Bool("with date_format_string"),
+                    ["filter"] = Str("env_setting/user_setting filter"),
                     ["privileges"] = ArrayOf("role update",
-                        ObjectWith("Security privilege.", new JsonObject
+                        ObjectWith(null, new JsonObject
                         {
-                            ["entity"] = Str("Table logical name"),
+                            ["entity"] = Str(),
                             ["right"] = StrEnum(null, ["Create", "Read", "Write", "Delete", "Append", "AppendTo", "Assign", "Share", "*"]),
                             ["depth"] = StrEnum(null, ["User", "BusinessUnit", "Parent:ChildBU", "Organization", "None"])
                         }), acceptString: true),
-                    ["user_id"] = Str("user_setting detail/set alias GUID/email/domain. role GUID/email. field_security/remove_members GUID"),
-                    ["team_id"] = Str("GUID: role (or exact name), field_security, remove_members, user_setting"),
-                    ["role_name"] = Str("user_setting selector or role new name/filter. Existing role via target"),
-                    ["business_unit_id"] = Str("role/user_setting GUID"),
-                    ["backup_path"] = Str("undo v2 file or bulk manifest"),
-                    ["compare_role"] = Str("role compare: GUID/name"),
-                    ["only_differences"] = Bool("role/user_setting compare or bulk_compare", true),
+                    ["user_id"] = Str("user GUID/email"),
+                    ["team_id"] = Str("team GUID/name"),
+                    ["role_name"] = Str("role/user_setting"),
+                    ["business_unit_id"] = Str("BU GUID"),
+                    ["backup_path"] = Str("undo v2/manifest"),
+                    ["compare_role"] = Str("role compare"),
+                    ["only_differences"] = Bool("compare", true),
                     ["display_name"] = Str("env_var/publisher/solution"),
                     ["type"] = StrEnum("env_var", ["string", "number", "boolean", "json", "datasource", "secret"]),
-                    ["default_value"] = TypedValue("Match env_var type"),
+                    ["default_value"] = TypedValue("env_var default"),
                     ["description"] = Str(),
-                    ["optionset_names"] = Str("publish: CSV global choice names"),
+                    ["optionset_names"] = Str("publish CSV"),
                     ["include_ribbons"] = Bool("publish"),
-                    ["dashboards"] = Str("publish: CSV GUIDs"),
-                    ["webresources"] = Str("publish: CSV GUIDs/logical names"),
+                    ["dashboards"] = Str("publish CSV"),
+                    ["webresources"] = Str("publish CSV"),
                     ["include_global_optionset"] = Bool("publish"),
                     ["include_sitemap"] = Bool("publish"),
-                    ["appmodules"] = Str("publish: CSV GUIDs/display/unique names"),
-                    ["component_id"] = Str("add_component/remove_component: object GUID"),
-                    ["component_type"] = Int("remove_active_layer/add_component/remove_component code, e.g. 50 ApplicationRibbon, 70 Field Security Profile"),
+                    ["appmodules"] = Str("publish CSV"),
+                    ["component_id"] = Str("component GUID"),
+                    ["component_type"] = Int("component code"),
                     ["add_required_components"] = Bool("add_component", false),
-                    ["do_not_include_subcomponents"] = Bool("add_component. Defaults to true for Entity (component_type 1), false otherwise."),
+                    ["do_not_include_subcomponents"] = Bool("add_component: true for component_type 1, else false"),
                     ["included_component_settings_values"] = StrArray("add_component"),
-                    ["unique_name"] = Str("publisher/solution create. Existing via target"),
-                    ["prefix"] = Str("publisher create: immutable"),
-                    ["option_value_prefix"] = Int("publisher create/update"),
-                    ["max_records"] = Int("user_setting lookups default 50"),
+                    ["unique_name"] = Str("publisher/solution"),
+                    ["prefix"] = Str("publisher"),
+                    ["option_value_prefix"] = Int("publisher"),
+                    ["max_records"] = Int("list limit"),
                     ["include_microsoft"] = Bool("publisher list", false),
-                    ["version"] = Str("solution create/update: four parts"),
-                    ["publisher"] = Str("solution create: GUID/unique name/prefix"),
+                    ["version"] = Str("solution x.x.x.x"),
+                    ["publisher"] = Str("solution create"),
                     ["managed"] = Bool("solution export", false),
                     ["include_managed"] = Bool("solution list", false),
-                    ["output_path"] = Str("solution export or new workspace JSON for user_setting export/bulk_compare/validate"),
-                    ["target_version"] = Str("solution clone: four parts"),
-                    ["file_path"] = Str("solution import ZIP or user_setting JSON"),
+                    ["output_path"] = Str("export/report path"),
+                    ["target_version"] = Str("solution clone"),
+                    ["file_path"] = Str("import path"),
                     ["overwrite_unmanaged_customizations"] = Bool("solution import", true),
                     ["publish_workflows"] = Bool("solution import", true),
                     ["holding_solution"] = Bool("solution import", false),
                     ["async"] = Bool("solution import", false),
-                    ["unbound_only"] = Bool("connection_ref list", false),
+                    ["unbound_only"] = Bool("connection_ref", false),
                     ["connection_id"] = Str("connection_ref bind"),
-                    ["name"] = Str("field_security create/update"),
-                    ["permissions"] = ArrayOf("set_permissions per column",
-                        ObjectWith("Field security permissions.", new JsonObject
+                    ["name"] = Str("field_security"),
+                    ["permissions"] = ArrayOf("field_security",
+                        ObjectWith(null, new JsonObject
                         {
-                            ["entity_name"] = Str("Table logical name"),
-                            ["attribute_name"] = Str("Column logical name"),
+                            ["entity_name"] = Str(),
+                            ["attribute_name"] = Str(),
                             ["can_read"] = Bool(),
                             ["can_create"] = Bool(),
                             ["can_update"] = Bool(),
-                            ["can_read_unmasked"] = TypedValue("0 NotAllowed, 1 OneRecord, 3 AllRecords. Omit to preserve")
+                            ["can_read_unmasked"] = TypedValue("0|1|3")
                         })),
-                    ["regular_expression"] = Str("masking_rule create/update/test: .NET regex"),
-                    ["masked_character"] = Str("masking_rule: one character"),
-                    ["rule"] = Str("masking_rule GUID/unique name fallback for target"),
-                    ["entity_name"] = Str("masking_rule bind/unbind/list_bindings: display/logical name fallback"),
-                    ["attribute_name"] = Str("bind/unbind: secured logical name"),
+                    ["regular_expression"] = Str("masking_rule regex"),
+                    ["masked_character"] = Str("masking_rule char"),
+                    ["rule"] = Str("masking_rule fallback"),
+                    ["entity_name"] = Str("masking_rule table"),
+                    ["attribute_name"] = Str("masking_rule column"),
                     ["sample_input"] = Str("masking_rule test"),
                     ["sample_inputs"] = StrArray("masking_rule test"),
                     ["is_audit_enabled"] = Bool("audit"),
                     ["is_user_access_audit_enabled"] = Bool("audit set_org"),
                     ["record_id"] = Str("delete_record_history GUID"),
-                    ["older_than_days"] = Int("purge_logs/cleanup: >=1"),
-                    ["before_date"] = Str("purge_logs: past ISO 8601 UTC"),
-                    ["mode"] = StrEnum("purge_logs: BulkDelete or partitions by EndDate", ["bulk_delete", "partitions"], "bulk_delete"),
-                    ["preview"] = Bool("purge_logs/cleanup: no submission", true),
-                    ["job_name"] = Str("purge_logs/cleanup: BulkDelete"),
+                    ["older_than_days"] = Int("purge/cleanup >=1"),
+                    ["before_date"] = Str("purge_logs ISO UTC"),
+                    ["mode"] = StrEnum("purge_logs", ["bulk_delete", "partitions"], "bulk_delete"),
+                    ["preview"] = Bool("purge/cleanup", true),
+                    ["job_name"] = Str("purge/cleanup"),
                     ["target_type"] = StrEnum("diagnostics cleanup", ["plugin_traces", "system_jobs", "bulk_delete_jobs", "import_files"]),
                     ["status_filter"] = StrEnum("cleanup/batch_detail", ["completed_all", "succeeded", "canceled", .. Tools.Admin.UserSettingsRequest.Statuses]),
-                    ["user_ids"] = StrArray("remove_members GUIDs or role assign/unassign GUIDs/emails. Excludes user_id"),
-                    ["team_ids"] = StrArray("role assign/unassign GUIDs/exact names. Excludes team_id"),
-                    ["columns"] = StrArray("set_column/set_find_columns: logical names"),
+                    ["user_ids"] = StrArray("role/remove_members"),
+                    ["team_ids"] = StrArray("role batch"),
+                    ["columns"] = StrArray("audit/search_index"),
                     ["add_columns"] = StrArray("set_find_columns"),
                     ["remove_columns"] = StrArray("set_find_columns"),
-                    ["custom_only"] = Bool("audit/search_index status", false),
+                    ["custom_only"] = Bool("audit/search_index", false),
                     ["publish"] = Bool("audit/search_index", true),
                     ["enabled"] = Bool("search_index"),
                 })

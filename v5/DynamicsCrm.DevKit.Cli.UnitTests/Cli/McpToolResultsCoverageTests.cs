@@ -240,4 +240,62 @@ public class McpToolResultsCoverageTests
 
         string GetFormXml(JsonElement data) => (isList ? data.GetProperty("forms")[0] : data).GetProperty("formXml").GetString()!;
     }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public void Antigravity_ManageColumnResult_OmitsLargeFormulaXamlInTextWhilePreservingStructuredContent()
+    {
+        var largeOldXaml = "<Activity xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\">" + new string('A', 600) + "</Activity>";
+        var largeNewXaml = "<Activity xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\">" + new string('B', 700) + "</Activity>";
+        var payload = new ManageColumnResult
+        {
+            EntityName = "account",
+            AttributeName = "abiz_total",
+            Status = "updated",
+            BackupPath = ".devkit/dev/formula_backups/account-abiz_total.formula.json",
+            Changes = new Dictionary<string, UpdateAttributeChange>
+            {
+                ["formulaDefinition"] = new UpdateAttributeChange { OldValue = largeOldXaml, NewValue = largeNewXaml }
+            }
+        };
+
+        var previousClient = McpToolResults.ClientName;
+        try
+        {
+            McpToolResults.ClientName = "Antigravity";
+            var result = McpToolResults.Success("Updated column 'abiz_total' on entity 'account'.", payload);
+
+            var detailText = result.GetText().Split("\n[Detail] ", 2, StringSplitOptions.None)[1];
+            Assert.IsFalse(detailText.Contains(new string('A', 100), StringComparison.Ordinal));
+            Assert.IsFalse(detailText.Contains(new string('B', 100), StringComparison.Ordinal));
+            using var detailDoc = JsonDocument.Parse(detailText);
+            var fc = detailDoc.RootElement.GetProperty("changes").GetProperty("formulaDefinition");
+            StringAssert.Contains(fc.GetProperty("oldValue").GetString()!, "[XAML omitted:");
+            StringAssert.Contains(fc.GetProperty("oldValue").GetString()!, "see backupPath");
+            StringAssert.Contains(fc.GetProperty("newValue").GetString()!, "[XAML omitted:");
+
+            // StructuredContent still preserves the full values.
+            var structuredFc = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaDefinition");
+            Assert.AreEqual(largeOldXaml, structuredFc.GetProperty("oldValue").GetString());
+            Assert.AreEqual(largeNewXaml, structuredFc.GetProperty("newValue").GetString());
+
+            // Short Power Fx expression is NOT omitted.
+            var powerFxPayload = new ManageColumnResult
+            {
+                EntityName = "account",
+                AttributeName = "abiz_fx",
+                Status = "updated",
+                Changes = new Dictionary<string, UpdateAttributeChange>
+                {
+                    ["formulaDefinition"] = new UpdateAttributeChange { OldValue = "1 + 1", NewValue = "2 + 2" }
+                }
+            };
+            var fxResult = McpToolResults.Success("Updated column.", powerFxPayload);
+            StringAssert.Contains(fxResult.GetText(), "2 + 2");
+        }
+        finally
+        {
+            McpToolResults.ClientName = previousClient;
+        }
+    }
 }

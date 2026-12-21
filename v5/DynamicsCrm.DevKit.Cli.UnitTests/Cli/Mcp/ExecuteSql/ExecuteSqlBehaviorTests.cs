@@ -688,6 +688,25 @@ public sealed class ExecuteSqlBehaviorTests
         Assert.AreEqual("W/\"123\"", row.GetProperty("@odata.etag").GetString());
     }
 
+    [TestMethod]
+    public async Task CompactDetailLevel_OmitsRequestUrlOnSuccessWhileFullKeepsIt()
+    {
+        _webApi.Responses.Add(Body("one"));
+        var compactResult = await Tool().ExecuteWithExportAsync(
+            server: null, sql: SelectNames, max_records: 5000, get_all: false,
+            export_format: "none", include_id: true, detail_level: "compact");
+        var compactJson = AssertSuccess(compactResult, 1, 5000, false, false);
+        Assert.IsFalse(compactJson.TryGetProperty("request_url", out _), "compact mode should omit request_url");
+        Assert.AreEqual(SelectNames, compactJson.GetProperty("executed_sql").GetString());
+
+        _webApi.Responses.Add(Body("one"));
+        var fullResult = await Tool().ExecuteWithExportAsync(
+            server: null, sql: SelectNames, max_records: 5000, get_all: false,
+            export_format: "none", include_id: true, detail_level: "full");
+        var fullJson = AssertSuccess(fullResult, 1, 5000, false, false);
+        Assert.IsTrue(fullJson.TryGetProperty("request_url", out var fullUrl) && !string.IsNullOrEmpty(fullUrl.GetString()));
+    }
+
     private sealed class FakeWebApi : IWebApiExecutor, IDisposable
     {
         public List<string> Responses { get; } = new();

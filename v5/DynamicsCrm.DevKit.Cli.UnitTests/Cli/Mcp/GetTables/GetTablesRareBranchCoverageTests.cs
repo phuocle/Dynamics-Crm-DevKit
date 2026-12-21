@@ -62,8 +62,87 @@ public sealed class GetTablesRareBranchCoverageTests
 
         Assert.AreEqual("gt_probe:gt_formula", entry.GetProperty("formulaDefinition").GetString());
         Assert.AreEqual(rawFormula ?? "", entry.GetProperty("rawFormulaDefinition").GetString());
-        if (!string.IsNullOrWhiteSpace(rawFormula))
+        if (sourceType is 3 or 4 && !string.IsNullOrWhiteSpace(rawFormula))
             Assert.AreEqual(rawFormula.Trim(), entry.GetProperty("formulaExpression").GetString());
+        else
+            Assert.IsFalse(entry.TryGetProperty("formulaExpression", out _),
+                $"SourceType {sourceType} should not duplicate rawFormulaDefinition into formulaExpression.");
+    }
+
+    [TestMethod]
+    public async Task Detail_IncludeRelationshipsFalse_OmitsRelationshipsInStandardAndFull()
+    {
+        using var harness = new MetadataHarness();
+        var entity = TestMetadata.Entity("gt_rel", "Rel Entity", TestMetadata.String("name", "Name"));
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.OneToManyRelationships))!
+            .SetValue(entity, new[] { new OneToManyRelationshipMetadata { SchemaName = "gt_rel_child", ReferencedEntity = "gt_rel", ReferencingEntity = "contact", ReferencingAttribute = "gt_relid" } });
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.ManyToOneRelationships))!
+            .SetValue(entity, new[] { new OneToManyRelationshipMetadata { SchemaName = "gt_parent_rel", ReferencedEntity = "account", ReferencingEntity = "gt_rel", ReferencingAttribute = "gt_parentid" } });
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.ManyToManyRelationships))!
+            .SetValue(entity, new[] { new ManyToManyRelationshipMetadata { SchemaName = "gt_rel_nn", Entity1LogicalName = "gt_rel", Entity2LogicalName = "contact", IntersectEntityName = "gt_rel_contact" } });
+        harness.Entities.Add(entity);
+
+        var tool = harness.NewTool();
+        foreach (var level in new[] { "standard", "full" })
+        {
+            var withRel = await tool.get_tables(entity_name: "gt_rel", detail_level: level, include_relationships: true);
+            var tableWithRel = withRel.StructuredContent!.Value.GetProperty("table");
+            Assert.IsTrue(tableWithRel.TryGetProperty("oneToManyRelationships", out _), level);
+            Assert.IsTrue(tableWithRel.TryGetProperty("manyToOneRelationships", out _), level);
+            Assert.IsTrue(tableWithRel.TryGetProperty("manyToManyRelationships", out _), level);
+
+            var withoutRel = await tool.get_tables(entity_name: "gt_rel", detail_level: level, include_relationships: false);
+            var tableWithoutRel = withoutRel.StructuredContent!.Value.GetProperty("table");
+            Assert.IsFalse(tableWithoutRel.TryGetProperty("oneToManyRelationships", out _), level);
+            Assert.IsFalse(tableWithoutRel.TryGetProperty("manyToOneRelationships", out _), level);
+            Assert.IsFalse(tableWithoutRel.TryGetProperty("manyToManyRelationships", out _), level);
+        }
+    }
+
+    [TestMethod]
+    public async Task Detail_IncludeRawFormulaFalse_OmitsRawFormulaDefinitionWhileKeepingRefAndExpression()
+    {
+        using var harness = new MetadataHarness();
+        var calc = TestMetadata.String("gt_calc", "Calc");
+        calc.SourceType = 1;
+        calc.FormulaDefinition = "<Activity><SetValue /></Activity>";
+        var fx = TestMetadata.String("gt_fx", "PowerFx");
+        fx.SourceType = 3;
+        fx.FormulaDefinition = "Concatenate(name, \"!\")";
+        harness.Entities.Add(TestMetadata.Entity("gt_probe", "Probe", TestMetadata.String("name", "Name"), calc, fx));
+
+        var tool = harness.NewTool();
+        var res = await tool.get_tables(entity_name: "gt_probe", detail_level: "full", include_raw_formula: false);
+        Assert.IsFalse(res.IsError == true);
+        var attrs = res.StructuredContent!.Value.GetProperty("table").GetProperty("attributes").EnumerateArray().ToList();
+
+        var calcEntry = Attr(attrs, "gt_calc");
+        Assert.IsFalse(calcEntry.TryGetProperty("rawFormulaDefinition", out _));
+        Assert.IsFalse(calcEntry.TryGetProperty("formulaExpression", out _));
+        Assert.AreEqual("gt_probe:gt_calc", calcEntry.GetProperty("formulaDefinition").GetString());
+
+        var fxEntry = Attr(attrs, "gt_fx");
+        Assert.IsFalse(fxEntry.TryGetProperty("rawFormulaDefinition", out _));
+        Assert.AreEqual("gt_probe:gt_fx", fxEntry.GetProperty("formulaDefinition").GetString());
+        Assert.AreEqual("Concatenate(name, \"!\")", fxEntry.GetProperty("formulaExpression").GetString());
+    }
+
+    [TestMethod]
+    public async Task Detail_SingleTokenFilter_FallsBackToSubstringWhenNoPrefixMatches()
+    {
+        using var harness = new MetadataHarness();
+        harness.Entities.Add(TestMetadata.Entity("gt_probe", "Probe",
+            TestMetadata.String("abiz_total_rollup", "Total Rollup"),
+            TestMetadata.String("abiz_name", "Name")));
+
+        var tool = harness.NewTool();
+        var res = await tool.get_tables(entity_name: "gt_probe", filter: "rollup", detail_level: "compact");
+        Assert.IsFalse(res.IsError == true);
+        var root = res.StructuredContent!.Value;
+        var attrs = root.GetProperty("table").GetProperty("attributes").EnumerateArray().ToList();
+        Assert.HasCount(1, attrs);
+        Assert.AreEqual("abiz_total_rollup", attrs[0].GetProperty("logicalName").GetString());
+        StringAssert.Contains(root.GetProperty("hint").GetString()!, "substring");
     }
 
     [TestMethod]

@@ -22,6 +22,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string ExecutedSql { get; set; }
 
         [JsonPropertyName("request_url")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string RequestUrl { get; set; }
 
         [JsonPropertyName("rows")]

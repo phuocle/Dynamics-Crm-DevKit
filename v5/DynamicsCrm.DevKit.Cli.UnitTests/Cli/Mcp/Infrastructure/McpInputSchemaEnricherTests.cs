@@ -286,6 +286,8 @@ public sealed class McpInputSchemaEnricherTests
         var tools = BuildEnrichedTools();
         foreach (var (name, container, key) in new[]
         {
+            ("inspect_metadata", "options", "include_relationships"),
+            ("inspect_metadata", "options", "include_raw_formula"),
             ("manage_ui", "payload", "include_view_definition"),
             ("inspect_diagnostics", "options", "include_findings")
         })

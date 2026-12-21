@@ -288,7 +288,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     GetAll = get_all,
                     ResultTruncated = truncated,
                     ExecutedSql = sql,
-                    RequestUrl = requestUrl,
+                    RequestUrl = normalizedDetail == "compact" ? null : requestUrl,
                     Rows = rows
                 };
 

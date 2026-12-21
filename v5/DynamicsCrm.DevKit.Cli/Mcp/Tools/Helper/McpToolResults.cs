@@ -123,7 +123,51 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 return $"\n[Detail] {detail.ToJsonString(AntigravityDetailJsonOptions)}";
             }
 
+            if (structured is ManageColumnResult { Changes: not null } columnResult &&
+                columnResult.Changes.TryGetValue("formulaDefinition", out var formulaChange) &&
+                (IsLargeFormulaXaml(formulaChange.OldValue) || IsLargeFormulaXaml(formulaChange.NewValue)))
+            {
+                var detail = (JsonObject)payload.DeepClone();
+                if (detail["changes"]?["formulaDefinition"] is JsonObject formulaNode)
+                {
+                    var hasBackup = !string.IsNullOrWhiteSpace(columnResult.BackupPath);
+                    if (IsLargeFormulaXaml(formulaChange.OldValue))
+                        formulaNode["oldValue"] = SummarizeLargeFormulaXaml(formulaChange.OldValue!, hasBackup);
+                    if (IsLargeFormulaXaml(formulaChange.NewValue))
+                        formulaNode["newValue"] = SummarizeLargeFormulaXaml(formulaChange.NewValue!, hasBackup);
+                }
+                return $"\n[Detail] {detail.ToJsonString(AntigravityDetailJsonOptions)}";
+            }
+
             return $"\n[Detail] {SerializeTextDetail(structured)}";
+        }
+
+        private const int LargeFormulaXamlThreshold = 500;
+
+        private static bool IsLargeFormulaXaml(string? value) =>
+            !string.IsNullOrEmpty(value) &&
+            value.Length > LargeFormulaXamlThreshold &&
+            value.AsSpan().TrimStart().StartsWith("<Activity", StringComparison.OrdinalIgnoreCase);
+
+        private static string SummarizeLargeFormulaXaml(string xaml, bool hasBackup)
+        {
+            var backupNote = hasBackup ? "; see backupPath" : "";
+            try
+            {
+                var decompiled = Schema.Formula.CalculatedColumnXamlDecompiler.Decompile(xaml);
+                if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
+                {
+                    var compact = decompiled.FormulaText.Replace("\r\n", " ").Replace("\n", " ").Trim();
+                    if (compact.Length > 240)
+                        compact = compact.Substring(0, 237) + "...";
+                    return $"[XAML omitted: {xaml.Length} chars; formulaText={compact}{backupNote}]";
+                }
+            }
+            catch
+            {
+                // Rollup or non-decompilable XAML falls back to length-only summary.
+            }
+            return $"[XAML omitted: {xaml.Length} chars{backupNote}]";
         }
 
         private static void CompactFormXmlField(JsonObject form)

@@ -17,7 +17,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public sealed class InspectMetadataTool(IMcpConnectionResolver connections) : McpToolBase
     {
-        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type"];
+        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "include_raw_formula"];
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
@@ -112,7 +112,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetString("names", ""),
                             detail_level ?? "compact",
                             max_records ?? 100,
-                            payload.GetString("table_type", "")).ConfigureAwait(false),
+                            payload.GetString("table_type", ""),
+                            payload.GetBool("include_relationships", true),
+                            payload.GetBool("include_raw_formula", true)).ConfigureAwait(false),
 
                         "solution_components" => new GetSolutionComponentsTool(conn.OrgService).get_solution_components(
                             name ?? "",
