@@ -323,6 +323,8 @@ For app experience, lookup limits, grid wildcards, flow TTL, Teams, Azure Maps a
 | `max_records_for_export_to_excel` | Integer from 0 to 2147483647, matching Organization metadata. Other export service limits also apply. |
 | `plugin_trace_log` | String. `"off"`, `"exception"`, or `"all"`. |
 | `max_upload_file_size_bytes` | Integer from 1 to 131072000, in bytes. Applies to attachment and note uploads. |
+| `max_rollup_fields_per_entity` | Integer from `0` to `50` (columns; `null` = platform default). Maximum rollup columns per table (`maxrollupfieldsperentity`). Higher limits increase async rollup job load. |
+| `max_rollup_fields_per_org` | Integer from `0` to `500` (columns; `null` = platform default). Maximum rollup columns per organization (`maxrollupfieldsperorg`). Microsoft recommends `<= 200` to avoid async rollup calculation bottlenecks. |
 | `date_format_string` | String (case-sensitive). Allowed: `"dd/MM/yyyy"`, `"MM/dd/yyyy"`, `"yyyy-MM-dd"`, `"d/M/yyyy"`, `"M/d/yyyy"`, `"dd-MM-yyyy"`, `"MM-dd-yyyy"`, `"dd.MM.yyyy"`, `"yyyy/MM/dd"`. |
 | `date_separator` | String. Allowed: `"/"`, `"-"`, `"."`. |
 | `time_format_string` | String (case-sensitive). Allowed: `"HH:mm"`, `"H:mm"`, `"h:mm tt"`, `"hh:mm tt"`, `"HH:mm:ss"`, `"h:mm:ss tt"`. |

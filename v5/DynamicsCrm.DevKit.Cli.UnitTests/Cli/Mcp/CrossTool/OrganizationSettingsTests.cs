@@ -59,6 +59,7 @@ public sealed class OrganizationSettingsTests
             "isautosaveenabled", "modernadvancedfindfiltering", "allowusershidingsystemviews", "isduplicatedetectionenabled",
             "isduplicatedetectionenabledforonlinecreateupdate", "maxrecordsforexporttoexcel",
             "plugintracelogsetting", "maxuploadfilesize",
+            "maxrollupfieldsperentity", "maxrollupfieldsperorg",
             "dateformatstring", "dateseparator", "timeformatstring", "localeid",
             "pricingdecimalprecision", "fullnameconventioncode", "currencydisplayoption", "currencyformatcode",
             "enablebingmapsintegration", "powerbifeatureenabled", "disablesocialcare",
@@ -290,6 +291,10 @@ public sealed class OrganizationSettingsTests
     [DataRow("max_records_for_export_to_excel", "-1")]
     [DataRow("max_records_for_export_to_excel", "2147483648")]
     [DataRow("max_records_for_export_to_excel", "2.5")]
+    [DataRow("max_rollup_fields_per_entity", "-1")]
+    [DataRow("max_rollup_fields_per_entity", "51")]
+    [DataRow("max_rollup_fields_per_org", "-1")]
+    [DataRow("max_rollup_fields_per_org", "501")]
     [DataRow("is_auto_save_enabled", "\"true\"")]
     [DataRow("orgdborgsettings", "\"ignored\"")]
     public async Task InvalidValuesAndUnlistedColumnsCannotReachDataverse(string key, string value)
@@ -348,6 +353,86 @@ public sealed class OrganizationSettingsTests
         Assert.IsTrue(result.GetProperty("requestedValue").GetBoolean());
         if (!failReadback)
             Assert.IsFalse(result.GetProperty("currentValue").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task RollupFieldLimits_ListAndDetailSupportNullValuesAndMetadata()
+    {
+        using var probe = new Probe();
+        var list = Result(await probe.Tool.InvokeAsync(resource: "env_setting", action: "list",
+            payload: new JsonObject { ["filter"] = "rollup" }), "success");
+        var settings = list.GetProperty("settings").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!);
+
+        Assert.IsTrue(settings.ContainsKey("max_rollup_fields_per_entity"));
+        Assert.IsTrue(settings.ContainsKey("max_rollup_fields_per_org"));
+
+        var perEntity = settings["max_rollup_fields_per_entity"];
+        Assert.AreEqual("integer", perEntity.GetProperty("type").GetString());
+        Assert.AreEqual(JsonValueKind.Null, perEntity.GetProperty("value").ValueKind);
+        Assert.AreEqual(0, perEntity.GetProperty("min").GetInt32());
+        Assert.AreEqual(50, perEntity.GetProperty("max").GetInt32());
+        Assert.AreEqual("columns", perEntity.GetProperty("unit").GetString());
+
+        var perOrg = settings["max_rollup_fields_per_org"];
+        Assert.AreEqual("integer", perOrg.GetProperty("type").GetString());
+        Assert.AreEqual(JsonValueKind.Null, perOrg.GetProperty("value").ValueKind);
+        Assert.AreEqual(0, perOrg.GetProperty("min").GetInt32());
+        Assert.AreEqual(500, perOrg.GetProperty("max").GetInt32());
+        Assert.AreEqual("columns", perOrg.GetProperty("unit").GetString());
+
+        var detailPerEntityRaw = await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: "max_rollup_fields_per_entity");
+        var detailPerEntity = Result(detailPerEntityRaw, "success").GetProperty("settings")[0];
+        Assert.AreEqual(JsonValueKind.Null, detailPerEntity.GetProperty("value").ValueKind);
+        StringAssert.Contains(detailPerEntityRaw.Content!.OfType<TextContentBlock>().First().Text, "50");
+
+        var detailPerOrgRaw = await probe.Tool.InvokeAsync(resource: "env_setting", action: "detail", target: "max_rollup_fields_per_org");
+        var detailPerOrg = Result(detailPerOrgRaw, "success").GetProperty("settings")[0];
+        Assert.AreEqual(JsonValueKind.Null, detailPerOrg.GetProperty("value").ValueKind);
+        StringAssert.Contains(detailPerOrgRaw.Content!.OfType<TextContentBlock>().First().Text, "200");
+    }
+
+    [TestMethod]
+    [DataRow("max_rollup_fields_per_entity", "maxrollupfieldsperentity", 20)]
+    [DataRow("max_rollup_fields_per_org", "maxrollupfieldsperorg", 200)]
+    public async Task RollupFieldLimits_SetFromNullCreatesBackupAndUndoRestoresNull(string key, string column, int desired)
+    {
+        using var probe = new Probe();
+        var setRaw = await probe.Set(key, desired.ToString(), false);
+        var setResult = Result(setRaw, "updated");
+
+        Assert.AreEqual(JsonValueKind.Null, setResult.GetProperty("previousValue").ValueKind);
+        Assert.AreEqual(desired, setResult.GetProperty("requestedValue").GetInt32());
+        Assert.AreEqual(desired, setResult.GetProperty("currentValue").GetInt32());
+        var update = probe.Updates.Single();
+        Assert.AreEqual(desired, update[column]);
+
+        var backupPath = setResult.GetProperty("backupPath").GetString()!;
+        Assert.IsTrue(File.Exists(backupPath));
+
+        var undoRaw = await probe.Tool.InvokeAsync(
+            resource: "env_setting",
+            action: "undo",
+            payload: new JsonObject { ["backup_path"] = backupPath });
+        var undoResult = Result(undoRaw, "undone");
+        Assert.AreEqual(key, undoResult.GetProperty("name").GetString());
+        Assert.AreEqual(JsonValueKind.Null, undoResult.GetProperty("restoredValue").ValueKind);
+        Assert.HasCount(2, probe.Updates);
+        Assert.IsNull(probe.Updates[1][column]);
+    }
+
+    [TestMethod]
+    [DataRow("max_rollup_fields_per_entity", "20")]
+    [DataRow("max_rollup_fields_per_org", "200")]
+    public async Task RollupFieldLimits_DryRunDoesNotWriteOrCreateBackup(string key, string value)
+    {
+        using var probe = new Probe(dryRun: true);
+        var output = Result(await probe.Set(key, value, null), "not_executed");
+        Assert.AreEqual(JsonValueKind.Null, output.GetProperty("previousValue").ValueKind);
+        Assert.AreEqual(int.Parse(value), output.GetProperty("requestedValue").GetInt32());
+        Assert.AreEqual(JsonValueKind.Null, output.GetProperty("currentValue").ValueKind);
+        Assert.HasCount(0, probe.Updates);
+        Assert.AreEqual(0, probe.RoleReads);
+        Assert.AreEqual(0, probe.BackupFiles().Length);
     }
 
     [TestMethod]
