@@ -18,7 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
     internal static class BusinessRuleXamlDecompiler
     {
         private static readonly Regex StepName = new(
-            @"^(Condition|SetVisibility|SetRequired|SetAttributeValue|SetDefaultValue|SetDisplayMode|ShowError|ShowRecommendation|LockField|UnlockField)Step\d+",
+            @"^(Condition|SetVisibility|SetRequired|SetFieldRequiredLevel|SetAttributeValue|SetDefaultValue|SetDisplayMode|SetMessage|ShowError|ShowRecommendation|LockField|UnlockField)Step\d+",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex AnyStepName = new(@"^(?<kind>[A-Za-z][A-Za-z0-9]*)Step(?<number>\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -87,8 +87,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     foreach (var branchElement in branchElements)
                     {
                         var rawCondition = Argument(branchElement, "Condition");
-                        var expression = WorkflowXamlDecompiler.ResolveDeep(rawCondition, symbols);
-                        var isElse = string.IsNullOrWhiteSpace(rawCondition) ||
+                        var isRawTrue = string.Equals(rawCondition?.Trim().Trim('[', ']'), "True", StringComparison.OrdinalIgnoreCase);
+                        var expression = isRawTrue ? "True" : WorkflowXamlDecompiler.ResolveDeep(rawCondition, symbols);
+                        var isElse = string.IsNullOrWhiteSpace(rawCondition) || isRawTrue ||
                             string.Equals(expression?.Trim().Trim('[', ']'), "True", StringComparison.OrdinalIgnoreCase);
                         var branchType = isElse ? "Else" : hasConditionalBranch ? "ElseIf" : "If";
                         if (!isElse) hasConditionalBranch = true;
@@ -112,17 +113,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         }
 
         /// <summary>
-        /// Reads the designer action steps of a ConditionBranch: each action is a
+        /// Reads the direct designer action steps of a ConditionBranch: each action is a
         /// Sequence (or composite activity) named "&lt;Kind&gt;StepN: label" wrapping the
         /// client activity that carries the action attributes plus value plumbing.
         /// </summary>
         private static List<WorkflowStepNode> ReadActions(XElement branchElement, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
         {
-            var actions = branchElement.Descendants()
-                .Where(e => !IsConditionBranch(e) && StepName.IsMatch((string)e.Attribute("DisplayName") ?? ""))
-                .Where(e => Local(e) == "Sequence" || Local(e) == "ActivityReference")
-                .OrderBy(e => DocumentOrder(branchElement, e))
-                .ToList();
+            var composite = GetBranchComposite(branchElement);
+            if (composite == null) return new List<WorkflowStepNode>();
+            return ReadActionsFromComposite(composite, symbols, resolver);
+        }
+
+        private static List<WorkflowStepNode> ReadActionsFromComposite(XElement composite, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
+        {
+            var actions = GetDirectActionElements(composite);
             if (actions.Count == 0) return new List<WorkflowStepNode>();
 
             var nodes = new List<WorkflowStepNode>(actions.Count);
@@ -133,6 +137,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 var clientActivity = action.DescendantsAndSelf()
                     .FirstOrDefault(d => d != action && string.Equals(Local(d), kind, StringComparison.OrdinalIgnoreCase))
                     ?? action.DescendantsAndSelf().FirstOrDefault(d => d != action && Local(d) == "SetEntityProperty");
+
+                if (kind.Equals("SetMessage", StringComparison.OrdinalIgnoreCase))
+                {
+                    nodes.Add(BuildSetMessageNode(action, clientActivity, displayName, symbols, resolver));
+                    continue;
+                }
 
                 var node = new WorkflowStepNode
                 {
@@ -153,6 +163,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             return nodes;
         }
 
+        private static WorkflowStepNode BuildSetMessageNode(XElement action, XElement clientActivity, string displayName, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
+        {
+            var level = (string)clientActivity?.Attribute("Level");
+            var isRecommendation = string.Equals(level?.Trim(), "RECOMMENDATION", StringComparison.OrdinalIgnoreCase);
+            var controlId = (string)clientActivity?.Attribute("ControlId");
+            var labelDescription = ReadSetMessageStepLabel(clientActivity) ?? (string)clientActivity?.Attribute("Message");
+
+            var arguments = new List<WorkflowArgument>();
+            if (controlId != null)
+            {
+                arguments.Add(new WorkflowArgument
+                {
+                    Name = "ControlId",
+                    Direction = "In",
+                    RawExpression = controlId,
+                    Expression = WorkflowXamlDecompiler.ResolveDeep(controlId, symbols)
+                });
+            }
+
+            if (isRecommendation)
+            {
+                if (labelDescription != null)
+                {
+                    arguments.Add(new WorkflowArgument
+                    {
+                        Name = "Title",
+                        Direction = "In",
+                        RawExpression = labelDescription,
+                        Expression = labelDescription
+                    });
+                }
+
+                var actionComposite = GetRecommendationActionComposite(clientActivity);
+                var details = ReadActionCompositeStepLabel(actionComposite);
+                if (details != null)
+                {
+                    arguments.Add(new WorkflowArgument
+                    {
+                        Name = "Details",
+                        Direction = "In",
+                        RawExpression = details,
+                        Expression = details
+                    });
+                }
+
+                var childSteps = actionComposite != null
+                    ? ReadActionsFromComposite(actionComposite, symbols, resolver)
+                    : null;
+
+                return new WorkflowStepNode
+                {
+                    StepType = "ShowRecommendation",
+                    Name = StripStepPrefix(displayName),
+                    SourceDisplayName = displayName,
+                    SourceActivityType = clientActivity != null ? Local(clientActivity) : Local(action),
+                    Arguments = arguments.Count > 0 ? arguments : null,
+                    Steps = childSteps != null && childSteps.Count > 0 ? childSteps : null
+                };
+            }
+
+            if (labelDescription != null)
+            {
+                arguments.Add(new WorkflowArgument
+                {
+                    Name = "Message",
+                    Direction = "In",
+                    RawExpression = labelDescription,
+                    Expression = labelDescription
+                });
+            }
+
+            return new WorkflowStepNode
+            {
+                StepType = "ShowError",
+                Name = StripStepPrefix(displayName),
+                SourceDisplayName = displayName,
+                SourceActivityType = clientActivity != null ? Local(clientActivity) : Local(action),
+                Arguments = arguments.Count > 0 ? arguments : null
+            };
+        }
+
         private static List<WorkflowFieldAssignment> ReadAssignments(XElement action, XElement clientActivity, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
         {
             var setProperty = action.Descendants().Where(e => Local(e) == "SetEntityProperty").FirstOrDefault();
@@ -162,7 +253,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (string.IsNullOrWhiteSpace(entityName))
                 entityName = (string)clientActivity?.Attribute("EntityName");
             var rawValue = (string)setProperty.Attribute("Value");
-            var value = resolver.FormatValue(entityName, field, WorkflowXamlDecompiler.ResolveDeep(rawValue, symbols));
+            var resolved = IsUnassignedObjectVariable(action, rawValue, symbols)
+                ? "null"
+                : WorkflowXamlDecompiler.ResolveDeep(rawValue, symbols);
+            var value = resolver.FormatValue(entityName, field, resolved);
             return new List<WorkflowFieldAssignment>
             {
                 new WorkflowFieldAssignment
@@ -176,12 +270,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             };
         }
 
+        private static bool IsUnassignedObjectVariable(XElement action, string rawValue, Dictionary<string, string> symbols)
+        {
+            if (string.IsNullOrWhiteSpace(rawValue)) return false;
+            var variableName = rawValue.Trim().Trim('[', ']');
+            if (string.IsNullOrWhiteSpace(variableName) || symbols.ContainsKey(variableName)) return false;
+
+            var declaration = action.Descendants()
+                .FirstOrDefault(e => Local(e) == "Variable" &&
+                    string.Equals((string)e.Attribute("Name"), variableName, StringComparison.OrdinalIgnoreCase));
+            if (declaration == null) return false;
+            var typeArg = (string)declaration.Attribute(XamlNamespace + "TypeArguments");
+            if (!string.Equals(typeArg, "x:Object", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.IsNullOrWhiteSpace((string)declaration.Attribute("Default")) || declaration.HasElements) return false;
+
+            var hasProducer = action.Descendants().Any(e =>
+                (Local(e) == "OutArgument" && string.Equals(e.Value.Trim().Trim('[', ']'), variableName, StringComparison.OrdinalIgnoreCase)) ||
+                (Local(e) == "Assign" && string.Equals(((string)e.Attribute("To") ?? "").Trim().Trim('[', ']'), variableName, StringComparison.OrdinalIgnoreCase)) ||
+                (Local(e) == "GetEntityProperty" && string.Equals(((string)e.Attribute("Value") ?? "").Trim().Trim('[', ']'), variableName, StringComparison.OrdinalIgnoreCase)));
+            return !hasProducer;
+        }
+
         private static List<WorkflowArgument> ReadControlArguments(string kind, XElement clientActivity, Dictionary<string, string> symbols)
         {
             var names = kind.ToUpperInvariant() switch
             {
                 "SETVISIBILITY" => new[] { "ControlId", "IsVisible" },
                 "SETREQUIRED" => new[] { "ControlId", "Required" },
+                "SETFIELDREQUIREDLEVEL" => new[] { "ControlId", "RequiredLevel" },
                 "SETDISPLAYMODE" => new[] { "ControlId", "IsReadOnly" },
                 "LOCKFIELD" or "UNLOCKFIELD" => new[] { "ControlId" },
                 "SHOWERROR" or "SHOWRECOMMENDATION" => new[] { "Message" },
@@ -211,6 +327,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 var displayName = (string)element.Attribute("DisplayName");
                 var match = AnyStepName.Match(displayName);
                 if (!match.Success || match.Groups["kind"].Value.Equals("ConditionBranch", StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsParsedRecommendationActionComposite(element, parsedStepKeys)) continue;
                 if (!StepName.IsMatch(displayName))
                     AddParseIssue(issues, "UNRECOGNIZED_STEP", displayName, Local(element), "A displayed business rule step was not recognized and may be missing from steps.", element.ToString(SaveOptions.DisableFormatting));
                 else if (!parsedStepKeys.Contains(StepIdentity(displayName)))
@@ -257,13 +374,81 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         private static bool IsConditionBranch(XElement e) => Local(e) == "ActivityReference" &&
             ((string)e.Attribute("AssemblyQualifiedName") ?? "").Contains(".ConditionBranch,", StringComparison.Ordinal);
 
+        private static bool IsConditionSequence(XElement e) => Local(e) == "ActivityReference" &&
+            ((string)e.Attribute("AssemblyQualifiedName") ?? "").Contains(".ConditionSequence,", StringComparison.Ordinal);
+
+        private static bool IsActionComposite(XElement e) => Local(e) == "ActivityReference" &&
+            ((string)e.Attribute("AssemblyQualifiedName") ?? "").Contains(".ActionComposite,", StringComparison.Ordinal);
+
+        private static bool IsParsedRecommendationActionComposite(XElement element, HashSet<string> parsedStepKeys)
+        {
+            if (!IsActionComposite(element)) return false;
+            var ownerSequence = element.Ancestors()
+                .FirstOrDefault(a => Local(a) == "Sequence" &&
+                    StepIdentity((string)a.Attribute("DisplayName")) is string key &&
+                    key.StartsWith("SetMessageStep", StringComparison.OrdinalIgnoreCase));
+            if (ownerSequence == null) return false;
+            var ownerKey = StepIdentity((string)ownerSequence.Attribute("DisplayName"));
+            return ownerKey != null && parsedStepKeys.Contains(ownerKey);
+        }
+
+        private static XElement GetBranchComposite(XElement branchElement)
+        {
+            var properties = branchElement.Elements().FirstOrDefault(e => Local(e) == "ActivityReference.Properties");
+            if (properties == null) return null;
+            return properties.Elements()
+                .FirstOrDefault(e => Local(e) == "ActivityReference" &&
+                    string.Equals((string)e.Attribute(XamlNamespace + "Key"), "Then", StringComparison.Ordinal))
+                ?? properties.Elements()
+                    .FirstOrDefault(e => Local(e) == "ActivityReference" &&
+                        ((string)e.Attribute("AssemblyQualifiedName") ?? "").Contains(".Composite,", StringComparison.Ordinal));
+        }
+
+        private static List<XElement> GetDirectActionElements(XElement composite)
+        {
+            var properties = composite.Elements().FirstOrDefault(e => Local(e) == "ActivityReference.Properties");
+            var activitiesCollection = properties?.Elements()
+                .FirstOrDefault(e => Local(e) == "Collection" &&
+                    string.Equals((string)e.Attribute(XamlNamespace + "Key"), "Activities", StringComparison.Ordinal));
+            var directChildren = activitiesCollection != null
+                ? activitiesCollection.Elements()
+                : composite.Elements();
+            return directChildren
+                .Where(e => !IsConditionBranch(e) && !IsConditionSequence(e) && StepName.IsMatch((string)e.Attribute("DisplayName") ?? ""))
+                .Where(e => Local(e) == "Sequence" || Local(e) == "ActivityReference")
+                .ToList();
+        }
+
+        private static string ReadSetMessageStepLabel(XElement setMessage) =>
+            setMessage?.Elements()
+                .FirstOrDefault(e => Local(e) == "SetMessage.StepLabels")?
+                .Descendants()
+                .FirstOrDefault(e => Local(e) == "StepLabel")?
+                .Attribute("Description")?.Value;
+
+        private static XElement GetRecommendationActionComposite(XElement setMessage) =>
+            setMessage?.Elements()
+                .FirstOrDefault(e => Local(e) == "SetMessage.Activities")?
+                .Elements()
+                .FirstOrDefault(IsActionComposite);
+
+        private static string ReadActionCompositeStepLabel(XElement actionComposite) =>
+            actionComposite?.Elements()
+                .FirstOrDefault(e => Local(e) == "ActivityReference.Properties")?
+                .Elements()
+                .FirstOrDefault(e => Local(e) == "Collection" &&
+                    string.Equals((string)e.Attribute(XamlNamespace + "Key"), "StepLabels", StringComparison.Ordinal))?
+                .Elements()
+                .FirstOrDefault(e => Local(e) == "StepLabel")?
+                .Attribute("Description")?.Value;
+
         private static string Argument(XElement activity, string key) => activity.Elements()
             .Where(e => Local(e).EndsWith("Arguments", StringComparison.Ordinal)).Descendants()
             .Where(e => e.Attribute(XamlNamespace + "Key")?.Value == key).Select(e => e.Value.Trim()).FirstOrDefault();
 
         private static string StripStepPrefix(string name) => Regex.Replace(
             name ?? "",
-            @"^(?:Condition|SetVisibility|SetRequired|SetAttributeValue|SetDefaultValue|SetDisplayMode|ShowError|ShowRecommendation|LockField|UnlockField)Step\d+\s*:?\s*",
+            @"^(?:Condition|SetVisibility|SetRequired|SetFieldRequiredLevel|SetAttributeValue|SetDefaultValue|SetDisplayMode|SetMessage|ShowError|ShowRecommendation|LockField|UnlockField)Step\d+\s*:?\s*",
             "",
             RegexOptions.IgnoreCase).Trim();
 

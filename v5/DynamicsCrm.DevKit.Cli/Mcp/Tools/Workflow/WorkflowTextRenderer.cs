@@ -199,6 +199,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     {
                         "notNull" => "IS NOT NULL",
                         "isNull" => "IS NULL",
+                        "doesNotBeginWith" => "DOES NOT BEGIN WITH",
+                        "doesNotEndWith" => "DOES NOT END WITH",
+                        "doesNotContain" => "DOES NOT CONTAIN",
                         "beginsWith" => "BEGINS WITH",
                         "endsWith" => "ENDS WITH",
                         "contains" => "CONTAINS",

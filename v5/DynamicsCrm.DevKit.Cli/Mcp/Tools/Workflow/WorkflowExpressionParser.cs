@@ -29,7 +29,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
             foreach (var (operatorText, normalized) in new[]
             {
-                (" is not null", "notNull"), (" is null", "isNull"), (" begins with ", "beginsWith"),
+                (" is not null", "notNull"), (" is null", "isNull"),
+                (" does not begin with ", "doesNotBeginWith"),
+                (" does not end with ", "doesNotEndWith"),
+                (" does not contain ", "doesNotContain"),
+                (" begins with ", "beginsWith"),
                 (" ends with ", "endsWith"), (" contains ", "contains"), (" >= ", "greaterThanOrEqual"),
                 (" <= ", "lessThanOrEqual"), (" != ", "notEqual"), (" = ", "equal"),
                 (" > ", "greaterThan"), (" < ", "lessThan")

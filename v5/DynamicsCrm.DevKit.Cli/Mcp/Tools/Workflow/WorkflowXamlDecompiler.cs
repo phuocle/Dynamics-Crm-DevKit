@@ -439,9 +439,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         {
             if (expression == null) return false;
             if (expression.Kind == "raw" || expression.Kind == "stepOutput" || expression.Kind == "variable") return true;
-            if (expression.Kind == "function" && new[] { "Add", "Subtract" }.Contains(expression.Operator, StringComparer.OrdinalIgnoreCase) &&
-                !(expression.Arguments?.Any(a => a.Kind == "function" && a.Operator == "XrmTimeSpan") ?? false)) return true;
-            if (expression.Kind == "function" && !new[] { "SelectFirstNonNull", "CreateCrmType", "Add", "Subtract", "XrmTimeSpan" }.Contains(expression.Operator, StringComparer.OrdinalIgnoreCase)) return true;
+            if (expression.Kind == "function" && !new[] { "SelectFirstNonNull", "CreateCrmType", "Add", "Subtract", "Multiply", "Divide", "XrmTimeSpan" }.Contains(expression.Operator, StringComparer.OrdinalIgnoreCase)) return true;
             return (expression.Arguments?.AsEnumerable() ?? Enumerable.Empty<WorkflowExpressionNode>()).Any(HasUnsupportedExpression);
         }
 
@@ -710,6 +708,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             {
                 "NotNull" => "is not null", "Null" => "is null", "Equal" => "=", "NotEqual" => "!=",
                 "GreaterThan" => ">", "GreaterEqual" => ">=", "LessThan" => "<", "LessEqual" => "<=",
+                "DoesNotBeginWith" => "does not begin with", "DoesNotEndWith" => "does not end with", "DoesNotContain" => "does not contain",
                 "BeginsWith" => "begins with", "EndsWith" => "ends with", "Contains" => "contains", _ => op
             };
             if (op == "NotNull" || op == "Null") return operand + " " + normalized;

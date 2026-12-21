@@ -42,6 +42,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         : required == "true" ? $"SET REQUIRED {Control(step)}" : $"SET OPTIONAL {Control(step)}");
                     return;
 
+                case "SetFieldRequiredLevel":
+                    var level = Clean(step.Arguments?.FirstOrDefault(a => a.Name == "RequiredLevel")?.Expression);
+                    Add(lines, indent, level?.ToLowerInvariant() switch
+                    {
+                        null => $"SET REQUIRED {Control(step)} (requirement value unavailable)",
+                        "required" => $"SET REQUIRED {Control(step)}",
+                        "none" => $"SET OPTIONAL {Control(step)}",
+                        "recommended" => $"SET RECOMMENDED {Control(step)}",
+                        _ => $"SET REQUIRED {Control(step)} ({level})"
+                    });
+                    return;
+
                 case "LockField":
                     Add(lines, indent, $"LOCK {Control(step)}");
                     return;
@@ -58,13 +70,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     return;
 
                 case "ShowError":
+                    var errorControl = Clean(step.Arguments?.FirstOrDefault(a => a.Name == "ControlId")?.Expression);
                     var error = Clean(step.Arguments?.FirstOrDefault(a => a.Name == "Message")?.Expression);
-                    Add(lines, indent, error == null ? "SHOW ERROR (message unavailable)" : $"SHOW ERROR \"{error}\"");
+                    var errorTarget = errorControl == null ? "" : $" ON {errorControl}";
+                    Add(lines, indent, error == null
+                        ? $"SHOW ERROR{errorTarget} (message unavailable)"
+                        : $"SHOW ERROR{errorTarget} \"{error}\"");
                     return;
 
                 case "ShowRecommendation":
-                    var hint = Clean(step.Arguments?.FirstOrDefault(a => a.Name == "Message")?.Expression);
-                    Add(lines, indent, hint == null ? "SHOW RECOMMENDATION (message unavailable)" : $"SHOW RECOMMENDATION \"{hint}\"");
+                    var recControl = Clean(step.Arguments?.FirstOrDefault(a => a.Name == "ControlId")?.Expression);
+                    var title = Clean(step.Arguments?.FirstOrDefault(a => a.Name == "Title")?.Expression)
+                        ?? Clean(step.Arguments?.FirstOrDefault(a => a.Name == "Message")?.Expression);
+                    var details = Clean(step.Arguments?.FirstOrDefault(a => a.Name == "Details")?.Expression);
+                    var recTarget = recControl == null ? "" : $" ON {recControl}";
+                    var recHeader = title == null
+                        ? $"SHOW RECOMMENDATION{recTarget} (message unavailable)"
+                        : details == null
+                            ? $"SHOW RECOMMENDATION{recTarget} \"{title}\""
+                            : $"SHOW RECOMMENDATION{recTarget} \"{title}\": \"{details}\"";
+                    Add(lines, indent, recHeader);
+                    if (step.Steps != null && step.Steps.Count > 0)
+                    {
+                        Add(lines, indent + 1, "APPLY:");
+                        foreach (var child in step.Steps)
+                            WriteStep(child, indent + 2, lines);
+                    }
                     return;
 
                 case "SetAttributeValue":
@@ -80,6 +111,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         var field = string.IsNullOrWhiteSpace(assignment.EntityName)
                             ? assignment.Field
                             : $"{assignment.EntityName}.{assignment.Field}";
+                        if (step.StepType == "SetAttributeValue" &&
+                            assignment.ValueExpressionAst?.Kind == "literal" &&
+                            assignment.ValueExpressionAst.DataType == "null")
+                        {
+                            Add(lines, indent, $"CLEAR {field}");
+                            continue;
+                        }
                         Add(lines, indent, $"{prefix}{field} TO {WorkflowTextRenderer.FormatExpression(assignment.ValueExpressionAst, assignment.Value)}");
                     }
                     return;
