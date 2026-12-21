@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Business Rule · Phân tích để DevKit MCP hỗ trợ create/update</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:30px}body{margin:0;background:#f4f6f9;color:#1a3044;font:16px/1.62 "Segoe UI",Arial,sans-serif;--navy:#102f47;--green:#036e66;--line:#dce3ea;--pale:#e7f5f1;--muted:#52667b}
+a{color:#075e93;text-underline-offset:3px}strong,b,h1,h2,h3{color:var(--navy)}
+.shell{max-width:1480px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:34px;padding:32px 4vw 60px}
+aside{position:sticky;top:32px;height:fit-content;max-height:calc(100vh - 62px);overflow:auto}
+.brand{font-weight:750;color:var(--navy);font-size:18px;line-height:1.25;margin:6px 4px 22px}.brand small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted)}
+nav a{display:flex;gap:10px;text-decoration:none;padding:8px 10px;font-size:14px;border-radius:6px;color:#344e68;line-height:1.38}
+nav span{font:12px Consolas,monospace;color:#58738c;min-width:20px}nav a:hover{color:#005e56;background:#daeeea}
+section,header{padding:clamp(22px,3vw,40px);background:white;border:1px solid var(--line);border-radius:14px;margin-bottom:22px;min-width:0}
+header{background:#102f47;color:#e1ebf2;border:0}
+.cap{color:var(--green);font-size:12px;letter-spacing:1.6px;font-weight:750;text-transform:uppercase;margin-bottom:8px}header .cap{color:#88ded0}
+h1{color:white;letter-spacing:-1px;font-size:clamp(30px,3.2vw,48px);line-height:1.15;margin:14px 0 14px;font-weight:710}
+header p{font-size:17px;max-width:900px}header strong{color:#fff}
+h2{font-size:clamp(23px,2.2vw,30px);letter-spacing:-.4px;line-height:1.28;margin:0 0 14px}h3{font-size:18px;margin:24px 0 8px}
+p{margin:8px 0 13px}li+li{margin-top:6px}ul,ol{padding-left:22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:24px 0 0;border-top:1px solid #456176;padding-top:18px}
+.stats b{font-size:30px;color:white;display:block;line-height:1.1}.stats span{font-size:13px;color:#c2d7e6}
+code,pre{font:.9em/1.5 Consolas,"Courier New",monospace;overflow-wrap:anywhere}code{padding:1px 4px;color:#145073;background:#eff5fa;border-radius:4px}
+pre{margin:12px 0;border-radius:7px;padding:14px 16px;background:#102c41;color:#dbf6f3;white-space:pre-wrap;font-size:13px;max-height:520px;overflow:auto}
+pre.dsl{background:#0f3a33;color:#e4fff7}
+.note,.alert,.bad{border-radius:7px;padding:14px 18px;margin:16px 0;background:var(--pale);border-left:4px solid #078c7e}
+.alert{background:#fff6e5;border-color:#c98114;color:#65471e}.bad{background:#fdeeee;border-color:#c0392b;color:#6b2323}
+.table{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:14px 0}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;line-height:1.5}
+th,td{padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{font-weight:650;background:#f0f5f9;color:#37516a}
+tr:last-child td{border:0}td:first-child{font-weight:600;color:var(--navy)}
+.tag{font-size:12px;display:inline-block;border-radius:4px;padding:2px 7px;font-weight:700;white-space:nowrap}
+.ok{background:#e2f6ec;color:#11683f}.pend{background:#fff1d6;color:#8a5a00}.no{background:#fde4e4;color:#9b2222}.p1{background:#dcecff;color:#0d4f8b}.p2{background:#eee;color:#555}
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:16px 0}.flow div{flex:1 1 160px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#f8fafc;font-size:14px}.flow div b{display:block;margin-bottom:4px}
+.case{border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0;background:#fbfdfe}
+.case.done{border-color:#9bd5c4;background:#f4fbf8}
+.case h4{margin:0 0 6px;font-size:16px;color:var(--navy);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.case label{font-size:13px;color:var(--muted);margin-left:auto;cursor:pointer}.case.done label{color:#11683f;font-weight:600}
+.case .why,.case .verify{font-size:14px;color:var(--muted)}.case .verify{margin-top:4px}
+.case .learned{margin:8px 0 4px;padding:9px 12px;border-radius:6px;background:#e4f6ef;border-left:3px solid #0b8a6a;font-size:13.5px;color:#0e4739}
+.case .learned b{color:#094435}
+button.copy{font-size:12px;border:1px solid #c1cfdb;background:white;border-radius:5px;padding:3px 9px;cursor:pointer;float:right}
+@media(max-width:980px){.shell{grid-template-columns:1fr}aside{position:static}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+  <div class="brand"><small>DynamicsCrm.DevKit · MCP</small>Business Rule authoring</div>
+  <nav>
+    <a href="#summary"><span>01</span>Kết luận Phase 0</a>
+    <a href="#model"><span>02</span>Mô hình lưu trữ</a>
+    <a href="#lifecycle"><span>03</span>Vòng đời create/activate</a>
+    <a href="#xaml"><span>04</span>Giải phẫu XAML</a>
+    <a href="#catalog"><span>05</span>Term → node XAML</a>
+    <a href="#values"><span>06</span>Mã hoá giá trị</a>
+    <a href="#gap"><span>07</span>Decompiler (đã fix 6/6)</a>
+    <a href="#fields"><span>08</span>Field &amp; form trên Account</a>
+    <a href="#related"><span>09</span>Account → Primary Contact</a>
+    <a href="#plan"><span>10</span>BR aP cần tạo (DSL)</a>
+    <a href="#design"><span>11</span>Đề xuất thiết kế MCP</a>
+    <a href="#missing"><span>12</span>Những gì còn thiếu</a>
+    <a href="#next"><span>13</span>Bước tiếp theo</a>
+  </nav>
+</aside>
+<main>
+
+<header>
+  <div class="cap">DEVKITV4 · entity <code style="background:#24455f;color:#d9f2ee">account</code> · 21/12/2026</div>
+  <h1>Business Rule (BR): phân tích để DevKit MCP hỗ trợ create/update</h1>
+  <p>Microsoft không có tài liệu nào về XAML của Business Rule. Muốn hiểu thì chỉ có cách để designer trên UI sinh ra, rồi đọc lại. Tài liệu này ghi lại những gì <strong>đã kiểm chứng</strong> trên DEVKITV4, những gì <strong>còn là giả thuyết</strong>, và <strong>danh sách BR aP cần tạo trên bảng Account</strong> để có đủ mẫu XAML cho từng term, từ đơn giản đến phức tạp. Có thêm phần riêng cho trường hợp <strong>đọc field của bảng liên quan</strong> (Account → Primary Contact → Email).</p>
+  <p>Đi kèm là file hướng dẫn cho AI làm theo từng bước: <a style="color:#9fe6da" href="MCP-BusinessRule-Authoring-Steps.md">MCP-BusinessRule-Authoring-Steps.md</a>. Các mẫu XAML thật để trong <a style="color:#9fe6da" href="BusinessRule-Samples/">BusinessRule-Samples/</a>.</p>
+  <div class="stats">
+    <div><b>PASS</b><span>Phase 0: clone + activate (trên chat), aP đã xác nhận trên UI</span></div>
+    <div><b>19</b><span>BR definition (type=1) trong org dùng để học; Account hiện có 0 BR</span></div>
+    <div><b>7 / 7</b><span>Term action đã có mẫu XAML thật (100% đã thu từ A01–A10)</span></div>
+    <div><b>30 / 34</b><span>BR đã xong (P1: 23/23 ✅ + 7 P2) · <b>Proof of Generation 3/3 PASS (UI Designer ✅)</b> · 38 mẫu XAML</span></div>
+  </div>
+</header>
+
+<section id="summary">
+  <div class="cap">01 · Kết luận Phase 0</div>
+  <h2>Tạo BR bằng cách ghi thẳng vào bảng <code>workflow</code>: làm được</h2>
+  <p>Phase 0 làm trên bảng <code>chat</code>: đọc BR <code>Lock Unlinked On</code>, tạo bản sao <code>Lock Unlinked On Clone</code> (<code>8d203e0d-d1fc-f111-a2cd-e4fade538784</code>) rồi activate. aP đã xác nhận bản sao hiện trên Maker Portal (Status <b>On</b>, Scope <b>Table</b>). <b>Từ phần thu mẫu trở đi, mọi test chuyển sang bảng <code>account</code></b>: bảng này có form, có đủ các kiểu cột, và có lookup sang Contact.</p>
+  <h3>Bài học từ lần đầu bị lỗi</h3>
+  <ul>
+    <li>Lần đầu copy nhầm từ record <b>Activation</b> (<code>type=2</code>). Record đó không có <code>processtriggerscope</code>, nên dù activate “thành công”, Dataverse <b>không sinh record Activation</b> và Maker Portal không hiện BR. Phải copy từ record <b>Definition</b> (<code>type=1</code>) và gửi <code>processtriggerscope</code>.</li>
+    <li><code>clientdata</code> (JavaScript chạy trên form) <b>không cần gửi</b>. Dataverse tự biên dịch từ XAML lúc activate, ra hàm <code>pbl_&lt;workflowid không gạch&gt;</code>.</li>
+    <li>Record Activation (<code>type=2</code>) do Dataverse tự sinh: copy nguyên XAML, tự tính <code>triggeroncreate</code> và <code>triggeronupdateattributelist</code> từ các field mà điều kiện đọc.</li>
+    <li><code>x:Class</code> trong XAML không cần khớp với <code>workflowid</code> (bản clone dùng <code>XrmWorkflow2222…9999</code> vẫn chạy). Quy ước của designer là <code>XrmWorkflow</code> + id của Definition viết liền không gạch.</li>
+    <li><code>manage_data</code> cho tạo record <code>workflow</code> nhưng <b>chặn update</b> (được bảo vệ như bảng hệ thống). Muốn update BR phải có writer riêng (xem <a href="#design">mục 11</a>).</li>
+  </ul>
+</section>
+
+<section id="model">
+  <div class="cap">02 · Mô hình lưu trữ</div>
+  <h2>BR là một record <code>workflow</code> có <code>category = 2</code></h2>
+  <p>Cùng bảng với Classic Workflow (0), Dialog (1), Action (3), BPF (4) và Modern Flow (5). Payload tối thiểu đã được kiểm chứng khi tạo Definition:</p>
+  <div class="table"><table>
+    <tr><th>Field</th><th>Giá trị gửi</th><th>Ý nghĩa / ghi chú</th></tr>
+    <tr><td>category</td><td><code>2</code></td><td>Business Rule</td></tr>
+    <tr><td>type</td><td><code>1</code></td><td>Definition. <b>Không bao giờ</b> tự tạo <code>type=2</code></td></tr>
+    <tr><td>mode</td><td><code>1</code></td><td>Real-time</td></tr>
+    <tr><td>scope</td><td><code>4</code></td><td>Organization</td></tr>
+    <tr><td>processtriggerscope / processtriggerformid</td><td><b>Entity:</b> <code>scope=2</code>, <code>formid=null</code><br><b>All Forms:</b> <code>scope=1</code>, <code>formid=null</code><br><b>1 Form:</b> <code>scope=1</code>, <code>processtriggerformid=&lt;formid&gt;</code></td><td><b>Đã kiểm chứng đủ cả 3 scope!</b> (<code>D01</code>, <code>D02</code>). Chú ý: dùng cột <code>processtriggerformid</code> (không phải <code>formid</code>). Khi Activate, Dataverse tự sinh các dòng <code>processtrigger</code> (<code>load</code> + <code>change</code> theo từng field).</td></tr>
+    <tr><td>businessprocesstype</td><td><code>0</code></td><td>Giống record do designer tạo</td></tr>
+    <tr><td>primaryentity</td><td><code>account</code></td><td>Logical name. Khi query bằng SQL/FetchXML, field này là số OTC (account = <code>1</code>, contact = <code>2</code>)</td></tr>
+    <tr><td>name / description</td><td>text</td><td>Tên hiện trên Maker Portal</td></tr>
+    <tr><td>xaml</td><td>chuỗi XAML đầy đủ</td><td>Phần khó, xem <a href="#xaml">mục 04</a></td></tr>
+    <tr><td>runas, istransacted, ondemand, subprocess, triggeroncreate, triggerondelete, asyncautodelete, syncworkflowlogonfailure</td><td><code>1</code>, <code>true</code>, <code>false</code>, <code>false</code>, <code>false</code>, <code>false</code>, <code>false</code>, <code>false</code></td><td>Giống Definition do designer tạo</td></tr>
+    <tr><td>clientdata, triggeronupdateattributelist</td><td><b>không gửi</b></td><td>Dataverse tự sinh lúc activate</td></tr>
+  </table></div>
+  <div class="alert">Khi query field <code>primaryentity</code>: SQL/FetchXML cần số OTC (<code>WHERE primaryentity = 1</code>), còn <code>manage_data read</code> trả về display name. Các cột <code>createmode</code>, <code>metadata</code>, <code>dependencies</code>, <code>inputs</code> không có trên org này.</div>
+</section>
+
+<section id="lifecycle">
+  <div class="cap">03 · Vòng đời</div>
+  <h2>Một BR đang On = 2 record liên kết</h2>
+  <div class="flow">
+    <div><b>1 · Create</b>Tạo <code>workflow</code> <code>type=1</code>, statecode Draft. Dataverse kiểm tra XAML ở mức tối thiểu.</div>
+    <div><b>2 · Activate</b><code>SetState</code> → Activated. Lúc này mới thật sự biên dịch XAML → <code>clientdata</code>. XAML sai sẽ lỗi ở bước này.</div>
+    <div><b>3 · Activation record</b>Dataverse tạo <code>type=2</code>: <code>parentworkflowid</code> → Definition; Definition có <code>activeworkflowid</code> → Activation.</div>
+    <div><b>4 · Deactivate</b>Về Draft, record <code>type=2</code> bị gỡ. Chỉ sửa XAML khi đang Draft (giả thuyết, xem test E01/E02).</div>
+  </div>
+  <div class="table"><table>
+    <tr><th>Record (bản clone trên chat)</th><th>workflowid</th><th>type</th><th>processtriggerscope</th><th>Liên kết</th></tr>
+    <tr><td>Definition</td><td><code>8d203e0d-d1fc-f111-a2cd-e4fade538784</code></td><td>1</td><td>2</td><td><code>activeworkflowid</code> → 9f203e0d…</td></tr>
+    <tr><td>Activation (tự sinh)</td><td><code>9f203e0d-d1fc-f111-a2cd-e4fade538784</code></td><td>2</td><td>null</td><td><code>parentworkflowid</code> → 8d203e0d…; <code>triggeroncreate=true</code>; <code>triggeronupdateattributelist=unlinkedon</code></td></tr>
+  </table></div>
+  <p>Để biết create có thành công thật không, cần kiểm tra theo scope (đã kiểm chứng đủ cả 3 scope):</p>
+  <ul>
+    <li><b>Scope = Entity (<code>processtriggerscope = 2</code>, <code>processtriggerformid = null</code>):</b> Definition Activated, <b>có record <code>type=2</code></b> với <code>parentworkflowid</code> trỏ về Definition, có dòng <code>processtrigger</code>, và <code>clientdata</code> chứa <code>pbl_</code>.</li>
+    <li><b>Scope = All Forms (<code>processtriggerscope = 1</code>, <code>processtriggerformid = null</code>):</b> Definition Activated, <code>clientdata</code> chứa <code>pbl_</code>, <b>có dòng <code>processtrigger</code> với <code>formid = null</code></b> (<code>load</code> + <code>change</code> cho từng field điều kiện). <b>Không có record <code>type=2</code></b>.</li>
+    <li><b>Scope = 1 Form cụ thể (<code>processtriggerscope = 1</code>, <code>processtriggerformid = &lt;formid&gt;</code>):</b> Definition Activated, <code>clientdata</code> chứa <code>pbl_</code>, <b>có dòng <code>processtrigger</code> với <code>_formid_value = &lt;formid&gt;</code></b> (đã kiểm chứng ở <code>DKBR-D02</code>). <b>Không có record <code>type=2</code></b>.</li>
+  </ul>
+  <div class="bad"><b>Lỗi <code>cyclical reference</code> chéo giữa các BR Entity (đã gặp ở DKBR-A06):</b> Khi <b>Scope = Entity</b>, Dataverse kiểm tra phụ thuộc <b>trên toàn bộ BR Entity đang Active của cùng bảng</b>. Nếu BR 1 (<code>DKBR-A05</code>) ghi cột <code>v4_string</code>, <code>v4_dateonly</code>…, thì BR 2 (Entity) đọc các cột đó để ghi cột khác sẽ bị từ chối lúc Activate: <i>“You can't create this rule because it contains a cyclical reference.”</i> — kể cả khi không hề tạo vòng lặp ngược lại. Đổi sang cột không chồng lấn (<code>accountnumber</code>/<code>tickersymbol</code>/<code>description</code>) hoặc đổi sang <b>Scope = All Forms</b> thì Activate bình thường.</div>
+</section>
+
+<section id="xaml">
+  <div class="cap">04 · Giải phẫu XAML</div>
+  <h2>Cấu trúc đã quan sát trên 19 BR thật</h2>
+<pre>Activity x:Class="XrmWorkflow{defIdN}"   (12 namespace cố định: mcwc, mva, mxs, mxsq, mxswa, s, scg, sco, srs, this, x)
+├─ x:Members: InputEntities, CreatedEntities            (cố định)
+├─ this:…InputEntities / this:…CreatedEntities           (cố định, theo x:Class)
+├─ mva:VisualBasic.Settings                              (cố định)
+└─ mxswa:Workflow
+   └─ ActivityReference ConditionSequence  DisplayName="ConditionStep1"
+      ├─ Arguments: Wait = False
+      ├─ Variables (khai báo TẤT CẢ biến của mọi nhánh ở đây)
+      │    ConditionBranchStep2_condition : Boolean
+      │    ConditionBranchStep2_1 : Object   ← giá trị field đọc từ record
+      │    ConditionBranchStep2_2 : Object   ← hằng số để so sánh (nếu có)
+      │    True : Boolean Default=False       ← chỉ có khi có ELSE
+      │    ConditionBranchStep3_1 : Object    ← hằng True của ELSE
+      ├─ Activities (theo thứ tự)
+      │    GetEntityProperty  Attribute=field, Entity=[InputEntities("primaryEntity")] → [ConditionBranchStep2_1]
+      │    EvaluateExpression CreateCrmType(...) → [ConditionBranchStep2_2]
+      │    EvaluateCondition  Operator, Operand=[…_1], Parameters={ …_2 } → […_condition]
+      │    ConditionBranch  DisplayName="ConditionBranchStep2"  Condition=[…_condition]
+      │        Then = Composite → Activities = các action (mỗi action bọc trong Sequence "KindStepN: label")
+      │        Else = x:Null ;  Description = tên điều kiện hiện trên designer
+      │    EvaluateExpression CreateCrmType(Boolean,"True") → [ConditionBranchStep3_1]   (ELSE)
+      │    ConditionBranch  DisplayName="ConditionBranchStep3"  Condition=[True]          (ELSE)
+      └─ ContainsElseBranch = False   (vẫn là False dù có ELSE, đã thấy trong mẫu S01/S02)</pre>
+  <h3>Quy tắc đặt tên đã quan sát</h3>
+  <ul>
+    <li><b>Hai bộ đếm riêng</b>: <code>ConditionStepN</code>/<code>ConditionBranchStepN</code> dùng chung một bộ đếm; action dùng bộ đếm khác (<code>SetAttributeValueStep1</code>, <code>SetVisibilityStep2</code>, …). Số không cần liên tục và không cần đúng vị trí. Mẫu <i>Hide Fields When OrganizationHealth</i> có thứ tự Step1, 11, 8, 10, 9…, tức là số theo thứ tự tạo trên designer. Có thể suy ra: <b>chỉ cần không trùng</b>.</li>
+    <li>Wrapper của action: <code>&lt;Sequence DisplayName="SetVisibilityStep2: Nhãn tuỳ chọn"&gt;</code>. Phần <code>: nhãn</code> không bắt buộc (mẫu S03 không có).</li>
+    <li>ELSE thật ra là một ConditionBranch có điều kiện <code>[True]</code>. Biến <code>True</code> được khai báo <code>Default="False"</code>, trông ngược đời nhưng designer sinh đúng như vậy. Giữ nguyên.</li>
+    <li>Action loại “client” (<code>SetVisibility</code>, <code>SetDisplayMode</code>) chỉ có 1 element <code>mcwc:*</code>. Action loại “ghi dữ liệu” (<code>SetAttributeValue</code>, <code>SetDefaultValue</code>) dùng mẫu entity tạm: <code>Assign primaryEntity#Temp</code> → <code>EvaluateExpression</code> → <code>SetEntityProperty</code> → <code>mcwc:*</code> → <code>Assign</code> ngược lại.</li>
+    <li>Mọi mẫu chỉ đọc qua <code>InputEntities("primaryEntity")</code>. Cột Calculated (<code>S08</code>) đọc bảng liên quan bằng <code>InputEntities("related_primarycontactid#contact")</code> (xem <a href="#related">mục 09</a>).</li>
+    <li><b>Cấu trúc phẳng bắt buộc (xác nhận từ C01–C03):</b> Designer <b>không cho lồng Condition vào nhánh ✓ (True)</b> và <b>không cho nối Condition sau Action</b>. Chỉ nối được Condition mới vào nhánh ✗ (False) → mọi Business Rule trong Dataverse đều là <b>1 chuỗi phẳng <code>IF / ELSE IF / ELSE</code> trong duy nhất 1 <code>ConditionSequence</code></b>.</li>
+  </ul>
+  <h3>Nguồn mẫu mới: cột Calculated dùng cùng phương ngữ XAML</h3>
+  <p>Cột calculated <code>devkit_account_tier_calculated</code> trên Account lưu công thức bằng <b>đúng phương ngữ XAML của BR</b> (cùng namespace, <code>ConditionSequence</code>, <code>ConditionBranch</code>, <code>SetAttributeValue</code>, entity tạm). Mẫu này đã lưu thành <a href="BusinessRule-Samples/S07-CalculatedColumn-ElseIf-AndOr-String.xml">S07</a> và cho thêm các bằng chứng sau:</p>
+  <ul>
+    <li><b>ELSE IF</b> = thêm <code>ConditionBranch</code> vào <b>cùng</b> <code>ConditionSequence</code> (S07 có 4 nhánh: Step2, 6, 9 và ELSE Step12). Không phải lồng sequence mới.</li>
+    <li><b>Nhiều rule AND</b> = <code>EvaluateLogicalCondition</code> với <code>LogicalOperator=And</code>, <code>LeftOperand</code>/<code>RightOperand</code> là biến Boolean. 3 rule thì gộp dần từ trái: <code>And(r1, r2) → _1</code>, rồi <code>And(_1, r3) → _condition</code>.</li>
+    <li>Cách cấp số biến khi có nhiều rule: với 2 rule thì <code>_1</code> = kết quả r1, <code>_2</code>/<code>_3</code> = field/hằng của r1, <code>_4</code> = kết quả r2, <code>_5</code>/<code>_6</code> = field/hằng của r2. Với 3 rule thì <code>_1</code> dành cho kết quả trung gian, các rule bắt đầu từ <code>_2</code>.</li>
+    <li>Thêm toán tử <code>GreaterEqual</code>, <code>LessThan</code>, giá trị <code>String</code> và <code>Money</code> (xem <a href="#values">mục 06</a>). Nhánh không đặt tên thì <code>Description</code> = <code>x:Null</code>.</li>
+  </ul>
+  <div class="alert">Cột calculated không phải BR, nên các mẫu này được ghi là <b>Verified (calc)</b>. Khi có B01/B05/C01 từ BR designer thì đối chiếu lại. Riêng OR và các toán tử text vẫn còn chờ.</div>
+</section>
+
+<section id="catalog">
+  <div class="cap">05 · Bảng tra term → node XAML</div>
+  <h2>Mỗi term của designer sinh ra node gì</h2>
+  <div class="table"><table>
+    <tr><th>Term (designer)</th><th>Node XAML</th><th>Thuộc tính</th><th>Trạng thái</th><th>Nguồn / test</th></tr>
+    <tr><td>Condition (IF)</td><td><code>ConditionSequence</code> + <code>ConditionBranch</code></td><td>Then, Else=x:Null, Description</td><td><span class="tag ok">✅ Verified</span></td><td>S01–S06</td></tr>
+    <tr><td>ELSE</td><td><code>ConditionBranch</code> Condition=<code>[True]</code></td><td>+ EvaluateExpression Boolean True</td><td><span class="tag ok">✅ Verified</span></td><td>S01, S02</td></tr>
+    <tr><td>ELSE IF</td><td>Thêm <code>ConditionBranch</code> vào cùng <code>ConditionSequence</code></td><td>Mỗi nhánh có bộ biến <code>ConditionBranchStepN_*</code> riêng (Step2, Step3, Step4…)</td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-C01, S07</td></tr>
+    <tr><td>Nested IF / Action rồi IF</td><td>Không hỗ trợ trong Designer</td><td>Designer chỉ cho nối Condition mới vào nhánh ✗ (False); mọi BR đều là 1 chuỗi phẳng <code>IF / ELSE IF / ELSE</code></td><td><span class="tag no">✗ Không hỗ trợ</span></td><td>DKBR-C02, C03 (aP xác nhận)</td></tr>
+    <tr><td>Nhiều rule AND</td><td><code>EvaluateLogicalCondition</code> <code>LogicalOperator=And</code></td><td>LeftOperand, RightOperand, Result; với N rule, biến trung gian <code>_(N-2)</code> giảm dần về <code>_1</code> rồi <code>_condition</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-A10, B01, B02, B03, B04, B09</td></tr>
+    <tr><td>Nhiều rule OR</td><td><code>EvaluateLogicalCondition</code> <code>LogicalOperator=Or</code></td><td>Cấu trúc biến và gộp dần <code>_(N-2) → _1 → _condition</code> giống hệt <code>And</code>, chỉ đổi <code>LogicalOperator</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-B05</td></tr>
+    <tr><td>Lock</td><td><code>mcwc:SetDisplayMode</code></td><td>ControlId, ControlType="standard", Entity, EntityName, <code>IsReadOnly="True"</code></td><td><span class="tag ok">✅ Verified</span></td><td>S01</td></tr>
+    <tr><td>Unlock</td><td><code>mcwc:SetDisplayMode</code></td><td><code>IsReadOnly="False"</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-A01</td></tr>
+    <tr><td>Set Visibility</td><td><code>mcwc:SetVisibility</code></td><td>ControlId, ControlType, Entity, EntityName, <code>IsVisible="True|False"</code></td><td><span class="tag ok">✅ Verified</span></td><td>S02, S03</td></tr>
+    <tr><td>Set Business Required</td><td><code>mcwc:SetFieldRequiredLevel</code></td><td>ControlId, ControlType, DisplayName (lặp lại tên step), Entity, EntityName, <code>RequiredLevel="Required|None"</code> + 2 Assign entity tạm</td><td><span class="tag ok">✅ Verified</span></td><td>S03 (còn mức Recommended: A03)</td></tr>
+    <tr><td>Set Field Value = Value</td><td><code>mcwc:SetAttributeValue</code> + <code>SetEntityProperty</code></td><td>Mẫu entity tạm; TargetType theo kiểu field</td><td><span class="tag ok">✅ Verified</span></td><td>S03, S06, DKBR-A05 (đủ 11 kiểu)</td></tr>
+    <tr><td>Set Field Value = Field</td><td><code>mxswa:GetEntityProperty</code> (có TargetType cụ thể) → <code>SetEntityProperty</code> + <code>mcwc:SetAttributeValue</code></td><td>Mẫu entity tạm; đọc trực tiếp field nguồn thay vì <code>EvaluateExpression</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-A06</td></tr>
+    <tr><td>Set Field Value = Formula</td><td><code>EvaluateExpression</code>: <code>SelectFirstNonNull</code> bọc từng toán hạng → <code>Add</code> / <code>Multiply</code> / <code>Divide</code> (trừ ngày/cộng ngày dùng biến <code>mxsw:XrmTimeSpan</code> + thêm <code>xmlns:mxsw</code>)</td><td>Mẫu entity tạm; cả 2 toán hạng đều bọc <code>SelectFirstNonNull</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-A07</td></tr>
+    <tr><td>Clear Field Value</td><td><code>mcwc:SetAttributeValue</code> + <code>SetEntityProperty</code> trỏ vào biến <code>x:Object</code> <b>khai báo nhưng không gán giá trị</b> (tức <code>null</code>)</td><td>Mẫu entity tạm; không có <code>EvaluateExpression</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-A08</td></tr>
+    <tr><td>Set Default Value</td><td><code>mcwc:SetDefaultValue</code> + <code>SetEntityProperty</code></td><td>Mẫu entity tạm giống SetAttributeValue; xác nhận trên Integer, Choice, String, Boolean (<code>"1"</code>)</td><td><span class="tag ok">✅ Verified</span></td><td>S04, DKBR-A09</td></tr>
+    <tr><td>Show Error Message</td><td><code>mcwc:SetMessage</code> (<code>Level="[Nothing]"</code>) + <code>mcwo:StepLabel</code> (cần thêm <code>xmlns:mcwo</code>)</td><td>ControlId, Entity, EntityName; StepLabel: Description, LabelId (guid), LanguageCode. Dataverse tự chép vào <code>clientdata/labels</code> và tự clearNotification khi điều kiện sai</td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-A04</td></tr>
+    <tr><td>Recommendation</td><td><code>mcwc:SetMessage</code> (<b><code>Level="RECOMMENDATION"</code></b>) + <code>mcwc:SetMessage.StepLabels</code> (Title) + <code>mcwc:SetMessage.Activities</code> → <code>ActionComposite</code> (<code>ActionType=4</code>, <code>StepLabels</code> = Details, <code>Activities</code> = action con khi Apply)</td><td>Dùng chung <code>mcwc:SetMessage</code> với Show Error; cần <code>xmlns:mcwo</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-A10</td></tr>
+    <tr><td>Condition · Field vs Field</td><td>2 <code>GetEntityProperty</code> (<code>TargetType=x:Null</code>) → <code>EvaluateCondition</code></td><td>Truyền biến field vế phải vào <code>Parameters</code></td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-B06</td></tr>
+    <tr><td>Condition · Field vs Formula</td><td><code>SelectFirstNonNull</code> + <code>Add</code>/… (<code>TargetType=x:Null</code>) → <code>EvaluateCondition</code></td><td>Giống A07 nhưng <code>TargetType=x:Null</code> cho <code>GetEntityProperty</code>/<code>SelectFirstNonNull</code>/<code>Add</code>; chỉ <code>CreateCrmType</code> giữ kiểu thật</td><td><span class="tag ok">✅ Verified</span></td><td>DKBR-B07</td></tr>
+    <tr><td>Field của bảng liên quan</td><td>Không có trực tiếp trong BR; đi qua cột <b>Formula (Power Fx)</b> hoặc <b>Calculated</b> (<code>S08</code> dùng <code>InputEntities("related_primarycontactid#contact")</code>)</td><td>Cả 2 cột trung gian đều dùng được trong BR ở Scope Entity và Activate bình thường</td><td><span class="tag ok">✅ Workaround Verified</span></td><td><a href="#related">Mục 09</a>, F01–F03, S08</td></tr>
+  </table></div>
+  <h3>Toán tử điều kiện (<code>mxsq:ConditionOperator</code>)</h3>
+  <p>Đã xác nhận đủ <b>14 toán tử</b> và cả <b>3 loại vế phải (Value / Field / Formula)</b> từ BR thật trên mọi kiểu cột: <code>Equal</code>, <code>NotEqual</code>, <code>Null</code>, <code>NotNull</code>, <code>Contains</code>, <code>DoesNotContain</code>, <code>BeginsWith</code>, <code>DoesNotBeginWith</code>, <code>EndsWith</code>, <code>DoesNotEndWith</code>, <code>GreaterThan</code>, <code>GreaterEqual</code>, <code>LessThan</code>, <code>LessEqual</code>. <b>100% cú pháp XAML đã được mở khoá!</b></p>
+</section>
+
+<section id="values">
+  <div class="cap">06 · Mã hoá giá trị</div>
+  <h2><code>EvaluateExpression</code> · <code>CreateCrmType</code></h2>
+  <div class="table"><table>
+    <tr><th>Kiểu field (cột test trên Account)</th><th>Parameters</th><th>TargetType</th><th>Trạng thái</th></tr>
+    <tr><td>Choice (<code>v4_optionset</code>)</td><td><code>{ WorkflowPropertyType.OptionSetValue, "756150000", "Picklist" }</code></td><td><code>mxs:OptionSetValue</code></td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>Yes/No (<code>v4_boolean</code>)</td><td>Field value: <code>{ WorkflowPropertyType.Boolean, "1" }</code> (A02, A05). Nhánh ELSE: <code>"true"</code>/<code>"True"</code></td><td><code>x:Boolean</code></td><td><span class="tag ok">✅ Verified</span> (A02, A05)</td></tr>
+    <tr><td>Whole number (<code>v4_integer</code>)</td><td><code>{ WorkflowPropertyType.Integer, "60" }</code></td><td><code>x:Int32</code></td><td><span class="tag ok">✅ Verified</span> (S04, A04, A05)</td></tr>
+    <tr><td>Text / Memo (<code>v4_string</code>, <code>v4_memo</code>)</td><td><code>{ WorkflowPropertyType.String, "URGENT", "String" }</code></td><td><code>x:String</code></td><td><span class="tag ok">✅ Verified</span> (A05)</td></tr>
+    <tr><td>Money (<code>v4_money</code>)</td><td><code>{ WorkflowPropertyType.Money, "1000" }</code></td><td><code>mxs:Money</code></td><td><span class="tag ok">✅ Verified</span> (A05, S07)</td></tr>
+    <tr><td>Decimal (<code>v4_decimal</code>)</td><td><code>{ WorkflowPropertyType.Decimal, "12.5" }</code></td><td><code>x:Decimal</code></td><td><span class="tag ok">✅ Verified</span> (A05)</td></tr>
+    <tr><td>Float (<code>v4_double</code>)</td><td><code>{ WorkflowPropertyType.Float, "3.14" }</code></td><td><code>x:Double</code></td><td><span class="tag ok">✅ Verified</span> (A05)</td></tr>
+    <tr><td>Date only (<code>v4_dateonly</code>)</td><td><code>{ WorkflowPropertyType.DateTime, "2026-12-25T00:00:00" }</code> (không <code>Z</code>)</td><td><code>s:DateTime</code></td><td><span class="tag ok">✅ Verified</span> (A05)</td></tr>
+    <tr><td>Date &amp; time (<code>v4_datetime</code>)</td><td><code>{ WorkflowPropertyType.DateTime, "2026-12-25T02:30:00Z" }</code> (UTC có <code>Z</code>)</td><td><code>s:DateTime</code></td><td><span class="tag ok">✅ Verified</span> (A05)</td></tr>
+    <tr><td>Lookup / Owner / Customer (<code>v4_lookup</code>, <code>ownerid</code>, <code>transactioncurrencyid</code>, <code>devkit_brcustomer</code>)</td><td>2 bước: (1) <code>{ WorkflowPropertyType.Guid, "&lt;guid&gt;", "UniqueIdentifier" }</code> → biến phụ; (2) <code>{ WorkflowPropertyType.EntityReference, "&lt;entity&gt;", "&lt;name&gt;", &lt;biến phụ&gt;, "Lookup" }</code>. <b>Khác biệt quan trọng về TargetType:</b> trong <b>Condition</b> (B04, B09), bước 1 là <code>s:Guid</code>, bước 2 là <code>&lt;x:Null /&gt;</code>; trong <b>SetAttributeValue</b> (A05, B09), cả 2 bước là <code>mxs:EntityReference</code>. Tên record encode dấu cách = <code>&amp;amp;#160;</code>, dấu phẩy = <code>&amp;amp;#44;</code>.</td><td><code>s:Guid</code> / <code>x:Null</code> (Condition)<br><code>mxs:EntityReference</code> (Action)</td><td><span class="tag ok">✅ Verified</span> (A05, B04, B09)</td></tr>
+    <tr><td>Image (<code>devkit_brimage</code>)</td><td>Hỗ trợ trong Condition (<code>NotNull</code> / <code>Null</code>) — <b>bất ngờ: Designer cho chọn!</b></td><td><code>&lt;x:Null /&gt;</code></td><td><span class="tag ok">✅ Verified</span> (B09)</td></tr>
+    <tr><td>Multi-select (<code>v4_multioptionset</code>) &amp; File (<code>devkit_brfile</code>)</td><td>—</td><td>—</td><td><span class="tag no">✗ Không hỗ trợ</span> (B08, B09 xác nhận)</td></tr>
+    <tr><td>Boolean (ghi chú)</td><td colspan="3">Cột Yes/No trong điều kiện &amp; gán dùng <code>"1"</code> (Yes) / <code>"0"</code> (No). Nhánh ELSE dùng <code>"true"</code>/<code>"True"</code>.</td></tr>
+  </table></div>
+  <p>Đã xác nhận ở <code>DKBR-A04</code>: message trong <code>mcwo:StepLabel</code> escape chuẩn XML (<code>&amp;quot;</code>, <code>&amp;amp;</code>, <code>&amp;lt;</code>, <code>&amp;gt;</code>) và giữ nguyên tiếng Việt có dấu.</p>
+</section>
+
+<section id="gap">
+  <div class="cap">07 · Decompiler (đã fix 6/6 bug)</div>
+  <h2>6 bug của Decompiler phát hiện từ mẫu thật — tất cả đã fix &amp; verify</h2>
+  <p>Trong quá trình đối chiếu <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BusinessRuleXamlDecompiler.cs">BusinessRuleXamlDecompiler.cs</a> với mẫu XAML thật trên DEVKITV4, phát hiện 6 bug và toàn bộ đã được sửa ở bản CLI mới:</p>
+  <div class="table"><table>
+    <tr><th>Vấn đề cũ trong code</th><th>XAML thật</th><th>Trạng thái sau khi fix</th></tr>
+    <tr><td><code>SetRequired</code> / tham số <code>Required</code></td><td><code>SetFieldRequiredLevelStepN</code> / <code>mcwc:SetFieldRequiredLevel RequiredLevel="Required|None"</code></td><td><span class="tag ok">✅ Đã fix</span> <code>DKBR-A03</code>, <code>DKBR-C04</code> trả <code>complete</code>, render <code>SET REQUIRED</code> / <code>SET OPTIONAL</code></td></tr>
+    <tr><td><code>LockField</code> / <code>UnlockField</code></td><td>Designer dùng <code>SetDisplayMode IsReadOnly="True|False"</code></td><td><span class="tag ok">✅ Đã xác nhận</span> <code>DKBR-A01</code> trả <code>complete</code> (giữ <code>LockField</code>/<code>UnlockField</code> để tương thích ngược)</td></tr>
+    <tr><td><code>ShowError</code> (tham số <code>Message</code>)</td><td><code>SetMessageStepN</code> / <code>mcwc:SetMessage Level="[Nothing]"</code> + <code>mcwo:StepLabel Description="…"</code></td><td><span class="tag ok">✅ Đã fix</span> <code>DKBR-A04</code>, <code>C04</code>, <code>F02</code>, <code>F03</code> trả <code>complete</code>, render <code>SHOW ERROR ON … "…"</code></td></tr>
+    <tr><td><code>ShowRecommendation</code> (trước bị kéo nhầm action Apply lên <code>IF</code>)</td><td><code>SetMessageStepN</code> / <code>mcwc:SetMessage Level="RECOMMENDATION"</code> + <code>ActionComposite</code> (<code>ActionStepN</code>) chứa Details &amp; action con</td><td><span class="tag ok">✅ Đã fix</span> <code>DKBR-A10</code> trả <code>complete</code>, render đúng cấu trúc <code>SHOW RECOMMENDATION … APPLY:</code></td></tr>
+    <tr><td>Formula (<code>SelectFirstNonNull</code>, <code>Add</code>/<code>Multiply</code>/<code>Divide</code>, <code>XrmTimeSpan</code>)</td><td><code>EvaluateExpression</code> bọc từng toán hạng bằng <code>SelectFirstNonNull</code></td><td><span class="tag ok">✅ Đã fix</span> <code>DKBR-A07</code> trả <code>complete</code>, không còn <code>UNSUPPORTED_EXPRESSION</code></td></tr>
+    <tr><td>Clear Field Value (trước render <code>OUTPUT OF SetAttributeValueStep1_1</code>)</td><td><code>SetEntityProperty Value="[SetAttributeValueStepN_1]"</code> không có producer (= <code>null</code>)</td><td><span class="tag ok">✅ Đã fix</span> <code>DKBR-A08</code> trả <code>complete</code>, render <code>CLEAR account.&lt;field&gt;</code></td></tr>
+    <tr><td>Toán tử phủ định text (<code>DoesNotContain</code>, <code>DoesNotBeginWith</code>, <code>DoesNotEndWith</code>)</td><td><code>mxsq:ConditionOperator</code> chuẩn của Dataverse</td><td><span class="tag ok">✅ Đã fix</span> <code>DKBR-B01</code> trả <code>complete</code>, AST chuẩn <code>doesNotContain/BeginWith/EndWith</code></td></tr>
+  </table></div>
+  <div class="note"><b>✅ Đã kiểm chứng live trên DEVKITV4 (21/12/2026):</b> toàn bộ 23 BR P1 + C04 đều trả <code>xamlParseStatus = complete</code> và <code>ParseIssues = null</code> — sẵn sàng làm lớp round-trip verify cho MCP Business Rule writer.</div>
+</section>
+
+<section id="fields">
+  <div class="cap">08 · Field &amp; form trên Account</div>
+  <h2>Dùng nhóm cột <code>v4_*</code>: có đủ mọi kiểu và đều nằm trên form “Account DevKitV4”</h2>
+  <div class="table"><table>
+    <tr><th>Logical name</th><th>Kiểu</th><th>Giá trị / ghi chú</th><th>Trên form DevKitV4</th></tr>
+    <tr><td>v4_string</td><td>Text</td><td></td><td>✔</td></tr>
+    <tr><td>v4_memo</td><td>Multiline text</td><td></td><td>✔</td></tr>
+    <tr><td>v4_optionset</td><td>Choice</td><td>100000000 Category_A · 100000001 Category_B · 100000002 Category_C · 100000003 Category_D</td><td>✔</td></tr>
+    <tr><td>v4_multioptionset</td><td>Multi-select choice</td><td>Cùng 4 giá trị trên. Chỉ dùng để xác nhận BR <b>không</b> hỗ trợ</td><td>✔</td></tr>
+    <tr><td>v4_boolean</td><td>Yes/No</td><td></td><td>✔</td></tr>
+    <tr><td>v4_integer</td><td>Whole number</td><td></td><td>✔</td></tr>
+    <tr><td>v4_decimal / v4_double / v4_money</td><td>Decimal / Float / Currency</td><td></td><td>✔</td></tr>
+    <tr><td>v4_dateonly / v4_datetime</td><td>Date only / Date &amp; time</td><td></td><td>✔</td></tr>
+    <tr><td>v4_lookup</td><td>Lookup → contact</td><td>Quan hệ <code>v4_account_Lookup_contact</code></td><td>✔</td></tr>
+    <tr><td>name, emailaddress1, telephone1, websiteurl</td><td>Text (format Text / Email / Phone / Url)</td><td>Để xem format text có ảnh hưởng XAML không</td><td>✗</td></tr>
+    <tr><td>accountcategorycode</td><td>Choice</td><td>1 Preferred Customer · 2 Standard</td><td>✗</td></tr>
+    <tr><td>creditonhold</td><td>Yes/No</td><td></td><td>✗</td></tr>
+    <tr><td>numberofemployees / creditlimit</td><td>Whole number / Currency</td><td></td><td>✗</td></tr>
+    <tr><td>lastusedincampaign</td><td>Date only</td><td></td><td>✗</td></tr>
+    <tr><td>primarycontactid</td><td>Lookup → contact</td><td>Quan hệ <code>account_primary_contact</code>; dùng ở <a href="#related">mục 09</a></td><td>✗</td></tr>
+    <tr><td>parentaccountid / transactioncurrencyid / ownerid</td><td>Lookup / Lookup / Owner (đa bảng)</td><td></td><td>✗</td></tr>
+  </table></div>
+  <h3>Cột AI vừa tạo bằng MCP (solution <code>devkitv4</code>, prefix <code>devkit_</code>, 21/12/2026)</h3>
+  <div class="table"><table>
+    <tr><th>Logical name</th><th>Kiểu</th><th>Mục đích</th><th>Trạng thái</th></tr>
+    <tr><td>devkit_brcustomer</td><td>Customer (account, contact)</td><td>Thiếu kiểu Customer → B09</td><td><span class="tag ok">Đã tạo</span></td></tr>
+    <tr><td>devkit_brimage</td><td>Image</td><td>Xác nhận BR không hỗ trợ → B09</td><td><span class="tag ok">Đã tạo</span> (Primary Image đã trả lại cho <code>entityimage</code>)</td></tr>
+    <tr><td>devkit_brfile</td><td>File</td><td>Xác nhận BR không hỗ trợ → B09</td><td><span class="tag ok">Đã tạo</span></td></tr>
+    <tr><td>devkit_primarycontactjobtitlefx</td><td>Text, Formula (Power Fx) = <code>'Primary Contact'.'Job Title'</code> (Dataverse lưu là <code>primarycontactid.jobtitle</code>)</td><td>Cách ① của mục 09 → F02</td><td><span class="tag ok">Đã tạo</span></td></tr>
+    <tr><td>devkit_primarycontactemailcalc</td><td>Text, Calculated (chưa có công thức)</td><td>Cách ② cho email → F03. <b>aP cần vào formula editor đặt:</b> Action = <code>primarycontactid.emailaddress1</code></td><td><span class="tag pend">Chờ aP đặt công thức</span></td></tr>
+  </table></div>
+  <p>Các cột mới chưa có trên form nào. Nếu muốn xem BR chạy thật trên form thì cần thêm chúng (và <code>primarycontactid</code>) vào form “Account DevKitV4”.</p>
+  <div class="bad"><b>Không tạo được cột Power Fx cho email.</b> Tạo <code>devkit_primarycontactemailfx</code> với <code>'Primary Contact'.Email</code>, <code>Text(…)</code> hay <code>Concatenate(…, "")</code> đều bị Dataverse từ chối: <i>“Columns of type String with format Email are not supported in formula columns.”</i> Đổi sang cột Job Title (format Text) thì tạo được ngay, nghĩa là nguyên nhân nằm ở cột nguồn có format Email.</div>
+  <h3>Form chính của Account</h3>
+  <div class="table"><table>
+    <tr><th>Form</th><th>formid</th><th>Dùng cho</th></tr>
+    <tr><td>Account DevKitV4 (Main)</td><td><code>38c60f9f-e1db-f011-8406-0022480b95a5</code></td><td>Kiểm tra hành vi trên form của mọi test dùng <code>v4_*</code>; scope form cụ thể (D02)</td></tr>
+    <tr><td>Account (Main)</td><td><code>8448b78f-8f42-454e-8e2a-f8196b0419af</code></td><td>Test có dùng cột chuẩn (name, primarycontactid, creditlimit…)</td></tr>
+    <tr><td>Information / Account for Interactive experience (Main)</td><td><code>b053a39a…</code> / <code>a72c7955…</code></td><td>So sánh khi scope = All Forms</td></tr>
+    <tr><td>Account Quick Create</td><td><code>c9e7ec2d-efca-4e4c-b3e3-f63c4bba5e4b</code></td><td>Kiểm tra Set Default Value khi tạo nhanh</td></tr>
+  </table></div>
+  <div class="alert"><b>Field phải có trên form thì BR mới chạy phía client.</b> Bằng chứng ở <code>clientdata</code> do Dataverse sinh: <code>var v1=v0.attributes.get('unlinkedon');if (v1 == undefined || v1 == null …){return;}</code>. Nếu field trong điều kiện không có trên form, hàm thoát luôn. Vì vậy test có kiểm tra trên form chỉ dùng cột <code>v4_*</code>; test dùng cột chuẩn chỉ để thu XAML, hoặc kiểm tra trên form “Account”.</div>
+</section>
+
+<section id="related">
+  <div class="cap">09 · Đọc bảng liên quan</div>
+  <h2>Account → Primary Contact → Email: BR không làm trực tiếp được</h2>
+  <p>Yêu cầu hay gặp: <i>“Nếu Account có Primary Contact mà contact đó chưa có email thì báo lỗi / khoá field / bắt buộc nhập…”</i>. DSL mong muốn:</p>
+  <pre class="dsl">IF account.primarycontactid CONTAINS DATA AND account.primarycontactid.emailaddress1 DOES NOT CONTAIN DATA
+  SHOW ERROR ON primarycontactid "Primary Contact chưa có email"</pre>
+  <h3>Vì sao không làm được</h3>
+  <ul>
+    <li><b>Designer</b> chỉ liệt kê cột của bảng hiện tại (Microsoft ghi rõ giới hạn này). F01 dùng để aP tự kiểm tra lại trên DEVKITV4.</li>
+    <li><b>XAML</b>: cả 19 mẫu chỉ đọc <code>InputEntities("primaryEntity")</code>. Classic workflow đọc bảng liên quan bằng <code>InputEntities("related_primarycontactid#contact")</code>, nhưng chưa có bằng chứng nào cho thấy trình biên dịch BR chấp nhận cách này.</li>
+    <li><b>clientdata</b>: JavaScript sinh ra chỉ đọc <code>formContext.data.entity.attributes</code>, không gọi Web API. Nghĩa là trên form không có cách nào lấy email của contact.</li>
+    <li>Kết luận cho MCP: <b>không tự chế XAML đọc bảng liên quan</b>. Nếu Dataverse chấp nhận lúc activate, vẫn có nguy cơ trên form chạy sai mà không báo lỗi.</li>
+  </ul>
+  <h3>Vậy MCP sinh code thế nào: đưa dữ liệu về bảng Account trước</h3>
+  <div class="table"><table>
+    <tr><th>Cách</th><th>Làm thế nào</th><th>Ưu</th><th>Nhược / cần test</th></tr>
+    <tr><td>① Formula column (Power Fx)</td><td>Cột Text, Formula = <code>'Primary Contact'.&lt;cột&gt;</code> (<code>devkit_primarycontactjobtitlefx</code>)</td><td>Không cần code; BR dùng được ở <b>Scope = Entity</b> (đã kiểm chứng <code>DKBR-F02</code> ✅)</td><td><span class="tag no">Không dùng được cho cột format Email</span>. Trên form cập nhật sau Save + reload</td></tr>
+    <tr><td>② Calculated column <span class="tag ok">✅ Verified cho Email</span></td><td>Cột calculated <code>devkit_primarycontactemailcalc</code> — đã thu XAML thật <a href="BusinessRule-Samples/S08-CalculatedColumn-RelatedEmail.xml">S08</a> dùng <code>InputEntities("related_primarycontactid#contact")</code></td><td>Dùng được cho Email, BR chạy ở <b>Scope = Entity</b> (<code>DKBR-F03</code> ✅). MCP có thể <b>tự tạo + nạp luôn công thức qua <code>manage_schema raw_formula_definition</code></b> mà không cần mở UI!</td><td>Trên form cập nhật sau Save + reload; BR chỉ đọc được, không set</td></tr>
+    <tr><td>③ Cột thường + đồng bộ</td><td>Plugin / real-time workflow / flow chép email khi <code>primarycontactid</code> đổi (và khi email của contact đổi)</td><td>Có giá trị thật ở server; validate server-side chắc chắn</td><td>Phải viết thêm logic đồng bộ</td></tr>
+    <tr><td>④ JavaScript onChange</td><td><code>Xrm.WebApi.retrieveRecord("contact", id, "?$select=emailaddress1")</code></td><td>Phản hồi ngay khi đổi lookup</td><td>Chỉ chạy trên form; không còn là BR</td></tr>
+    <tr><td>⑤ Real-time classic workflow</td><td>Đọc <code>related_primarycontactid#contact</code>, dừng với trạng thái Canceled kèm message</td><td>Validate server-side không cần cột phụ</td><td>Không phải BR; chỉ chạy lúc Save</td></tr>
+  </table></div>
+  <p><b>Hành vi đề xuất cho MCP</b>: nếu input có đường dẫn dạng <code>lookup.field</code>, validator trả lỗi có cấu trúc <code>RELATED_FIELD_NOT_SUPPORTED</code> và kèm kế hoạch 2 bước tự động: (1) dùng <code>manage_schema</code> tạo cột trung gian — cột nguồn Text thường dùng Power Fx (<code>F02</code> ✅), cột nguồn format Email dùng Calculated + nạp thẳng XAML template <code>S08</code> qua <code>raw_formula_definition</code> (<code>F03</code> ✅); (2) tạo BR trên cột mới. AI hỏi xác nhận aP trước khi tạo cột. Với email, DSL trở thành:</p>
+  <pre class="dsl">IF account.primarycontactid CONTAINS DATA AND account.devkit_primarycontactemailcalc DOES NOT CONTAIN DATA
+  SHOW ERROR ON primarycontactid "Primary Contact chưa có email"</pre>
+</section>
+
+<section id="plan">
+  <div class="cap">10 · Kế hoạch dữ liệu</div>
+  <h2>Danh sách BR aP cần tạo trên UI (bảng Account, DEVKITV4)</h2>
+  <div class="note">
+    <b>Quy ước chung:</b> tên phải bắt đầu bằng <code>DKBR-</code> đúng như dưới (AI sẽ tìm theo tiền tố này). <b>Scope mặc định từ A07 trở đi: chọn <u>All Forms</u></b> để tránh lỗi <i>cyclical reference</i> chéo giữa các BR cùng dùng cột <code>v4_*</code> (chỉ để <b>Entity</b> ở các ca ghi rõ <code>(Scope = Entity)</code>: A01, A04, A05, A06, F02, F03). Tạo xong thì <b>Save + Activate</b>. Đặt Display Name cho điều kiện là <code>C1</code>, <code>C2</code>… để dễ đối chiếu. Làm nhóm <span class="tag p1">P1</span> trước rồi báo “xong P1”. Ô ✔ bên phải chỉ để aP theo dõi, được lưu trong trình duyệt.
+  </div>
+  <p>Cú pháp DSL dưới đây cùng kiểu với output <code>ruleText</code> của <code>inspect_automation</code>: <code>IF / ELSE IF / ELSE</code>, mỗi cấp thụt 2 khoảng trắng. <span id="progress-summary" class="tag ok"></span></p>
+  <h3>A · Mỗi term một BR (từ đơn giản)</h3>
+  <div id="cases-a"></div>
+  <h3>B · Toán tử và logic của điều kiện</h3>
+  <div id="cases-b"></div>
+  <h3>C · Cấu trúc: else-if, lồng nhau, phức tạp</h3>
+  <div id="cases-c"></div>
+  <h3>D · Scope và metadata</h3>
+  <div id="cases-d"></div>
+  <h3>E · Vòng đời (aP thao tác, AI quan sát id/state)</h3>
+  <div id="cases-e"></div>
+  <h3>F · Bảng liên quan (Account → Primary Contact)</h3>
+  <div id="cases-f"></div>
+</section>
+
+<section id="design">
+  <div class="cap">11 · Đề xuất thiết kế MCP (chưa code)</div>
+  <h2>Input là AST JSON, không phải chuỗi DSL</h2>
+  <p>Đề xuất <b>không</b> cho AI gửi XAML hay DSL dạng text. Input nên là JSON có cấu trúc, cùng shape với <code>steps</code>/<code>branches</code>/<code>conditionExpressionAst</code> mà <code>inspect_automation(resource='business_rules')</code> đang trả về. Như vậy AI đọc detail, sửa, rồi gửi lại được (round-trip), và server tự compile ra XAML theo template đã verified.</p>
+<pre>{
+  "entity": "account",
+  "name": "DKBR-Demo",                      // tối đa 100 ký tự (B09)
+  "description": "…",
+  "scope": "entity",                        // entity | all_forms | { "form": "&lt;formid&gt;" }
+  "branches": [                             // 1 chuỗi phẳng IF / ELSE IF / ELSE (C01–C03: không có nested IF)
+    { "when": { "logic": "and", "rules": [
+          { "field": "v4_optionset", "op": "eq", "value": 100000000 },
+          { "field": "v4_memo", "op": "null" } ] },
+      "name": "C1",
+      "do": [
+        { "action": "lock", "field": "v4_string" },
+        { "action": "set_value", "field": "v4_boolean", "value": true },
+        { "action": "set_value", "field": "lastusedincampaign", "formula": { "op": "add", "left": { "field": "v4_dateonly" }, "right": { "days": 7 } } },
+        { "action": "clear", "field": "v4_datetime" },
+        { "action": "show_error", "field": "v4_memo", "message": "Cần ghi chú" },
+        { "action": "recommend", "field": "v4_memo", "title": "Gợi ý", "details": "…", "actions": [ … ] }
+      ] },
+    { "when": { "logic": "or", "rules": [ … ] }, "do": [ … ] },  // ELSE IF
+    { "else": true, "do": [ { "action": "hide", "field": "v4_memo" } ] }
+  ]
+}</pre>
+  <h3>Bộ action</h3>
+  <p><code>lock</code>, <code>unlock</code>, <code>show</code>, <code>hide</code>, <code>require</code>(level: required|none|recommended?), <code>set_value</code>(value | field | formula | clear), <code>set_default</code>, <code>show_error</code>, <code>recommend</code>(title, details, field, actions[]).</p>
+  <h3>Bề mặt tool (giữ tên public hiện có)</h3>
+  <ul>
+    <li>Thêm <code>create</code>, <code>update</code>, <code>validate</code> vào <code>manage_logic(resource='business_rule')</code>, nhận <code>payload.definition_json</code>. Hiện resource này chỉ có activate/deactivate/delete/undo. <code>validate</code> = compile + kiểm tra metadata, không ghi gì. Khi dry-run thì create/update cũng chỉ dừng ở validate.</li>
+    <li><b>Validate trước khi ghi:</b> <code>name.Length ≤ 100</code> (B09); field có tồn tại không; chặn Multi-select &amp; File (cho phép Image ở điều kiện <code>null/notNull</code>); chặn cấu trúc nested IF / Action-then-Condition (C02, C03) kèm gợi ý làm phẳng thành <code>IF / ELSE IF</code>; field dạng <code>lookup.field</code> → <code>RELATED_FIELD_NOT_SUPPORTED</code> kèm kế hoạch 2 bước (Power Fx / Calculated <code>S08</code>); kiểm tra OptionSet hợp lệ, tự tra tên record Lookup/Customer/Owner và encode <code>&amp;#160;</code>/<code>&amp;#44;</code>; <b>khi scope = Entity, kiểm tra chéo các BR Entity đang Active trên cùng bảng</b> để cảnh báo/chặn <code>cyclical reference</code> trước khi Activate; scope = form mà field không có trên form → cảnh báo; action client trong scope Entity → cảnh báo không chạy server-side.</li>
+    <li><b>Create:</b> sinh <code>workflowid</code> trước, <code>x:Class=XrmWorkflow{id:N}</code> → tạo Definition (thêm vào solution nếu có <code>solution_name</code>) → activate → kiểm tra đủ 3 điều kiện ở <a href="#lifecycle">mục 03</a> → decompile lại và so AST. Lỗi ở bước nào thì xoá Definition vừa tạo và trả lỗi gốc của Dataverse.</li>
+    <li><b>Update:</b> backup (v2 JSON như hiện tại) → deactivate nếu đang On → ghi <code>xaml</code>/<code>name</code>/<code>description</code> lên <code>type=1</code> qua writer riêng (không qua <code>manage_data</code>) → activate lại theo state cũ → kiểm tra. Lỗi thì restore XAML từ backup. <code>undo</code> dùng chính backup này.</li>
+    <li>Không cho sửa BR managed hoặc <code>iscustomizable=false</code>.</li>
+  </ul>
+</section>
+
+<section id="missing">
+  <div class="cap">12 · aP còn thiếu gì?</div>
+  <h2>Đề xuất bổ sung</h2>
+  <div class="table"><table>
+    <tr><th>#</th><th>Hạng mục</th><th>Vì sao cần</th><th>Đề xuất</th></tr>
+    <tr><td>1</td><td>Đọc bảng liên quan</td><td>Account → Primary Contact → Email là yêu cầu thực tế, BR không làm trực tiếp được</td><td><a href="#related">Mục 09</a>: F01–F03; validator chặn và gợi ý tạo cột Formula</td></tr>
+    <tr><td>2</td><td>Kiểm tra hành vi trên form</td><td>Form “Account DevKitV4” có đủ cột <code>v4_*</code> <span class="tag ok">đã có</span></td><td>Làm theo dòng “Kiểm tra trên form” của từng test</td></tr>
+    <tr><td>3</td><td>Kiểu cột</td><td>Account đã có đủ Text, Memo, Choice, Multi-select, Yes/No, Whole, Decimal, Float, Money, Date only, Date &amp; time, Lookup, Owner. Customer, Image, File, Formula, Calculated <span class="tag ok">AI đã tạo</span> (<a href="#fields">mục 08</a>)</td><td>B09, F02, F03. Còn lại: aP đặt công thức cho <code>devkit_primarycontactemailcalc</code></td></tr>
+    <tr><td>4</td><td>Scope All Forms / form cụ thể</td><td><span class="tag ok">✅ Đã kiểm chứng đủ 3 scope</span> (<code>D01</code>, <code>D02</code>): Entity (<code>2/null</code> + <code>type=2</code>), All Forms (<code>1/null</code>), 1 Form (<code>1/processtriggerformid</code>) + bảng <code>processtrigger</code></td><td>Tích hợp thẳng vào compiler &amp; verifier</td></tr>
+    <tr><td>5</td><td>Escape và đa ngôn ngữ</td><td>Message có <code>"</code>, <code>&amp;</code>, <code>&lt;</code>, xuống dòng, tiếng Việt; <code>clientdata/labels</code> có thể chứa bản dịch</td><td>A04, D03; sau đó đổi ngôn ngữ user để xem labels</td></tr>
+    <tr><td>6</td><td>Giới hạn của designer</td><td>Số rule tối đa trong 1 điều kiện, độ sâu lồng, không trộn AND/OR trong 1 điều kiện</td><td>B01 (10 rule), C05 (lồng sâu); validator phải chặn trước</td></tr>
+    <tr><td>7</td><td>Hành vi server-side (scope Entity)</td><td>Show error có throw khi gọi API không, set value có chạy server không</td><td>Sau khi có A04/A05: tạo account qua <code>manage_data create</code> và quan sát</td></tr>
+    <tr><td>8</td><td>Solution</td><td>Bản clone rơi vào Default solution (<code>fd140aae…</code>)</td><td>Hỗ trợ <code>solution_name</code> (component type 29)</td></tr>
+    <tr><td>9</td><td>Thứ tự chạy</td><td>Nhiều BR trên cùng bảng, chạy chung với onLoad/onChange của form script</td><td>Ghi rõ trong tài liệu tool; BR không đảm bảo thứ tự</td></tr>
+    <tr><td>10</td><td>Field không có trên form / Field-Level Security</td><td>Hàm client thoát luôn nếu field không có trên form (<a href="#fields">mục 08</a>)</td><td>Validator cảnh báo khi scope = form</td></tr>
+    <tr><td>11</td><td>Unit test</td><td>Mẫu trong <code>BusinessRule-Samples/</code> dùng làm fixture</td><td>Test round-trip compile ↔ decompile cho từng mẫu, chạy trong <code>Cli.UnitTests</code></td></tr>
+    <tr><td>12</td><td>Undo create</td><td>Chưa có</td><td>Create trả về id; undo = delete có backup</td></tr>
+    <tr><td>13</td><td>Sửa song song</td><td>aP mở designer trong khi MCP update cùng BR</td><td>So <code>modifiedon</code>/<code>versionnumber</code> trước khi ghi (optimistic)</td></tr>
+    <tr><td>14</td><td>Decompiler</td><td>Cả 6 bug phát hiện từ A01–B02 (<a href="#gap">mục 07</a>) <span class="tag ok">✅ Đã sửa &amp; verify</span> — toàn bộ 23 BR đều parse <code>complete</code></td><td>Sẵn sàng làm lớp round-trip verify cho writer</td></tr>
+  </table></div>
+</section>
+
+<section id="next">
+  <div class="cap">13 · Bước tiếp theo</div>
+  <h2>Quy trình phối hợp</h2>
+  <ol>
+    <li><span class="tag ok">✅ Đã xong</span> aP hoàn thành toàn bộ P1 (23/23) + 6 ca P2 cốt lõi (<code>B06</code>, <code>B07</code>, <code>C04</code>, <code>D01</code>, <code>D02</code>, <code>D03</code>) = <b>29/34 BR, 100% cú pháp XAML đã mở khoá</b>; cả 6 bug decompiler đã sửa xong và verify <code>complete</code> 100%.</li>
+    <li><span class="tag ok">✅ Đã xong</span> <b>Proof of Generation (AI tự sinh kiểm chứng):</b> AI compile từ DSL → XAML → Create + Activate 3 BR phức tạp phủ đủ 3 scope — <code>DKBR-GEN-01 Complex All Forms</code> (<code>714e4ca6…</code>, phủ <code>C06</code>), <code>DKBR-GEN-02 One Form Formula &amp; Customer</code> (<code>e8f6b597…</code>, form <code>Account DevKitV4</code>), <code>DKBR-GEN-03 Entity Scope Disjoint</code> (<code>9e278ae7…</code>, Entity + auto-gen <code>type=2</code>). Cả 4 lớp kiểm chứng backend (<code>workflow</code>, 14 <code>processtrigger</code>, <code>clientdata</code> JS hợp lệ, <code>inspect_automation=complete</code>) <b>VÀ</b> Maker Portal UI Designer (aP mở kiểm tra 3/3 đúng Scope, canvas render sạch, 0 lỗi) đều <b>PASS 100%</b>. Đã lưu làm sample data (<code>DKBR-GEN-01..03</code>).</li>
+    <li><b>Bước tiếp theo — Chốt thiết kế MCP (mục 11) &amp; Build tool:</b> code <code>BusinessRuleXamlCompiler</code> + <code>BusinessRuleValidator</code> + <code>manage_logic(resource='business_rule', action='validate|create|update')</code> + unit test round-trip bằng toàn bộ <b>38 mẫu XAML thật</b> trong <code>BusinessRule-Samples/</code>.</li>
+  </ol>
+  <p class="caption" style="color:var(--muted);font-size:14px">Bản clone Phase 0 <code>Lock Unlinked On Clone</code> (bảng chat) vẫn còn trên org. Xoá bằng <code>manage_logic(resource='business_rule', action='delete', id='8d203e0d-d1fc-f111-a2cd-e4fade538784')</code> khi aP muốn dọn.</p>
+</section>
+
+</main>
+</div>
+
+<script>
+// [name, priority, what we learn, DSL, how to check on form (optional), learned note from real XAML (non-empty => verified done)]
+const CASES = {
+ a: [
+  ["DKBR-A01 Lock Unlock","p1","Lock → IsReadOnly True (đã biết). Unlock → xác nhận IsReadOnly False.",
+`IF account.v4_optionset = Category_A
+  LOCK v4_string
+ELSE
+  UNLOCK v4_string`,
+   "Chọn OptionSet = Category_A → String bị khoá; đổi sang Category_B → mở khoá.",
+   "Scope = Entity (có cặp type=1 + type=2). Xác nhận Unlock dùng đúng mcwc:SetDisplayMode IsReadOnly=\"False\"; nhánh ELSE dùng WorkflowPropertyType.Boolean, \"true\"."],
+  ["DKBR-A02 Visibility","p1","SetVisibility True/False (đã có mẫu ở bảng khác, dùng để đối chiếu).",
+`IF account.v4_boolean = Yes
+  SHOW v4_memo
+ELSE
+  HIDE v4_memo`,
+   "Bật/tắt Boolean → Memo hiện/ẩn.",
+   "Scope = Entity (có type=1 + type=2). Xác nhận SetVisibility IsVisible=\"True|False\", và giá trị cột Yes/No trong điều kiện là \"1\" (không phải \"True\")."],
+  ["DKBR-A03 Business Required","p1","SetFieldRequiredLevel: Required / None; xem designer có mức Recommended không (nếu có thì thêm nhánh ELSE IF).",
+`IF account.v4_optionset = Category_B
+  SET BUSINESS REQUIRED v4_datetime      (Status: Business Required)
+ELSE
+  SET NOT BUSINESS REQUIRED v4_datetime  (Status: Not Business Required)`,
+   "Category_B → DateTime có dấu * đỏ; Save khi trống bị chặn.",
+   "Scope = Entity (type=1 + type=2). Xác nhận SetFieldRequiredLevelStepN + mcwc:SetFieldRequiredLevel RequiredLevel=\"Required|None\" kèm 2 dòng Assign entity tạm; khẳng định bug #1 của decompiler."],
+  ["DKBR-A04 Show Error","p1","Node của Show Error, chỗ lưu message (XAML hay clientdata/labels), cách escape \" & < và tiếng Việt.",
+`IF account.v4_integer > 100
+  SHOW ERROR ON v4_integer "Giá trị \\"Integer\\" phải ≤ 100 & <hợp lệ>"`,
+   "Nhập Integer = 101 → lỗi hiện dưới field, không Save được. Phía server: tạo account qua API với v4_integer = 101.",
+   "Scope = Entity (type=1 + type=2). Mở khoá mcwc:SetMessage (Level=\"[Nothing]\") + mcwo:StepLabel (bắt buộc thêm xmlns:mcwo), escape XML chuẩn + giữ tiếng Việt, Dataverse tự sinh clearNotification khi sai điều kiện, thêm toán tử GreaterThan; phát hiện bug #2 của decompiler."],
+  ["DKBR-A05 Set Value - Value mọi kiểu","p1","CreateCrmType cho String, Memo, Boolean, Integer, Decimal, Float, Money, Date only, Date & time, Lookup, Choice trong cùng một BR.",
+`IF account.v4_optionset = Category_C
+  SET v4_string TO "URGENT"
+  SET v4_memo TO "Line 1"
+  SET v4_boolean TO Yes
+  SET v4_integer TO 60
+  SET v4_decimal TO 12.5
+  SET v4_double TO 3.14
+  SET v4_money TO 1000
+  SET v4_dateonly TO 25/12/2026
+  SET v4_datetime TO 25/12/2026 09:00
+  SET v4_lookup TO <một contact bất kỳ>
+  SET accountcategorycode TO Preferred Customer`,
+   "Chọn Category_C → 10 field v4_* tự điền đúng giá trị.",
+   "Scope = Entity (type=1 + type=2). Thu trọn 11 kiểu CreateCrmType: x:String, x:Boolean (\"1\"), x:Int32, x:Decimal, x:Double (Float), mxs:Money, s:DateTime (DateOnly không Z, DateTime UTC có Z), mxs:OptionSetValue, và Lookup 2 bước (Guid → EntityReference)."],
+  ["DKBR-A06 Set Value - Field","p1","Set Field Value với Type = Field (copy từ field khác), kể cả copy lookup → lookup. Đã đổi sang cột không trùng DKBR-A05 để Activate được ở Scope = Entity mà không bị cyclical reference.",
+`IF account.accountnumber CONTAINS DATA
+  SET description TO account.tickersymbol
+  SET lastusedincampaign TO account.v4_birthday
+  SET sharesoutstanding TO account.numberofemployees
+  SET marketcap TO account.creditlimit
+  SET msa_managingpartnerid TO account.parentaccountid
+(Scope = Entity)`,
+   "Chỉ thu XAML (cột không trùng A05 để chạy được ở Scope = Entity).",
+   "Scope = Entity (type=1 + type=2). Mở khoá mẫu copy từ field khác (GetEntityProperty có TargetType cụ thể → SetEntityProperty); đồng thời khám phá quy tắc cyclical reference chéo giữa các BR Entity đang Active."],
+  ["DKBR-A07 Set Value - Formula","p1","Set Field Value với Type = Formula: cộng ngày vào date, phép tính số và tiền. Chọn Scope = All Forms để không đụng DKBR-A05 (Entity).",
+`IF account.v4_dateonly CONTAINS DATA
+  SET lastusedincampaign TO account.v4_dateonly + 7 (days)
+  SET v4_integer TO account.numberofemployees + 10
+  SET v4_money TO account.creditlimit * 2
+  SET v4_double TO account.v4_decimal / 4
+(Scope = All Forms)`,
+   "Chỉ thu XAML.",
+   "Scope = All Forms (chỉ type=1, không có type=2). Mở khoá công thức: bọc từng toán hạng bằng SelectFirstNonNull → Add/Multiply/Divide; cộng ngày dùng biến mxsw:XrmTimeSpan (bắt buộc thêm xmlns:mxsw); phát hiện bug #4 của decompiler."],
+  ["DKBR-A08 Clear Value","p1","Set Field Value → Clear: node nào, Value null ra sao. Chọn Scope = All Forms để không đụng DKBR-A05.",
+`IF account.v4_boolean = No
+  CLEAR v4_memo
+  CLEAR v4_lookup
+  CLEAR v4_datetime
+(Scope = All Forms)`,
+   "Tắt Boolean → Memo, Lookup, DateTime bị xoá trắng.",
+   "Scope = All Forms (chỉ type=1). Mở khoá cách Clear: khai báo biến x:Object không gán giá trị (= null) rồi truyền thẳng vào SetEntityProperty (không có EvaluateExpression); xác nhận Boolean No = \"0\"; phát hiện bug #5 của decompiler."],
+  ["DKBR-A09 Set Default","p1","SetDefaultValue cho Choice, Text, Yes/No (đã có mẫu Integer). Chọn Scope = All Forms (vì Set Default chỉ chạy trên form Create, và tránh vòng lặp với DKBR-A05 đọc v4_optionset).",
+`IF account.v4_optionset DOES NOT CONTAIN DATA
+  SET DEFAULT v4_optionset TO Category_D
+  SET DEFAULT v4_string TO "New account"
+  SET DEFAULT v4_boolean TO Yes
+(Scope = All Forms)`,
+   "Chỉ thấy trên form New (Create): 3 field có giá trị mặc định. Mở record cũ thì không đổi.",
+   "Scope = All Forms (chỉ type=1). Xác nhận mcwc:SetDefaultValue giống hệt SetAttributeValue (chỉ đổi tên tag/biến) trên Choice, String, Boolean (\"1\"); decompiler parse complete."],
+  ["DKBR-A10 Recommendation","p1","Toàn bộ node Recommendation: title, details, field, action con khi Apply. Chọn Scope = All Forms.",
+`IF account.v4_optionset = Category_A AND account.v4_memo DOES NOT CONTAIN DATA
+  RECOMMENDATION ON v4_memo
+    Title:   "Thêm ghi chú"
+    Details: "Account Category A nên có ghi chú"
+    APPLY:
+      SET v4_memo TO "VIP account"
+      SET v4_boolean TO Yes
+(Scope = All Forms)`,
+   "Category_A + Memo trống → bóng đèn cạnh Memo; bấm Apply → Memo = \"VIP account\", Boolean = Yes.",
+   "Scope = All Forms (chỉ type=1). Mở khoá Recommendation dùng chung mcwc:SetMessage nhưng Level=\"RECOMMENDATION\" (Title ở SetMessage.StepLabels; Details + action Apply nằm trong ActionComposite ActionType=4); phát hiện bug #3 nghiêm trọng của decompiler (kéo nhầm action Apply lên IF)."]
+ ],
+ b: [
+  ["DKBR-B01 Text operators","p1","Mọi toán tử Text + cách nối nhiều rule bằng AND. Cũng là test giới hạn số rule trong một điều kiện (10 rule).",
+`IF account.v4_string = "A"
+   AND account.v4_string != "B"
+   AND account.v4_string CONTAINS "C"
+   AND account.v4_string DOES NOT CONTAIN "D"
+   AND account.v4_string BEGINS WITH "E"
+   AND account.v4_string DOES NOT BEGIN WITH "F"
+   AND account.v4_string ENDS WITH "G"
+   AND account.v4_string DOES NOT END WITH "H"
+   AND account.v4_memo CONTAINS DATA
+   AND account.emailaddress1 DOES NOT CONTAIN DATA
+  LOCK v4_string`,
+   "",
+   "Scope = Entity (type=1 + type=2). Xác nhận đủ 10 toán tử Text (Contains/DoesNotContain/BeginsWith/DoesNotBeginWith/EndsWith/DoesNotEndWith/Equal/NotEqual/Null/NotNull), quy tắc gộp N rule AND với biến trung gian _(N-2) giảm dần về _1; phát hiện bug #6 của decompiler (3 toán tử phủ định rơi về raw)."],
+  ["DKBR-B02 Number operators","p1","=, !=, >, >=, <, <=, có/không có dữ liệu trên Whole number, Decimal, Float, Money.",
+`IF account.v4_integer = 1
+   AND account.v4_integer != 2
+   AND account.v4_decimal > 3
+   AND account.v4_decimal >= 4
+   AND account.v4_double < 5
+   AND account.v4_double <= 6
+   AND account.v4_money > 7
+   AND account.v4_money CONTAINS DATA
+  LOCK v4_integer`,
+   "",
+   "Scope = Entity (type=1 + type=2). Xác nhận đủ 6 toán tử so sánh số (Equal, NotEqual, GreaterThan, GreaterEqual, LessThan, LessEqual) trên Integer, Decimal (\"3.00\"), Float (\"5\"), Money (\"7.00\") với 8 rule AND; decompiler parse complete."],
+  ["DKBR-B03 Date operators","p1","Toán tử của Date only và Date & time (ghi lại đúng nhãn designer hiển thị, ví dụ On / On or after…) và định dạng chuỗi ngày trong XAML.",
+`IF account.v4_dateonly = 01/01/2026
+   AND account.v4_dateonly != 02/01/2026
+   AND account.v4_dateonly > 03/01/2026
+   AND account.v4_datetime >= 04/01/2026 08:00
+   AND account.v4_datetime < 05/01/2026 17:00
+   AND account.v4_datetime <= 06/01/2026
+   AND account.lastusedincampaign CONTAINS DATA
+  LOCK v4_dateonly`,
+   "",
+   "Scope = Entity (type=1 + type=2). Xác nhận Date dùng cùng 6 toán tử Equal/NotEqual/GreaterThan/GreaterEqual/LessThan/LessEqual + NotNull; DateOnly không có 'Z' (\"2026-01-01T00:00:00\"), DateTime đổi sang UTC có 'Z' (\"2026-01-04T01:00:00Z\"); decompiler parse complete."],
+  ["DKBR-B04 Choice / Yes-No / Lookup","p1","Toán tử của Choice, Boolean, Lookup đơn, Owner (đa bảng).",
+`IF account.v4_optionset = Category_A
+   AND account.accountcategorycode != Standard
+   AND account.v4_boolean = Yes
+   AND account.creditonhold = No
+   AND account.v4_lookup = <một contact>
+   AND account.primarycontactid CONTAINS DATA
+   AND account.parentaccountid DOES NOT CONTAIN DATA
+   AND account.ownerid = <user hiện tại>
+   AND account.transactioncurrencyid = "US Dollar"
+  LOCK v4_optionset`,
+   "",
+   "Scope = Entity (type=1 + type=2). Phát hiện tinh tế: trong Condition, Lookup/Owner/Currency dùng 2 bước Guid (TargetType=s:Guid) → EntityReference (TargetType=x:Null) — KHÁC với SetAttributeValue dùng mxs:EntityReference cho cả 2 bước! Owner dùng entity='systemuser'; tên record encode dấu cách = &#160;."],
+  ["DKBR-B05 OR logic","p1","Rule logic = OR: khác AND ở chỗ nào trong XAML.",
+`IF account.v4_optionset = Category_A OR account.v4_boolean = Yes OR account.v4_string CONTAINS "VIP"
+  LOCK v4_string`,
+   "Thoả 1 trong 3 điều kiện → String bị khoá.",
+   "Scope = Entity (type=1 + type=2). Xác nhận OR giống hệt AND (cùng EvaluateLogicalCondition và quy tắc biến trung gian _(N-2)→_1), chỉ đổi LogicalOperator từ And thành Or."],
+  ["DKBR-B06 Compare Field","p2","Condition Type = Field (so field với field).",
+`IF account.v4_money > account.creditlimit
+   AND account.v4_datetime < account.v4_dateonly
+  SHOW ERROR ON v4_money "Money vượt Credit Limit"
+(Scope = All Forms)`,
+   "",
+   "Scope = All Forms (chỉ type=1). Xác nhận so sánh Field vs Field chỉ cần 2 GetEntityProperty (TargetType=x:Null) rồi truyền biến vế phải vào Parameters của EvaluateCondition; decompiler parse complete."],
+  ["DKBR-B07 Compare Formula","p2","Condition Type = Formula.",
+`IF account.v4_money > (account.creditlimit + 1000)
+  SHOW ERROR ON v4_money "Vượt Credit Limit quá 1000"
+(Scope = All Forms)`,
+   "",
+   "Scope = All Forms (chỉ type=1, tự sinh 3 dòng processtrigger: load + change v4_money + change creditlimit). Xác nhận vế phải Formula trong Condition dùng SelectFirstNonNull + Add (TargetType=x:Null, chỉ CreateCrmType dùng mxs:Money); decompiler parse complete."],
+  ["DKBR-B08 Multi-select","p1","Xác nhận designer KHÔNG cho chọn cột Multi-select trong điều kiện hay action. Nếu không chọn được thì không cần Save, chỉ ghi lại kết quả.",
+`IF account.v4_multioptionset CONTAINS Category_A     (dự kiến: không chọn được)
+  LOCK v4_string`,
+   "",
+   "aP xác nhận 100% trên Designer: KHÔNG chọn được cột Multi-select (v4_multioptionset). Validator MCP sẽ chặn cứng kiểu MultiPicklist."],
+  ["DKBR-B09 Customer / Image / File","p1","Cột Customer (devkit_brcustomer, trỏ account hoặc contact) dùng toán tử gì và sinh EntityReference ra sao. Image/File (devkit_brimage, devkit_brfile) dự kiến không chọn được; ghi lại kết quả.",
+`IF account.devkit_brcustomer = <một account>
+   AND account.devkit_brimage CONTAINS DATA     (dự kiến: không chọn được)
+   AND account.devkit_brfile CONTAINS DATA      (dự kiến: không chọn được)
+  SET devkit_brcustomer TO <một contact>`,
+   "",
+   "3 phát hiện vàng: (1) Customer hỗ trợ cả account & contact giống Lookup chuẩn; (2) BẤT NGỜ: cột Image (devkit_brimage) CHỌN ĐƯỢC trong Condition (NotNull)! Chỉ cột File (devkit_brfile) không chọn được; (3) Tên BR trên UI tối đa 100 ký tự (maxLength=100); tên có dấu phẩy encode thành &#44;."]
+ ],
+ c: [
+  ["DKBR-C01 If ElseIf Else","p1","ELSE IF: thêm ConditionBranch vào cùng sequence hay lồng sequence mới vào nhánh false? (Trên designer: nối Condition thứ 2 vào nhánh ✗ của Condition 1.) Chọn Scope = All Forms để không đụng DKBR-A05.",
+`IF account.v4_optionset = Category_A
+  SET v4_string TO "A"
+ELSE IF account.v4_optionset = Category_B
+  SET v4_string TO "B"
+ELSE
+  SET v4_string TO "OTHER"
+(Scope = All Forms)`,
+   "Đổi OptionSet A/B/C → String = A / B / OTHER.",
+   "Scope = All Forms (chỉ type=1). Khẳng định 100%: ELSE IF là thêm ConditionBranchStep3 vào CÙNG ConditionSequence (Step2 = IF, Step3 = ELSE IF, Step4 = ELSE [True]); decompiler parse complete."],
+  ["DKBR-C02 Nested If","p1","Condition lồng trong nhánh ✓. Chọn Scope = All Forms.",
+`IF account.v4_boolean = Yes
+  IF account.v4_optionset = Category_A
+    LOCK v4_string
+  ELSE
+    UNLOCK v4_string
+ELSE
+  HIDE v4_memo
+(Scope = All Forms)`,
+   "Boolean = Yes + Category_A → khoá String; Boolean = No → ẩn Memo.",
+   "aP xác nhận: Designer KHÔNG CÓ CÁCH NÀO lồng Condition vào nhánh ✓ (True)! Mọi BR đều là chuỗi phẳng IF / ELSE IF / ELSE — giúp AST và compiler MCP gọn hơn nhiều (validator sẽ chặn hoặc gợi ý làm phẳng thành IF (A AND B) / ELSE IF A)."],
+  ["DKBR-C03 Action then Condition","p1","Một nhánh có action trước rồi mới tới condition (designer cho nối Condition sau Action). Chọn Scope = All Forms.",
+`IF account.v4_string CONTAINS DATA
+  SET v4_memo TO "has string"
+  IF account.v4_integer > 50
+    SHOW ERROR ON v4_integer "String có dữ liệu thì Integer ≤ 50"
+(Scope = All Forms)`,
+   "",
+   "aP xác nhận: Designer KHÔNG CHO nối Condition sau Action! Chỉ được đặt các Action nối tiếp nhau trong nhánh ✓/✗, còn Condition mới chỉ nối được ở nhánh ✗ của Condition trước."],
+  ["DKBR-C04 Many actions order","p2","6 loại action trên cùng một nhánh: xem thứ tự và cách đánh số step. Chọn Scope = All Forms.",
+`IF account.v4_optionset = Category_D
+  LOCK v4_string
+  SHOW v4_memo
+  SET BUSINESS REQUIRED v4_datetime
+  SET v4_integer TO 99
+  SET DEFAULT v4_boolean TO Yes
+  SHOW ERROR ON v4_datetime "Cần DateTime"
+(Scope = All Forms)`,
+   "",
+   "Bonus P2 aP đã tạo & Activate (All Forms). Xác nhận cả 6 loại action trên 1 nhánh đánh số chung tuần tự Step1→Step6 (SetDisplayModeStep1, SetVisibilityStep2, SetFieldRequiredLevelStep3, SetAttributeValueStep4, SetDefaultValueStep5, SetMessageStep6); decompiler mới parse complete 100%!"],
+  ["DKBR-C05 Deep chain","p2","Chuỗi ELSE IF dài 4 cấp (đã làm phẳng bỏ nested IF sau phát hiện C02): AI có thể tự sinh để test thay vì aP làm tay.",
+`IF account.v4_optionset = Category_A
+  SET v4_string TO "A"
+ELSE IF account.v4_optionset = Category_B
+  SET v4_string TO "B"
+ELSE IF account.v4_optionset = Category_C AND account.v4_boolean = Yes AND account.v4_integer > 10
+  SET v4_string TO "C-YES-BIG"
+ELSE IF account.v4_optionset = Category_C AND account.v4_boolean = Yes
+  SET v4_string TO "C-YES"
+ELSE
+  CLEAR v4_string
+(Scope = All Forms)`],
+  ["DKBR-C06 Real complex","p2","Kịch bản thực tế trộn mọi term (đã làm phẳng bỏ nested IF sau phát hiện C02): AI tự sinh làm bài kiểm chứng cuối cùng (Proof of Generation).",
+`IF account.creditonhold = Yes AND account.v4_money > 10000 AND account.v4_datetime CONTAINS DATA AND account.v4_datetime < account.v4_dateonly
+  SET BUSINESS REQUIRED v4_memo
+  LOCK v4_money
+  SHOW ERROR ON v4_datetime "DateTime phải sau DateOnly"
+ELSE IF account.creditonhold = Yes AND account.v4_money > 10000
+  SET BUSINESS REQUIRED v4_memo
+  LOCK v4_money
+  SET v4_integer TO account.numberofemployees + 30
+ELSE IF account.v4_optionset = Category_B OR account.accountcategorycode = Preferred Customer
+  SET NOT BUSINESS REQUIRED v4_memo
+  UNLOCK v4_money
+  RECOMMENDATION ON v4_memo  Title "Gợi ý"  APPLY: SET v4_memo TO "Normal flow"
+ELSE
+  HIDE v4_memo
+  CLEAR v4_datetime
+  SET DEFAULT v4_string TO "Standard account"
+(Scope = All Forms)`,
+   "",
+   "AI tự sinh thành công dưới tên DKBR-GEN-01 Complex All Forms (714e4ca6-3559-4b3b-bef8-76f8e5b5edc4, 42,579 chars XAML), Activate + 7 processtrigger + clientdata JS hợp lệ + inspect_automation complete (14 steps). aP đã xác nhận mở lên Maker Portal Designer render sạch đẹp 0 lỗi (cùng DKBR-GEN-02 Scope=1 Form và DKBR-GEN-03 Scope=Entity). Đã lưu vào BusinessRule-Samples/DKBR-GEN-01_ComplexAllForms.xml."],
+  ["DKBR-C07 No condition","p2","Xác nhận nhanh trong Designer: có xoá được Condition mặc định để tạo BR chỉ có Action không? (Không cần tạo nếu UI chặn.)",
+`(không có IF)
+  SET DEFAULT v4_optionset TO Category_D
+(Scope = All Forms)`]
+ ],
+ d: [
+  ["DKBR-D01 Scope All Forms","p2","Copy logic của A01, đổi Scope = All Forms: giá trị processtriggerscope / processtriggerformid.",
+`IF account.v4_optionset = Category_A
+  LOCK v4_string
+ELSE
+  UNLOCK v4_string
+(Scope = All Forms)`,
+   "",
+   "Đã xác nhận đầy đủ từ A07–A10, C01, C04: Scope = All Forms lưu processtriggerscope = 1, processtriggerformid = null, và KHÔNG sinh record type=2 khi Activate. Không cần tạo thêm D01."],
+  ["DKBR-D02 Scope one form","p2","Copy logic của A02, đổi Scope = form “Account DevKitV4”: xác nhận processtriggerscope và processtriggerformid = 38c60f9f-e1db-f011-8406-0022480b95a5.",
+`IF account.v4_boolean = Yes
+  SHOW v4_memo
+ELSE
+  HIDE v4_memo
+(Scope = Account DevKitV4)`,
+   "Chỉ chạy trên form DevKitV4, không chạy trên form Account/Information.",
+   "Xác nhận 100%! Scope 1 form lưu processtriggerscope = 1, processtriggerformid = 38c60f9f-e1db-f011-8406-0022480b95a5 (formid = null), không có type=2, và Dataverse tự sinh 2 dòng processtrigger (load + change v4_boolean) gắn _formid_value = 38c60f9f…!"],
+  ["DKBR-D03 Unicode name — Quy tắc ưu tiên “Cao” & <test>","p2","Tên và mô tả có ký tự đặc biệt / tiếng Việt: xem escape ở name, description, Description của branch.",
+`IF account.v4_optionset = Category_A     (đặt Display Name điều kiện: "Ưu tiên \\"Cao\\" & <x>")
+  LOCK v4_string`,
+   "",
+   "Scope = Entity (type=1 + type=2) Activate thành công! Tên có dấu gạch dài —, ngoặc kép cong “”, ký tự & và <test> lưu nguyên văn trên workflow.name; decompiler parse complete."]
+ ],
+ e: [
+  ["DKBR-E01 Edit while active","p2","Mở lại DKBR-A05, đổi \"URGENT\" → \"URGENT!!\" rồi Save khi BR đang On (để kiểm chứng hành vi update). Có thể làm khi test MCP update.",
+`(sửa DKBR-A05)  SET v4_string TO "URGENT!!"`],
+  ["DKBR-E02 Deactivate-Edit-Activate","p2","Deactivate DKBR-A02 → thêm SHOW v4_string vào nhánh IF → Activate. Có thể làm khi test MCP update.",
+`(sửa DKBR-A02)
+IF account.v4_boolean = Yes
+  SHOW v4_memo
+  SHOW v4_string
+ELSE
+  HIDE v4_memo`]
+ ],
+ f: [
+  ["DKBR-F01 Related field (thử trực tiếp)","p1","Xác nhận designer KHÔNG cho chọn field của Contact (Primary Contact → Email). Không cần Save; chỉ ghi lại designer cho chọn những gì.",
+`IF account.primarycontactid CONTAINS DATA
+   AND account.primarycontactid.emailaddress1 DOES NOT CONTAIN DATA   (dự kiến: không chọn được)
+  SHOW ERROR ON primarycontactid "Primary Contact chưa có email"`,
+   "",
+   "Xác nhận: Designer không cho chọn trực tiếp field của bảng liên quan (Primary Contact → Email). Phải đi qua cột trung gian F02 (Power Fx) hoặc F03 (Calculated)."],
+  ["DKBR-F02 Related qua Formula column","p1","Cột devkit_primarycontactjobtitlefx (Power Fx = 'Primary Contact'.'Job Title') đã được AI tạo. Kiểm tra: designer có liệt kê cột Formula không; XAML có khác cột thường không; scope Entity có thấy giá trị phía server không.",
+`IF account.primarycontactid CONTAINS DATA AND account.devkit_primarycontactjobtitlefx DOES NOT CONTAIN DATA
+  SHOW ERROR ON primarycontactid "Primary Contact chưa có Job Title"
+(Scope = Entity)`,
+   "Thêm primarycontactid và cột mới vào form (có thể để ẩn). Chọn contact không có Job Title → Save → load lại → có báo lỗi không? Server: tạo account qua API với contact đó.",
+   "Scope = Entity (type=1 + type=2) Activate THÀNH CÔNG! Designer liệt kê cột Power Fx bình thường; XAML đọc giống hệt cột thường (GetEntityProperty Attribute=\"devkit_primarycontactjobtitlefx\"); decompiler parse complete."],
+  ["DKBR-F03 Email qua Calculated column","p1","Đây là ca email thật (Power Fx từ chối cột Email). Bước 1: aP mở cột devkit_primarycontactemailcalc → formula editor → Action: Primary Contact → Email → Save. AI sẽ đọc XAML của công thức để học cú pháp đọc bảng liên quan. Bước 2: tạo BR.",
+`(aP đặt công thức) devkit_primarycontactemailcalc = primarycontactid.emailaddress1
+IF account.primarycontactid CONTAINS DATA AND account.devkit_primarycontactemailcalc DOES NOT CONTAIN DATA
+  SHOW ERROR ON primarycontactid "Primary Contact chưa có email"
+(Scope = Entity)`,
+   "Giống F02, dùng contact không có email.",
+   "Scope = Entity (type=1 + type=2) Activate THÀNH CÔNG! Thu thêm mẫu vàng S08: XAML cột Calculated dùng Entity='[InputEntities(\"related_primarycontactid#contact\")]' → MCP có thể tự tạo + nạp công thức Calculated end-to-end không cần mở UI!"]
+ ]
+};
+const KEY = "dkbr-progress-account";
+const done = JSON.parse(localStorage.getItem(KEY) || "{}");
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+let totalAll = 0, doneAll = 0, totalP1 = 0, doneP1 = 0;
+for (const [group, list] of Object.entries(CASES)) {
+  const host = document.getElementById("cases-" + group);
+  for (const [name, prio, why, dsl, verify, learned] of list) {
+    const id = name.split(" ")[0];
+    const isChecked = learned ? true : !!done[id];
+    totalAll++; if (isChecked) doneAll++;
+    if (prio === "p1") { totalP1++; if (isChecked) doneP1++; }
+    const div = document.createElement("div");
+    div.className = "case" + (isChecked ? " done" : "");
+    div.innerHTML = `<h4><code>${esc(name)}</code><span class="tag ${prio}">${prio.toUpperCase()}</span>` +
+      (learned ? `<span class="tag ok">✅ AI đã thu &amp; học</span>` : "") +
+      `<label><input type="checkbox" data-id="${id}" ${isChecked ? "checked" : ""}> đã tạo + activate</label></h4>` +
+      `<div class="why">Để học: ${esc(why)}</div>` +
+      (verify ? `<div class="verify">Kiểm tra trên form: ${esc(verify)}</div>` : "") +
+      (learned ? `<div class="learned"><b>Đã học được từ mẫu thật:</b> ${esc(learned)}</div>` : "") +
+      `<button class="copy" type="button">Copy</button><pre class="dsl">${esc(dsl)}</pre>`;
+    host.appendChild(div);
+  }
+}
+const summaryEl = document.getElementById("progress-summary");
+if (summaryEl) summaryEl.textContent = `Tiến độ: ${doneAll} / ${totalAll} BR (P1: ${doneP1} / ${totalP1})`;
+document.addEventListener("change", e => {
+  const id = e.target.dataset && e.target.dataset.id;
+  if (!id) return;
+  done[id] = e.target.checked;
+  localStorage.setItem(KEY, JSON.stringify(done));
+  const card = e.target.closest(".case");
+  if (card) card.classList.toggle("done", e.target.checked);
+});
+document.addEventListener("click", e => {
+  if (!e.target.classList.contains("copy")) return;
+  navigator.clipboard.writeText(e.target.nextElementSibling.textContent);
+  e.target.textContent = "Copied";
+  setTimeout(() => e.target.textContent = "Copy", 1200);
+});
+</script>
+</body>
+</html>
