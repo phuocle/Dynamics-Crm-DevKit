@@ -439,6 +439,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["auto_number_seed"] = Int("Next sequence"),
                     ["formula_expression"] = Str("Power Fx expression"),
                     ["raw_formula_definition"] = Str("Raw formula"),
+                    ["calculated_definition"] = ObjectWith("Structured Calculated Column JSON ({value} or {branches:[{logic?,conditions?,is_else?,value}]}). Compiles to XAML and validates against metadata. Mutually exclusive with formula_definition, formula_expression, raw_formula_definition.", new JsonObject
+                    {
+                        ["value"] = ObjectWith("Unconditional expression ({field}|{literal}|{fn,args?}|{op,left,right})", new JsonObject
+                        {
+                            ["field"] = Str("Column logical name or 1-level N:1 lookup.column"),
+                            ["literal"] = TypedValue("String, number, or boolean literal"),
+                            ["fn"] = Str("Built-in function (Concat, TrimLeft, TrimRight, Now, Add*, Subtract*, DiffIn*)"),
+                            ["args"] = ArrayOf("Function arguments", ObjectWith("Function argument expression", new JsonObject
+                            {
+                                ["field"] = Str("Column or lookup.column"),
+                                ["literal"] = TypedValue("Literal value"),
+                                ["fn"] = Str("Nested function"),
+                                ["op"] = Str("Nested arithmetic operator")
+                            })),
+                            ["op"] = Str("Arithmetic operator (+, -, *, /, negate)"),
+                            ["left"] = ObjectWith("Left arithmetic operand", new JsonObject
+                            {
+                                ["field"] = Str("Column or lookup.column"),
+                                ["literal"] = TypedValue("Numeric literal")
+                            }),
+                            ["right"] = ObjectWith("Right arithmetic operand", new JsonObject
+                            {
+                                ["field"] = Str("Column or lookup.column"),
+                                ["literal"] = TypedValue("Numeric literal")
+                            })
+                        }),
+                        ["branches"] = ArrayOf("Ordered IF / ELSE IF / ELSE branches", ObjectWith("Calculated branch", new JsonObject
+                        {
+                            ["logic"] = StrEnum("Condition combiner", ["and", "or"]),
+                            ["is_else"] = Bool("Final unconditional fallback branch"),
+                            ["conditions"] = ArrayOf("Branch conditions", ObjectWith("Calculated condition", new JsonObject
+                            {
+                                ["field"] = Str("Column logical name or 1-level N:1 lookup.column"),
+                                ["operator"] = Str("equal, not_equal, greater_than, greater_equal, less_than, less_equal, contains, does_not_contain, begins_with, does_not_begin_with, ends_with, does_not_end_with, null, not_null"),
+                                ["value"] = TypedValue("Comparison literal"),
+                                ["value_field"] = Str("Field-vs-field comparison column")
+                            })),
+                            ["value"] = ObjectWith("Branch result expression ({field}|{literal}|{fn,args?}|{op,left,right})", new JsonObject
+                            {
+                                ["field"] = Str("Column logical name or 1-level N:1 lookup.column"),
+                                ["literal"] = TypedValue("String, number, or boolean literal"),
+                                ["fn"] = Str("Built-in function"),
+                                ["op"] = Str("Arithmetic operator (+, -, *, /, negate)")
+                            })
+                        }))
+                    }),
                     ["referenced_entity"] = Str("relationship"),
                     ["referencing_entity"] = Str("relationship"),
                     ["entity1"] = Str("create_nn"),

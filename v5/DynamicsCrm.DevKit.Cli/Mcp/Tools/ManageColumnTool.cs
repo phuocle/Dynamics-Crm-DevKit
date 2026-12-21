@@ -24,6 +24,7 @@ using System.Xml;
 using System.Xml.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula;
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Shared;
 #nullable restore
@@ -47,6 +48,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal string CascadeUnshare { get; init; } = "";
         internal bool? EnforceStateTransitions { get; init; }
         internal string ExternalName { get; init; } = "";
+        internal JsonNode CalculatedDefinitionNode { get; set; }
+        internal ICalculatedColumnMetadataProvider CalculatedMetadataProvider { get; set; }
         private bool _isVirtualEntity;
 
         private bool HasCascadeOptions() =>
@@ -310,6 +313,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             solution_name = solution_name?.Trim() ?? "";
             default_value = default_value?.Trim() ?? "";
 
+            if (CalculatedDefinitionNode != null)
+            {
+                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
+                    return Error(
+                        "calculated_definition cannot be combined with formula_definition, formula_expression, or raw_formula_definition.",
+                        "Pass payload.calculated_definition by itself to create or update a Calculated column from structured JSON.");
+                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
+                    !formula_source_type.Trim().Equals("calculated", StringComparison.OrdinalIgnoreCase))
+                    return Error(
+                        $"calculated_definition requires formula_source_type='calculated' (or omit formula_source_type), not '{formula_source_type}'.",
+                        "Omit formula_source_type or set it to 'calculated'.");
+            }
+
             if (formula_expression != null)
             {
                 if (!string.IsNullOrWhiteSpace(formula_definition) || !string.IsNullOrWhiteSpace(formula_source_type) || raw_formula_definition != null)
@@ -545,7 +561,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         $"Column '{existingMetadata.LogicalName}' already exists on '{entity_name}'.",
                         "Use action='update' or action='upsert' to modify an existing column.");
                 // --- UPDATE MODE ---
-                if (formula_expression != null)
+                if (CalculatedDefinitionNode != null)
+            {
+                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
+                    return Error(
+                        "calculated_definition cannot be combined with formula_definition, formula_expression, or raw_formula_definition.",
+                        "Pass payload.calculated_definition by itself to create or update a Calculated column from structured JSON.");
+                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
+                    !formula_source_type.Trim().Equals("calculated", StringComparison.OrdinalIgnoreCase))
+                    return Error(
+                        $"calculated_definition requires formula_source_type='calculated' (or omit formula_source_type), not '{formula_source_type}'.",
+                        "Omit formula_source_type or set it to 'calculated'.");
+            }
+
+            if (formula_expression != null)
                 {
                     if (existingMetadata.SourceType != 3)
                         return Error("formula_expression requires an existing Power Fx column.",
@@ -569,6 +598,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
 
                     _requestedFormulaUpdate = new FormulaColumnSpec(existingMetadata.SourceType.Value, raw_formula_definition, existingKind);
+                }
+                else if (CalculatedDefinitionNode != null)
+                {
+                    if (existingMetadata.SourceType != 1)
+                        return Error("calculated_definition requires an existing Calculated column.",
+                            "Use inspect_metadata(resource='tables') to find the logical name of a Calculated column (SourceType=1), or create a new Calculated column with attribute_type + display_name + solution_name.");
+
+                    var existingTypeKey = GetAttributeTypeName(existingMetadata).ToLowerInvariant();
+                    if (existingTypeKey == "multiselectpicklist") existingTypeKey = "multipicklist";
+                    var existingBehavior = existingMetadata is DateTimeAttributeMetadata existingDt
+                        ? existingDt.DateTimeBehavior?.Value
+                        : null;
+                    Dictionary<int, string> existingOpts = null;
+                    if (existingMetadata is EnumAttributeMetadata existingEnum && existingEnum.OptionSet?.Options != null)
+                    {
+                        existingOpts = new Dictionary<int, string>();
+                        foreach (var opt in existingEnum.OptionSet.Options)
+                            if (opt.Value.HasValue)
+                                existingOpts[opt.Value.Value] = opt.Label?.UserLocalizedLabel?.Label ?? opt.Value.Value.ToString(CultureInfo.InvariantCulture);
+                    }
+
+                    var calcErr = TryCompileCalculatedDefinition(
+                        entity_name,
+                        existingMetadata.LogicalName,
+                        existingTypeKey,
+                        existingBehavior,
+                        existingOpts,
+                        out var compiledSpec);
+                    if (calcErr != null)
+                        return calcErr;
+
+                    _requestedFormulaUpdate = compiledSpec;
                 }
                 else if (!string.IsNullOrWhiteSpace(formula_definition) ||
                     !string.IsNullOrWhiteSpace(formula_source_type))
@@ -615,7 +676,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // --- CREATE MODE ---
             if (string.IsNullOrWhiteSpace(attribute_type))
             {
-                if (formula_expression != null)
+                if (CalculatedDefinitionNode != null)
+            {
+                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
+                    return Error(
+                        "calculated_definition cannot be combined with formula_definition, formula_expression, or raw_formula_definition.",
+                        "Pass payload.calculated_definition by itself to create or update a Calculated column from structured JSON.");
+                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
+                    !formula_source_type.Trim().Equals("calculated", StringComparison.OrdinalIgnoreCase))
+                    return Error(
+                        $"calculated_definition requires formula_source_type='calculated' (or omit formula_source_type), not '{formula_source_type}'.",
+                        "Omit formula_source_type or set it to 'calculated'.");
+            }
+
+            if (formula_expression != null)
                     return Error("formula_expression requires an existing Power Fx column, or attribute_type + display_name + solution_name to create a new Power Fx column.",
                         "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating, or pass attribute_type + display_name + solution_name to create.");
                 if (string.IsNullOrWhiteSpace(logical_name))
@@ -625,6 +699,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (raw_formula_definition != null)
                     return Error("raw_formula_definition on update requires an existing Calculated or Rollup column.",
                         "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating the formula, or provide attribute_type + display_name + solution_name to create a new column.");
+                if (CalculatedDefinitionNode != null)
+                    return Error("calculated_definition on update requires an existing Calculated column, or attribute_type + display_name + solution_name to create a new Calculated column.",
+                        "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating, or pass attribute_type + display_name + solution_name to create.");
                 return Error(
                     $"No existing column found for logical_name '{logical_name}' on entity '{entity_name}'.",
                     "To CREATE a new column, also provide attribute_type + display_name + solution_name. To UPDATE, double-check the logical name (use inspect_metadata(resource='tables') to list attributes).");
@@ -726,7 +803,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // (or raw Power Fx expression when formula_source_type='powerfx').
             // formula_expression creates a Power Fx column directly on CREATE.
             var formulaBuildError = TryBuildFormulaSpec(entity_name, attributeName, attribute_type,
-                formula_definition, formula_source_type, raw_formula_definition, out var formulaSpec, formula_expression);
+                formula_definition, formula_source_type, raw_formula_definition, out var formulaSpec, formula_expression,
+                behavior, options);
             if (formulaBuildError != null)
                 return formulaBuildError;
 
@@ -2561,9 +2639,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult TryBuildFormulaSpec(string entityName, string attributeName, string attributeType,
             string formulaDefinition, string formulaSourceType, string rawFormulaDefinition, out FormulaColumnSpec formulaSpec,
-            string formulaExpression = null)
+            string formulaExpression = null, string behavior = null, string optionsJson = null)
         {
             formulaSpec = null;
+            if (CalculatedDefinitionNode != null)
+            {
+                var targetOpts = ParseTargetPicklistOptionsForValidation(optionsJson);
+                return TryCompileCalculatedDefinition(entityName, attributeName, attributeType, behavior, targetOpts, out formulaSpec);
+            }
             if (formulaExpression != null)
             {
                 var normalizedExpr = NormalizePowerFxExpression(formulaExpression);
@@ -2690,6 +2773,94 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             return null;
+        }
+
+        private CallToolResult TryCompileCalculatedDefinition(
+            string entityName,
+            string attributeName,
+            string attributeType,
+            string dateTimeBehavior,
+            IReadOnlyDictionary<int, string> targetOptions,
+            out FormulaColumnSpec formulaSpec)
+        {
+            formulaSpec = null;
+            var compatErr = ValidateFormulaAttributeType(attributeType, "calculated");
+            if (compatErr != null)
+                return Error(compatErr, GetFormulaAttributeTypeHint("calculated"));
+
+            var parsed = CalculatedColumnDefinition.Parse(CalculatedDefinitionNode, out var parseErrors);
+            var provider = CalculatedMetadataProvider ?? new DataverseCalculatedColumnMetadataProvider(_orgService);
+            var targetSpec = new CalculatedTargetColumnSpec
+            {
+                EntityLogicalName = entityName,
+                AttributeLogicalName = attributeName,
+                AttributeType = attributeType,
+                DateTimeBehavior = dateTimeBehavior,
+                TargetOptions = targetOptions
+            };
+
+            var validation = CalculatedColumnValidator.Validate(parsed, targetSpec, provider, parseErrors);
+            if (!validation.IsValid)
+            {
+                var summary = string.Join("; ", validation.Errors.Select(e => $"{e.Path}: {e.Message}"));
+                return Error(
+                    $"Invalid calculated_definition for '{entityName}.{attributeName}': {summary}",
+                    "Fix the reported validation errors. Read docs://schema_tools_guide (section: column_formula) for calculated_definition schema and rules.",
+                    new
+                    {
+                        entityName,
+                        attributeName,
+                        valid = false,
+                        errors = validation.Errors.Select(e => new { path = e.Path, message = e.Message }).ToList(),
+                        warnings = validation.Warnings.Select(w => new { path = w.Path, message = w.Message }).ToList()
+                    });
+            }
+
+            var xaml = CalculatedColumnXamlCompiler.Compile(validation.Formula);
+            var decompiled = CalculatedColumnXamlDecompiler.Decompile(xaml);
+            if (decompiled.ParseStatus != "complete")
+            {
+                return Error(
+                    $"Compiled Calculated XAML failed internal round-trip verification (parseStatus='{decompiled.ParseStatus}').",
+                    "Report this compiler issue or inspect the definition.",
+                    new
+                    {
+                        entityName,
+                        attributeName,
+                        parseStatus = decompiled.ParseStatus,
+                        parseIssues = decompiled.ParseIssues
+                    });
+            }
+
+            formulaSpec = new FormulaColumnSpec(1, xaml, "calculated");
+            return null;
+        }
+
+        private static Dictionary<int, string> ParseTargetPicklistOptionsForValidation(string optionsJson)
+        {
+            if (string.IsNullOrWhiteSpace(optionsJson)) return null;
+            try
+            {
+                var node = JsonNode.Parse(optionsJson);
+                if (node is not JsonArray arr) return null;
+                var map = new Dictionary<int, string>();
+                foreach (var item in arr)
+                {
+                    if (item is not JsonObject obj) continue;
+                    if (obj.TryGetPropertyValue("value", out var vNode) && vNode is JsonValue vv && vv.TryGetValue<int>(out var code))
+                    {
+                        var label = obj.TryGetPropertyValue("label", out var lNode) && lNode is JsonValue lv && lv.TryGetValue<string>(out var ls)
+                            ? ls
+                            : code.ToString(CultureInfo.InvariantCulture);
+                        map[code] = label;
+                    }
+                }
+                return map.Count > 0 ? map : null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private string TryCreateAlternateKey(string entityName, string logicalName, string schemaName, string displayName, string solutionName)

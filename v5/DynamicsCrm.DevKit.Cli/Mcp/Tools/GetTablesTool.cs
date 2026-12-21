@@ -741,6 +741,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrWhiteSpace(rawFormula))
             {
                 entry.FormulaExpression = rawFormula.Trim();
+                if (attribute.SourceType == 1)
+                {
+                    var decompiled = Schema.Formula.CalculatedColumnXamlDecompiler.Decompile(rawFormula);
+                    if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
+                        entry.FormulaText = decompiled.FormulaText;
+                }
                 if (attribute.SourceType is 1 or 2 or 3)
                     entry.FormulaDependencies = FormulaReferenceHelper.ExtractDependencies(entityLogicalName, attribute, allEntityAttributes);
             }

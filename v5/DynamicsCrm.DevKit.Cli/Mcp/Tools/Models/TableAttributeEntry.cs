@@ -207,6 +207,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string FormulaExpression { get; set; }
 
+        /// <summary>
+        /// Human-readable DSL decompiled from a Calculated Column's XAML definition
+        /// (<c>SourceType == 1</c>). Omitted when empty or for non-calculated columns.
+        /// </summary>
+        [JsonPropertyName("formulaText")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FormulaText { get; set; }
+
         [JsonPropertyName("formulaDependencies")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public FormulaDependenciesInfo FormulaDependencies { get; set; }

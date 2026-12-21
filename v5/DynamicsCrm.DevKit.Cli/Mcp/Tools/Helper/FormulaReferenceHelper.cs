@@ -222,6 +222,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         if (displayName.Contains("Now", StringComparison.OrdinalIgnoreCase))
                             timeDependent = true;
                     }
+                    else if (string.Equals(localName, "InArgument", StringComparison.OrdinalIgnoreCase) &&
+                             string.Equals(el.Value?.Trim(), "Now", StringComparison.OrdinalIgnoreCase) &&
+                             el.Attributes().Any(a => a.Name.LocalName == "Key" && string.Equals(a.Value, "ExpressionOperator", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        timeDependent = true;
+                    }
 
                     var attr = el.Attribute("Attribute")?.Value?.Trim();
                     if (string.IsNullOrWhiteSpace(attr))
