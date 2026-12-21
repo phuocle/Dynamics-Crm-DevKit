@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Calculated Column · Phân tích để DevKit MCP hỗ trợ JSON authoring</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:30px}body{margin:0;background:#f4f6f9;color:#1a3044;font:16px/1.62 "Segoe UI",Arial,sans-serif;--navy:#102f47;--green:#036e66;--line:#dce3ea;--pale:#e7f5f1;--muted:#52667b}
+a{color:#075e93;text-underline-offset:3px}strong,b,h1,h2,h3{color:var(--navy)}
+.shell{max-width:1480px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:34px;padding:32px 4vw 60px}
+aside{position:sticky;top:32px;height:fit-content;max-height:calc(100vh - 62px);overflow:auto}
+.brand{font-weight:750;color:var(--navy);font-size:18px;line-height:1.25;margin:6px 4px 22px}.brand small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted)}
+nav a{display:flex;gap:10px;text-decoration:none;padding:8px 10px;font-size:14px;border-radius:6px;color:#344e68;line-height:1.38}
+nav span{font:12px Consolas,monospace;color:#58738c;min-width:20px}nav a:hover{color:#005e56;background:#daeeea}
+section,header{padding:clamp(22px,3vw,40px);background:white;border:1px solid var(--line);border-radius:14px;margin-bottom:22px;min-width:0}
+header{background:#102f47;color:#e1ebf2;border:0}
+.cap{color:var(--green);font-size:12px;letter-spacing:1.6px;font-weight:750;text-transform:uppercase;margin-bottom:8px}header .cap{color:#88ded0}
+h1{color:white;letter-spacing:-1px;font-size:clamp(30px,3.2vw,48px);line-height:1.15;margin:14px 0 14px;font-weight:710}
+header p{font-size:17px;max-width:920px}header strong{color:#fff}
+h2{font-size:clamp(23px,2.2vw,30px);letter-spacing:-.4px;line-height:1.28;margin:0 0 14px}h3{font-size:18px;margin:24px 0 8px}
+p{margin:8px 0 13px}li+li{margin-top:6px}ul,ol{padding-left:22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:24px 0 0;border-top:1px solid #456176;padding-top:18px}
+.stats b{font-size:30px;color:white;display:block;line-height:1.1}.stats span{font-size:13px;color:#c2d7e6}
+code,pre{font:.9em/1.5 Consolas,"Courier New",monospace;overflow-wrap:anywhere}code{padding:1px 4px;color:#145073;background:#eff5fa;border-radius:4px}
+pre{margin:12px 0;border-radius:7px;padding:14px 16px;background:#102c41;color:#dbf6f3;white-space:pre-wrap;font-size:13px;max-height:520px;overflow:auto}
+pre.dsl{background:#0f3a33;color:#e4fff7}
+.note,.alert,.bad{border-radius:7px;padding:14px 18px;margin:16px 0;background:var(--pale);border-left:4px solid #078c7e}
+.alert{background:#fff6e5;border-color:#c98114;color:#65471e}.bad{background:#fdeeee;border-color:#c0392b;color:#6b2323}
+.table{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:14px 0}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;line-height:1.5}
+th,td{padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{font-weight:650;background:#f0f5f9;color:#37516a}
+tr:last-child td{border:0}td:first-child{font-weight:600;color:var(--navy)}
+.tag{font-size:12px;display:inline-block;border-radius:4px;padding:2px 7px;font-weight:700;white-space:nowrap}
+.ok{background:#e2f6ec;color:#11683f}.pend{background:#fff1d6;color:#8a5a00}.no{background:#fde4e4;color:#9b2222}.p1{background:#dcecff;color:#0d4f8b}.p2{background:#eee;color:#555}
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:16px 0}.flow div{flex:1 1 160px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#f8fafc;font-size:14px}.flow div b{display:block;margin-bottom:4px}
+.case{border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0;background:#fbfdfe}
+.case.done{border-color:#9bd5c4;background:#f4fbf8}
+.case h4{margin:0 0 6px;font-size:16px;color:var(--navy);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.case label{font-size:13px;color:var(--muted);margin-left:auto;cursor:pointer}.case.done label{color:#11683f;font-weight:600}
+.case .why,.case .meta{font-size:14px;color:var(--muted)}.case .meta{margin-top:4px}
+.case .learned{margin:8px 0 4px;padding:9px 12px;border-radius:6px;background:#e4f6ef;border-left:3px solid #0b8a6a;font-size:13.5px;color:#0e4739}
+.case .learned b{color:#094435}
+button.copy{font-size:12px;border:1px solid #c1cfdb;background:white;border-radius:5px;padding:3px 9px;cursor:pointer;float:right}
+@media(max-width:980px){.shell{grid-template-columns:1fr}aside{position:static}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+  <div class="brand"><small>DynamicsCrm.DevKit · MCP</small>Calculated Column authoring</div>
+  <nav>
+    <a href="#scope"><span>01</span>Kế thừa từ BR &amp; phạm vi</a>
+    <a href="#codeaudit"><span>02</span>Hiện trạng code MCP</a>
+    <a href="#storage"><span>03</span>Lưu trữ &amp; 7 kiểu cột</a>
+    <a href="#anatomy"><span>04</span>XAML Calculated vs BR</a>
+    <a href="#functions"><span>05</span>17 hàm &amp; toán tử XAML</a>
+    <a href="#pitfalls"><span>06</span>Ràng buộc &amp; bẫy Dataverse</a>
+    <a href="#shortcut"><span>07</span>Cách giảm 80% việc tay</a>
+    <a href="#plan"><span>08</span>Danh sách cột aP cấu hình</a>
+    <a href="#design"><span>09</span>Đề xuất thiết kế JSON/MCP</a>
+    <a href="#rollup"><span>10</span>Lộ trình Bước 2: Rollup</a>
+    <a href="#next"><span>11</span>Bước tiếp theo</a>
+  </nav>
+</aside>
+<main>
+
+<header>
+  <div class="cap">DEVKITV4 · entity <code style="background:#24455f;color:#d9f2ee">account</code> · solution <code style="background:#24455f;color:#d9f2ee">devkitv4</code> · Bước 1: Calculated Column</div>
+  <h1>Calculated Column: phân tích để DevKit MCP hỗ trợ JSON authoring</h1>
+  <p>Calculated Column (<code>SourceType = 1</code>) dùng <strong>cùng nền tảng XAML</strong> với Business Rule (<code>Microsoft.Crm.Workflow.Activities.*</code>), nên ta kế thừa thẳng pattern đã thành công 100% ở dự án BR — nhưng Calculated có thêm <strong>17 hàm dựng sẵn</strong> (String, Date/Time, Diff, Now), <strong>biểu thức toán học lồng ngoặc nhiều toán hạng</strong>, và <strong>đọc trực tiếp bảng cha N:1</strong> (<code>related_&lt;lookup&gt;#&lt;entity&gt;</code>) mà không có tài liệu XAML chính thức từ Microsoft.</p>
+  <p>File hướng dẫn từng bước cho AI: <a style="color:#9fe6da" href="MCP-CalculatedColumn-Authoring-Steps.md">MCP-CalculatedColumn-Authoring-Steps.md</a> · Kho mẫu XAML sẽ lưu tại <a style="color:#9fe6da" href="CalculatedColumn-Samples/">CalculatedColumn-Samples/</a> (kế thừa sẵn <code>S07</code> &amp; <code>S08</code> từ <a style="color:#9fe6da" href="BusinessRule-Samples/">BusinessRule-Samples/</a>).</p>
+  <div class="stats">
+    <div><b>~70%</b><span>Nền tảng XAML dùng chung với Business Rule (ConditionSequence, ConditionBranch, SetAttributeValue)</span></div>
+    <div><b>7 kiểu</b><span>Kiểu dữ liệu hỗ trợ: String, Integer, Decimal, Money, Boolean, DateTime, Picklist</span></div>
+    <div><b>17 hàm</b><span>Hàm riêng của Calculated cần thu XAML thật (3 String + 14 Date/Time)</span></div>
+    <div><b>16 / 16 + 3 GEN</b><span>Đủ 16/16 cột lab + <b>3 cột Proof of Generation (<code>DKCC-GEN-01..03</code>)</b> đã biên dịch &amp; chạy SQL thật PASS 100%!</span></div>
+  </div>
+</header>
+
+<section id="scope">
+  <div class="cap">01 · Kế thừa từ Business Rule &amp; phạm vi</div>
+  <h2>Tại sao làm Calculated trước, Rollup sau?</h2>
+  <p>Dataverse có 3 loại cột tính toán: <strong>Power Fx Formula</strong> (<code>SourceType=3</code> — MCP đã hỗ trợ trực tiếp qua <code>formula_expression</code>), <strong>Calculated</strong> (<code>SourceType=1</code> — XAML), và <strong>Rollup</strong> (<code>SourceType=2</code> — XAML tổng hợp bảng con 1:N kèm FetchXML/Aggregate).</p>
+  <div class="flow">
+    <div><b>Bước 1 (hiện tại) · Calculated</b><code>SourceType=1</code>. Cùng họ XAML với Business Rule (<code>ConditionSequence</code> + <code>SetAttributeValue</code>), bổ sung hàm String/Date/Math &amp; đọc bảng cha N:1. Rất nhanh để đạt 100% độ phủ!</div>
+    <div><b>Bước 2 (kế tiếp) · Rollup</b><code>SourceType=2</code>. Cấu trúc XAML hoàn toàn khác (Aggregate <code>SUM/COUNT/MIN/MAX/AVG</code> trên quan hệ 1:N, Hierarchy, Filter, kèm 2 cột ảo <code>_date</code>/<code>_state</code> và async job). Tách riêng phân tích sau khi chốt xong Bước 1.</div>
+  </div>
+  <div class="note"><b>Kế thừa pattern đã chứng minh ở Business Rule:</b> (1) Audit code hiện có → (2) Thu mẫu XAML thật tinh gọn từ DEVKITV4 → (3) Proof of Generation: AI tự compile JSON → XAML, nạp lên Dataverse, kiểm chứng cả runtime lẫn Formula Editor UI → (4) Implement Compiler + Validator + Decompiler + nhúng 100% mẫu thật làm <code>EmbeddedResource</code> trong <code>Cli.UnitTests</code>.</div>
+</section>
+
+<section id="codeaudit">
+  <div class="cap">02 · Hiện trạng code DevKit MCP</div>
+  <h2>Code hiện tại đã có những gì, và còn thiếu gì?</h2>
+  <p>Qua đối chiếu trực tiếp source <code>DynamicsCrm.DevKit.Cli/Mcp/Tools/</code> (<code>ManageColumnTool.cs</code>, <code>GetTablesTool.cs</code>, <code>FormulaReferenceHelper.cs</code>, <code>FormulaColumnSpec.cs</code>):</p>
+  <div class="table"><table>
+    <tr><th>Thành phần</th><th>Trạng thái hiện tại</th><th>Chi tiết từ source code</th></tr>
+    <tr><td>Ghi cột Calculated qua SDK</td><td><span class="tag ok">✅ Đã có</span></td><td><code>manage_schema(resource='column', action='create|update')</code> đã nhận <code>formula_source_type='calculated'</code> và <code>raw_formula_definition</code> (XAML inline hoặc file path), gắn qua <code>FormulaColumnSpec.Apply()</code> (set <code>SourceType=1</code> + reflection set <code>FormulaDefinition</code>).</td></tr>
+    <tr><td>Kiểm tra 7 kiểu cột hợp lệ</td><td><span class="tag ok">✅ Đã có</span></td><td><code>ManageColumnTool.ValidateFormulaAttributeType</code> đã chặn đúng ma trận: <code>calculated</code> chỉ cho <code>string, integer, decimal, money, boolean, datetime, picklist</code> (chặn <code>memo</code>, <code>float/double</code>).</td></tr>
+    <tr><td>Backup trước khi update công thức</td><td><span class="tag ok">✅ Đã có</span></td><td><code>SaveFormulaBackup()</code> tự lưu file <code>*-formula.formula.json</code> dưới <code>.devkit/{envId}/column/{entity}/</code> và trả về <code>backupPath</code>.</td></tr>
+    <tr><td>Đọc raw XAML &amp; phân tích phụ thuộc</td><td><span class="tag ok">✅ Đã có</span></td><td><code>inspect_metadata(resource='tables', detail_level='full')</code> trả <code>rawFormulaDefinition</code>, <code>formulaDefinition</code> (clone ref) và <code>formulaDependencies</code> (đệ quy qua <code>FormulaReferenceHelper.ExtractDependencies</code>, kể cả <code>related_&lt;lookup&gt;#&lt;entity&gt;</code> và cờ <code>TimeDependent</code>).</td></tr>
+    <tr><td><strong>Authoring bằng JSON có cấu trúc</strong></td><td><span class="tag no">❌ Chưa có</span></td><td>AI hiện phải tự viết tay nguyên chuỗi XAML dài hàng trăm dòng vào <code>raw_formula_definition</code> — cực dễ sai cú pháp/namespace/TargetType. Cần <code>calculated_definition</code> JSON + <code>CalculatedColumnValidator</code> + <code>CalculatedColumnXamlCompiler</code>!</td></tr>
+    <tr><td><strong>Decompile XAML → DSL dễ đọc</strong></td><td><span class="tag no">❌ Chưa có</span></td><td><code>inspect_metadata(resource='tables')</code> chưa có <code>formulaText</code> (chỉ trả raw XAML). Có thêm <code>CalculatedColumnXamlDecompiler</code> vừa giúp đọc cực sướng, vừa làm lớp round-trip verify cho compiler y hệt Business Rule!</td></tr>
+  </table></div>
+</section>
+
+<section id="storage">
+  <div class="cap">03 · Mô hình lưu trữ &amp; 7 kiểu cột</div>
+  <h2>Calculated Column được lưu và kích hoạt khác Business Rule thế nào?</h2>
+  <div class="table"><table>
+    <tr><th>Tiêu chí</th><th>Business Rule (đã xong)</th><th>Calculated Column (Bước 1)</th></tr>
+    <tr><td>Nơi lưu XAML</td><td>Bảng <code>workflow</code> (<code>category=2, type=1</code>)</td><td><code>AttributeMetadata.FormulaDefinition</code> (<code>SourceType = 1</code>) — nằm trực tiếp trên metadata cột!</td></tr>
+    <tr><td>Biên dịch / Kích hoạt</td><td><code>SetState</code> Active → sinh <code>clientdata</code>, <code>processtrigger</code>, <code>type=2</code></td><td><code>CreateAttributeRequest</code> / <code>UpdateAttributeRequest</code> + <code>PublishXmlRequest</code> (đã tích hợp sẵn trong <code>ManageColumnTool</code>). Dataverse tự biên dịch XAML thành SQL view/computed expression ngay lúc tạo/cập nhật metadata!</td></tr>
+    <tr><td><code>x:Class</code> trong XAML</td><td><code>XrmWorkflow{workflowid:N}</code></td><td><code>XrmWorkflow00000000000000000000000000000000</code> (GUID rỗng — <b>VERIFIED từ S07, S08</b>)</td></tr>
+    <tr><td>Bắt buộc có IF?</td><td>Bắt buộc (Designer không cho xoá IF gốc)</td><td><strong>Không bắt buộc!</strong> Có thể chỉ có Action (Dataverse bọc trong 1 <code>ConditionBranch</code> có <code>Condition="[True]"</code> — <b>VERIFIED từ S08</b>)</td></tr>
+    <tr><td>Đọc bảng liên quan (N:1)</td><td>❌ Cấm (chỉ <code>primaryEntity</code>)</td><td>✅ <strong>Hỗ trợ trực tiếp!</strong> <code>Entity="[InputEntities(&quot;related_{lookup}#{targetEntity}&quot;)]"</code> (<b>VERIFIED từ S08</b>)</td></tr>
+    <tr><td>Action được phép</td><td>11 loại (Lock, Hide, Require, Error, Recommendation, SetValue...)</td><td><strong>Chỉ duy nhất 1 loại:</strong> <code>SetAttributeValue</code> gán giá trị vào <strong>chính cột Calculated đó</strong> (mỗi nhánh đúng 1 <code>SetAttributeValueStep</code>!)</td></tr>
+  </table></div>
+
+  <h3>Ma trận 7 kiểu dữ liệu của Calculated Column</h3>
+  <div class="table"><table>
+    <tr><th>Kiểu cột</th><th><code>attribute_type</code></th><th>Đích <code>TargetType</code> (dự kiến / đã xác nhận)</th><th>Ghi chú quan trọng</th></tr>
+    <tr><td>Single Line of Text</td><td><code>string</code></td><td><code>x:String</code> <span class="tag ok">✅ S07, S08, A01, E01, E02, E04</span></td><td>Hỗ trợ Format Text, Email, URL, Phone... (vượt trội Power Fx vốn chặn cột Email!). Hỗ trợ <code>CONCAT</code>, <code>TRIMLEFT</code>, <code>TRIMRIGHT</code>. <em>Lưu ý metadata:</em> Dataverse ép <code>maxLength=4000</code> cho cột Calculated String.</td></tr>
+    <tr><td>Whole Number</td><td><code>integer</code></td><td><code>x:Int32</code> <span class="tag ok">✅ C03</span></td><td>Đích của <code>DIFFINMINUTES/HOURS/DAYS/MONTHS/YEARS</code> và phép tính số nguyên. Mọi node con bên trong (kể cả <code>GetEntityProperty(DateTime)</code>, <code>Now</code>) đều dùng <code>TargetType="x:Int32"</code>!</td></tr>
+    <tr><td>Decimal</td><td><code>decimal</code></td><td><code>x:Decimal</code> <span class="tag ok">✅ B01</span></td><td>Precision 0–10; hỗ trợ phép tính lồng ngoặc <code>+ - * /</code>. Số âm <code>-1.25</code> được Formula Editor biên dịch thành <code>Subtract(0, 1.25)</code>!</td></tr>
+    <tr><td>Currency</td><td><code>money</code></td><td><code>mxs:Money</code> <span class="tag ok">✅ B02, E05</span></td><td>Dataverse tự sinh cột <code>_base</code>; hỗ trợ nhân hệ số <code>Decimal</code> (<code>v4_money * 0.9</code>, <code>primarycontactid.creditlimit * 1.1</code>) với <code>TargetType="mxs:Money"</code>!</td></tr>
+    <tr><td>Yes/No (Two Options)</td><td><code>boolean</code></td><td><code>x:Boolean</code> <span class="tag ok">✅ D01, E03</span></td><td>Gán kết quả bằng <code>CreateCrmType(Boolean, "1")</code> (Yes) / <code>"0"</code> (No). Riêng nhánh unconditional/ELSE dùng <code>Boolean, "true"</code>!</td></tr>
+    <tr><td>Date and Time</td><td><code>datetime</code></td><td><code>s:DateTime</code> <span class="tag ok">✅ C01, C02</span></td><td>Có 3 Behavior: <code>UserLocal</code>, <code>DateOnly</code>, <code>TimeZoneIndependent</code>. Đã xác nhận từ lỗi UI <code>DKCC-D03</code>: cột <code>DateOnly</code> <strong>chỉ chấp nhận cột nguồn có <code>Behavior=DateOnly</code></strong> (không đủ nếu chỉ có <code>Format=DateOnly</code>!).</td></tr>
+    <tr><td>Choice (Local/Global)</td><td><code>picklist</code></td><td><code>mxs:OptionSetValue</code> <span class="tag ok">✅ D02</span></td><td><code>CreateCrmType(OptionSetValue, "100000002", "Picklist")</code> với <code>TargetType="mxs:OptionSetValue"</code> (3 tham số!).</td></tr>
+    <tr><td><em>Không hỗ trợ</em></td><td><code>memo</code>, <code>float</code>, <code>lookup</code>, <code>customer</code>, <code>multipicklist</code>, <code>image</code>, <code>file</code></td><td>—</td><td><code>ManageColumnTool</code> đã chặn sẵn.</td></tr>
+  </table></div>
+</section>
+
+<section id="anatomy">
+  <div class="cap">04 · Giải phẫu XAML Calculated vs Business Rule</div>
+  <h2>2 mẫu vàng đã có sẵn từ DEVKITV4 (<code>S07</code> &amp; <code>S08</code>)</h2>
+  <p>Nhờ lần khảo sát Business Rule, ta đã có sẵn 2 file XAML Calculated thật:</p>
+  <ul>
+    <li><b><code>S07</code> (<code>devkit_account_tier_calculated</code>, String):</b> Chuỗi 4 nhánh <code>IF / ELSE IF / ELSE IF / ELSE</code> trong 1 <code>ConditionSequence</code> duy nhất, dùng <code>EvaluateLogicalCondition(And)</code>, <code>GreaterEqual</code>, <code>LessThan</code>, <code>CreateCrmType(Money/Integer/String)</code>, và mỗi nhánh kết thúc bằng 1 <code>SetAttributeValueStepN</code> ghi vào <code>devkit_account_tier_calculated</code>.</li>
+    <li><b><code>S08</code> (<code>devkit_primarycontactemailcalc</code>, String):</b> Không có điều kiện IF → Dataverse tạo 1 nhánh <code>ConditionBranchStep2</code> với <code>Condition="[True]"</code>, bên trong 1 <code>GetEntityProperty</code> đọc <code>Entity="[InputEntities(&quot;related_primarycontactid#contact&quot;)]" EntityName="contact" Attribute="emailaddress1"</code> rồi <code>SetEntityProperty</code> gán thẳng vào <code>devkit_primarycontactemailcalc</code>!</li>
+  </ul>
+  <div class="alert"><b>Điểm cần xác nhận ngay từ các mẫu mới:</b> Trong <code>S07</code>, các step đánh số nhảy kiểu <code>ConditionBranchStep2 → SetAttributeValueStep4 → ConditionBranchStep6 → ConditionBranchStep9 → ConditionBranchStep12</code> (tức là Calculated Editor đánh số chung cho cả ConditionBranch, Composite và Action). Cần kiểm tra xem Dataverse có yêu cầu đúng kiểu đánh số nhảy này hay chấp nhận đánh số tuần tự như BR (kiểm chứng ở bước Proof of Generation!).</div>
+</section>
+
+<section id="functions">
+  <div class="cap">05 · 17 hàm &amp; toán tử XAML</div>
+  <h2>Bảng kiểm soát cú pháp XAML cần học (Verified vs Pending)</h2>
+  <div class="note"><b>2 phát hiện quan trọng nhất từ 15 mẫu XAML thật:</b>
+    <ol style="margin:6px 0 0">
+      <li><strong>Quy tắc <code>TargetType = OutputColumnClrType</code> bên trong <code>SetAttributeValueStep</code>:</strong> MỌI <code>GetEntityProperty</code>, <code>CreateCrmType</code>, <code>SelectFirstNonNull</code> và <code>EvaluateExpression</code> (hàm/toán tử) nằm trong Action đều đặt <code>TargetType</code> theo <b>kiểu CLR của cột Calculated đích</b> — ngay cả khi tham số có kiểu khác! Ví dụ: <code>Integer "3"</code> trong <code>AddHours(3, Now())</code> có <code>TargetType="s:DateTime"</code>; <code>v4_datetime</code> và <code>Now()</code> trong <code>DiffInMinutes</code> (trên cột Integer) có <code>TargetType="x:Int32"</code>; <code>Decimal "0.9"</code> trong <code>v4_money * 0.9</code> có <code>TargetType="mxs:Money"</code>! (Riêng trong Condition, <code>GetEntityProperty</code> vẫn là <code>&lt;x:Null /&gt;</code> và <code>CreateCrmType</code> theo kiểu cột đang so sánh).</li>
+      <li><strong>Quy tắc bọc <code>SelectFirstNonNull</code> + Zero extra namespaces:</strong> MỌI đối số đưa vào hàm hoặc toán tử (<code>Concat</code>, <code>TrimLeft/Right</code>, <code>Add/Subtract/Multiply/Divide</code>, <code>Add*/Subtract*/DiffIn*</code>) đều được bọc qua <code>EvaluateExpression("SelectFirstNonNull", [New Object() { rawVar }])</code>; kết quả hàm lồng nhau cũng bọc trước khi đưa ra hàm ngoài. Gán lá trực tiếp (1 hằng / 1 field không qua hàm/toán tử) thì KHÔNG bọc. Toàn bộ 17 hàm KHÔNG cần thêm namespace nào ngoài bộ chuẩn (<code>mcwc, mva, mxs, [mxsq], mxswa, s, scg, sco, srs, this, x</code>)!</li>
+    </ol>
+  </div>
+  <div class="table"><table>
+    <tr><th>Nhóm</th><th>Hàm / Cú pháp</th><th>Trạng thái XAML</th><th>Cú pháp XAML đã xác nhận</th></tr>
+    <tr><td>Cấu trúc nhánh</td><td>Unconditional (<code>[True]</code>), <code>IF / ELSE IF / ELSE</code>, <code>AND</code></td><td><span class="tag ok">✅ Verified</span> (S07, S08)</td><td>1 <code>ConditionSequence</code> phẳng; <code>ContainsElseBranch="False"</code>; ELSE dùng <code>Condition="[True]"</code>.</td></tr>
+    <tr><td>Cấu trúc nhánh</td><td><code>OR</code> trong Condition, <code>IF</code> không có <code>ELSE</code> (omitted ELSE)</td><td><span class="tag ok">✅ Verified</span> (B02, E04)</td><td><code>EvaluateLogicalCondition(LogicalOperator="Or")</code>; bỏ ELSE = không thêm nhánh <code>[True]</code>.</td></tr>
+    <tr><td>Đọc bảng cha N:1</td><td>Action &amp; Condition đọc <code>related_&lt;lookup&gt;#&lt;entity&gt;</code>; Lookup <code>NotNull</code></td><td><span class="tag ok">✅ Verified</span> (S08, A01, E01, E03, E05)</td><td><code>Entity="[InputEntities(&quot;related_primarycontactid#contact&quot;)]"</code> <code>EntityName="contact"</code> — hoạt động giống hệt ở cả Condition &amp; Action! (Polymorphic <code>Customer</code> bị UI chặn — xem mục 06).</td></tr>
+    <tr><td>Hàm String (3/3)</td><td><code>CONCAT</code>, <code>TRIMLEFT</code>, <code>TRIMRIGHT</code></td><td><span class="tag ok">✅ Verified</span> (A01, E01, E02)</td><td><code>Concat</code> nhận <b>N tham số trong 1 mảng</b> <code>[New Object() { a1, a2, ..., aN }]</code>; <code>TrimLeft</code> / <code>TrimRight</code> nhận <code>[strVar, countIntVar]</code>.</td></tr>
+    <tr><td>Toán học lồng ngoặc</td><td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, số âm <code>-1.25</code>, <code>Money * Decimal + Money</code></td><td><span class="tag ok">✅ Verified</span> (B01, B02, E05)</td><td><code>Add</code>, <code>Subtract</code>, <code>Multiply</code>, <code>Divide</code> — mọi toán hạng bọc <code>SelectFirstNonNull</code>. <b>Số âm <code>-1.25</code></b> được mã hoá thành <code>Subtract(0, 1.25)</code>!</td></tr>
+    <tr><td>Hàm thời gian hiện tại (1/1)</td><td><code>NOW()</code></td><td><span class="tag ok">✅ Verified</span> (C01, C03)</td><td><code>ExpressionOperator="Now"</code>, <code>Parameters xml:space="preserve">[New Object() {  }]</code> (mảng rỗng).</td></tr>
+    <tr><td>Hàm cộng ngày giờ (5/5)</td><td><code>ADDHOURS</code>, <code>ADDDAYS</code>, <code>ADDWEEKS</code>, <code>ADDMONTHS</code>, <code>ADDYEARS</code></td><td><span class="tag ok">✅ Verified</span> (C01)</td><td><code>AddHours/AddDays/AddWeeks/AddMonths/AddYears</code> — thứ tự tham số: <b><code>[countIntVar, dateVar]</code> (số trước, ngày sau!)</b>.</td></tr>
+    <tr><td>Hàm trừ ngày giờ (5/5)</td><td><code>SUBTRACTHOURS</code>, <code>SUBTRACTDAYS</code>, <code>SUBTRACTWEEKS</code>, <code>SUBTRACTMONTHS</code>, <code>SUBTRACTYEARS</code></td><td><span class="tag ok">✅ Verified</span> (C02)</td><td><code>SubtractHours/SubtractDays/SubtractWeeks/SubtractMonths/SubtractYears</code> — thứ tự tham số: <b><code>[countIntVar, dateVar]</code> (số trước, ngày sau!)</b>.</td></tr>
+    <tr><td>Hàm tính khoảng cách (5/5)</td><td><code>DIFFINMINUTES</code>, <code>DIFFINHOURS</code>, <code>DIFFINDAYS</code>, <code>DIFFINMONTHS</code>, <code>DIFFINYEARS</code></td><td><span class="tag ok">✅ Verified</span> (C03)</td><td><code>DiffInMinutes/DiffInHours/DiffInDays/DiffInMonths/DiffInYears</code> — thứ tự tham số: <b><code>[startDateVar, endDateVar]</code></b>, <code>TargetType="x:Int32"</code>.</td></tr>
+    <tr><td>Toán tử Condition Text/Null</td><td><code>Contains</code>, <code>DoesNotContain</code>, <code>BeginsWith</code>, <code>DoesNotBeginWith</code>, <code>EndsWith</code>, <code>DoesNotEndWith</code>, <code>Null</code>, <code>NotNull</code>, Field vs Field</td><td><span class="tag ok">✅ Verified</span> (D01, E01, E03)</td><td>Đủ 8/8 toán tử Text/Null (<code>Null</code>/<code>NotNull</code> dùng <code>&lt;x:Null x:Key="Parameters" /&gt;</code>) + Field-vs-Field <code>LessThan</code> (<code>v4_dateonly &lt; lastusedincampaign</code>).</td></tr>
+    <tr><td>Kiểu kết quả (7/7)</td><td><code>String</code>, <code>Integer</code>, <code>Decimal</code>, <code>Money</code>, <code>Boolean</code>, <code>DateTime</code>, <code>Picklist</code></td><td><span class="tag ok">✅ Verified</span> (S07..E05)</td><td>Đủ 7/7 kiểu dữ liệu! Riêng <code>DateOnly</code> (<code>DKCC-D03</code>) sẽ xác nhận thêm ở pha Proof of Generation (vì bảng <code>account</code> chưa có cột nguồn <code>Behavior=DateOnly</code>).</td></tr>
+    <tr><td>Chuỗi phụ thuộc</td><td>Calculated đọc 2 cột Calculated khác (chaining)</td><td><span class="tag ok">✅ Verified</span> (E02)</td><td>Giống hệt cột thường (<code>GetEntityProperty</code> đọc <code>devkit_account_tier_calculated</code> &amp; <code>devkit_primarycontactemailcalc</code>).</td></tr>
+  </table></div>
+</section>
+
+<section id="pitfalls">
+  <div class="cap">06 · Ràng buộc &amp; bẫy của Dataverse Calculated Column</div>
+  <h2>Những quy tắc bắt buộc Validator phải chặn sớm</h2>
+  <ol>
+    <li><strong>Trộn DateTime <code>Behavior</code> vs <code>Format</code> — ĐÃ XÁC NHẬN THỰC TẾ TỪ <code>DKCC-D03</code>!</strong>
+      <ul>
+        <li>Trên bảng <code>account</code> của DEVKITV4, <code>v4_dateonly</code> và <code>v4_birthday</code> có <code>Format=DateOnly</code> nhưng <strong><code>Behavior=TimeZoneIndependent</code></strong> (còn <code>lastusedincampaign</code> có <code>Behavior=UserLocal</code>).</li>
+        <li>Khi gán <code>ADDDAYS(14, v4_dateonly)</code> cho cột <code>DKCC-D03</code> (<code>Behavior=DateOnly</code>), Formula Editor chặn cứng: <em>"You can only use a Date Only type of field."</em></li>
+        <li><strong>Quy tắc Validator:</strong> Phải kiểm tra khớp <b><code>DateTimeBehavior</code></b> (<code>DateOnly</code> ↔ <code>DateOnly</code>, <code>UserLocal</code> ↔ <code>UserLocal</code>, <code>TimeZoneIndependent</code> ↔ <code>TimeZoneIndependent</code>) trong Action/Date functions, <b>không chỉ nhìn <code>Format</code></b>! Cột <code>DateOnly</code> cũng cấm <code>NOW()</code>, <code>ADDHOURS</code>, <code>SUBTRACTHOURS</code>, <code>DIFFINHOURS</code>, <code>DIFFINMINUTES</code>. (Ngược lại, so sánh <code>v4_dateonly &lt; lastusedincampaign</code> trong Condition vẫn hợp lệ — đã xác nhận từ <code>DKCC-E03</code>).</li>
+      </ul>
+    </li>
+    <li><strong><code>Memo</code> (Multiple lines of text) bị CẤM hoàn toàn — ĐÃ XÁC NHẬN TỪ <code>DKCC-D01</code>!</strong> Khác Business Rule (cho dùng <code>v4_memo</code>), Calculated Column <b>không cho thêm cột <code>Memo</code> vào cả Condition lẫn Action</b>. Validator phải chặn sớm mọi tham chiếu cột kiểu <code>Memo</code>!</li>
+    <li><strong>Polymorphic <code>Customer</code> bị CẤM — ĐÃ XÁC NHẬN TỪ <code>DKCC-E03</code>!</strong> Cột <code>devkit_brcustomer</code> (kiểu <code>Customer</code>) không load được trong Calculated Formula Editor. Validator phải chặn tham chiếu cột <code>Customer</code>!</li>
+    <li><strong>Độ sâu chuỗi phụ thuộc (Max Chain Depth = 5):</strong> Một Calculated Column có thể đọc Calculated Column khác (đã xác nhận từ <code>DKCC-E02</code>), tối đa 5 cấp và cấm vòng lặp (cyclical reference).</li>
+    <li><strong>Chỉ đọc 1 cấp N:1:</strong> <code>primarycontactid.emailaddress1</code> ✅, nhưng <code>primarycontactid.parentcustomerid.name</code> (2 cấp) ❌ bị Dataverse cấm!</li>
+    <li><strong>Không đọc được bảng con 1:N:</strong> muốn tổng hợp từ bảng con phải dùng Rollup (Bước 2).</li>
+    <li><strong>Không trigger Plugin / Workflow / BR client realtime khi giá trị đổi:</strong> Calculated tính động lúc đọc (read-time); trên form chỉ cập nhật sau khi Save + reload.</li>
+    <li><strong>Các kiểu cột bị cấm làm tham số:</strong> <code>Memo</code> (đã xác nhận), <code>Customer</code> (đã xác nhận), <code>MultiSelectPicklist</code>, <code>File</code>, <code>Image</code>.</li>
+    <li><strong>Giới hạn hiệu năng &amp; metadata:</strong> Dataverse ép <code>maxLength=4000</code> cho cột Calculated String bất kể <code>max_length</code> truyền lúc tạo; đọc bảng cha tạo SQL JOIN lúc truy vấn nên validator có thể cảnh báo nhẹ nếu join quá nhiều lookup.</li>
+  </ol>
+</section>
+
+<section id="shortcut">
+  <div class="cap">07 · Cách giảm 80% thao tác thủ công cho anh P</div>
+  <h2>AI tạo sẵn vỏ cột rỗng → anh P chỉ mở Formula Editor và Save!</h2>
+  <p>Khác với Business Rule (anh P phải tự tạo rule, chọn scope, thêm từng node), với Calculated Column, <code>manage_schema(resource='column', action='create', payload={'formula_source_type':'calculated', ...})</code> <strong>có thể tự tạo trước toàn bộ 10 cột P1 rỗng</strong> trên bảng <code>account</code> (trong solution <code>devkitv4</code>, đặt tên hiển thị <code>DKCC-A01 ... DKCC-E01</code>) chỉ trong vài giây!</p>
+  <div class="note"><b>✅ Đã hoàn tất thu mẫu 15 / 16 cột thật vào <code>.Docs/CalculatedColumn-Samples/</code>!</b> Anh P đã cấu hình xong cả P1 lẫn P2 (13/14 cột mới — chỉ <code>DKCC-D03</code> bị chặn bởi ràng buộc <code>Behavior=DateOnly</code> của Dataverse, và chính lỗi đó đã mở khoá 1 quy tắc Validator cực giá trị cùng 2 quy tắc chặn <code>Memo</code> &amp; <code>Customer</code>).</div>
+</section>
+
+<section id="plan">
+  <div class="cap">08 · Danh sách cột Calculated anh P cần cấu hình</div>
+  <h2>16 mẫu (2 đã có sẵn + 10 P1 cốt lõi + 4 P2 mở rộng)</h2>
+  <p id="progress-summary" style="font-weight:650;color:var(--green)"></p>
+
+  <h3>Sẵn có · 2 mẫu vàng đã thu từ đợt BR</h3>
+  <div id="cases-base"></div>
+
+  <h3>Nhóm A · Hàm chuỗi (String Functions — 1 cột P1)</h3>
+  <div id="cases-a"></div>
+
+  <h3>Nhóm B · Toán học lồng ngoặc &amp; Money + OR (2 cột P1)</h3>
+  <div id="cases-b"></div>
+
+  <h3>Nhóm C · Toàn bộ 16 hàm Date/Time &amp; NOW() (3 cột P1)</h3>
+  <div id="cases-c"></div>
+
+  <h3>Nhóm D · Boolean, Choice (Picklist), DateOnly &amp; đủ toán tử Text/Null (3 cột P1)</h3>
+  <div id="cases-d"></div>
+
+  <h3>Nhóm E · Related N:1 trong Condition, Chaining, Không ELSE &amp; Edge Cases (1 P1 + 4 P2)</h3>
+  <div id="cases-e"></div>
+</section>
+
+<section id="design">
+  <div class="cap">09 · Đề xuất thiết kế JSON &amp; MCP API (chưa code)</div>
+  <h2>Kế thừa 100% phong cách JSON của Business Rule</h2>
+  <p>Tích hợp thẳng vào <code>manage_schema(resource='column')</code> để giữ nguyên catalog 14 tool MCP (không đẻ thêm tool mới):</p>
+  <ul>
+    <li><b>Input JSON mới:</b> <code>payload.calculated_definition</code> trên <code>manage_schema(resource='column', action='create|update')</code> (và thêm <code>action='validate_formula'</code> hoặc dùng <code>--dry-run</code> để preview <code>formulaText</code> + warnings mà không ghi!). Giữ nguyên <code>raw_formula_definition</code> cho người dùng nâng cao.</li>
+    <li><b>Output đọc mới:</b> <code>inspect_metadata(resource='tables', detail_level='full')</code> bổ sung <code>formulaText</code> (DSL dễ đọc do <code>CalculatedColumnXamlDecompiler</code> sinh ra) bên cạnh <code>rawFormulaDefinition</code> và <code>formulaDependencies</code>.</li>
+  </ul>
+  <p>Ví dụ hình dáng <code>calculated_definition</code> JSON (gọn, rõ, AI sinh cực chuẩn — sẽ chốt chi tiết sau khi thu đủ 10 mẫu P1):</p>
+<pre>{
+  "branches": [
+    {
+      "logic": "and",
+      "conditions": [
+        { "field": "primarycontactid.emailaddress1", "operator": "contains", "value": "@contoso.com" },
+        { "field": "primarycontactid.donotemail", "operator": "equal", "value": false }
+      ],
+      "value": {
+        "fn": "concat",
+        "args": [
+          { "literal": "Valid: " },
+          { "field": "primarycontactid.emailaddress1" }
+        ]
+      }
+    },
+    {
+      "is_else": true,
+      "value": { "literal": "No valid contact" }
+    }
+  ]
+}</pre>
+  <p>Với cột không có IF (như <code>S08</code> hay <code>DKCC-A01</code>), AI thậm chí chỉ cần truyền <code>{"value": { "fn": "concat", "args": [...] }}</code> (compiler tự bọc thành 1 nhánh <code>Condition="[True]"</code>)!</p>
+</section>
+
+<section id="rollup">
+  <div class="cap">10 · Lộ trình Bước 2: Rollup Column</div>
+  <h2>Nhìn trước để thiết kế kiến trúc không phải đập đi làm lại</h2>
+  <ul>
+    <li>Rollup Column (<code>SourceType = 2</code>) cũng gắn vào <code>AttributeMetadata.FormulaDefinition</code> trên <code>manage_schema(resource='column')</code> (dự kiến <code>payload.rollup_definition</code>).</li>
+    <li>Khác Calculated ở chỗ: XAML của Rollup gồm <strong>Source Entity (1:N relationship)</strong> + <strong>Use Hierarchy (bool)</strong> + <strong>Related Entity Filters</strong> + <strong>Aggregate Function (<code>SUM / COUNT / MIN / MAX / AVG</code>)</strong>, và Dataverse tự tạo 2 cột hệ thống <code>&lt;col&gt;_date</code> và <code>&lt;col&gt;_state</code>.</li>
+    <li>Nhờ tách rõ <code>CalculatedColumn*</code> và sau này là <code>RollupColumn*</code> dưới <code>Mcp/Tools/Schema/Formula/</code> (cùng dùng chung các helper XAML cơ bản với <code>BusinessRule*</code> nếu hợp lý), cả 2 bước sẽ cực sạch và dễ bảo trì!</li>
+  </ul>
+</section>
+
+<section id="next">
+  <div class="cap">11 · Bước tiếp theo</div>
+  <h2>Quy trình phối hợp Bước 1 (Calculated Column)</h2>
+  <ol>
+    <li><span class="tag ok">✅ Đã xong</span> Tạo sẵn toàn bộ <b>14 cột Calculated rỗng</b> (<code>DKCC-A01</code> → <code>DKCC-E05</code>: 10 P1 + 4 P2) trên bảng <code>account</code> trong solution <code>devkitv4</code> và đã publish.</li>
+    <li><span class="tag ok">✅ Đã xong</span> Anh P cấu hình xong toàn bộ 13/14 cột (cả P1 lẫn P2) + phát hiện 3 ràng buộc thật từ UI (<code>DateOnly</code> behavior vs format, cấm <code>Memo</code>, cấm polymorphic <code>Customer</code>).</li>
+    <li><span class="tag ok">✅ Đã xong</span> AI thu hoạch toàn bộ <b>15 file XAML thật</b> vào <code>.Docs/CalculatedColumn-Samples/</code>, mở khoá <b>100% (17/17 hàm + 7/7 kiểu dữ liệu + mọi toán tử)</b> và cập nhật toàn bộ template <code>VERIFIED</code> trong file <code>.md</code> &amp; <code>.html</code>.</li>
+    <li><span class="tag ok">✅ Đã xong (backend + SQL + UI)</span> <strong>Proof of Generation (4/4 PASS lần đầu &amp; aP đã confirm mở Formula Editor UI 0 lỗi!):</strong> AI tự compile JSON → XAML và ghi trực tiếp lên DEVKITV4 qua <code>raw_formula_definition</code> cho <b><code>DKCC-GEN-01</code></b>, <b><code>DKCC-GEN-02</code></b>, <b><code>DKCC-GEN-03</code></b>, và <b><code>DKCC-D03</code></b>.</li>
+    <li><span class="tag ok">✅ Đã xong (537/537 unit tests PASS + Release CLI installed)</span> <strong>Implement MCP + Unit Tests:</strong> đã triển khai đầy đủ <code>CalculatedColumnDefinition</code>, <code>CalculatedColumnValidator</code>, <code>CalculatedColumnXamlCompiler</code>, <code>CalculatedColumnXamlDecompiler</code> dưới <code>Mcp/Tools/Schema/Formula/</code>; tích hợp <code>payload.calculated_definition</code> vào <code>manage_schema(resource='column')</code>, <code>formulaText</code> vào <code>inspect_metadata(resource='tables')</code>, fix <code>FormulaReferenceHelper</code> nhận <code>ExpressionOperator="Now"</code> cho <code>timeDependent</code>, cập nhật <code>McpInputSchemaEnricher</code> &amp; <code>schema_tools_guide.md</code>, và nhúng toàn bộ <b>19 mẫu XAML thật</b> làm <code>EmbeddedResource</code> trong <code>Cli.UnitTests</code>!</li>
+  </ol>
+</section>
+
+</main>
+</div>
+
+<script>
+// [name, prio, columnSpec, why, formulaText, learned]
+const CASES = {
+ base: [
+  ["S07 devkit_account_tier_calculated","p1","String (Single Line of Text) · đã có sẵn trên Account","Thu cấu trúc IF / ELSE IF / ELSE 4 nhánh, AND logic, GreaterEqual/LessThan, Money/Integer/String literals.",
+`IF account.revenue >= 1000000 AND account.numberofemployees >= 500
+  THEN "Tier1-Enterprise-20%Discount"
+ELSE IF account.revenue >= 500000 AND account.numberofemployees >= 100 AND account.accountcategorycode = 1
+  THEN "Tier2-MidMarket-10%Discount"
+ELSE IF account.revenue >= 100000 AND account.revenue < 500000
+  THEN "Tier3-SMB-5%Discount"
+ELSE
+  "Tier4-Standard"`,
+   "Đã thu (S07-CalculatedColumn-ElseIf-AndOr-String.xml). Xác nhận x:Class=XrmWorkflow00000000000000000000000000000000, ConditionSequence phẳng, EvaluateLogicalCondition(And), SetAttributeValueStep ghi vào chính cột đích."],
+  ["S08 devkit_primarycontactemailcalc","p1","String (Text) · đã có sẵn trên Account","Thu cấu trúc KHÔNG CÓ IF (Unconditional) và cú pháp đọc trường của bảng cha N:1 (Primary Contact → Email).",
+`(Không có Condition)
+ACTION: Set devkit_primarycontactemailcalc = primarycontactid.emailaddress1`,
+   "Đã thu (S08-CalculatedColumn-RelatedEmail.xml). Xác nhận không có IF → 1 ConditionBranch với Condition='[True]'; đọc bảng cha N:1 dùng Entity='[InputEntities(\"related_primarycontactid#contact\")]' EntityName='contact' Attribute='emailaddress1'."]
+ ],
+ a: [
+  ["DKCC-A01 String Functions","p1","devkit_calc_a01_strfuncs · String (max_length=500 → Dataverse ép 4000)","Học đủ 3 hàm chuỗi dựng sẵn (CONCAT nhiều tham số lồng hàm + hằng + related field, TRIMLEFT, TRIMRIGHT) chỉ trong 1 cột!",
+`(Không có Condition)
+ACTION:
+  CONCAT(TRIMLEFT(v4_string, 2), " | ", TRIMRIGHT(name, 3), " | ", primarycontactid.fullname)`,
+   "Đã thu (devkit_calc_a01_strfuncs.xml, 20.9KB). Xác nhận Concat nhận N tham số trong 1 mảng [a1..a5]; TrimLeft/TrimRight nhận [strVar, countIntVar]; MỌI đối số và kết quả hàm con đều bọc SelectFirstNonNull; mọi node trong Action dùng TargetType='x:String' kể cả hằng Integer '2' và '3'!"]
+ ],
+ b: [
+  ["DKCC-B01 Decimal Nested Math","p1","devkit_calc_b01_decmath · Decimal (precision=4)","Học biểu thức toán học lồng ngoặc nhiều toán hạng (+, -, *, /), số âm (-1.25), trộn Decimal + Integer, và xem Calculated có dùng SelectFirstNonNull như BR hay không.",
+`IF v4_integer > 0 AND v4_decimal != 0
+  ACTION: ((v4_decimal + 10.5) * 2 - v4_integer) / 3
+ELSE
+  ACTION: -1.25`,
+   "Đã thu (devkit_calc_b01_decmath.xml, 31.1KB). Xác nhận Add/Multiply/Subtract/Divide bọc SelectFirstNonNull từng toán hạng và kết quả trung gian với TargetType='x:Decimal'. PHÁT HIỆN QUAN TRỌNG: số âm -1.25 ở ELSE được mã hoá thành Subtract(SelectFirstNonNull(Integer '0'), SelectFirstNonNull(Decimal '1.25'))!"],
+  ["DKCC-B02 Money Math & OR Logic","p1","devkit_calc_b02_money · Currency / Money (precision=2)","Học phép tính trên kiểu Money (mxs:Money), toán tử OR trong Condition của Calculated, và trả về cột Money.",
+`IF v4_money >= 1000 OR creditlimit > 5000
+  ACTION: (v4_money * 0.9) + creditlimit
+ELSE
+  ACTION: v4_money`,
+   "Đã thu (devkit_calc_b02_money.xml, 20.4KB). Xác nhận LogicalOperator='Or'; hệ số Decimal '0.9' có TargetType='mxs:Money' khi nhân với v4_money; nhánh ELSE gán trực tiếp 1 field (v4_money) KHÔNG bọc SelectFirstNonNull."]
+ ],
+ c: [
+  ["DKCC-C01 DateTime Add & NOW","p1","devkit_calc_c01_dt_add · DateTime (UserLocal)","Học toàn bộ 5 hàm cộng thời gian (ADDHOURS, ADDDAYS, ADDWEEKS, ADDMONTHS, ADDYEARS) + hàm NOW() trong 1 cột duy nhất!",
+`IF v4_optionset = Category_A
+  ACTION: ADDHOURS(3, NOW())
+ELSE IF v4_optionset = Category_B
+  ACTION: ADDDAYS(5, v4_datetime)
+ELSE IF v4_optionset = Category_C
+  ACTION: ADDWEEKS(2, v4_datetime)
+ELSE IF v4_optionset = Category_D
+  ACTION: ADDMONTHS(1, v4_datetime)
+ELSE
+  ACTION: ADDYEARS(1, v4_datetime)`,
+   "Đã thu (devkit_calc_c01_dt_add.xml, 42.8KB). Xác nhận 6 hàm: Now (Parameters=[New Object() {  }]), AddHours, AddDays, AddWeeks, AddMonths, AddYears. Thứ tự tham số: [countIntVar, dateVar] (số trước, ngày sau!). Mọi node trong Action dùng TargetType='s:DateTime', ZERO namespace mới!"],
+  ["DKCC-C02 DateTime Subtract","p1","devkit_calc_c02_dt_sub · DateTime (UserLocal)","Học toàn bộ 5 hàm trừ thời gian (SUBTRACTHOURS, SUBTRACTDAYS, SUBTRACTWEEKS, SUBTRACTMONTHS, SUBTRACTYEARS) trong 1 cột duy nhất!",
+`IF v4_optionset = Category_A
+  ACTION: SUBTRACTHOURS(2, v4_datetime)
+ELSE IF v4_optionset = Category_B
+  ACTION: SUBTRACTDAYS(7, v4_datetime)
+ELSE IF v4_optionset = Category_C
+  ACTION: SUBTRACTWEEKS(1, v4_datetime)
+ELSE IF v4_optionset = Category_D
+  ACTION: SUBTRACTMONTHS(3, v4_datetime)
+ELSE
+  ACTION: SUBTRACTYEARS(1, v4_datetime)`,
+   "Đã thu (devkit_calc_c02_dt_sub.xml, 42.4KB). Xác nhận đủ 5 hàm: SubtractHours, SubtractDays, SubtractWeeks, SubtractMonths, SubtractYears — thứ tự tham số y hệt Add*: [countIntVar, dateVar], TargetType='s:DateTime'."],
+  ["DKCC-C03 DateTime Diff (5 hàm)","p1","devkit_calc_c03_dt_diff · Whole Number / Integer","Học toàn bộ 5 hàm DIFFIN* (DIFFINMINUTES, DIFFINHOURS, DIFFINDAYS, DIFFINMONTHS, DIFFINYEARS) + kiểu kết quả Integer trong 1 cột duy nhất!",
+`IF v4_optionset = Category_A
+  ACTION: DIFFINMINUTES(v4_datetime, NOW())
+ELSE IF v4_optionset = Category_B
+  ACTION: DIFFINHOURS(v4_datetime, NOW())
+ELSE IF v4_optionset = Category_C
+  ACTION: DIFFINDAYS(v4_datetime, NOW())
+ELSE IF v4_optionset = Category_D
+  ACTION: DIFFINMONTHS(v4_datetime, NOW())
+ELSE
+  ACTION: DIFFINYEARS(v4_datetime, NOW())`,
+   "Đã thu (devkit_calc_c03_dt_diff.xml, 42.1KB). Xác nhận đủ 5 hàm: DiffInMinutes, DiffInHours, DiffInDays, DiffInMonths, DiffInYears — thứ tự [startDateVar, endDateVar]. Mọi node kể cả GetEntityProperty(v4_datetime) và Now đều mang TargetType='x:Int32'!"]
+ ],
+ d: [
+  ["DKCC-D01 Boolean & All Text Operators","p1","devkit_calc_d01_bool · Yes/No (Boolean)","Học kiểu trả về Boolean (Yes/No) + kiểm chứng đủ 8 toán tử Text/Null trong Condition của Calculated (Contains, DoesNotContain, BeginsWith, DoesNotBeginWith, EndsWith, DoesNotEndWith, NotNull, Null).",
+`IF creditonhold = Yes
+   AND v4_string CONTAINS "VIP"
+   AND v4_string DOES NOT CONTAIN "TEST"
+   AND v4_string BEGINS WITH "A"
+   AND v4_string DOES NOT BEGIN WITH "Z"
+   AND v4_string ENDS WITH "9"
+   AND v4_string DOES NOT END WITH "0"
+   AND sic DOES NOT CONTAIN DATA
+  ACTION: Yes
+ELSE
+  ACTION: No
+(Lưu ý: v4_memo KHÔNG add được vào Calculated!)`,
+   "Đã thu (devkit_calc_d01_bool.xml, 31.6KB). Xác nhận đủ Contains/DoesNotContain/BeginsWith/DoesNotBeginWith/EndsWith/DoesNotEndWith/Null + Boolean output '1'/'0'. PHÁT HIỆN QUAN TRỌNG từ aP: cột Memo (v4_memo) KHÔNG thể thêm vào Calculated Column → Validator phải chặn Memo!"],
+  ["DKCC-D02 Choice Output","p1","devkit_calc_d02_choice · Choice (Local: Low=100000000, Medium=100000001, High=100000002)","Học cú pháp gán OptionSetValue cho cột Calculated kiểu Choice (Picklist) trong chuỗi IF / ELSE IF / ELSE.",
+`IF v4_integer >= 100
+  ACTION: High
+ELSE IF v4_integer >= 50
+  ACTION: Medium
+ELSE
+  ACTION: Low`,
+   "Đã thu (devkit_calc_d02_choice.xml, 17.2KB). Xác nhận CreateCrmType(OptionSetValue, '100000002', 'Picklist') với TargetType='mxs:OptionSetValue' (không bọc SelectFirstNonNull vì là hằng trực tiếp)."],
+  ["DKCC-D03 DateOnly Behavior","p1","devkit_calc_d03_dateonly · DateTime (Behavior = DateOnly)","Học XAML của cột DateOnly: ADDDAYS trên cột DateOnly + xác nhận ràng buộc DateTimeBehavior.",
+`IF devkit_src_dateonly CONTAINS DATA
+  ACTION: ADDDAYS(14, devkit_src_dateonly)
+(Không có ELSE — dùng cột nguồn Behavior=DateOnly thật là devkit_src_dateonly)`,
+   "ĐÃ CHỨNG MINH 100%! Khi đổi sang cột nguồn devkit_src_dateonly (Behavior=DateOnly), AI tự sinh XAML và cập nhật DKCC-D03 thành công ngay lần đầu & publish mượt (devkit_calc_d03_dateonly.xml) — xác nhận tuyệt đối quy tắc Validator: cột đích DateOnly bắt buộc cột nguồn có Behavior=DateOnly (v4_dateonly bị chặn vì là TimeZoneIndependent)!"]
+ ],
+ e: [
+  ["DKCC-E01 Related N:1 in Condition","p1","devkit_calc_e01_related · String (max_length=300 → 4000)","Học cú pháp đọc field của bảng cha N:1 (Primary Contact) ngay BÊN TRONG Condition kết hợp CONCAT ở Action.",
+`IF primarycontactid.emailaddress1 CONTAINS DATA
+   AND primarycontactid.donotemail = Yes
+  ACTION: CONCAT("Valid: ", primarycontactid.emailaddress1)
+ELSE
+  ACTION: "No valid contact"`,
+   "Đã thu (devkit_calc_e01_related.xml, 17.0KB). Xác nhận GetEntityProperty với Entity='[InputEntities(\"related_primarycontactid#contact\")]' EntityName='contact' hoạt động mượt ở cả Condition (TargetType=x:Null) lẫn Action (TargetType=x:String) + Concat!"],
+  ["DKCC-E02 Calculated Chaining","p2","devkit_calc_e02_chain · String (max_length=300 → 4000)","Xác nhận XAML khi một Calculated Column đọc 2 Calculated Column khác (devkit_account_tier_calculated & devkit_primarycontactemailcalc).",
+`IF devkit_account_tier_calculated CONTAINS "Tier1"
+  ACTION: CONCAT("VIP-", devkit_primarycontactemailcalc)
+ELSE
+  ACTION: "Standard"`,
+   "Đã thu (devkit_calc_e02_chain.xml, 15.0KB). Xác nhận đọc cột Calculated khác dùng GetEntityProperty y hệt cột thường — không có cú pháp đặc biệt; validator chỉ cần chặn cycle & cảnh báo depth > 5."],
+  ["DKCC-E03 Field Compare & Polymorphic Check","p2","devkit_calc_e03_lookup_cmp · Yes/No (Boolean)","Học Field-vs-Field (v4_dateonly < lastusedincampaign), Lookup NotNull, và xác nhận cột Customer (devkit_brcustomer).",
+`IF primarycontactid CONTAINS DATA
+   AND v4_dateonly < lastusedincampaign
+  ACTION: Yes
+ELSE
+  ACTION: No
+(Lưu ý: devkit_brcustomer KHÔNG load được trong Editor!)`,
+   "Đã thu (devkit_calc_e03_lookup_cmp.xml, 13.5KB). Xác nhận 3 điểm: (1) Lookup NotNull dùng Parameters=x:Null; (2) Field-vs-Field LessThan so sánh 2 GetEntityProperty kể cả khác DateBehavior (TimeZoneIndependent vs UserLocal) TRONG Condition vẫn hợp lệ; (3) Polymorphic Customer (devkit_brcustomer) KHÔNG dùng được → Validator phải chặn Customer!"],
+  ["DKCC-E04 No ELSE Branch","p2","devkit_calc_e04_noelse · String (max_length=100 → 4000)","Xác nhận XAML khi bỏ trống nhánh ELSE (chỉ có 1 IF, không có ELSE — trả về null khi điều kiện sai).",
+`IF v4_integer > 100
+  ACTION: "Over 100"
+(Không tạo nhánh ELSE)`,
+   "Đã thu (devkit_calc_e04_noelse.xml, 8.1KB). Xác nhận bỏ ELSE chỉ cần bỏ nhánh ConditionBranch [True] cuối — ConditionSequence giữ 1 nhánh duy nhất và ContainsElseBranch='False'."],
+  ["DKCC-E05 Related Money Arithmetic","p2","devkit_calc_e05_money_rel · Currency / Money","Học phép tính Money lấy nguồn từ cột Money của bảng cha (primarycontactid.creditlimit * 1.1) — xác nhận TargetType & currency behavior.",
+`IF primarycontactid.creditlimit > 0
+  ACTION: primarycontactid.creditlimit * 1.1
+ELSE
+  ACTION: creditlimit`,
+   "Đã thu (devkit_calc_e05_money_rel.xml, 14.6KB). Xác nhận đọc cột Money của bảng cha N:1 ở cả Condition (GreaterThan Money '0') lẫn Action (Multiply với Decimal '1.1', tất cả TargetType='mxs:Money')!"]
+ ]
+};
+
+const KEY = "dkcc-progress-account";
+const done = JSON.parse(localStorage.getItem(KEY) || "{}");
+const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+let totalAll = 0, doneAll = 0, totalP1 = 0, doneP1 = 0;
+for (const [group, list] of Object.entries(CASES)) {
+  const host = document.getElementById("cases-" + group);
+  for (const [name, prio, colSpec, why, dsl, learned] of list) {
+    const id = name.split(" ")[0];
+    const isChecked = learned ? true : !!done[id];
+    totalAll++; if (isChecked) doneAll++;
+    if (prio === "p1") { totalP1++; if (isChecked) doneP1++; }
+    const div = document.createElement("div");
+    div.className = "case" + (isChecked ? " done" : "");
+    div.innerHTML = `<h4><code>${esc(name)}</code><span class="tag ${prio}">${prio.toUpperCase()}</span>` +
+      (learned ? `<span class="tag ok">✅ AI đã thu &amp; học</span>` : `<span class="tag ok">✅ Đã tạo vỏ cột (sẵn sàng Edit)</span>`) +
+      `<label><input type="checkbox" data-id="${id}" ${isChecked ? "checked" : ""}> đã cấu hình + Save</label></h4>` +
+      `<div class="meta"><b>Cột:</b> <code>${esc(colSpec)}</code></div>` +
+      `<div class="why"><b>Để học:</b> ${esc(why)}</div>` +
+      (learned ? `<div class="learned"><b>Đã học được từ mẫu thật:</b> ${esc(learned)}</div>` : "") +
+      `<button class="copy" type="button">Copy</button><pre class="dsl">${esc(dsl)}</pre>`;
+    host.appendChild(div);
+  }
+}
+const summaryEl = document.getElementById("progress-summary");
+if (summaryEl) summaryEl.textContent = `Tiến độ: ${doneAll} / ${totalAll} cột Calculated (P1: ${doneP1} / ${totalP1})`;
+document.addEventListener("change", e => {
+  const id = e.target.dataset && e.target.dataset.id;
+  if (!id) return;
+  done[id] = e.target.checked;
+  localStorage.setItem(KEY, JSON.stringify(done));
+  const card = e.target.closest(".case");
+  if (card) card.classList.toggle("done", e.target.checked);
+});
+document.addEventListener("click", e => {
+  if (!e.target.classList.contains("copy")) return;
+  navigator.clipboard.writeText(e.target.nextElementSibling.textContent);
+  e.target.textContent = "Copied";
+  setTimeout(() => e.target.textContent = "Copy", 1200);
+});
+</script>
+</body>
+</html>
