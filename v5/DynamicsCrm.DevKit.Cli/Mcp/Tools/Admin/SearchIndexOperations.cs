@@ -1,6 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -234,31 +235,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
                 return gate;
 
-            meta.SyncToExternalSearchIndex = desired;
+            if (desired)
+            {
+                var publishedMetadata = ((RetrieveEntityResponse)conn.OrgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = meta.LogicalName,
+                    EntityFilters = EntityFilters.Entity,
+                    RetrieveAsIfPublished = false
+                })).EntityMetadata;
+                if (TablePublishGuard.IdentityError(publishedMetadata, meta.LogicalName, meta.MetadataId.GetValueOrDefault()) != null ||
+                    publishedMetadata.ChangeTrackingEnabled != true)
+                    return McpToolResults.Error($"Enabling Dataverse Search on table '{meta.LogicalName}' requires Change Tracking to be already enabled in published metadata.");
+            }
+
+            var change = new EntityMetadata
+            {
+                LogicalName = meta.LogicalName, MetadataId = meta.MetadataId,
+                SyncToExternalSearchIndex = desired
+            };
+            if (GetTablesTool.ResolveTableType(meta) == "Virtual" && !TableMetadataUpdate.PreserveVirtualSource(change, meta))
+                return McpToolResults.Error(TableMetadataUpdate.MissingVirtualSource(meta.LogicalName));
             DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new UpdateEntityRequest
             {
-                Entity = meta,
+                Entity = change,
                 MergeLabels = true
             });
 
-            var published = false;
-            if (publish)
-            {
-                var reporter = McpProgressContext.Current;
-                reporter.Report(1, 2, $"Publishing search index changes for '{meta.LogicalName}'...", force: true);
-                using (reporter.StartHeartbeat($"Publishing '{meta.LogicalName}'", 1, 2))
-                {
-                    DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
-                    {
-                        ParameterXml = $"<importexportxml><entities><entity>{meta.LogicalName}</entity></entities></importexportxml>"
-                    });
-                }
-                reporter.Report(2, 2, $"Published search index changes for '{meta.LogicalName}'.", force: true);
-                published = true;
-            }
+            var published = publish && PublishHelper.PublishEntity(conn.Context, conn.OrgService, meta.LogicalName, waitSeconds: 0);
 
             return McpToolResults.Success(
-                $"Table '{meta.LogicalName}' SyncToExternalSearchIndex set to {desired}{(published ? " and published" : "")}.",
+                $"Table '{meta.LogicalName}' SyncToExternalSearchIndex set to {desired}{(published ? " and published" : publish ? " (publish deferred or failed, inspect pending capabilities)" : "")}.",
                 new { action = "set_table", status = "updated", entity = meta.LogicalName, previous = current, syncToExternalSearchIndex = desired, published });
         }
 
@@ -372,24 +378,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             };
             DataverseMutationExecutor.Update(conn.Context, conn.OrgService, updateView);
 
-            var published = false;
-            if (publish)
-            {
-                var reporter = McpProgressContext.Current;
-                reporter.Report(1, 2, $"Publishing search index changes for '{meta.LogicalName}'...", force: true);
-                using (reporter.StartHeartbeat($"Publishing '{meta.LogicalName}'", 1, 2))
-                {
-                    DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
-                    {
-                        ParameterXml = $"<importexportxml><entities><entity>{meta.LogicalName}</entity></entities></importexportxml>"
-                    });
-                }
-                reporter.Report(2, 2, $"Published search index changes for '{meta.LogicalName}'.", force: true);
-                published = true;
-            }
+            var published = publish && PublishHelper.PublishEntity(conn.Context, conn.OrgService, meta.LogicalName, waitSeconds: 0);
 
             return McpToolResults.Success(
-                $"Updated Quick Find View Find Columns on '{meta.LogicalName}' (+{added.Length}/-{removed.Length}){(published ? " and published" : "")}.",
+                $"Updated Quick Find View Find Columns on '{meta.LogicalName}' (+{added.Length}/-{removed.Length}){(published ? " and published" : publish ? " (publish deferred or failed, inspect pending capabilities)" : "")}.",
                 new
                 {
                     action = "set_find_columns",

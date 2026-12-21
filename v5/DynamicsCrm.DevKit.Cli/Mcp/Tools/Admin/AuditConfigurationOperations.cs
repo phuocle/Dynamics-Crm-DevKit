@@ -2,6 +2,7 @@
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -273,22 +274,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 if (confirmError != null) return confirmError;
             }
 
-            meta.IsAuditEnabled = new BooleanManagedProperty(reqAudit.Value);
+            var change = new EntityMetadata
+            {
+                LogicalName = meta.LogicalName, MetadataId = meta.MetadataId,
+                IsAuditEnabled = new BooleanManagedProperty(reqAudit.Value)
+            };
+            if (GetTablesTool.ResolveTableType(meta) == "Virtual" && !TableMetadataUpdate.PreserveVirtualSource(change, meta))
+                return McpToolResults.Error(TableMetadataUpdate.MissingVirtualSource(meta.LogicalName));
             DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new UpdateEntityRequest
             {
-                Entity = meta,
+                Entity = change,
                 MergeLabels = true
             });
 
-            if (publish)
-                PublishHelper.PublishEntities(conn.Context, conn.OrgService, [meta.LogicalName]);
+            var published = publish && PublishHelper.PublishEntities(conn.Context, conn.OrgService, [meta.LogicalName]);
 
-            return McpToolResults.Success($"Updated table '{meta.LogicalName}' IsAuditEnabled to {reqAudit.Value}.", new
+            return McpToolResults.Success($"Updated table '{meta.LogicalName}' IsAuditEnabled to {reqAudit.Value}." +
+                (publish && !published ? " Publish deferred or failed. Inspect pending capabilities." : ""), new
             {
                 status = "updated",
                 table = meta.LogicalName,
                 isAuditEnabled = reqAudit.Value,
-                published = publish
+                published
             });
         }
 

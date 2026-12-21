@@ -756,7 +756,16 @@ public sealed class McpDeleteUndoWave3And4Tests
         Assert.AreEqual(2, colData.GetProperty("options").GetArrayLength());
 
         // Enriched table delete snapshot
-        var tblDel = await TableDeleteOperation.RunAsync(conn, "dev_project", null, Payload(), null, CancellationToken.None, Ws);
+        var tblDel = await TableDeleteOperation.RunAsync(conn, "dev_project", null, Payload(),
+            (_, _) => Task.FromResult(new ElicitResult
+            {
+                Action = "accept",
+                Content = new System.Collections.Generic.Dictionary<string, JsonElement>
+                {
+                    ["confirmDeleteTable"] = JsonSerializer.SerializeToElement(true),
+                    ["confirmTableName"] = JsonSerializer.SerializeToElement("dev_project")
+                }
+            }), CancellationToken.None, Ws);
         Assert.IsFalse(tblDel.IsError == true, Text(tblDel));
         var tblBak = tblDel.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
         using var tblDoc = JsonDocument.Parse(File.ReadAllText(tblBak));

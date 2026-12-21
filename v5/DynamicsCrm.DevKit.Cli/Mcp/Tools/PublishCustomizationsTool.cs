@@ -6,6 +6,9 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using System.Linq;
 using System.Security;
 using System.Text;
@@ -92,6 +95,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Publish ALL global option sets at once. Prefer optionset_names for targeted publish.")] bool include_global_optionset = false,
             [Description("Also publish sitemap.")] bool include_sitemap = false,
             [Description("Comma-separated appmodule GUIDs, Display Names, or unique names for model-driven apps.")] string appmodules = "")
+        {
+            return PublishAsync(null, null, default, entities, optionset_names, include_ribbons, dashboards,
+                webresources, include_global_optionset, include_sitemap, appmodules).GetAwaiter().GetResult();
+        }
+
+        internal async Task<CallToolResult> PublishAsync(ConnectionBundle connection,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> askUser, CancellationToken token,
+            string entities, string optionset_names, bool include_ribbons, string dashboards, string webresources,
+            bool include_global_optionset, bool include_sitemap, string appmodules)
         {
             var sw = Stopwatch.StartNew();
 
@@ -190,11 +202,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     });
                 }
 
+                TablePublishGuard.Approval approval = null;
+                if (connection != null && (!hasSpecificTargets || entityList.Count > 0))
+                {
+                    var review = await TablePublishGuard.ConfirmAsync(connection, entityList, !hasSpecificTargets, askUser, token).ConfigureAwait(false);
+                    if (review.Blocked != null) return review.Blocked;
+                    approval = review.Approval;
+                }
+                token.ThrowIfCancellationRequested();
                 if (!hasSpecificTargets)
                 {
                     var reporter = McpProgressContext.Current;
                     reporter.Report(1, 2, "Submitting asynchronous PublishAll customizations request...", force: true);
-                    var jobId = PublishHelper.PublishAllAsync(_context, _orgService);
+                    var jobId = PublishHelper.PublishAllAsync(_context, _orgService, approval);
                     reporter.Report(2, 2, $"Submitted PublishAll asynchronously (AsyncOperationId {jobId}).", force: true);
                     sw.Stop();
 
@@ -221,7 +241,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     IncludeRibbons = include_ribbons,
                     IncludeSiteMap = include_sitemap
                 };
-                var published = PublishHelper.PublishTargeted(_context, _orgService, payload, waitSeconds: 20);
+                var published = PublishHelper.PublishTargeted(_context, _orgService, payload, 20, approval);
 
                 sw.Stop();
 
@@ -251,6 +271,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     : Error(summary,
                         "Dataverse rejected the publish batch — verify the target names via inspect_metadata(resource='tables') / manage_ui(resource='app') / manage_assets(resource='webresource') and retry. If any entity name is invalid the entire batch is rejected.",
                         specificStructured);
+            }
+            catch (TablePublishGuard.BlockedException ex)
+            {
+                return McpToolResults.Blocked(ex.Message, "Inspect draft metadata and request fresh confirmation.",
+                    new { status = "confirmation_stale", executed = false, published = false });
             }
             catch (Exception ex)
             {

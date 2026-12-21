@@ -216,6 +216,8 @@ public sealed class FormSetStateTests
                             throw new InvalidOperationException("Simulated row version conflict.");
                         DraftState = update.Target.GetAttributeValue<OptionSetValue>("formactivationstate").Value;
                         return new UpdateResponse();
+                    case RetrieveEntityRequest read:
+                        return TestMetadata.PublishedTable(read);
                     case PublishXmlRequest publish:
                         Writes.Add(publish);
                         if (Failure == "publish")

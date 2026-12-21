@@ -91,7 +91,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         Set(owner, "AttributeTypeName", AttributeTypeDisplayName.OwnerType);
         var sysLookup = new LookupAttributeMetadata { LogicalName = "parentaccountid", SchemaName = "ParentAccountId", DisplayName = MakeLabel("Parent Account") };
         Set(sysLookup, "IsCustomAttribute", false);
-        var meta = new EntityMetadata { LogicalName = "account", SchemaName = "Account", DisplayName = MakeLabel("Account") };
+        var meta = new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = "account", SchemaName = "Account", DisplayName = MakeLabel("Account") };
         Set(meta, "PrimaryIdAttribute", "accountid");
         Set(meta, "PrimaryNameAttribute", "name");
         Set(meta, "Attributes", new AttributeMetadata[] { name, poly, customer, owner, sysLookup });
@@ -101,7 +101,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
     private static EntityMetadata MakeContactMetadata()
     {
         var fullname = new StringAttributeMetadata { LogicalName = "fullname", SchemaName = "FullName", DisplayName = MakeLabel("Full Name") };
-        var meta = new EntityMetadata { LogicalName = "contact", SchemaName = "Contact", DisplayName = MakeLabel("Contact") };
+        var meta = new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = "contact", SchemaName = "Contact", DisplayName = MakeLabel("Contact") };
         Set(meta, "PrimaryIdAttribute", "contactid");
         Set(meta, "PrimaryNameAttribute", "fullname");
         Set(meta, "Attributes", new AttributeMetadata[] { fullname });
@@ -859,7 +859,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
                 {
                     var meta = Entities.FirstOrDefault(e => string.Equals(e.LogicalName, retrieveEntity.LogicalName, StringComparison.OrdinalIgnoreCase));
                     var resp = new RetrieveEntityResponse();
-                    resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
+                    resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
                     return resp;
                 }
                 case RetrieveRelationshipRequest retrieveRelationship:

@@ -6,6 +6,7 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -99,6 +100,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageCommand
                     removeActiveCalled = true;
                     return new OrganizationResponse();
                 }
+                if (req is RetrieveEntityRequest read) return TestMetadata.PublishedTable(read);
                 if (req is PublishXmlRequest pxr && pxr.ParameterXml.Contains("<entity>account</entity>"))
                 {
                     publishedEntity = true;
@@ -169,7 +171,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageCommand
                 return new EntityCollection();
             };
             fake.OnUpdate = e => { updated = true; };
-            fake.OnExecute = req => req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
+            fake.OnExecute = req => req is RetrieveEntityRequest read ? TestMetadata.PublishedTable(read) : req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
 
             var tool = new ManageCommandingTool(new SingleResolver(CreateBundle(fake)));
 
@@ -301,6 +303,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageCommand
                     callOrder.Add("AddSolutionComponent");
                     return new AddSolutionComponentResponse();
                 }
+                if (req is RetrieveEntityRequest read) return TestMetadata.PublishedTable(read);
                 if (req is PublishXmlRequest)
                     return new PublishXmlResponse();
                 return new OrganizationResponse();
@@ -495,6 +498,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageCommand
                             "Busy");
                     return new OrganizationResponse();
                 }
+                if (req is RetrieveEntityRequest read) return TestMetadata.PublishedTable(read);
                 if (req is PublishXmlRequest)
                     return new PublishXmlResponse();
                 return new OrganizationResponse();

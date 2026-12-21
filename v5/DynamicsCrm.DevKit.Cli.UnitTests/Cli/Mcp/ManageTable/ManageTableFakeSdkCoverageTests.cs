@@ -1,5 +1,6 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using FakeItEasy;
 using CliManageTableTool = DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageTableTool;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Messages;
@@ -76,7 +77,15 @@ public sealed class ManageTableFakeSdkCoverageTests
         {
             _capturedCreate = c;
             var resp = new CreateEntityResponse();
-            resp.Results["EntityId"] = Guid.NewGuid();
+            var id = Guid.NewGuid();
+            resp.Results["EntityId"] = id;
+            _entities.Add(new EntityMetadata
+            {
+                LogicalName = c.Entity.LogicalName, MetadataId = id, IsActivity = c.Entity.IsActivity,
+                HasNotes = c.HasNotes, HasFeedback = c.Entity.IsActivity,
+                IsConnectionsEnabled = new BooleanManagedProperty(c.Entity.IsActivity == true),
+                IsValidForQueue = new BooleanManagedProperty(c.Entity.IsActivity == true)
+            });
             return resp;
         }),
         RetrieveAttributeRequest r when _capturedCreate != null &&
@@ -204,13 +213,36 @@ public sealed class ManageTableFakeSdkCoverageTests
     }
 
     [TestMethod]
-    public void Create_CustomActivity_UsesDataverseRequiredSettings()
+    public async Task Create_CustomActivity_UsesDataverseRequiredSettings()
     {
-        var result = NewTool().manage_table(
+        var info = A.Fake<IMcpConnectionInfo>();
+        A.CallTo(() => info.ConnectedOrgUri).Returns(new Uri("https://dev.example.invalid"));
+        var connection = new ConnectionBundle("dev", _fake.Client, false, null, _fake.Client, _fake.Client,
+            info, null, null, bypassElicitation: true);
+        var prompts = new List<ElicitRequestParams>();
+        var tool = new CliManageTableTool(_fake.Client, connection.Options, connection.Context)
+        {
+            Connection = connection,
+            AskUser = (form, _) =>
+            {
+                prompts.Add(form);
+                Assert.IsNull(_capturedCreate);
+                return Task.FromResult(new ElicitResult
+                {
+                    Action = "accept",
+                    Content = new Dictionary<string, JsonElement> { ["confirmCreateActivityTable"] = JsonSerializer.SerializeToElement(true) }
+                });
+            }
+        };
+        var result = await tool.ManageTableAsync(
             display_name: "Site Visit", display_collection_name: "Site Visits",
             solution_name: "DevKitSolution", table_type: "Activity");
 
         Assert.IsFalse(result.IsError == true, result.GetText());
+        var prompt = prompts.Single();
+        StringAssert.Contains(prompt.Message, "Notes");
+        StringAssert.Contains(prompt.Message, "dev.example.invalid");
+        StringAssert.Contains(prompt.Message, "DevKitSolution");
         Assert.IsNotNull(_capturedCreate);
         Assert.IsTrue(_capturedCreate.Entity.IsActivity);
         Assert.AreEqual(OwnershipTypes.UserOwned, _capturedCreate.Entity.OwnershipType);
@@ -228,6 +260,22 @@ public sealed class ManageTableFakeSdkCoverageTests
     }
 
     [TestMethod]
+    public void Create_ActivityWithoutForm_BlocksBeforeCreationAndPreviewsFixedSettings()
+    {
+        CallToolResult Create(bool dryRun) => NewTool(dryRun).manage_table(
+            display_name: "Visit", display_collection_name: "Visits", solution_name: "DevKitSolution", table_type: "Activity");
+
+        var preview = Create(true);
+        Assert.AreEqual("not_executed", Structured(preview).GetProperty("status").GetString());
+        StringAssert.Contains(preview.GetText(), "Feedback, Connections and Queues");
+        var blocked = Create(false);
+        Assert.AreEqual("confirmation_unavailable", Structured(blocked).GetProperty("status").GetString());
+        Assert.IsFalse(Structured(blocked).GetProperty("executed").GetBoolean());
+        Assert.IsNull(_capturedCreate);
+        Assert.IsNull(_capturedPublish);
+    }
+
+    [TestMethod]
     public void Update_ActivityType_DoesNotConvertExistingTable()
     {
         _entities.Add(TestMetadata.Entity("all_widget", "Widget"));
@@ -242,14 +290,24 @@ public sealed class ManageTableFakeSdkCoverageTests
     }
 
     [TestMethod]
+    public void Create_RejectsEnablingRetentionUntilAfterCreation()
+    {
+        var result = NewTool().manage_table(display_name: "Widget", display_collection_name: "Widgets",
+            solution_name: "DevKitSolution", is_retention_enabled: true);
+
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "is_retention_enabled");
+        Assert.IsNull(_capturedCreate);
+    }
+
+    [TestMethod]
     public void Create_OptionalTableFlags_AreSentAsMetadata()
     {
         var result = NewTool().manage_table(display_name: "Widget", display_collection_name: "Widgets",
             solution_name: "DevKitSolution", is_access_teams_enabled: true, is_document_management_enabled: true,
             is_onenote_integration_enabled: true, is_mail_merge_enabled: true, is_custom_help_enabled: true,
             custom_help_url: "https://example.com/help", is_mobile_offline_enabled: false, is_available_offline: false,
-            is_visible_in_mobile: true, is_visible_in_mobile_client: false, is_read_only_in_mobile_client: true,
-            is_retention_enabled: true);
+            is_visible_in_mobile: true, is_visible_in_mobile_client: false, is_read_only_in_mobile_client: true);
 
         Assert.IsFalse(result.IsError == true, result.GetText());
         Assert.IsNotNull(_capturedCreate);
@@ -265,7 +323,7 @@ public sealed class ManageTableFakeSdkCoverageTests
         Assert.IsTrue(metadata.IsVisibleInMobile.Value);
         Assert.IsFalse(metadata.IsVisibleInMobileClient.Value);
         Assert.IsTrue(metadata.IsReadOnlyInMobileClient.Value);
-        Assert.IsTrue(metadata.IsRetentionEnabled);
+        Assert.IsNull(metadata.IsRetentionEnabled);
         Assert.IsFalse(_capturedCreate.HasNotes);
         Assert.IsFalse(_capturedCreate.HasActivities);
         Assert.IsFalse(metadata.ChangeTrackingEnabled);

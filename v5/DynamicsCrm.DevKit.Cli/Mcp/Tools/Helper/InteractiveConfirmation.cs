@@ -169,6 +169,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             };
         }
 
+        internal const string MandatoryFormHint =
+            "This operation requires explicit MCP Elicitation form approval. Use a client that supports Elicitation.Form. Do not retry through another tool.";
+
         internal const string AntiWorkaroundHint =
             "This is an intentional safety guard (not an MCP error): the action was NOT executed because interactive MCP Elicitation confirmation is unavailable or did not complete. " +
             "The user can complete the action in Power Apps Maker Portal or configure DEVKIT_<id>_BYPASS_ELICITATION=true (or --bypass-elicitation). " +
@@ -585,7 +588,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal static CallToolResult BuildBlockedResult(
             ConfirmationOutcome outcome,
             string actionDescription,
-            object? customDetails = null)
+            object? customDetails = null,
+            string unavailableHint = AntiWorkaroundHint)
         {
             var (status, reason, summary, hint) = outcome.Decision switch
             {
@@ -593,7 +597,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     "confirmation_timeout",
                     "safety_guard_elicitation_timeout",
                     $"{actionDescription} was not executed because interactive confirmation timed out (safety guard). No changes were made.",
-                    AntiWorkaroundHint),
+                    unavailableHint),
                 ConfirmationDecision.TextMismatch => (
                     "confirmation_text_mismatch",
                     "safety_guard_confirmation_text_mismatch",
@@ -603,7 +607,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     "confirmation_response_mismatch",
                     "safety_guard_elicitation_response_mismatch",
                     $"{actionDescription} was not executed because the client returned an elicitation response that did not match this confirmation request (safety guard). No changes were made.",
-                    AntiWorkaroundHint),
+                    unavailableHint),
                 ConfirmationDecision.Declined or ConfirmationDecision.Cancelled => (
                     "confirmation_declined",
                     "safety_guard_elicitation_declined",
@@ -613,7 +617,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     "confirmation_unavailable",
                     "safety_guard_elicitation_unavailable",
                     $"{actionDescription} was not executed because interactive confirmation was unavailable (safety guard). No changes were made.",
-                    AntiWorkaroundHint)
+                    unavailableHint)
             };
 
             var payload = customDetails != null

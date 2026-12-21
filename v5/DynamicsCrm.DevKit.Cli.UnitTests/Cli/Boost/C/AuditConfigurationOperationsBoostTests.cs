@@ -67,6 +67,9 @@ public sealed class AuditConfigurationOperationsBoostTests
                     return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { meta, custom } } };
                 case RetrieveEntityRequest:
                     return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = meta } };
+                case UpdateEntityRequest update:
+                    meta.IsAuditEnabled = update.Entity.IsAuditEnabled;
+                    return new UpdateEntityResponse();
                 case DeleteRecordChangeHistoryRequest:
                     return new DeleteRecordChangeHistoryResponse { Results = { ["DeletedEntriesCount"] = 3 } };
                 case DeleteAuditDataRequest:

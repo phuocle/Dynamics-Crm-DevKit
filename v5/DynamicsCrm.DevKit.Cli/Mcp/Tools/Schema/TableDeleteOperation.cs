@@ -199,7 +199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     "confirmDeleteTable",
                     "Yes, delete this table",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    bypassWhenUnsupported: false,
                     requiredTextField: "confirmTableName",
                     requiredTextTitle: $"Type '{entityLogical}' to confirm",
                     expectedTextValue: entityLogical).ConfigureAwait(false);
@@ -212,7 +212,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirmation,
                         $"Deleting table '{entityLogical}'",
-                        blockedDetails);
+                        blockedDetails, InteractiveConfirmation.MandatoryFormHint);
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();

@@ -223,6 +223,7 @@ public sealed class RibbonRebuildCacheTests
 
         internal ManageCommandingTool Tool { get; }
         internal Guid PublishAllAsyncJobId { get; } = Guid.NewGuid();
+        private Guid AccountMetadataId { get; } = Guid.NewGuid();
         internal List<string> MutationSequence { get; } = [];
         internal List<string> ImportedRibbonXmls { get; } = [];
         internal List<string> PublishXmlParameters { get; } = [];
@@ -272,7 +273,7 @@ public sealed class RibbonRebuildCacheTests
                     var resp = new RetrieveAllEntitiesResponse();
                     resp.Results["EntityMetadata"] = new[]
                     {
-                        new EntityMetadata { LogicalName = "account", SchemaName = "Account" }
+                        new EntityMetadata { LogicalName = "account", SchemaName = "Account", MetadataId = AccountMetadataId }
                     };
                     return resp;
                 }

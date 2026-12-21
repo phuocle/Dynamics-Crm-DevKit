@@ -67,6 +67,7 @@ public sealed class CommandCreateUpdateFakeXrmEasyFullCoverageTests
     {
         svc.Entities.Add(new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = logicalName,
             SchemaName = schemaName,
             DisplayName = new Label(displayName, 1033) { UserLocalizedLabel = new LocalizedLabel(displayName, 1033) }
@@ -485,6 +486,7 @@ public sealed class CommandCreateUpdateFakeXrmEasyFullCoverageTests
     [TestMethod]
     public void Update_LabelOnly_UpdatesAndPublishes()
     {
+        SeedEntityMetadata(_service, "account");
         var cmdId = Guid.NewGuid();
         _ctx.GetOrganizationService().Create(new Entity("appaction", cmdId)
         {

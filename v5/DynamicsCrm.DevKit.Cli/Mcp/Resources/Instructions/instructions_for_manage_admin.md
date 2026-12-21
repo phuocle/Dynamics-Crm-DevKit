@@ -482,6 +482,7 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
  "payload":{"component_id":"10d157b0-44ef-f111-84e9-6045bd566457","component_type":50}}
 ```
 
+- Solution import (sync or async) always requires an MCP Elicitation form, even with bypass. Review the environment, package hash and all changes. The detected table flags may be incomplete. Import can permanently enable settings.
 - Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only, fast-fails if child patches exist (`parentsolutionid`), requires two-factor confirmation (`confirmDeleteSolution` + typing `unique_name` into `confirmSolutionName`), saves a fail-closed `.solution-manifest.json` backup (`backupPath`), and emits MCP progress notifications. Server-level dry-run previews without writing.
 
 ## `remove_active_layer` — Remove an unmanaged Active layer
@@ -496,7 +497,7 @@ Live removal requires System Administrator and follows the MCP Elicitation confi
 
 ## `publish` — Publish
 
-Use `resource='publish'` with `action='publish'` or omit the action. Pass comma-separated table logical names in top-level `target` (or `entity_name`). Payload target lists (`optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll.
+Use `resource='publish'` with `action='publish'` or omit the action. Pass comma-separated table logical names in top-level `target` (or `entity_name`). Payload target lists (`optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll. Pending irreversible table settings require explicit form approval (`confirmPublishTableCapabilities`), even with bypass. Automatic publish is withheld if the scope is unverified or includes unapproved flags. Review the draft before retrying.
 
 ```json
 {"resource":"publish","target":"account,contact","payload":{"webresources":"prefix_/review.js"}}
@@ -529,5 +530,5 @@ Action: `remove_members` (default).
 Actions: `status` (default), `set_org`, `set_table`, `set_find_columns`.
 - `status`: inspects organization Dataverse Search state and per-table search/Quick Find status (optional `target`/`entity_name` table selector, or `payload.custom_only=true`).
 - `set_org`: enables or disables Dataverse Search at the organization level via `payload.enabled` (disabling requires MCP Elicitation confirmation).
-- `set_table`: enables or disables search indexing (`issearchable`) on a table via `target` or `entity_name` and `payload.enabled` (optional `payload.publish=true`).
+- `set_table`: enables (requires published Change Tracking) or disables search indexing (`SyncToExternalSearchIndex`) on a table via `target` or `entity_name` and `payload.enabled` (optional `payload.publish=true`).
 - `set_find_columns`: updates Quick Find View (`querytype=4`) Find Columns for `target` or `entity_name` using `payload.columns` (replace all), `payload.add_columns`, or `payload.remove_columns` (optional `payload.publish=true`).

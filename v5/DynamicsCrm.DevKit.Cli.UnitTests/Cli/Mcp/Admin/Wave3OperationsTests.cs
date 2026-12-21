@@ -5,6 +5,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
+using FakeItEasy;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
@@ -41,8 +42,12 @@ public sealed class Wave3OperationsTests
         }
     }
 
-    private static ConnectionBundle MakeBundle(FakeSdkClient fake, bool dryRun = false) =>
-        new("test", fake.Client, dryRun, null, fake.Client, null, null, null, null, null);
+    private static ConnectionBundle MakeBundle(FakeSdkClient fake, bool dryRun = false, bool bypass = false)
+    {
+        var info = FakeItEasy.A.Fake<IMcpConnectionInfo>();
+        FakeItEasy.A.CallTo(() => info.ConnectedOrgUri).Returns(new Uri("https://test.example.invalid"));
+        return new("test", fake.Client, dryRun, null, fake.Client, null, info, null, null, bypassElicitation: bypass);
+    }
 
     private static JsonElement Structured(CallToolResult result) =>
         JsonDocument.Parse(result.StructuredContent!.Value.GetRawText()).RootElement;
@@ -76,6 +81,71 @@ public sealed class Wave3OperationsTests
         }
         _tempFiles.Add(path);
         return path;
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task SolutionImport_RequiresFormForExactPackage_EvenWithBypass(bool runAsync, bool managed)
+    {
+        var path = CreateTempSolutionZip("Protected", "1.0.0.0", managed);
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+        using (var writer = new StreamWriter(archive.CreateEntry("customizations.xml").Open()))
+            writer.Write("<ImportExportXml><Entities><Entity><EntityInfo><entity Name='dev_Ticket'><empty/><IsSLAEnabled>1</IsSLAEnabled><ChangeTrackingEnabled>true</ChangeTrackingEnabled></entity></EntityInfo></Entity></Entities></ImportExportXml>");
+        var bytes = File.ReadAllBytes(path);
+        using var fake = new FakeSdkClient();
+        byte[]? submitted = null;
+        fake.OnRetrieveMultiple = q => IsRoleQuery(q) ? new EntityCollection([MakeSysAdminRole()]) : new EntityCollection();
+        fake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest) return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
+            Assert.AreEqual(runAsync ? "ImportSolutionAsync" : "ImportSolution", req.RequestName);
+            submitted = (byte[])req["CustomizationFile"];
+            return runAsync ? new OrganizationResponse() : new ImportSolutionResponse();
+        };
+        var conn = MakeBundle(fake, bypass: true);
+        Task<CallToolResult> Run(Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? ask) =>
+            SolutionImportOperations.HandleImportAsync(conn,
+                McpPayload.From(new JsonObject { ["file_path"] = path, ["async"] = runAsync }),
+                () => Task.FromResult<string?>(Path.GetTempPath()), ask, CancellationToken.None);
+        Assert.AreEqual("confirmation_unavailable", Structured(await Run(null)).GetProperty("status").GetString());
+        var declined = await Run((_, _) => Task.FromResult(new ElicitResult { Action = "decline" }));
+        Assert.IsFalse(Structured(declined).GetProperty("executed").GetBoolean());
+        Assert.Throws<InvalidOperationException>(() => DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.SolutionImportHelper.Import(conn.Context, conn.OrgService, bytes));
+        Assert.IsNull(submitted);
+        string? message = null;
+        var accepted = await Run((form, _) =>
+        {
+            message = form.Message;
+            File.WriteAllText(path, "changed after confirmation");
+            return Task.FromResult(new ElicitResult
+            {
+                Action = "accept",
+                Content = new Dictionary<string, JsonElement> { ["confirm_solution_import"] = JsonSerializer.SerializeToElement(true) }
+            });
+        });
+        Assert.IsFalse(accepted.IsError == true, accepted.GetText());
+        foreach (var part in new[] { "dev_Ticket: change_tracking, is_sla_enabled", "test.example.invalid",
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), managed ? "published immediately" : "require publishing" })
+            StringAssert.Contains(message, part);
+        CollectionAssert.AreEqual(bytes, submitted);
+    }
+
+    [TestMethod]
+    public async Task SolutionImport_InvalidInventory_BlocksBeforeConfirmation()
+    {
+        using var fake = new FakeSdkClient();
+        var path = CreateTempSolutionZip("Protected", "1.0", false);
+        using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+        using (var writer = new StreamWriter(archive.CreateEntry("customizations.xml").Open()))
+            writer.Write("<invalid>");
+        var result = await SolutionImportOperations.HandleImportAsync(MakeBundle(fake, bypass: true),
+            McpPayload.From(new JsonObject { ["file_path"] = path }),
+            () => Task.FromResult<string?>(Path.GetTempPath()), null, CancellationToken.None);
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "customizations.xml");
     }
 
     [TestMethod]

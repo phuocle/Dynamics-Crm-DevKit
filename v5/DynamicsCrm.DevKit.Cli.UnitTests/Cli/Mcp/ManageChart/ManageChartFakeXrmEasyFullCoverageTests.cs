@@ -73,7 +73,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
     private static EntityMetadata MakeEntityMetadata(string logical, string display, string idAttr, string nameAttr, int otc)
     {
         var name = new StringAttributeMetadata { LogicalName = nameAttr, SchemaName = nameAttr, DisplayName = MakeLabel("Name") };
-        var meta = new EntityMetadata { LogicalName = logical, SchemaName = display, DisplayName = MakeLabel(display) };
+        var meta = new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = logical, SchemaName = display, DisplayName = MakeLabel(display) };
         Set(meta, "PrimaryIdAttribute", idAttr);
         Set(meta, "PrimaryNameAttribute", nameAttr);
         Set(meta, "ObjectTypeCode", otc);
@@ -1283,7 +1283,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
                 EntityMetadataReads++;
                 var meta = Entities.FirstOrDefault(e => string.Equals(e.LogicalName, retrieveEntity.LogicalName, StringComparison.OrdinalIgnoreCase));
                 var resp = new RetrieveEntityResponse();
-                resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
+                resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
                 return resp;
             }
             return _inner.Execute(request);

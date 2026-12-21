@@ -7,6 +7,7 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -51,7 +52,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 if (e.LogicalName == "savedquery" && e.Contains("layoutxml"))
                     currentLayout = (string)e["layoutxml"];
             };
-            fake.OnExecute = req => req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
+            fake.OnExecute = req => req is RetrieveEntityRequest read ? TestMetadata.PublishedTable(read) : req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
 
             var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
 
@@ -194,7 +195,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 if (e.LogicalName == "savedquery" && e.Contains("layoutxml"))
                     currentLayout = (string)e["layoutxml"];
             };
-            fake.OnExecute = req => req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
+            fake.OnExecute = req => req is RetrieveEntityRequest read ? TestMetadata.PublishedTable(read) : req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
 
             var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
             var res = await tool.InvokeAsync(

@@ -449,7 +449,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                   A failed impersonation stops that group's connection.
                 - BYPASS_ELICITATION (default false) is an opt-in fallback ONLY for MCP clients that do
                   not support interactive Elicitation.Form. It is completely ignored whenever the client
-                  supports Elicitation, and is never shown to AI tools.
+                  supports Elicitation, and is never shown to AI tools. Form approval is always required
+                  for irreversible table settings (including pending changes at publish), Activity table
+                  creation, table deletion and solution imports, even with this fallback.
                 - Restart the server after editing .env. get_context(action='connections'), read_instruction and
                   resources have no env parameter. Use devkit mcp --tools for the tool list. Use devkit mcp --prompts
                   for built-in prompt playbooks.

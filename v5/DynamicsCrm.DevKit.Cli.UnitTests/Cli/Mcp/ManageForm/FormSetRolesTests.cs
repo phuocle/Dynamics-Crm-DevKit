@@ -251,6 +251,8 @@ public sealed class FormSetRolesTests
                         Writes.Add(update);
                         DraftXml = update.Target.GetAttributeValue<string>("formxml");
                         return new UpdateResponse();
+                    case RetrieveEntityRequest read:
+                        return TestMetadata.PublishedTable(read);
                     case PublishXmlRequest publish:
                         Writes.Add(publish);
                         if (!PublishSucceeds)

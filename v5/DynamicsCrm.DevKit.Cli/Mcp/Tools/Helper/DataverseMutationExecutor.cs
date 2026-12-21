@@ -1,5 +1,7 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using Microsoft.Xrm.Sdk;
+using System.Linq;
 using Microsoft.Xrm.Sdk.Messages;
 using System;
 using System.Threading;
@@ -114,6 +116,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             context.AssertMutationAllowed($"Execute {request?.RequestName ?? "(unknown)"}");
+            ArgumentNullException.ThrowIfNull(request);
+            GuardTableRequests(service, request);
             return service.Execute(request);
         }
 
@@ -132,7 +136,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             context.AssertMutationAllowed($"ExecuteAsync {request?.RequestName ?? "(unknown)"}");
+            ArgumentNullException.ThrowIfNull(request);
+            GuardTableRequests(service, request);
             return await service.ExecuteAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static void GuardTableRequests(IOrganizationService orgService, OrganizationRequest request)
+        {
+            // Never let a late-bound or batched SDK message avoid the typed checks.
+            if (request.Parameters.TryGetValue("Requests", out var children) && children is OrganizationRequestCollection batch)
+                foreach (var child in batch) GuardTableRequests(orgService, child);
+
+            var untyped = request.RequestName?.ToUpperInvariant() switch
+            {
+                "CREATEENTITY" => request is not CreateEntityRequest,
+                "UPDATEENTITY" => request is not UpdateEntityRequest,
+                "PUBLISHXML" => request is not Microsoft.Crm.Sdk.Messages.PublishXmlRequest,
+                "PUBLISHALLXML" => request is not Microsoft.Crm.Sdk.Messages.PublishAllXmlRequest,
+                "PUBLISHALLXMLASYNC" => request is not Microsoft.Crm.Sdk.Messages.PublishAllXmlAsyncRequest,
+                "IMPORTSOLUTION" or "IMPORTSOLUTIONASYNC" => true,
+                _ => false
+            };
+            if (untyped)
+                throw new InvalidOperationException("Use the dedicated table, publish or solution import operation.");
+            TablePublishGuard.Validate(orgService, request);
+            if (request is UpdateEntityRequest or CreateEntityRequest && TableFlags(request).Length > 0)
+                throw new InvalidOperationException("Irreversible table settings require explicit MCP Elicitation.");
+        }
+
+        private static string[] TableFlags(OrganizationRequest request)
+        {
+            var entity = request switch
+            {
+                CreateEntityRequest create => create.Entity,
+                UpdateEntityRequest update => update.Entity,
+                _ => throw new InvalidOperationException("Expected a table change.")
+            };
+            var keys = TableCapabilitiesOperation.Enabled(entity).ToHashSet();
+            if (entity.IsActivity == true) keys.UnionWith(TableCapabilitiesOperation.ActivityKeys);
+            if (request.Parameters.TryGetValue("HasNotes", out var notes) && notes is true) keys.Add("has_notes");
+            if (request.Parameters.TryGetValue("HasActivities", out var activities) && activities is true) keys.Add("has_activities");
+            if (request.Parameters.TryGetValue("HasFeedback", out var feedback) && feedback is true) keys.Add("has_feedback");
+            return keys.ToArray();
+        }
+
+        internal static OrganizationResponse ExecuteApprovedTableChange(McpExecutionContext context, IOrganizationService orgService,
+            OrganizationRequest request, TableCapabilitiesOperation.Approval approval)
+        {
+            approval.Verify(orgService, request, TableFlags(request));
+            context.AssertMutationAllowed($"Execute {request.RequestName}");
+            return orgService.Execute(request);
         }
 
         /// <summary>

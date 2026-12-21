@@ -36,7 +36,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Inspect Dataverse metadata. For entities/attributes use resource='tables', never execute_webapi EntityDefinitions.\n" +
-            "- 'tables' (default): list or detail by name. Full includes formulas. Virtual detail includes table.virtual_events when configured.\n" +
+            "- 'tables' (default): list or detail by name. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured.\n" +
             "- 'solution_components': filter by options.component_type, check ActiveLayer\n" +
             "- 'component_layers': layer order and unmanaged Active layer\n" +
             "- 'custom_controls': field/dataset PCF\n" +

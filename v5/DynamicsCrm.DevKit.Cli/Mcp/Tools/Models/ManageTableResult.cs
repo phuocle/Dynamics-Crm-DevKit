@@ -88,6 +88,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string AddToSolutionWarning { get; set; }
 
+        [JsonPropertyName("publishRequested")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? PublishRequested { get; set; }
+
         [JsonPropertyName("published")]
         public bool Published { get; set; }
 

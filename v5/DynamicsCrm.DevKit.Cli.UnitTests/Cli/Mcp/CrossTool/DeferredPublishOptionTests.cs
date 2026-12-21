@@ -122,6 +122,7 @@ public sealed class DeferredPublishOptionTests
         fake.OnUpdate = _ => { };
         fake.OnExecute = req => req switch
         {
+            RetrieveEntityRequest read => TestMetadata.PublishedTable(read),
             PublishXmlRequest => CountPublish(ref publishCalls),
             _ => throw new InvalidOperationException($"Unexpected request {req.RequestName}")
         };
@@ -168,6 +169,7 @@ public sealed class DeferredPublishOptionTests
         fake.OnUpdate = _ => { };
         fake.OnExecute = req => req switch
         {
+            RetrieveEntityRequest read => TestMetadata.PublishedTable(read),
             PublishXmlRequest => CountPublish(ref publishCalls),
             _ => throw new InvalidOperationException($"Unexpected request {req.RequestName}")
         };

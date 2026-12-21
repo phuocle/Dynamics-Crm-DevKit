@@ -293,6 +293,8 @@ public sealed class FormSetOrderTests
                         foreach (var update in transaction.Requests.Cast<UpdateRequest>())
                             Drafts[update.Target.Id]["formxml"] = update.Target["formxml"];
                         return new ExecuteTransactionResponse();
+                    case RetrieveEntityRequest read:
+                        return TestMetadata.PublishedTable(read);
                     case PublishXmlRequest publish:
                         Writes.Add(publish);
                         if (FailedStep == "publish")

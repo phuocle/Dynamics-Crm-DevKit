@@ -282,6 +282,7 @@ public sealed class StatusTransitionsTests
     {
         using var fake = new FakeSdkClient();
         CreateEntityRequest? capturedCreate = null;
+        var createdId = Guid.NewGuid();
         var solutionId = Guid.NewGuid();
         var publisherId = Guid.NewGuid();
 
@@ -308,11 +309,11 @@ public sealed class StatusTransitionsTests
             CreateEntityRequest c => Capture(c, () =>
             {
                 capturedCreate = c;
-                return new CreateEntityResponse { Results = { ["EntityId"] = Guid.NewGuid() } };
+                return new CreateEntityResponse { Results = { ["EntityId"] = createdId } };
             }),
             RetrieveEntityRequest r => new RetrieveEntityResponse
             {
-                Results = { ["EntityMetadata"] = new EntityMetadata { LogicalName = r.LogicalName, EntitySetName = "ab_invoices" } }
+                Results = { ["EntityMetadata"] = new EntityMetadata { LogicalName = r.LogicalName, MetadataId = createdId, EntitySetName = "ab_invoices" } }
             },
             RetrieveAttributeRequest => new RetrieveAttributeResponse
             {

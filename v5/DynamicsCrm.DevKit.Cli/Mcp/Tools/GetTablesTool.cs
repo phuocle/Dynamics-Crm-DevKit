@@ -151,6 +151,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var metadata = await _metadataService.FetchEntityMetadataAsync(logicalName);
             var filterInfo = ParseDetailFilter(attributeFilter);
             var table = BuildTableDetail(metadata, filterInfo, detailLevel);
+            // The entity catalog includes drafts. FetchEntityMetadataAsync reads published metadata.
+            table.DraftCapabilities = TableCapabilitiesOperation.Describe(resolved.Value);
+            table.PendingPublish = TableCapabilitiesOperation.PendingPublish(resolved.Value, metadata);
             var structured = new GetTablesResult
             {
                 Mode = "detail",
@@ -164,6 +167,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var summary = attrCount > 0
                 ? $"{logicalName} (detail={detailLevel}): {attrCount} attributes."
                 : $"{logicalName} (detail={detailLevel}): 0 attributes matched filter '{attributeFilter}'.";
+
+            if (table.PendingPublish.Length > 0)
+                summary += $" Draft capabilities not confirmed as published: {string.Join(", ", table.PendingPublish)}.";
 
             if (attrCount == 0 && filterInfo.HasFilter)
             {
@@ -360,6 +366,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsCustom = summary.IsCustom,
                 IsActivity = summary.IsActivity,
                 IsAuditEnabled = summary.IsAuditEnabled,
+                Capabilities = TableCapabilitiesOperation.Describe(metadata),
                 IsInteractionCentricEnabled = metadata.IsInteractionCentricEnabled == true,
                 EnforceStateTransitions = metadata.EnforceStateTransitions,
                 PrimaryIdAttribute = metadata.PrimaryIdAttribute,

@@ -7,6 +7,7 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
@@ -396,6 +397,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             fake.OnExecute = req => req switch
             {
                 WhoAmIRequest => new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } },
+                RetrieveEntityRequest read => TestMetadata.PublishedTable(read),
                 PublishXmlRequest => new PublishXmlResponse(),
                 _ => new OrganizationResponse()
             };

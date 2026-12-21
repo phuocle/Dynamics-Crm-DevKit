@@ -65,12 +65,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ChoiceUndoKeys = ["backup_path", "publish"];
         private static readonly string[] ColumnUndoKeys = ["backup_path", "publish"];
 
-        private static readonly string[] TableCapabilityKeys =
-        [
-            "has_notes", "has_activities", "has_feedback", "change_tracking",
-            "is_bpf_enabled", "is_connections_enabled", "is_queues_enabled", "is_sending_email_enabled", "publish"
-        ];
-
         private static readonly string[] TableDeleteKeys = [];
 
         private static readonly string[] ColumnDeleteKeys = ["publish"];
@@ -90,14 +84,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, alternate keys and global choices.\n" +
-            "- 'table': upsert (default), create, update, delete (custom unmanaged, dependency check + two-factor MCP Elicitation), enable_capabilities (one-way, MCP Elicitation), virtual_events (on_external_created/updated/deleted, solution_name for new metadata, asynchronous Post-Operation plugins or Power Automate only).\n" +
+            "- 'table': upsert (default), create, update, delete (custom unmanaged, dependency check + mandatory two-factor MCP Elicitation even with bypass), enable_capabilities (one-way, including is_sla_enabled) and new Activity tables require MCP Elicitation forms even when bypass is enabled, virtual_events (on_external_created/updated/deleted, solution_name for new metadata, asynchronous Post-Operation plugins or Power Automate only).\n" +
             "- 'column': upsert (default), create, update, delete (custom unmanaged including lookup/customer, dependencies + MCP Elicitation + snapshot), undo (deleted local choice options)\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | undo | reactivate\n" +
             "- 'choice': list | detail | create | update | delete | undo (unmanaged custom global choices or removed options)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: table, table_options, table_virtual_events, table_delete; column, column_formula; column_status; column_autonumber; relationship, key, choice\n" +
-            "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish') to publish changes.")]
+            "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish', target='<table>', env='<env>') to publish a table.")]
         public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -120,7 +114,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var p = McpPayload.From(payload);
             var allowedKeys = normalizedResource switch
             {
-                "table" when normalizedAction == "enable_capabilities" => TableCapabilityKeys,
+                "table" when normalizedAction == "enable_capabilities" => TableCapabilitiesOperation.AllowedKeys,
                 "table" when normalizedAction == "virtual_events" => VirtualTableEventsOperation.AllowedKeys,
                 "table" when normalizedAction == "delete" => TableDeleteKeys,
                 "table" => TableKeys,
@@ -150,6 +144,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Pass the batch once using payload.status_transitions.");
             }
 
+            if (normalizedResource == "table")
+            {
+                foreach (var key in allowedKeys)
+                    if (p.HasDuplicateKey(key))
+                        return Error($"Duplicate payload key '{key}'.", $"Pass payload.{key} only once.");
+            }
+
             bool publish;
             try
             {
@@ -171,9 +172,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (normalizedResource == "table" && normalizedAction == "enable_capabilities")
             {
-                var tableName = !string.IsNullOrWhiteSpace(entity_name) ? entity_name : name;
                 return await McpToolInvocation.InvokeAsync(connections, env, conn => TableCapabilitiesOperation.RunAsync(
-                    conn, tableName, solution_name, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken).ConfigureAwait(false);
+                    conn, entity_name, solution_name, p, InteractiveConfirmation.FormHandler(server), cancellationToken, name), cancellationToken).ConfigureAwait(false);
             }
 
             if (normalizedResource == "table" && normalizedAction == "delete")
@@ -239,8 +239,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             }
 
                             var logicalName = !string.IsNullOrWhiteSpace(name) ? name : (entity_name ?? "");
-                            return new ManageTableTool(conn.OrgService, conn.Options, conn.Context)
+
+                            return await new ManageTableTool(conn.OrgService, conn.Options, conn.Context)
                             {
+                                Connection = conn,
+                                AskUser = InteractiveConfirmation.FormHandler(server),
+                                CancellationToken = cancellationToken,
                                 RequestedAction = normalizedAction,
                                 DataProviderId = p.GetString("data_provider_id"),
                                 DataSourceId = p.GetString("data_source_id"),
@@ -248,7 +252,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 ExternalCollectionName = p.GetString("external_collection_name"),
                                 PrimaryIdExternalName = p.GetString("primary_id_external_name"),
                                 PrimaryAttributeExternalName = p.GetString("primary_attribute_external_name")
-                            }.manage_table(
+                            }.ManageTableAsync(
                                 p.GetString("display_name"),
                                 p.GetString("display_collection_name"),
                                 solution_name ?? "",
@@ -279,7 +283,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableBool("is_read_only_in_mobile_client"),
                                 p.GetNullableBool("is_retention_enabled"),
                                 p.GetNullableBool("enforce_state_transitions"),
-                                p.GetNullableBool("is_interaction_centric_enabled"));
+                                p.GetNullableBool("is_interaction_centric_enabled"),
+                                alternateSelector: entity_name).ConfigureAwait(false);
                         }
 
                         case "column":

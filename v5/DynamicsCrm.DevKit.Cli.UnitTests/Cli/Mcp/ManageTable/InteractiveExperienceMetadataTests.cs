@@ -190,6 +190,9 @@ public sealed class InteractiveExperienceMetadataTests
 
         var entity = TestMetadata.Entity("ab_ticket", "Ticket", colEnabled, colDisabled);
         entity.IsInteractionCentricEnabled = true;
+        entity.IsSLAEnabled = true;
+        entity.HasNotes = false;
+        entity.IsValidForQueue = new BooleanManagedProperty(true);
         _entities.Add(entity);
         _attributes["ab_ticket"] = [colEnabled, colDisabled];
 
@@ -211,6 +214,11 @@ public sealed class InteractiveExperienceMetadataTests
         Assert.IsFalse(standard.IsError == true, Text(standard));
         var standardTable = Structured(standard).GetProperty("table");
         Assert.IsTrue(standardTable.GetProperty("isInteractionCentricEnabled").GetBoolean());
+        var capabilities = standardTable.GetProperty("capabilities");
+        Assert.AreEqual(9, capabilities.EnumerateObject().Count());
+        Assert.IsTrue(capabilities.GetProperty("is_sla_enabled").GetBoolean());
+        Assert.IsTrue(capabilities.GetProperty("is_queues_enabled").GetBoolean());
+        Assert.IsFalse(capabilities.GetProperty("has_notes").GetBoolean());
         var standardCat = standardTable.GetProperty("attributes").EnumerateArray()
             .First(a => a.GetProperty("logicalName").GetString() == "ab_category");
         Assert.IsFalse(standardCat.TryGetProperty("isGlobalFilterEnabled", out _));

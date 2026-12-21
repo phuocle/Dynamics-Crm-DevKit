@@ -221,6 +221,8 @@ public sealed class MaskingRuleAndFieldSecurityTests
             case AddSolutionComponentRequest addSol:
                 _addSolutionRequests.Add(addSol);
                 return new AddSolutionComponentResponse();
+            case RetrieveEntityRequest read:
+                return TestMetadata.PublishedTable(read);
             case PublishXmlRequest:
                 _publishCount++;
                 return new OrganizationResponse();

@@ -102,6 +102,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var accountid = IdAttribute("accountid");
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "account",
             SchemaName = "Account",
             DisplayName = MakeLabel("Account")
@@ -118,6 +119,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         var fullname = new StringAttributeMetadata { LogicalName = "fullname", SchemaName = "FullName", DisplayName = MakeLabel("Full Name") };
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "contact",
             SchemaName = "Contact",
             DisplayName = MakeLabel("Contact")
@@ -2093,6 +2095,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
         // treats exact/unique matches; "Ac" prefix ambiguity is handled by the resolver.
         var extra = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "accttwo",
             SchemaName = "AcctTwo",
             DisplayName = MakeLabel("Account")

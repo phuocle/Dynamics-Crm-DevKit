@@ -866,6 +866,7 @@ public sealed class Mcp007To011RegressionTests
         fake.OnExecute = req => req switch
         {
             RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { BuildCurrentMeta() } } },
+            RetrieveEntityRequest r when r.LogicalName == "abizt_mcp_fixture" => TestMetadata.PublishedTable(r),
             RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = BuildCurrentMeta() } },
             RetrieveDependenciesForDeleteRequest => new RetrieveDependenciesForDeleteResponse { Results = { ["EntityCollection"] = new EntityCollection() } },
             DeleteAttributeRequest del => HandleDeleteAttr(del),

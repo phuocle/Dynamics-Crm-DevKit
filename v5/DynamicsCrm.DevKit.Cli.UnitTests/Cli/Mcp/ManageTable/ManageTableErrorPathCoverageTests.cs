@@ -170,11 +170,11 @@ public sealed class ManageTableErrorPathCoverageTests
     }
 
     [TestMethod]
-    public void CreateNewEntity_WithoutDisplayName_IsRejected()
+    public async Task CreateNewEntity_WithoutDisplayName_IsRejected()
     {
         var tool = new ManageTableTool(null!, new McpDryRunOptions { DryRun = true }, new McpExecutionContext(true));
 
-        var result = InvokePrivate<CallToolResult>(tool, "CreateNewEntity",
+        var result = await InvokePrivate<Task<CallToolResult>>(tool, "CreateNewEntityAsync",
             "", "", "", null, null, null, null, "", "", "", "", 100, "", "", null, null, "", "", new EntityMetadata());
 
         Assert.IsTrue(result.IsError == true, result.GetText());
@@ -282,7 +282,7 @@ public sealed class ManageTableErrorPathCoverageTests
         entity.IsOfflineInMobileClient = new BooleanManagedProperty(true);
         entity.IsAvailableOffline = true;
         harness.Entities.Add(entity);
-        harness.PublishedMetadata = new EntityMetadata { LogicalName = entity.LogicalName, ChangeTrackingEnabled = false };
+        harness.PublishedMetadata = new EntityMetadata { LogicalName = entity.LogicalName, MetadataId = entity.MetadataId, ChangeTrackingEnabled = false };
         var tool = harness.NewTool();
 
         var blocked = tool.manage_table(logical_name: "mt_offline", is_mobile_offline_enabled: true);
@@ -299,7 +299,7 @@ public sealed class ManageTableErrorPathCoverageTests
         Assert.IsFalse(harness.CapturedUpdate.Entity.IsOfflineInMobileClient.Value);
         Assert.IsFalse(harness.CapturedUpdate.Entity.IsAvailableOffline);
         Assert.IsNull(harness.CapturedUpdate.Entity.ChangeTrackingEnabled);
-        Assert.AreEqual(1, harness.PublishedCount);
+        Assert.AreEqual(0, harness.PublishedCount, "Do not publish unapproved draft Change Tracking with an offline update.");
     }
 
     [TestMethod]

@@ -349,6 +349,8 @@ public sealed class ManageCommandDeleteTests
                     return new PublishXmlResponse();
                 case RetrieveAllEntitiesRequest:
                     return new RetrieveAllEntitiesResponse { Results = new ParameterCollection { ["EntityMetadata"] = new[] { table } } };
+                case RetrieveEntityRequest read when read.LogicalName == table.LogicalName:
+                    return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = table } };
                 case RetrieveEntityRequest retrieve:
                     RetrievedByMetadataId = retrieve.MetadataId;
                     Assert.AreEqual(table.MetadataId, retrieve.MetadataId);

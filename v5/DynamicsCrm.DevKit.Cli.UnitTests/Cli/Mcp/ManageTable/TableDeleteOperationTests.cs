@@ -472,7 +472,7 @@ public sealed class TableDeleteOperationTests
     }
 
     [TestMethod]
-    public async Task Delete_BypassElicitationPolicy_DeletesWhenFormUnsupported()
+    public async Task Delete_BypassElicitationPolicy_BlocksWhenFormUnsupported()
     {
         MetadataOperationWaitHelper.WaitScalePercent = 0;
         using var fake = new FakeSdkClient();
@@ -497,8 +497,10 @@ public sealed class TableDeleteOperationTests
             CancellationToken.None);
 
         Assert.IsFalse(result.IsError == true, Text(result));
-        Assert.AreEqual("deleted", result.StructuredContent!.Value.GetProperty("status").GetString());
-        Assert.IsTrue(deleted);
+        Assert.AreEqual("confirmation_unavailable", result.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(result.StructuredContent.Value.GetProperty("executed").GetBoolean());
+        Assert.IsFalse(deleted);
+        Assert.IsFalse(Text(result).Contains("BYPASS_ELICITATION"));
     }
 
     [TestMethod]

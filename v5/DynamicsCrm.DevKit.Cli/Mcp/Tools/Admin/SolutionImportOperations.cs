@@ -1,6 +1,9 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
+using System.Security.Cryptography;
+using System.Xml;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
@@ -53,6 +56,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (zipError != null || zipInfo == null)
                 return McpToolResults.Error(zipError ?? "Invalid solution .zip archive.");
 
+            string scope;
+            try { scope = DescribeImport(zipBytes); }
+            catch (Exception ex) when (ex is XmlException or InvalidDataException or ArgumentException)
+            {
+                return McpToolResults.Error("Cannot verify customizations.xml in the solution package. Import was not submitted.");
+            }
             var overwriteUnmanaged = payload.GetBool("overwrite_unmanaged_customizations", true);
             var publishWorkflows = payload.GetBool("publish_workflows", true);
             var holdingSolution = payload.GetBool("holding_solution", false);
@@ -78,6 +87,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     status = "not_executed",
                     filePath,
                     package = zipInfo,
+                    irreversibleScope = scope,
                     existingSolution = existingInfo,
                     options = new { overwriteUnmanaged, publishWorkflows, holdingSolution, async = runAsync }
                 });
@@ -86,17 +96,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             if (RoleGateHelper.EnsureSystemAdministrator(connection.OrgService) is { } gate)
                 return gate;
 
-            var confirm = await InteractiveConfirmation.RequestAsync(
-                askUser,
-                $"Import {(zipInfo.IsManaged ? "managed" : "unmanaged")} solution \"{zipInfo.UniqueName}\" v{zipInfo.Version} into {connection.EnvFolderName}?",
-                "confirm_solution_import",
-                "Yes, import solution",
-                cancellationToken,
-                connection.Context.BypassElicitation).ConfigureAwait(false);
+            // Import exactly the bytes inspected here, never re-open the path after confirmation.
+            // Package contents can affect table metadata even when no known flag is present in XML.
+            var host = TableCapabilitiesOperation.Host(connection);
+            var target = $"Import {(zipInfo.IsManaged ? "managed" : "unmanaged")} solution \"{zipInfo.UniqueName}\" v{zipInfo.Version} into {connection.EnvFolderName} ({host})";
+            var confirm = string.IsNullOrWhiteSpace(host)
+                ? new ConfirmationOutcome(ConfirmationDecision.Unavailable, InteractiveConfirmation.UnsupportedDiagnostic("environment_host_missing"))
+                : await InteractiveConfirmation.RequestAsync(
+                    askUser, $"{target}?\n{scope}\n{(zipInfo.IsManaged ? "Managed changes may be published immediately." : "Unmanaged changes may require publishing.")}" +
+                        $"\nSHA-256: {Convert.ToHexString(SHA256.HashData(zipBytes))}",
+                    "confirm_solution_import", "Yes, import this package including irreversible settings",
+                    cancellationToken, bypassWhenUnsupported: false, treatFalseAsDeclined: true, actionDescription: target).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (confirm.Decision != ConfirmationDecision.Accepted)
-                return InteractiveConfirmation.BuildBlockedResult(confirm, $"Importing solution '{zipInfo.UniqueName}'", new { action = "import" });
+                return InteractiveConfirmation.BuildBlockedResult(confirm, $"Importing solution '{zipInfo.UniqueName}'",
+                    new { action = "import" }, InteractiveConfirmation.MandatoryFormHint);
 
             var reporter = McpProgressContext.Current;
+            OrganizationResponse SubmitApprovedPackage(OrganizationRequest request)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                connection.Context.AssertMutationAllowed(request.RequestName);
+                if (!ReferenceEquals(request["CustomizationFile"], zipBytes))
+                    throw new InvalidOperationException("Solution package differs from the approved package.");
+                return connection.OrgService.Execute(request);
+            }
+
             var importJobId = Guid.NewGuid();
             if (runAsync)
             {
@@ -116,7 +141,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 OrganizationResponse resp;
                 using (reporter.StartHeartbeat($"Submitting async import for '{zipInfo.UniqueName}'", 1, 2))
                 {
-                    resp = DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, asyncReq);
+                    resp = SubmitApprovedPackage(asyncReq);
                 }
                 var asyncOpId = resp.Results.TryGetValue("AsyncOperationId", out var opObj) && opObj is Guid g ? g : Guid.Empty;
                 var jobKey = resp.Results.TryGetValue("ImportJobKey", out var jkObj) && jkObj is Guid jg ? jg : importJobId;
@@ -157,7 +182,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             };
             using (reporter.StartHeartbeat($"Importing solution '{zipInfo.UniqueName}' v{zipInfo.Version}", 2, 3))
             {
-                DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, syncReq);
+                SubmitApprovedPackage(syncReq);
             }
 
             await reporter.ReportAsync(
@@ -177,6 +202,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     existingSolution = existingInfo,
                     options = new { overwriteUnmanaged, publishWorkflows, holdingSolution }
                 });
+        }
+
+        private static string DescribeImport(byte[] bytes)
+        {
+            // The list is informational only. Even a manifest-only package needs explicit consent.
+            var warning = "This entire package may permanently enable table settings: " +
+                string.Join(", ", TableCapabilitiesOperation.Keys) + ". These settings cannot be undone.";
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            var entries = archive.Entries.Where(e => e.Name.Equals("customizations.xml", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (entries.Length > 1)
+                throw new ArgumentException("Multiple customizations.xml entries make the import scope ambiguous.");
+            if (entries.Length == 0)
+                return warning + "\nNo customization inventory. Review the entire package before approving.";
+
+            using var input = entries[0].Open();
+            using var reader = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = 64 * 1024 * 1024 });
+            var inventory = new System.Collections.Generic.List<string>();
+            while (reader.Read())
+            {
+                if (reader.NodeType != XmlNodeType.Element || !reader.LocalName.Equals("entity", StringComparison.OrdinalIgnoreCase) || reader.GetAttribute("Name") is not string name)
+                    continue;
+                using var subtree = reader.ReadSubtree();
+                var enabled = XElement.Load(subtree).Elements()
+                    .Where(e => e.Value.Trim() == "1" || bool.TryParse(e.Value, out var on) && on)
+                    .Select(e => e.Name.LocalName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var flags = TableCapabilitiesOperation.ImportKeys(enabled);
+                if (flags.Length > 0)
+                    inventory.Add($"{name}: {string.Join(", ", flags)}");
+            }
+            return warning + (inventory.Count == 0
+                ? "\nNo recognized flags in table definitions. Review the entire package before approving."
+                : "\nDetected in table definitions (may include existing settings):\n" + string.Join("\n", inventory));
         }
 
         internal static (SolutionZipInfo? Info, string? Error) InspectSolutionZip(byte[] zipBytes)

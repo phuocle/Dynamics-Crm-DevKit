@@ -243,6 +243,8 @@ public sealed class FormDeleteTests
                             throw new InvalidOperationException("Simulated row-version conflict.");
                         _deleted = true;
                         return new DeleteResponse();
+                    case RetrieveEntityRequest read:
+                        return TestMetadata.PublishedTable(read);
                     case PublishXmlRequest publish:
                         Writes.Add(publish);
                         if (Scenario == "publish")

@@ -381,7 +381,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_visible_in_mobile"] = Bool("table"),
                     ["is_visible_in_mobile_client"] = Bool("table"),
                     ["is_read_only_in_mobile_client"] = Bool("table"),
-                    ["is_retention_enabled"] = Bool("table"),
+                    ["is_retention_enabled"] = Bool("table: enable after creation"),
                     ["is_interaction_centric_enabled"] = Bool("table: interactive dashboards"),
                     ["enforce_state_transitions"] = Bool("table/statuscode via temporary solution import"),
                     ["status_transitions"] = ArrayOf(
@@ -471,6 +471,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_connections_enabled"] = Bool("enable_capabilities"),
                     ["is_queues_enabled"] = Bool("enable_capabilities"),
                     ["is_sending_email_enabled"] = Bool("enable_capabilities"),
+                    ["is_sla_enabled"] = Bool("enable_capabilities: irreversible SLA support"),
                     ["key_attributes"] = StrArray("key. Column logical names in the alternate key."),
                     ["backup_path"] = Str("key/choice/column undo: v2 file"),
                     ["publish"] = Bool("Batch: false then manage_admin publish once", true),

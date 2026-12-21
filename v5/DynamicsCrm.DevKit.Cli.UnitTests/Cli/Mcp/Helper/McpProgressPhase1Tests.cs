@@ -8,6 +8,7 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
@@ -273,6 +274,7 @@ public class McpProgressPhase1Tests
         fake.OnExecute = req => req switch
         {
             WhoAmIRequest => new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } },
+            RetrieveAllEntitiesRequest => TestMetadata.PublishedCatalog(),
             PublishAllXmlAsyncRequest => new PublishAllXmlAsyncResponse { Results = { ["AsyncOperationId"] = Guid.NewGuid() } },
             _ => new OrganizationResponse()
         };

@@ -273,6 +273,7 @@ public sealed class McpInputSchemaEnricherTests
 
         var schema = Payload("manage_schema");
         Assert.IsTrue(schema["publish"]!["default"]!.GetValue<bool>());
+        Assert.AreEqual("boolean", schema["is_sla_enabled"]!["type"]!.GetValue<string>());
         Assert.AreEqual("integer", schema["options"]!["items"]!["properties"]!["value"]!["type"]!.GetValue<string>());
         Assert.AreEqual("boolean", Payload("manage_ui")["enable_filtering"]!["type"]!.GetValue<string>());
         Assert.IsTrue(Payload("manage_data")["preview"]!["default"]!.GetValue<bool>());

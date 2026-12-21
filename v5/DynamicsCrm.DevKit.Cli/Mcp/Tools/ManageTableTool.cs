@@ -10,6 +10,9 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
@@ -24,6 +27,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
+        internal ConnectionBundle Connection { get; init; }
+        internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> AskUser { get; init; }
+        internal CancellationToken CancellationToken { get; init; }
         internal string RequestedAction { get; init; } = "";
         internal string DataProviderId { get; init; } = "";
         internal string DataSourceId { get; init; } = "";
@@ -51,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- UPDATE (entity exists): logical_name + optional display_name, display_collection_name, description, is_audit_enabled, is_quick_create_enabled, is_search_enabled, icon_vector_name, solution_name.\n" +
             "- CREATE (new table): display_name + display_collection_name + solution_name (resolves publisher prefix). Auto-creates primary name attribute.\n" +
             "An exact logical_name match takes precedence. With all required CREATE fields, a new logical name never falls back to a partial match.\n" +
-            "- Set table_type=Activity to create a custom activity with the required Subject column.\n" +
+            "- Creating an Activity table requires MCP Elicitation for its irreversible defaults.\n" +
             "- is_duplicate_detection_enabled is optional on CREATE and UPDATE. Defaults to false on create. Null keeps the current setting on update.\n" +
             "Technical names come from logical_name / schema_name or are auto-derived from display_name.\n\n" +
             "For publisher prefixes, create/update requirements and immutable properties, read docs://schema_tools_guide before changing metadata.\n\n" +
@@ -63,7 +69,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- manage_schema(resource='column') → add columns\n" +
             "- manage_schema(resource='relationship') → 1:N / N:N\n" +
             "- manage_ui(resource='form') → forms\n" +
-            "- manage_admin(resource='publish') → batch publish after multiple metadata changes")]
+            "- manage_admin(resource='publish', target='<table>', env='<env>') → publish the updated table")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("Singular display name (e.g. 'Project'). Required for CREATE.")] string display_name = "",
             [Description("Plural (e.g. 'Projects'). Required: create.")] string display_collection_name = "",
@@ -95,21 +101,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Show this table in Dynamics 365 for phones. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile = null,
             [Description("Show this table in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile_client = null,
             [Description("Make this table read-only in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_read_only_in_mobile_client = null,
-            [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
+            [Description("Enable long-term retention eligibility on an existing table. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
             [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null,
-            [Description("Enable table for Interactive Experience / Interactive Dashboards (EntityMetadata.IsInteractionCentricEnabled). Omit or pass null to keep existing settings.")] bool? is_interaction_centric_enabled = null)
+            [Description("Enable table for Interactive Experience / Interactive Dashboards (EntityMetadata.IsInteractionCentricEnabled). Omit or pass null to keep existing settings.")] bool? is_interaction_centric_enabled = null,
+            McpServer server = null)
         {
-            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
+            return McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageTableTool(conn.OrgService, conn.Options, conn.Context);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_table(
+                var worker = new ManageTableTool(conn.OrgService, conn.Options, conn.Context)
+                {
+                    Connection = conn,
+                    AskUser = InteractiveConfirmation.FormHandler(server),
+                    CancellationToken = cancellationToken
+                };
+                return worker.ManageTableAsync(
                     display_name, display_collection_name, solution_name, description, primary_attribute_name,
                     primary_attribute_display_name, ownership_type, table_type, is_quick_create_enabled, is_audit_enabled,
                     is_search_enabled, primary_attribute_max_length, schema_name, logical_name, primary_attribute_schema_name, icon_vector_name,
                     is_duplicate_detection_enabled, is_access_teams_enabled, is_document_management_enabled, is_onenote_integration_enabled, is_mail_merge_enabled,
                     is_custom_help_enabled, custom_help_url, is_mobile_offline_enabled, is_available_offline,
                     is_visible_in_mobile, is_visible_in_mobile_client, is_read_only_in_mobile_client, is_retention_enabled,
-                    enforce_state_transitions, is_interaction_centric_enabled));
+                    enforce_state_transitions, is_interaction_centric_enabled);
             }, cancellationToken);
         }
 
@@ -142,9 +154,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Show this table in Dynamics 365 for phones. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile = null,
             [Description("Show this table in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_visible_in_mobile_client = null,
             [Description("Make this table read-only in the Dynamics 365 mobile client. Omit or pass null to keep existing settings.")] bool? is_read_only_in_mobile_client = null,
-            [Description("Enable table eligibility for long-term retention. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
+            [Description("Enable long-term retention eligibility on an existing table. This setting does not run a retention policy. Omit or pass null to keep existing settings.")] bool? is_retention_enabled = null,
             [Description("Enforce status reason transitions (EntityMetadata.EnforceStateTransitions). Omit or pass null to keep existing settings.")] bool? enforce_state_transitions = null,
-            [Description("Enable table for Interactive Experience / Interactive Dashboards (EntityMetadata.IsInteractionCentricEnabled). Omit or pass null to keep existing settings.")] bool? is_interaction_centric_enabled = null)
+            [Description("Enable table for Interactive Experience / Interactive Dashboards (EntityMetadata.IsInteractionCentricEnabled). Omit or pass null to keep existing settings.")] bool? is_interaction_centric_enabled = null) =>
+            ManageTableAsync(
+                    display_name, display_collection_name, solution_name, description, primary_attribute_name,
+                    primary_attribute_display_name, ownership_type, table_type, is_quick_create_enabled, is_audit_enabled,
+                    is_search_enabled, primary_attribute_max_length, schema_name, logical_name, primary_attribute_schema_name, icon_vector_name,
+                    is_duplicate_detection_enabled, is_access_teams_enabled, is_document_management_enabled, is_onenote_integration_enabled, is_mail_merge_enabled,
+                    is_custom_help_enabled, custom_help_url, is_mobile_offline_enabled, is_available_offline,
+                    is_visible_in_mobile, is_visible_in_mobile_client, is_read_only_in_mobile_client, is_retention_enabled,
+                    enforce_state_transitions, is_interaction_centric_enabled).GetAwaiter().GetResult();
+
+        internal async Task<CallToolResult> ManageTableAsync(
+            string display_name = "", string display_collection_name = "", string solution_name = "",
+            string description = "", string primary_attribute_name = "", string primary_attribute_display_name = "",
+            string ownership_type = "", string table_type = "", bool? is_quick_create_enabled = null,
+            bool? is_audit_enabled = null, bool? is_search_enabled = null, int primary_attribute_max_length = 100,
+            string schema_name = "", string logical_name = "", string primary_attribute_schema_name = "",
+            string icon_vector_name = "", bool? is_duplicate_detection_enabled = null, bool? is_access_teams_enabled = null,
+            bool? is_document_management_enabled = null, bool? is_onenote_integration_enabled = null, bool? is_mail_merge_enabled = null,
+            bool? is_custom_help_enabled = null, string custom_help_url = null, bool? is_mobile_offline_enabled = null,
+            bool? is_available_offline = null, bool? is_visible_in_mobile = null, bool? is_visible_in_mobile_client = null,
+            bool? is_read_only_in_mobile_client = null, bool? is_retention_enabled = null, bool? enforce_state_transitions = null,
+            bool? is_interaction_centric_enabled = null, string alternateSelector = null)
         {
             try
             {
@@ -199,7 +232,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var hasCreateParameters = display_name.Length > 0 && display_collection_name.Length > 0 && solution_name.Length > 0;
                     EntityMetadata existingEntity = null;
-                    var entityResolve = DisplayNameFirstResolver.ResolveEntity(_orgService, logical_name, "manage_schema(resource='table')",
+                    var entityResolve = DisplayNameFirstResolver.ResolveTableSelectors(_orgService, logical_name, alternateSelector, "manage_schema(resource='table')",
                         matchMode: hasCreateParameters ? EntityNameMatchMode.ExactLogicalNameOnly : EntityNameMatchMode.ExactLogicalNameFirst);
                     if (entityResolve.IsSuccess)
                     {
@@ -255,7 +288,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error("icon_vector_name can only be set on an existing table.",
                         "Use inspect_metadata(resource='tables') to find the table's logical_name, then call manage_schema(resource='table') to update it.");
 
-                return CreateNewEntity(
+                return await CreateNewEntityAsync(
                     display_name, display_collection_name, description,
                     is_quick_create_enabled, is_audit_enabled, is_search_enabled, is_duplicate_detection_enabled,
                     ownership_type, table_type,
@@ -263,15 +296,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     primary_attribute_max_length,
                     schema_name, logical_name,
                     resolvedPrefix, resolvedSolutionUniqueName, solution_name,
-                    primary_attribute_schema_name, tableOptions);
+                    primary_attribute_schema_name, tableOptions).ConfigureAwait(false);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
         }
 
-        private CallToolResult CreateNewEntity(
+        private async Task<CallToolResult> CreateNewEntityAsync(
             string display_name, string display_collection_name, string description,
             bool? is_quick_create_enabled, bool? is_audit_enabled, bool? is_search_enabled, bool? is_duplicate_detection_enabled,
             string ownership_type, string table_type,
@@ -349,6 +382,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error("Virtual tables do not support duplicate detection (is_duplicate_detection_enabled=true).",
                         "Omit is_duplicate_detection_enabled or pass false when creating a Virtual table.");
             }
+
+            if (tableOptions.IsRetentionEnabled == true)
+                return Error("Enabling long-term retention requires an existing table.",
+                    "Omit is_retention_enabled on create, then set it to true using action='update'.");
 
             var settingsError = ValidateTableOptions(tableOptions, isActivity);
             if (settingsError != null)
@@ -472,9 +509,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var optionChanges = new Dictionary<string, UpdateAttributeChange>();
             ApplyTableOptions(tableOptions, null, entityMetadata, optionChanges);
 
-            if (_options.DryRun)
+            if (_options.DryRun || _context.MutationsBlocked)
                 return DryRun(
-                    $"Would CREATE table '{display_name}' ({entityName}), ownership '{ownershipTypeValue}', type '{tableKind}', primary attribute '{primary_attribute_name}'.",
+                    $"Would CREATE table '{display_name}' ({entityName}), ownership '{ownershipTypeValue}', type '{tableKind}', primary attribute '{primary_attribute_name}'." +
+                    (isActivity ? $" {TableCapabilitiesOperation.ActivityDefaults} Live creation requires MCP Elicitation." : ""),
                     new ManageTableResult
                     {
                         DisplayName = display_name,
@@ -578,110 +616,176 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             SolutionComponentCreateHelper.ApplySolutionUniqueName(request, resolvedSolutionUniqueName ?? solution_name);
 
-            var response = (CreateEntityResponse)DataverseMutationExecutor.Execute(_context, _orgService, request);
+            TableCapabilitiesOperation.Approval approval = null;
+            if (isActivity)
+            {
+                var environment = Connection?.EnvFolderName ?? "default";
+                var host = TableCapabilitiesOperation.Host(Connection);
+                var solution = resolvedSolutionUniqueName ?? solution_name;
+                var confirmation = await TableCapabilitiesOperation.ConfirmAsync(
+                    _orgService, entityName, null, TableCapabilitiesOperation.ActivityKeys, AskUser, host, TableCapabilitiesOperation.Target(entityName, environment, host, solution),
+                    TableCapabilitiesOperation.ActivityDefaults,
+                    new
+                    {
+                        action = "create", tableType = "Activity", logicalName = entityName,
+                        environment, environmentHost = host, solutionName = solution, irreversible = true,
+                        publishRequested = !PublishHelper.IsPublishSuppressed
+                    }, CancellationToken, createActivity: true).ConfigureAwait(false);
+                if (confirmation.Blocked != null)
+                    return confirmation.Blocked;
+                approval = confirmation.Approval;
+            }
+
+            CancellationToken.ThrowIfCancellationRequested();
+            var response = (CreateEntityResponse)(isActivity
+                ? DataverseMutationExecutor.ExecuteApprovedTableChange(_context, _orgService, request, approval)
+                : DataverseMutationExecutor.Execute(_context, _orgService, request));
             var entityId = response.EntityId;
 
-            var retrieveRequest = new RetrieveEntityRequest
+            // CreateEntity has succeeded even if a subsequent metadata read or column fix fails.
+            var publishRequested = !PublishHelper.IsPublishSuppressed;
+            var published = false;
+            try
             {
-                LogicalName = entityName,
-                EntityFilters = EntityFilters.Entity,
-                RetrieveAsIfPublished = true
-            };
-            var createdMetadata = ((RetrieveEntityResponse)_orgService.Execute(retrieveRequest)).EntityMetadata;
-
-            MetadataOperationWaitHelper.WaitAfterTableCreation();
-
-            var retrievePrimaryAttrReq = new RetrieveAttributeRequest
-            {
-                EntityLogicalName = entityName,
-                LogicalName = primary_attribute_name,
-                RetrieveAsIfPublished = true
-            };
-            var createdPrimaryAttr = ((RetrieveAttributeResponse)_orgService.Execute(retrievePrimaryAttrReq)).AttributeMetadata as StringAttributeMetadata;
-            if (!isActivity && createdPrimaryAttr != null && createdPrimaryAttr.MaxLength != primary_attribute_max_length)
-            {
-                var fixPrimaryAttr = new StringAttributeMetadata
+                CancellationToken.ThrowIfCancellationRequested();
+                var retrieveRequest = new RetrieveEntityRequest
                 {
-                    MetadataId = createdPrimaryAttr.MetadataId,
-                    LogicalName = createdPrimaryAttr.LogicalName,
-                    SchemaName = createdPrimaryAttr.SchemaName,
-                    MaxLength = primary_attribute_max_length,
-                    ExternalName = isVirtual && primaryAttributeExternalName.Length > 0
-                        ? primaryAttributeExternalName
-                        : createdPrimaryAttr.ExternalName
-                };
-                var updatePrimaryReq = new UpdateAttributeRequest
-                {
-                    EntityName = entityName,
-                    Attribute = fixPrimaryAttr,
-                    MergeLabels = true
-                };
-                DataverseMutationExecutor.Execute(_context, _orgService, updatePrimaryReq);
-            }
-
-            if (isVirtual && primaryIdExternalName.Length > 0)
-            {
-                var primaryIdAttrName = createdMetadata?.PrimaryIdAttribute ?? $"{entityName}id";
-                var retrievePrimaryIdReq = new RetrieveAttributeRequest
-                {
-                    EntityLogicalName = entityName,
-                    LogicalName = primaryIdAttrName,
+                    LogicalName = entityName,
+                    EntityFilters = EntityFilters.Entity,
                     RetrieveAsIfPublished = true
                 };
-                var createdPrimaryIdAttr = ((RetrieveAttributeResponse)_orgService.Execute(retrievePrimaryIdReq)).AttributeMetadata;
-                if (createdPrimaryIdAttr != null && !string.Equals(createdPrimaryIdAttr.ExternalName, primaryIdExternalName, StringComparison.Ordinal))
+                var createdMetadata = ((RetrieveEntityResponse)_orgService.Execute(retrieveRequest)).EntityMetadata;
+                if (TablePublishGuard.IdentityError(createdMetadata, entityName, entityId) is { } identityError)
+                    return PostCreateFailure(identityError);
+                if (isActivity && (createdMetadata.IsActivity != true ||
+                    TableCapabilitiesOperation.ActivityKeys.Except(TableCapabilitiesOperation.Enabled(createdMetadata)).Any()))
+                    return PostCreateFailure("activity_defaults_mismatch");
+
+                MetadataOperationWaitHelper.WaitAfterTableCreation();
+
+                CancellationToken.ThrowIfCancellationRequested();
+                var retrievePrimaryAttrReq = new RetrieveAttributeRequest
                 {
-                    createdPrimaryIdAttr.ExternalName = primaryIdExternalName;
-                    DataverseMutationExecutor.Execute(_context, _orgService, new UpdateAttributeRequest
+                    EntityLogicalName = entityName,
+                    LogicalName = primary_attribute_name,
+                    RetrieveAsIfPublished = true
+                };
+                var createdPrimaryAttr = ((RetrieveAttributeResponse)_orgService.Execute(retrievePrimaryAttrReq)).AttributeMetadata as StringAttributeMetadata;
+                if (!isActivity && createdPrimaryAttr != null && createdPrimaryAttr.MaxLength != primary_attribute_max_length)
+                {
+                    var fixPrimaryAttr = new StringAttributeMetadata
+                    {
+                        MetadataId = createdPrimaryAttr.MetadataId,
+                        LogicalName = createdPrimaryAttr.LogicalName,
+                        SchemaName = createdPrimaryAttr.SchemaName,
+                        MaxLength = primary_attribute_max_length,
+                        ExternalName = isVirtual && primaryAttributeExternalName.Length > 0
+                            ? primaryAttributeExternalName
+                            : createdPrimaryAttr.ExternalName
+                    };
+                    var updatePrimaryReq = new UpdateAttributeRequest
                     {
                         EntityName = entityName,
-                        Attribute = createdPrimaryIdAttr,
+                        Attribute = fixPrimaryAttr,
                         MergeLabels = true
-                    });
+                    };
+                    DataverseMutationExecutor.Execute(_context, _orgService, updatePrimaryReq);
                 }
+
+                if (isVirtual && primaryIdExternalName.Length > 0)
+                {
+                    var primaryIdAttrName = createdMetadata?.PrimaryIdAttribute ?? $"{entityName}id";
+                    var retrievePrimaryIdReq = new RetrieveAttributeRequest
+                    {
+                        EntityLogicalName = entityName,
+                        LogicalName = primaryIdAttrName,
+                        RetrieveAsIfPublished = true
+                    };
+                    var createdPrimaryIdAttr = ((RetrieveAttributeResponse)_orgService.Execute(retrievePrimaryIdReq)).AttributeMetadata;
+                    if (createdPrimaryIdAttr != null && !string.Equals(createdPrimaryIdAttr.ExternalName, primaryIdExternalName, StringComparison.Ordinal))
+                    {
+                        createdPrimaryIdAttr.ExternalName = primaryIdExternalName;
+                        DataverseMutationExecutor.Execute(_context, _orgService, new UpdateAttributeRequest
+                        {
+                            EntityName = entityName,
+                            Attribute = createdPrimaryIdAttr,
+                            MergeLabels = true
+                        });
+                    }
+                }
+
+                CancellationToken.ThrowIfCancellationRequested();
+                if (publishRequested)
+                {
+                    var expected = isActivity ? TableCapabilitiesOperation.ActivityKeys : Array.Empty<string>();
+                    var publishApproval = TablePublishGuard.ForChange(_orgService, entityName, entityId, expected, expected, CancellationToken);
+                    published = PublishHelper.PublishApprovedTable(_context, _orgService, entityName, publishApproval);
+                }
+                EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+                if (createdMetadata != null)
+                    EntityParserHelper.SeedTargetEntities(_orgService, [createdMetadata]);
+
+                var structured = new ManageTableResult
+                {
+                    DisplayName = display_name,
+                    DisplayCollectionName = display_collection_name,
+                    SchemaName = schemaName,
+                    LogicalName = entityName,
+                    OwnershipType = ownershipTypeValue.ToString(),
+                    TableType = tableKind == "Standard" ? null : tableKind,
+                    DataProviderId = parsedDataProviderId?.ToString(),
+                    DataSourceId = parsedDataSourceId?.ToString(),
+                    ExternalName = externalName.Length > 0 ? externalName : null,
+                    ExternalCollectionName = externalCollectionName.Length > 0 ? externalCollectionName : null,
+                    PrimaryIdExternalName = primaryIdExternalName.Length > 0 ? primaryIdExternalName : null,
+                    PrimaryAttributeExternalName = primaryAttributeExternalName.Length > 0 ? primaryAttributeExternalName : null,
+                    PrimaryAttributeName = primary_attribute_name,
+                    PrimaryAttributeDisplayName = primary_attribute_display_name,
+                    PrimaryAttributeMaxLength = isActivity ? createdPrimaryAttr?.MaxLength ?? primary_attribute_max_length : primary_attribute_max_length,
+                    MetadataId = entityId.ToString(),
+                    EntitySetName = createdMetadata?.EntitySetName,
+                    SolutionName = resolvedSolutionUniqueName ?? solution_name,
+                    CreateMode = SolutionComponentCreateMode.MetadataCreateRequest.ToString(),
+                    IsAddToSolution = true,
+                    AddToSolutionMethod = "SolutionUniqueName",
+                    PublishRequested = publishRequested,
+                    Published = published,
+                    IsAuditEnabled = isVirtual ? false : is_audit_enabled,
+                    IsQuickCreateEnabled = effectiveIsQuickCreateEnabled,
+                    IsSearchEnabled = false,
+                    SyncToExternalSearchIndex = createdMetadata?.SyncToExternalSearchIndex ?? false,
+                    CanEnableSyncToExternalSearchIndex = createdMetadata?.CanEnableSyncToExternalSearchIndex?.Value,
+                    CanEnableSyncToExternalSearchIndexCanBeChanged = createdMetadata?.CanEnableSyncToExternalSearchIndex?.CanBeChanged,
+                    Description = string.IsNullOrWhiteSpace(description) ? null : description,
+                    Changes = optionChanges.Count > 0 ? optionChanges : null,
+                    Status = "created"
+                };
+
+                var publishMessage = published ? ", published." : !publishRequested
+                    ? ", publish skipped (publish=false)." : $". {TableMetadataUpdate.PublishFailure(entityName, Connection)}";
+                return Success($"Created table '{display_name}' ({entityName}), metadata id {entityId}{publishMessage}", structured);
+            }
+            catch (TablePublishGuard.BlockedException ex)
+            {
+                return PostCreateFailure(ex.Reason);
+            }
+            catch (Exception ex)
+            {
+                return PostCreateFailure(TableMetadataUpdate.FailureReason(ex, CancellationToken.IsCancellationRequested));
             }
 
-            var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
-            EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
-            if (createdMetadata != null)
-                EntityParserHelper.SeedTargetEntities(_orgService, [createdMetadata]);
-
-            var structured = new ManageTableResult
-            {
-                DisplayName = display_name,
-                DisplayCollectionName = display_collection_name,
-                SchemaName = schemaName,
-                LogicalName = entityName,
-                OwnershipType = ownershipTypeValue.ToString(),
-                TableType = tableKind == "Standard" ? null : tableKind,
-                DataProviderId = parsedDataProviderId?.ToString(),
-                DataSourceId = parsedDataSourceId?.ToString(),
-                ExternalName = externalName.Length > 0 ? externalName : null,
-                ExternalCollectionName = externalCollectionName.Length > 0 ? externalCollectionName : null,
-                PrimaryIdExternalName = primaryIdExternalName.Length > 0 ? primaryIdExternalName : null,
-                PrimaryAttributeExternalName = primaryAttributeExternalName.Length > 0 ? primaryAttributeExternalName : null,
-                PrimaryAttributeName = primary_attribute_name,
-                PrimaryAttributeDisplayName = primary_attribute_display_name,
-                PrimaryAttributeMaxLength = isActivity ? createdPrimaryAttr?.MaxLength ?? primary_attribute_max_length : primary_attribute_max_length,
-                MetadataId = entityId.ToString(),
-                EntitySetName = createdMetadata?.EntitySetName,
-                SolutionName = resolvedSolutionUniqueName ?? solution_name,
-                CreateMode = SolutionComponentCreateMode.MetadataCreateRequest.ToString(),
-                IsAddToSolution = true,
-                AddToSolutionMethod = "SolutionUniqueName",
-                Published = published,
-                IsAuditEnabled = isVirtual ? false : is_audit_enabled,
-                IsQuickCreateEnabled = effectiveIsQuickCreateEnabled,
-                IsSearchEnabled = false,
-                SyncToExternalSearchIndex = createdMetadata?.SyncToExternalSearchIndex ?? false,
-                CanEnableSyncToExternalSearchIndex = createdMetadata?.CanEnableSyncToExternalSearchIndex?.Value,
-                CanEnableSyncToExternalSearchIndexCanBeChanged = createdMetadata?.CanEnableSyncToExternalSearchIndex?.CanBeChanged,
-                Description = string.IsNullOrWhiteSpace(description) ? null : description,
-                Changes = optionChanges.Count > 0 ? optionChanges : null,
-                Status = "created"
-            };
-
-            return Success($"Created table '{display_name}' ({entityName}), metadata id {entityId}, {(published ? "published." : "publish skipped (publish=false).")}", structured);
+            CallToolResult PostCreateFailure(string failureReason) =>
+                Partial(
+                    $"Table '{entityName}' was created with metadata id {entityId}. Post-create processing did not complete. " +
+                    $"Published: {(published ? "yes" : "no")}. Inspect the existing table. Do not repeat the create.",
+                    new
+                    {
+                        action = "create", status = "post_create_failed", executed = true,
+                        logicalName = entityName, metadataId = entityId, tableType = tableKind,
+                        environment = Connection?.EnvFolderName, environmentHost = TableCapabilitiesOperation.Host(Connection),
+                        solutionName = resolvedSolutionUniqueName ?? solution_name,
+                        publishRequested, published, failureReason
+                    });
         }
 
         private CallToolResult UpdateExistingEntity(
@@ -742,7 +846,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     EntityFilters = EntityFilters.Entity,
                     RetrieveAsIfPublished = false
                 })).EntityMetadata;
-                if (publishedMetadata?.ChangeTrackingEnabled != true)
+                if (TablePublishGuard.IdentityError(publishedMetadata, entityName, existingMetadata.MetadataId.GetValueOrDefault()) != null ||
+                    publishedMetadata?.ChangeTrackingEnabled != true)
                 {
                     if (isSearchEnabled == true)
                         return Error($"Enabling Dataverse Search on table '{entityName}' requires Change Tracking to be already enabled in published metadata.",
@@ -973,46 +1078,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (hasOtherEntityChanges)
             {
-                if (isVirtual)
+                if (isVirtual && !TableMetadataUpdate.PreserveVirtualSource(updatedMetadata, existingMetadata))
                 {
-                    // Dataverse UpdateEntityRequest requires ExternalName (and preserves
-                    // ExternalCollectionName / DataProviderId / DataSourceId) on Virtual Table
-                    // updates; omitting unchanged values causes fault 0x80046BC0.
-                    var effectiveExternalName = externalName.Length > 0 ? externalName : existingMetadata.ExternalName;
-                    var effectiveExternalCollectionName = externalCollectionName.Length > 0 ? externalCollectionName : existingMetadata.ExternalCollectionName;
-                    if (string.IsNullOrEmpty(effectiveExternalName) || string.IsNullOrEmpty(effectiveExternalCollectionName))
+                    var full = ((RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
                     {
-                        try
-                        {
-                            var fullMeta = ((RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
-                            {
-                                LogicalName = entityName,
-                                EntityFilters = EntityFilters.Entity,
-                                RetrieveAsIfPublished = true
-                            }))?.EntityMetadata;
-                            if (string.IsNullOrEmpty(effectiveExternalName))
-                                effectiveExternalName = fullMeta?.ExternalName;
-                            if (string.IsNullOrEmpty(effectiveExternalCollectionName))
-                                effectiveExternalCollectionName = fullMeta?.ExternalCollectionName;
-                        }
-                        catch
-                        {
-                            // Fall through with whatever metadata is already available.
-                        }
-                    }
-
-                    if (!string.IsNullOrEmpty(effectiveExternalName))
-                        updatedMetadata.ExternalName = effectiveExternalName;
-                    if (!string.IsNullOrEmpty(effectiveExternalCollectionName))
-                        updatedMetadata.ExternalCollectionName = effectiveExternalCollectionName;
-
-                    var effectiveDataProviderId = parsedDataProviderId ?? existingMetadata.DataProviderId;
-                    if (effectiveDataProviderId.HasValue && effectiveDataProviderId.Value != Guid.Empty)
-                        updatedMetadata.DataProviderId = effectiveDataProviderId.Value;
-
-                    var effectiveDataSourceId = parsedDataSourceId ?? existingMetadata.DataSourceId;
-                    if (effectiveDataSourceId.HasValue && effectiveDataSourceId.Value != Guid.Empty)
-                        updatedMetadata.DataSourceId = effectiveDataSourceId.Value;
+                        LogicalName = entityName,
+                        EntityFilters = EntityFilters.Entity,
+                        RetrieveAsIfPublished = true
+                    }))?.EntityMetadata;
+                    if (full == null || !TableMetadataUpdate.PreserveVirtualSource(updatedMetadata, full))
+                        return Error(TableMetadataUpdate.MissingVirtualSource(entityName));
                 }
 
                 var updateRequest = new UpdateEntityRequest
@@ -1055,6 +1130,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
             EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+            if (!published && !PublishHelper.IsPublishSuppressed)
+                warnings.Add("Publish withheld or failed. Inspect draft capabilities before explicitly publishing this table.");
 
             bool? effectiveEnforceStateTransitions = existingMetadata.EnforceStateTransitions;
             if (enforceStateTransitionsChanged && tableOptions.EnforceStateTransitions is bool requestedEnforceStateTransitions)

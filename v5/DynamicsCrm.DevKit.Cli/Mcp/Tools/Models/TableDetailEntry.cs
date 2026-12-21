@@ -50,6 +50,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("isActivity")]
         public bool IsActivity { get; set; }
 
+        [JsonPropertyName("capabilitiesSource")]
+        public string CapabilitiesSource => "published";
+
+        [JsonPropertyName("draftCapabilities")]
+        public Dictionary<string, bool?> DraftCapabilities { get; set; }
+
+        [JsonPropertyName("pendingPublish")]
+        public string[] PendingPublish { get; set; }
+
+        [JsonPropertyName("capabilities")]
+        public Dictionary<string, bool?> Capabilities { get; set; }
+
         [JsonPropertyName("isAuditEnabled")]
         public bool IsAuditEnabled { get; set; }
 

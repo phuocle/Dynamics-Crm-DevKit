@@ -247,6 +247,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
 
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "account",
             SchemaName = "Account",
             DisplayName = Labeled("Account")
@@ -277,6 +278,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         var fullname = new StringAttributeMetadata { LogicalName = "fullname", SchemaName = "FullName", DisplayName = Labeled("Full Name") };
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "contact",
             SchemaName = "Contact",
             DisplayName = Labeled("Contact")
@@ -301,6 +303,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     {
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "contact2",
             SchemaName = "ContactTwo",
             DisplayName = Labeled("Contact Two")
@@ -316,6 +319,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         // Same display name as account — used to trigger ambiguous entity resolution.
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "account2",
             SchemaName = "AccountTwo",
             DisplayName = Labeled("Account")

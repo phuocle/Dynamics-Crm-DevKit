@@ -4,6 +4,7 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using System;
 using System.Collections.Generic;
 
@@ -67,7 +68,7 @@ public sealed class PublishHelperSuccessPathCoverageTests
     [TestMethod]
     public void PublishAllXml_Success_ExecutesPublishAllAndReturnsTrue()
     {
-        using var fake = new FakeSdkClient { OnExecute = _ => new PublishAllXmlResponse() };
+        using var fake = new FakeSdkClient { OnExecute = req => req is RetrieveAllEntitiesRequest ? TestMetadata.PublishedCatalog() : new PublishAllXmlResponse() };
 
         Assert.IsTrue(PublishHelper.PublishAllXml(DryRunTestHelpers.NormalContext(), fake.Client));
     }
@@ -78,8 +79,9 @@ public sealed class PublishHelperSuccessPathCoverageTests
         var asyncOperationId = Guid.NewGuid();
         using var fake = new FakeSdkClient
         {
-            OnExecute = _ =>
+            OnExecute = req =>
             {
+                if (req is RetrieveAllEntitiesRequest) return TestMetadata.PublishedCatalog();
                 var response = new PublishAllXmlAsyncResponse();
                 response.Results["AsyncOperationId"] = asyncOperationId;
                 return response;

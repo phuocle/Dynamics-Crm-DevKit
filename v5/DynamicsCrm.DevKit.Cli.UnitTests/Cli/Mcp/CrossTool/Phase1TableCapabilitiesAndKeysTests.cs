@@ -81,6 +81,14 @@ public sealed class Phase1TableCapabilitiesAndKeysTests
             if (req is RetrieveEntityRequest)
                 return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = entityMeta } };
             executed.Add(req);
+            if (req is UpdateEntityRequest update)
+            {
+                entityMeta.HasNotes = update.HasNotes;
+                entityMeta.HasFeedback = update.HasFeedback;
+                entityMeta.ChangeTrackingEnabled = update.Entity.ChangeTrackingEnabled;
+                entityMeta.IsBusinessProcessEnabled = update.Entity.IsBusinessProcessEnabled;
+                entityMeta.IsActivityParty = update.Entity.IsActivityParty;
+            }
             return new OrganizationResponse();
         };
 

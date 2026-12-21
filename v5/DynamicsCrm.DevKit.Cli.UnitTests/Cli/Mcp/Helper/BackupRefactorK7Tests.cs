@@ -75,6 +75,7 @@ public class BackupRefactorK7Tests
         SetProp(accountId, "AttributeType", AttributeTypeCode.Uniqueidentifier);
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = "account",
             SchemaName = "Account",
             DisplayName = new Label("Account", 1033)
@@ -537,7 +538,7 @@ public class BackupRefactorK7Tests
             if (request is RetrieveAllEntitiesRequest)
             {
                 var r = new RetrieveAllEntitiesResponse();
-                r.Results["EntityMetadata"] = new[] { accountMeta, new EntityMetadata { LogicalName = "contact", SchemaName = "Contact" } };
+                r.Results["EntityMetadata"] = new[] { accountMeta, new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = "contact", SchemaName = "Contact" } };
                 return r;
             }
             if (request is RetrieveEntityRequest re)
@@ -545,7 +546,7 @@ public class BackupRefactorK7Tests
                 var r = new RetrieveEntityResponse();
                 r.Results["EntityMetadata"] = string.Equals(re.LogicalName, "account", StringComparison.OrdinalIgnoreCase)
                     ? accountMeta
-                    : new EntityMetadata { LogicalName = re.LogicalName, SchemaName = re.LogicalName };
+                    : new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = re.LogicalName, SchemaName = re.LogicalName };
                 return r;
             }
             if (request is PublishAllXmlAsyncRequest)

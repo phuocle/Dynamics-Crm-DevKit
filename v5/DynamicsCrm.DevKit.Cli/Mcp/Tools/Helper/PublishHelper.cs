@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
@@ -28,7 +29,10 @@ public static class PublishHelper
             public void Dispose() => SuppressPublishFlag.Value = previous;
         }
 
-        public static bool PublishEntities(McpExecutionContext context, IOrganizationService orgService, IEnumerable<string> entityNames, int waitSeconds = 5)
+        public static bool PublishEntities(McpExecutionContext context, IOrganizationService orgService, IEnumerable<string> entityNames, int waitSeconds = 5) =>
+            PublishEntities(context, orgService, entityNames, waitSeconds, null);
+
+        private static bool PublishEntities(McpExecutionContext context, IOrganizationService orgService, IEnumerable<string> entityNames, int waitSeconds, TablePublishGuard.Approval approval)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null)
@@ -52,14 +56,19 @@ public static class PublishHelper
                     new PublishXmlRequest { ParameterXml = parameterXml },
                     $"PublishXmlRequest entities={string.Join(",", entities)}",
                     label,
-                    waitSeconds);
+                    waitSeconds, approval);
                 return true;
             }
+            catch (TablePublishGuard.BlockedException) when (approval != null) { throw; }
+            catch (OperationCanceledException) when (approval != null) { throw; }
             catch
             {
                 return false;
             }
         }
+
+        internal static bool PublishApprovedTable(McpExecutionContext context, IOrganizationService orgService,
+            string name, TablePublishGuard.Approval approval) => PublishEntities(context, orgService, [name], 5, approval);
 
         public static bool PublishEntity(McpExecutionContext context, IOrganizationService orgService, string entityName, int waitSeconds = 5)
         {
@@ -317,7 +326,10 @@ public static class PublishHelper
             }
         }
 
-        public static bool PublishTargeted(McpExecutionContext context, IOrganizationService orgService, PublishTargetedPayload payload, int waitSeconds = 5)
+        public static bool PublishTargeted(McpExecutionContext context, IOrganizationService orgService, PublishTargetedPayload payload, int waitSeconds = 5) =>
+            PublishTargeted(context, orgService, payload, waitSeconds, null);
+
+        internal static bool PublishTargeted(McpExecutionContext context, IOrganizationService orgService, PublishTargetedPayload payload, int waitSeconds, TablePublishGuard.Approval approval)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
@@ -337,9 +349,11 @@ public static class PublishHelper
                     new PublishXmlRequest { ParameterXml = parameterXml },
                     "PublishXmlRequest (targeted)",
                     "targeted customizations",
-                    waitSeconds);
+                    waitSeconds, approval);
                 return true;
             }
+            catch (TablePublishGuard.BlockedException) when (approval != null) { throw; }
+            catch (OperationCanceledException) when (approval != null) { throw; }
             catch
             {
                 return false;
@@ -417,7 +431,10 @@ public static class PublishHelper
             return sb.ToString();
         }
 
-        public static Guid PublishAllAsync(McpExecutionContext context, IOrganizationService orgService)
+        public static Guid PublishAllAsync(McpExecutionContext context, IOrganizationService orgService) =>
+            PublishAllAsync(context, orgService, null);
+
+        internal static Guid PublishAllAsync(McpExecutionContext context, IOrganizationService orgService, TablePublishGuard.Approval approval)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             if (orgService == null) throw new ArgumentNullException(nameof(orgService));
@@ -425,7 +442,9 @@ public static class PublishHelper
                 return Guid.Empty;
 
             context.AssertMutationAllowed("PublishAllXmlAsyncRequest");
-            var response = (PublishAllXmlAsyncResponse)orgService.Execute(new PublishAllXmlAsyncRequest());
+            var request = new PublishAllXmlAsyncRequest();
+            TablePublishGuard.Validate(orgService, request, approval);
+            var response = (PublishAllXmlAsyncResponse)orgService.Execute(request);
             return response.AsyncOperationId;
         }
 
@@ -459,13 +478,15 @@ public static class PublishHelper
             OrganizationRequest request,
             string assertionOperation,
             string progressLabel,
-            int waitSeconds)
+            int waitSeconds,
+            TablePublishGuard.Approval approval = null)
         {
             context.AssertMutationAllowed(assertionOperation);
 
             var reporter = McpProgressContext.Current;
             if (!reporter.IsEnabled)
             {
+                TablePublishGuard.Validate(orgService, request, approval);
                 orgService.Execute(request);
                 MetadataOperationWaitHelper.WaitAfterMutation(waitSeconds);
                 return;
@@ -474,6 +495,7 @@ public static class PublishHelper
             reporter.Report(10, 100, $"Publishing {progressLabel}...", force: true);
             using (reporter.StartHeartbeat($"Publishing {progressLabel}", 25, 100))
             {
+                TablePublishGuard.Validate(orgService, request, approval);
                 orgService.Execute(request);
             }
 

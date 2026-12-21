@@ -17,7 +17,7 @@ public static class TestMetadata
 {
     public static EntityMetadata Entity(string logicalName, string? displayName = null, params AttributeMetadata[] attributes)
     {
-        var meta = new EntityMetadata();
+        var meta = new EntityMetadata { MetadataId = Guid.NewGuid() };
         Set(meta, nameof(EntityMetadata.LogicalName), logicalName);
         Set(meta, nameof(EntityMetadata.SchemaName), ToPascal(logicalName));
         Set(meta, nameof(EntityMetadata.PrimaryIdAttribute), $"{logicalName}id");
@@ -40,6 +40,14 @@ public static class TestMetadata
         }
         return meta;
     }
+
+    // Clean metadata for tool fixtures that publish a table but do not edit its settings.
+    public static RetrieveEntityResponse PublishedTable(RetrieveEntityRequest request) =>
+        new() { Results = { ["EntityMetadata"] = Entity(request.LogicalName) } };
+
+    public static RetrieveAllEntitiesResponse PublishedCatalog() =>
+        new() { Results = { ["EntityMetadata"] = new[] { new EntityMetadata
+            { LogicalName = "account", MetadataId = Guid.Parse("4d09ed8e-631f-467a-acbf-bc3077a6b27a") } } } };
 
     public static RetrieveEntityResponse DataProvider(params string[] columns)
     {

@@ -85,6 +85,7 @@ public sealed class PublishCustomizationsFakeXrmEasySweepTests
     {
         var meta = new EntityMetadata
         {
+            MetadataId = Guid.NewGuid(),
             LogicalName = logicalName,
             SchemaName = logicalName,
             DisplayName = new Label(displayName, 1033) { UserLocalizedLabel = new LocalizedLabel(displayName, 1033) }
@@ -510,6 +511,8 @@ public sealed class PublishCustomizationsFakeXrmEasySweepTests
                     published.Results["AsyncOperationId"] = AsyncJobId;
                     return published;
                 }
+                case RetrieveEntityRequest read:
+                    return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = Entities.Single(t => t.LogicalName == read.LogicalName) } };
                 case RetrieveAllEntitiesRequest:
                 {
                     var all = new RetrieveAllEntitiesResponse();

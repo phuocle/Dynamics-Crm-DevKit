@@ -40,7 +40,7 @@ For optional flags and `enable_capabilities` see `table_options`. Use `table_vir
 
 - With all create inputs, only an exact logical name matches (case-insensitive). An explicit match rejects `create` and selects update for `update` or `upsert`.
 - Without `name` or `entity_name`, a derived name collision fails even for `upsert` or omitted `action`. Pass the existing table's logical name to update it.
-- Auto-creates the primary name column. Standard and elastic tables default to `Name`. Activity tables use `Subject`.
+- Auto-creates the primary name column. Standard and elastic tables default to `Name`. Activity tables use `Subject`. Creating an Activity table (including via `upsert`) also enables fixed Notes, Feedback, Connections and Queues. Live creation requires explicit MCP Elicitation form approval (`confirmCreateActivityTable=true`), even with bypass configured.
 - `is_duplicate_detection_enabled` maps to the table's `IsDuplicateDetectionEnabled` property and defaults to `false`.
 - `is_audit_enabled` can be set on create; to change auditing on an existing table, use `manage_admin(resource='audit', action='set_table')`.
 - To enable or disable Dataverse Search on a table, use `manage_admin(resource='search_index', action='set_table')`.
@@ -107,20 +107,27 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `is_visible_in_mobile` | Visibility in Dynamics 365 for phones (`IsVisibleInMobile`) |
 | `is_visible_in_mobile_client` | Visibility in the mobile client (`IsVisibleInMobileClient`) |
 | `is_read_only_in_mobile_client` | Read-only mode in the mobile client (`IsReadOnlyInMobileClient`) |
-| `is_retention_enabled` | Table eligibility for long-term retention (`IsRetentionEnabled`). Retention policies run separately. Data already retained cannot be made active by switching this setting off. |
-| `is_interaction_centric_enabled` | Enable table for Interactive Experience / Interactive Dashboards (`EntityMetadata.IsInteractionCentricEnabled`). Reversible boolean flag (two-way). |
+| `is_retention_enabled` | Table eligibility for long-term retention (`IsRetentionEnabled`). Enable it using `update` after table creation. Retention policies run separately. Data already retained cannot be made active by switching this setting off. |
+| `is_interaction_centric_enabled` | Legacy Interactive Experience metadata (`EntityMetadata.IsInteractionCentricEnabled`). Both Boolean values are accepted. Unified Interface no longer exposes this option. |
 | `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). Applied synchronously on update via an in-memory minimal unmanaged solution ZIP (`devkit_temp` / `DEVKIT_TEMP`, reusing the existing `devkit` publisher or creating it if absent) + `ImportSolutionRequest` + auto-delete of `devkit_temp` + publish (preserving all existing `statuscode` options, colors, labels, descriptions, and `solution_name` membership), followed by live readback verification. When `true`, every Active (`state=0`) status must have at least one transition path to an Inactive (`state=1`) status (validated before import). |
 | `status_transitions` | Use `action='update'` for existing tables. The batch rejects `create`. One `devkit_temp` import and publish covers all entries. See `column_status`. Each item: `{"entity_name":"...","enforce_state_transitions":true,"update_options":[{"value":1,"allowed_transitions":[2]}]}`. |
 
 ### Irreversible Table Settings (`enable_capabilities`)
-One-way table capabilities (`has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`) cannot be toggled through `table` `create`/`update`. Use the dedicated `action='enable_capabilities'` instead:
+Use only `action='enable_capabilities'` for `has_notes`, `has_activities`, `has_feedback`, `change_tracking`, `is_bpf_enabled`, `is_connections_enabled`, `is_queues_enabled`, `is_sending_email_enabled`, `is_sla_enabled`. Direct flags on create, update or upsert are rejected.
 
 ```json
 {"resource":"table","action":"enable_capabilities","entity_name":"prefix_ticket","solution_name":"MySolution",
  "payload":{"has_notes":true,"change_tracking":true}}
 ```
 
-- Live execution requires System Administrator and follows the MCP Elicitation confirmation policy. Server-level dry-run previews without writing. Passing `false` for any capability is rejected because Dataverse does not allow disabling them once enabled.
+- Each flag requires Boolean `true`. No duplicate keys or aliases. `name` and `entity_name` must agree.
+- Requires System Administrator and one MCP Elicitation form. Only `accept` with `confirmEnableTableCapabilities=true` allows writing. No bypass. Missing host/form, decline, cancel, unchecked, invalid or late responses block execution. Never retry via another tool.
+- SLA (`IsSLAEnabled`) adds `SLAId` and `SLAInvokedId` on [eligible tables](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/apply-slas-entities). Sending email may add an email column.
+- Unsupported flags, locked Queues/Connections (`CanBeChanged=false`) or missing required Virtual bindings block the batch before prompting. Virtual updates preserve both external names and provider/source IDs.
+- `inspect_metadata(resource='tables', name='...')` returns `table.capabilities` (published), `draftCapabilities` and `pendingPublish` (draft-only keys). Null means unknown.
+- No-op and dry-run skip form and write. Table publish includes `pendingPublishBefore` and `otherPendingPublish`. Changed identity or flags invalidate approval (`confirmation_stale`).
+- Readback checks published metadata (`enabled`) or draft after deferral (`publish=false`, `enabled_unpublished`) or failure (`enabled_publish_failed`). For `verification_failed` (see `unverified`) or `post_create_failed`, the write succeeded. Inspect the table by ID before further action. Do not repeat the write.
+- Retry publish via `manage_admin(resource='publish', target='<table>', env='<env_id>')`. Pending flags need fresh form approval even with bypass.
 - `execute_webapi` allows writes to verified row CRUD endpoints and virtual table external event actions (`POST` `<entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted`) only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
 
 ## `table_virtual_events` — Virtual table events (`resource='table'`, `action='virtual_events'`)
@@ -155,7 +162,7 @@ Register plug-ins on these messages only as **Asynchronous Post-Operation**, or 
 - **Fast-fail protection:** Managed tables (`IsManaged=true`), system/OOB tables (`IsCustomEntity=false`), intersect N:N tables (`IsIntersect=true` — delete via `manage_schema(resource='relationship', action='delete')`), and tables with unverified managed/custom status fail immediately before dependency queries or confirmation.
 - **Mandatory dependency gate:** Before dry-run preview or confirmation, the tool calls `RetrieveDependenciesForDelete` (component type `1`). If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (relationships, apps/sitemaps, forms/subgrids, views, charts, workflows/flows, plugin steps, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
 - Server-level dry-run runs all protection and dependency checks and returns `not_executed` (with best-effort estimated record count) without writing.
-- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteTable` checkbox + typing the exact table `logical_name` into `confirmTableName`; a mismatch returns `status="confirmation_text_mismatch"` without deleting), saves a fail-closed `.schema-snapshot.json` backup (`backupPath`), permanently destroys the table schema and all stored records (not recoverable from Recycle Bin), invalidates cached table metadata, and emits MCP progress notifications.
+- Live deletion always requires an MCP Elicitation form, even with bypass. Check `confirmDeleteTable` and type the exact logical name in `confirmTableName`. Mismatch returns `confirmation_text_mismatch`. Deletion requires a `delete.table.json` snapshot (`backupPath`, `undoSupported=false`) and permanently removes schema and records. No Recycle Bin recovery.
 
 ## `key` — manage_schema(resource='key') — Composite Alternate Keys
 

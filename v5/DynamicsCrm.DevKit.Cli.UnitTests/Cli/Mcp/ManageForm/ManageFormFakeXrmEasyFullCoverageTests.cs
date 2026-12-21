@@ -89,7 +89,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     private static EntityMetadata MakeEntityMetadata(string logical, string display, string idAttr, string nameAttr, int otc)
     {
         var name = new StringAttributeMetadata { LogicalName = nameAttr, SchemaName = nameAttr, DisplayName = MakeLabel("Name") };
-        var meta = new EntityMetadata { LogicalName = logical, SchemaName = display, DisplayName = MakeLabel(display) };
+        var meta = new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = logical, SchemaName = display, DisplayName = MakeLabel(display) };
         Set(meta, "PrimaryIdAttribute", idAttr);
         Set(meta, "PrimaryNameAttribute", nameAttr);
         Set(meta, "ObjectTypeCode", otc);
@@ -1242,7 +1242,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
     {
         var systemUser = new EntityMetadata
         {
-            LogicalName = "systemuser",
+            MetadataId = Guid.NewGuid(), LogicalName = "systemuser",
             DisplayName = MakeLabel("User"),
             DisplayCollectionName = MakeLabel("Users"),
             IsAuditEnabled = new BooleanManagedProperty(false)
@@ -2438,7 +2438,7 @@ public sealed partial class ManageFormFakeXrmEasyFullCoverageTests
             {
                 var meta = Entities.FirstOrDefault(e => string.Equals(e.LogicalName, retrieveEntity.LogicalName, StringComparison.OrdinalIgnoreCase));
                 var resp = new RetrieveEntityResponse();
-                resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
+                resp.Results["EntityMetadata"] = meta ?? new EntityMetadata { MetadataId = Guid.NewGuid(), LogicalName = retrieveEntity.LogicalName, SchemaName = retrieveEntity.LogicalName };
                 return resp;
             }
             if (request is RetrieveUnpublishedMultipleRequest unpublished)

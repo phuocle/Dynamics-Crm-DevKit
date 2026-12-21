@@ -6,6 +6,7 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -371,6 +372,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                     importedZip = importReq.CustomizationFile;
                     return new ImportSolutionResponse();
                 }
+                if (req is RetrieveAllEntitiesRequest) return TestMetadata.PublishedCatalog();
                 if (req is PublishAllXmlAsyncRequest)
                     return new PublishAllXmlAsyncResponse { Results = { ["AsyncOperationId"] = expectedJobId } };
                 if (req is RetrieveOrganizationInfoRequest)

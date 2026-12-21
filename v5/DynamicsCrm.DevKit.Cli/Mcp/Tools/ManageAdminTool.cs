@@ -96,13 +96,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'env_setting': list (default) | detail | set | list_definitions | undo\n" +
             "- 'user_setting': detail (default, alias list), set, copy, compare, list_timezones, list_currencies, list_languages, list_locales, bulk_set, bulk_copy, export, import, list_presets, apply_preset, save_preset, delete_preset, reset_regional, preview, list_targets, bulk_compare, validate, prepare_batch, apply_batch, batch_status, resume_batch, batch_detail, history, undo. Use prepare_batch for all_users or over 100 users. Omit target for self on detail/set/reset_regional. copy/compare require target and payload.source_user. Use one bulk selector (targets, team_id, business_unit_id, role_id, role_name or fetch_xml). Changing is_send_as_allowed requires SysAdmin + Elicitation.\n" +
             "- 'publisher': list (default) | detail | create | update | delete | undo\n" +
-            "- 'solution': list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | delete | undo | remove_active_layer. Confirm import/remove_active_layer.\n" +
+            "- 'solution': list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | delete | undo | remove_active_layer. Confirm import/remove_active_layer. Solution import always requires an MCP Elicitation form, even with bypass.\n" +
             "- 'connection_ref': list (default) | detail | bind | delete | undo\n" +
             "- 'audit': status (default), set_org, set_table, set_column (confirm disabling), delete_record_history, purge_logs. Both deletions require SysAdmin + 2FA.\n" +
             "- 'diagnostics': cleanup old logs (SysAdmin + Elicitation, preview by default)\n" +
             "- 'team': remove_members (non-default owner/AAD, Elicitation)\n" +
-            "- 'search_index': status (default), set_org (confirm disabling), set_table, set_find_columns (Quick Find)\n" +
-            "- 'publish': publish (default). Targeted PublishXml or PublishAll if no targets.\n" +
+            "- 'search_index': status (default), set_org (confirm disabling), set_table (enable requires published Change Tracking), set_find_columns (Quick Find)\n" +
+            "- 'publish': publish (default). Targeted PublishXml or PublishAll if no targets. Pending one-way flags require an MCP Elicitation form even with bypass.\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_admin | sections: role, field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
             "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
@@ -456,7 +456,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         default:
                         {
                             var entities = !string.IsNullOrWhiteSpace(target) ? target : (entity_name ?? "");
-                            return new PublishCustomizationsTool(conn.OrgService, conn.Options, conn.Context).publish_customizations(
+                            return await new PublishCustomizationsTool(conn.OrgService, conn.Options, conn.Context).PublishAsync(
+                                conn, InteractiveConfirmation.FormHandler(server), cancellationToken,
                                 entities,
                                 p.GetString("optionset_names"),
                                 p.GetBool("include_ribbons", false),
@@ -464,7 +465,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetString("webresources"),
                                 p.GetBool("include_global_optionset", false),
                                 p.GetBool("include_sitemap", false),
-                                p.GetString("appmodules"));
+                                p.GetString("appmodules")).ConfigureAwait(false);
                         }
                     }
                 }

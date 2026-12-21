@@ -318,9 +318,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                     return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
                 if (req is RetrieveAllEntitiesRequest)
                 {
-                    var resp = new RetrieveAllEntitiesResponse();
-                    resp.Results["EntityMetadata"] = new[] { new Microsoft.Xrm.Sdk.Metadata.EntityMetadata { LogicalName = "account" } };
-                    return resp;
+                    return TestMetadata.PublishedCatalog();
                 }
                 if (req is RetrieveEntityRequest rer)
                 {
@@ -436,9 +434,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                     return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
                 if (req is RetrieveAllEntitiesRequest)
                 {
-                    var resp = new RetrieveAllEntitiesResponse();
-                    resp.Results["EntityMetadata"] = new[] { new Microsoft.Xrm.Sdk.Metadata.EntityMetadata { LogicalName = "account" } };
-                    return resp;
+                    return TestMetadata.PublishedCatalog();
                 }
                 if (req is RetrieveEntityRequest rer)
                 {
@@ -522,9 +518,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
                     return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
                 if (req is RetrieveAllEntitiesRequest)
                 {
-                    var resp = new RetrieveAllEntitiesResponse();
-                    resp.Results["EntityMetadata"] = new[] { new Microsoft.Xrm.Sdk.Metadata.EntityMetadata { LogicalName = "account" } };
-                    return resp;
+                    return TestMetadata.PublishedCatalog();
                 }
                 if (req is RetrieveEntityRequest rer)
                 {

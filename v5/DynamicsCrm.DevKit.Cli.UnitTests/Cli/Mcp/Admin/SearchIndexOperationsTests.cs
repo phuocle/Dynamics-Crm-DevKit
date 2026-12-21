@@ -175,6 +175,7 @@ public sealed class SearchIndexOperationsTests
     public async Task SetTable_BlocksNonIndexable_AndUpdatesWithPublish()
     {
         var acc = TestMetadata.Entity("account", "Account");
+        acc.ChangeTrackingEnabled = true;
         acc.SyncToExternalSearchIndex = false;
         acc.CanEnableSyncToExternalSearchIndex = new BooleanManagedProperty(true);
 
@@ -208,6 +209,33 @@ public sealed class SearchIndexOperationsTests
         Assert.IsFalse(okRes.IsError == true, okRes.GetText());
         Assert.IsTrue(updatedEntity);
         Assert.IsTrue(published);
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task SetTable_RequiresPublishedTrackingOnSameTable(bool draftTracking, bool wrongId)
+    {
+        var draft = TestMetadata.Entity("account", "Account");
+        draft.ChangeTrackingEnabled = draftTracking;
+        draft.IsSLAEnabled = true;
+        var live = TestMetadata.Entity("account", "Account");
+        if (!wrongId) live.MetadataId = draft.MetadataId;
+        live.ChangeTrackingEnabled = wrongId;
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = q => IsRoleQuery(q) ? new EntityCollection([MakeSysAdminRole()]) : new EntityCollection();
+        fake.OnExecute = req => req switch
+        {
+            WhoAmIRequest => new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } },
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { draft } } },
+            RetrieveEntityRequest r => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = r.RetrieveAsIfPublished ? draft : live } },
+            _ => throw new InvalidOperationException(req.RequestName)
+        };
+        var result = await SearchIndexOperations.RunAsync(MakeBundle(fake), "set_table", null, "account",
+            McpPayload.From(new JsonObject { ["enabled"] = true }), null, CancellationToken.None);
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(result.GetText(), "Change Tracking");
     }
 
     [TestMethod]

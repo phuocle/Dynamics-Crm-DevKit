@@ -2,8 +2,10 @@
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Crm.Sdk.Messages;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
@@ -342,6 +344,7 @@ public class McpProgressSharedHelpersTests
         public int ExecuteCount { get; private set; }
         public OrganizationResponse Execute(OrganizationRequest request)
         {
+            if (request is RetrieveEntityRequest read) return TestMetadata.PublishedTable(read);
             ExecuteCount++;
             return new PublishXmlResponse();
         }

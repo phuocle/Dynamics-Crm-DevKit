@@ -204,29 +204,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         matchingEntities = exactMatches;
                 }
 
-                var candidates = matchingEntities.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
-                {
-                    Value = e,
-                    DisplayName = e.DisplayName?.UserLocalizedLabel?.Label,
-                    LogicalName = e.LogicalName,
-                    SchemaName = e.SchemaName,
-                    Id = e.MetadataId,
-                    Kind = "entity",
-                    CanonicalName = e.LogicalName
-                });
-
-                return Resolve(
-                    input,
-                    candidates,
-                    "[AmbiguousEntity]",
-                    "[NotFoundEntity]",
-                    withNotFoundTip ? $"Hint: Use inspect_metadata(resource='tables') to list entities before calling {callerToolName}." : null,
-                    "entity_name");
+                return MatchEntity(matchingEntities, input, callerToolName, withNotFoundTip);
             }
             catch (Exception ex)
             {
                 return Error<EntityMetadata>($"Failed to resolve entity '{input}': {ex.Message}");
             }
+        }
+
+        private static ResolveResult<EntityMetadata> MatchEntity(
+            EntityMetadata[] matchingEntities, string input, string callerToolName, bool withNotFoundTip)
+        {
+            var candidates = matchingEntities.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
+            {
+                Value = e,
+                DisplayName = e.DisplayName?.UserLocalizedLabel?.Label,
+                LogicalName = e.LogicalName,
+                SchemaName = e.SchemaName,
+                Id = e.MetadataId,
+                Kind = "entity",
+                CanonicalName = e.LogicalName
+            });
+
+            return Resolve(
+                input,
+                candidates,
+                "[AmbiguousEntity]",
+                "[NotFoundEntity]",
+                withNotFoundTip ? $"Hint: Use inspect_metadata(resource='tables') to list entities before calling {callerToolName}." : null,
+                "entity_name");
+        }
+
+        // Both selectors must refer to the same table in a single metadata snapshot.
+        internal static ResolveResult<EntityMetadata> ResolveTableSelectors(
+            IOrganizationService orgService, string input, string alternateSelector, string callerToolName,
+            EntityNameMatchMode matchMode = EntityNameMatchMode.Default)
+        {
+            var primary = ResolveEntity(orgService, input, callerToolName, out var catalog, matchMode: matchMode);
+            if (string.IsNullOrWhiteSpace(alternateSelector) || EqualsIgnoreCase(input?.Trim(), alternateSelector.Trim()) ||
+                primary.Status is ResolveStatus.Error or ResolveStatus.Ambiguous)
+                return primary;
+
+            if (primary.IsSuccess)
+            {
+                var other = MatchEntity(catalog, alternateSelector, callerToolName, withNotFoundTip: false);
+                if (other.IsSuccess && EqualsIgnoreCase(primary.Value.LogicalName, other.Value.LogicalName))
+                    return primary;
+            }
+
+            return Error<EntityMetadata>("name and entity_name must identify the same table.");
         }
 
         internal static ResolveResult<AttributeMetadata> ResolveAttribute(

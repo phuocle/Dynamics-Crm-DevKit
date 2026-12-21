@@ -137,6 +137,8 @@ public sealed class ColumnDeleteOperationTests
             {
                 case RetrieveAllEntitiesRequest:
                     return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { entityMeta } } };
+                case RetrieveEntityRequest read when read.LogicalName != entityMeta.LogicalName:
+                    return TestMetadata.PublishedTable(read);
                 case RetrieveEntityRequest:
                     return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = entityMeta } };
                 case RetrieveDependenciesForDeleteRequest:
@@ -289,6 +291,8 @@ public sealed class ColumnDeleteOperationTests
             {
                 case RetrieveAllEntitiesRequest:
                     return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { entityMeta } } };
+                case RetrieveEntityRequest read when read.LogicalName != entityMeta.LogicalName:
+                    return TestMetadata.PublishedTable(read);
                 case RetrieveEntityRequest:
                     return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = entityMeta } };
                 case RetrieveDependenciesForDeleteRequest depReq:
@@ -597,6 +601,8 @@ public sealed class ColumnDeleteOperationTests
             {
                 case RetrieveAllEntitiesRequest:
                     return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { entityMeta } } };
+                case RetrieveEntityRequest read when read.LogicalName != entityMeta.LogicalName:
+                    return TestMetadata.PublishedTable(read);
                 case RetrieveEntityRequest:
                     retrieveEntityCalls++;
                     return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = entityMeta } };
