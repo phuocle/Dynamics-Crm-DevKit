@@ -187,7 +187,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "offline_profile" => (OfflineProfileKeys, "docs://instructions_for_manage_app"),
                 _ => (AppKeys, "docs://instructions_for_manage_app")
             };
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_ui({normalizedResource})", docUri);
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_ui({normalizedResource})", docUri,
+                ["resource", "action", "entity_name", "id", "name", "solution_name", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

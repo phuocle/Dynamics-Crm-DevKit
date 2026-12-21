@@ -50,6 +50,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal string ExternalName { get; init; } = "";
         internal JsonNode CalculatedDefinitionNode { get; set; }
         internal ICalculatedColumnMetadataProvider CalculatedMetadataProvider { get; set; }
+        internal JsonNode RollupDefinitionNode { get; set; }
+        internal IRollupColumnMetadataProvider RollupMetadataProvider { get; set; }
         private bool _isVirtualEntity;
 
         private bool HasCascadeOptions() =>
@@ -315,15 +317,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (CalculatedDefinitionNode != null)
             {
-                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
+                if (RollupDefinitionNode != null || !string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
                     return Error(
-                        "calculated_definition cannot be combined with formula_definition, formula_expression, or raw_formula_definition.",
+                        "calculated_definition cannot be combined with rollup_definition, formula_definition, formula_expression, or raw_formula_definition.",
                         "Pass payload.calculated_definition by itself to create or update a Calculated column from structured JSON.");
                 if (!string.IsNullOrWhiteSpace(formula_source_type) &&
                     !formula_source_type.Trim().Equals("calculated", StringComparison.OrdinalIgnoreCase))
                     return Error(
                         $"calculated_definition requires formula_source_type='calculated' (or omit formula_source_type), not '{formula_source_type}'.",
                         "Omit formula_source_type or set it to 'calculated'.");
+            }
+
+            if (RollupDefinitionNode != null)
+            {
+                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
+                    return Error(
+                        "rollup_definition cannot be combined with calculated_definition, formula_definition, formula_expression, or raw_formula_definition.",
+                        "Pass payload.rollup_definition by itself to create or update a Rollup column from structured JSON.");
+                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
+                    !formula_source_type.Trim().Equals("rollup", StringComparison.OrdinalIgnoreCase))
+                    return Error(
+                        $"rollup_definition requires formula_source_type='rollup' (or omit formula_source_type), not '{formula_source_type}'.",
+                        "Omit formula_source_type or set it to 'rollup'.");
             }
 
             if (formula_expression != null)
@@ -561,20 +576,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         $"Column '{existingMetadata.LogicalName}' already exists on '{entity_name}'.",
                         "Use action='update' or action='upsert' to modify an existing column.");
                 // --- UPDATE MODE ---
-                if (CalculatedDefinitionNode != null)
-            {
-                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
-                    return Error(
-                        "calculated_definition cannot be combined with formula_definition, formula_expression, or raw_formula_definition.",
-                        "Pass payload.calculated_definition by itself to create or update a Calculated column from structured JSON.");
-                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
-                    !formula_source_type.Trim().Equals("calculated", StringComparison.OrdinalIgnoreCase))
-                    return Error(
-                        $"calculated_definition requires formula_source_type='calculated' (or omit formula_source_type), not '{formula_source_type}'.",
-                        "Omit formula_source_type or set it to 'calculated'.");
-            }
-
-            if (formula_expression != null)
+                if (formula_expression != null)
                 {
                     if (existingMetadata.SourceType != 3)
                         return Error("formula_expression requires an existing Power Fx column.",
@@ -631,6 +633,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     _requestedFormulaUpdate = compiledSpec;
                 }
+                else if (RollupDefinitionNode != null)
+                {
+                    if (existingMetadata.SourceType != 2)
+                        return Error("rollup_definition requires an existing Rollup column.",
+                            "Use inspect_metadata(resource='tables') to find the logical name of a Rollup column (SourceType=2), or create a new Rollup column with attribute_type + display_name + solution_name.");
+
+                    var existingTypeKey = GetAttributeTypeName(existingMetadata).ToLowerInvariant();
+                    var existingBehavior = existingMetadata is DateTimeAttributeMetadata existingDt
+                        ? existingDt.DateTimeBehavior?.Value
+                        : null;
+
+                    var rollupErr = TryCompileRollupDefinition(
+                        entity_name,
+                        existingMetadata.LogicalName,
+                        existingTypeKey,
+                        existingBehavior,
+                        out var compiledSpec);
+                    if (rollupErr != null)
+                        return rollupErr;
+
+                    _requestedFormulaUpdate = compiledSpec;
+                }
                 else if (!string.IsNullOrWhiteSpace(formula_definition) ||
                     !string.IsNullOrWhiteSpace(formula_source_type))
                 {
@@ -676,20 +700,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // --- CREATE MODE ---
             if (string.IsNullOrWhiteSpace(attribute_type))
             {
-                if (CalculatedDefinitionNode != null)
-            {
-                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
-                    return Error(
-                        "calculated_definition cannot be combined with formula_definition, formula_expression, or raw_formula_definition.",
-                        "Pass payload.calculated_definition by itself to create or update a Calculated column from structured JSON.");
-                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
-                    !formula_source_type.Trim().Equals("calculated", StringComparison.OrdinalIgnoreCase))
-                    return Error(
-                        $"calculated_definition requires formula_source_type='calculated' (or omit formula_source_type), not '{formula_source_type}'.",
-                        "Omit formula_source_type or set it to 'calculated'.");
-            }
-
-            if (formula_expression != null)
+                if (formula_expression != null)
                     return Error("formula_expression requires an existing Power Fx column, or attribute_type + display_name + solution_name to create a new Power Fx column.",
                         "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating, or pass attribute_type + display_name + solution_name to create.");
                 if (string.IsNullOrWhiteSpace(logical_name))
@@ -701,6 +712,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating the formula, or provide attribute_type + display_name + solution_name to create a new column.");
                 if (CalculatedDefinitionNode != null)
                     return Error("calculated_definition on update requires an existing Calculated column, or attribute_type + display_name + solution_name to create a new Calculated column.",
+                        "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating, or pass attribute_type + display_name + solution_name to create.");
+                if (RollupDefinitionNode != null)
+                    return Error("rollup_definition on update requires an existing Rollup column, or attribute_type + display_name + solution_name to create a new Rollup column.",
                         "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating, or pass attribute_type + display_name + solution_name to create.");
                 return Error(
                     $"No existing column found for logical_name '{logical_name}' on entity '{entity_name}'.",
@@ -736,9 +750,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "Remove format (Text is the default) or set format='Text' together with auto_number_format.");
                 }
 
-                if (!string.IsNullOrWhiteSpace(formula_definition) || !string.IsNullOrWhiteSpace(formula_source_type) || raw_formula_definition != null || formula_expression != null)
+                if (!string.IsNullOrWhiteSpace(formula_definition) || !string.IsNullOrWhiteSpace(formula_source_type) || raw_formula_definition != null || formula_expression != null || CalculatedDefinitionNode != null || RollupDefinitionNode != null)
                     return Error(
-                        "auto_number_format cannot be combined with formula_definition/formula_source_type/formula_expression.",
+                        "auto_number_format cannot be combined with formula_definition/formula_source_type/formula_expression/calculated_definition/rollup_definition.",
                         "An autonumber value and a formula-computed value conflict — create the column as one or the other.");
 
                 var effectiveCreateMaxLength = max_length == 0 ? 100 : Math.Min(max_length, 4000);
@@ -2647,6 +2661,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var targetOpts = ParseTargetPicklistOptionsForValidation(optionsJson);
                 return TryCompileCalculatedDefinition(entityName, attributeName, attributeType, behavior, targetOpts, out formulaSpec);
             }
+            if (RollupDefinitionNode != null)
+            {
+                return TryCompileRollupDefinition(entityName, attributeName, attributeType, behavior, out formulaSpec);
+            }
             if (formulaExpression != null)
             {
                 var normalizedExpr = NormalizePowerFxExpression(formulaExpression);
@@ -2833,6 +2851,65 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             formulaSpec = new FormulaColumnSpec(1, xaml, "calculated");
+            return null;
+        }
+
+        private CallToolResult TryCompileRollupDefinition(
+            string entityName,
+            string attributeName,
+            string attributeType,
+            string dateTimeBehavior,
+            out FormulaColumnSpec formulaSpec)
+        {
+            formulaSpec = null;
+            var compatErr = ValidateFormulaAttributeType(attributeType, "rollup");
+            if (compatErr != null)
+                return Error(compatErr, GetFormulaAttributeTypeHint("rollup"));
+
+            var parsed = RollupColumnDefinition.Parse(RollupDefinitionNode, out var parseErrors);
+            var provider = RollupMetadataProvider ?? new DataverseRollupColumnMetadataProvider(_orgService);
+            var targetSpec = new RollupTargetColumnSpec
+            {
+                EntityLogicalName = entityName,
+                AttributeLogicalName = attributeName,
+                AttributeType = attributeType,
+                DateTimeBehavior = dateTimeBehavior
+            };
+
+            var validation = RollupColumnValidator.Validate(parsed, targetSpec, provider, parseErrors);
+            if (!validation.IsValid)
+            {
+                var summary = string.Join("; ", validation.Errors.Select(e => $"{e.Path}: {e.Message}"));
+                return Error(
+                    $"Invalid rollup_definition for '{entityName}.{attributeName}': {summary}",
+                    "Fix the reported validation errors. Read docs://schema_tools_guide (section: column_formula) for rollup_definition schema and rules.",
+                    new
+                    {
+                        entityName,
+                        attributeName,
+                        valid = false,
+                        errors = validation.Errors.Select(e => new { path = e.Path, message = e.Message }).ToList(),
+                        warnings = validation.Warnings.Select(w => new { path = w.Path, message = w.Message }).ToList()
+                    });
+            }
+
+            var xaml = RollupColumnXamlCompiler.Compile(validation.Formula);
+            var decompiled = RollupColumnXamlDecompiler.Decompile(xaml);
+            if (decompiled.ParseStatus != "complete")
+            {
+                return Error(
+                    $"Compiled Rollup XAML failed internal round-trip verification (parseStatus='{decompiled.ParseStatus}').",
+                    "Report this compiler issue or inspect the definition.",
+                    new
+                    {
+                        entityName,
+                        attributeName,
+                        parseStatus = decompiled.ParseStatus,
+                        parseIssues = decompiled.ParseIssues
+                    });
+            }
+
+            formulaSpec = new FormulaColumnSpec(2, xaml, "rollup");
             return null;
         }
 

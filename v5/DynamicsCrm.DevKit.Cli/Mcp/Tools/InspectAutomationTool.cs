@@ -80,7 +80,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "business_rules" or "slas" or "duplicate_rules" => BusinessRuleOptionKeys,
                 _ => MessageOptionKeys
             };
-            var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_automation({normalizedResource})", "docs://server_logic_guide");
+            var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_automation({normalizedResource})", "docs://server_logic_guide",
+                ["resource", "entity_name", "id", "name", "status", "max_records", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

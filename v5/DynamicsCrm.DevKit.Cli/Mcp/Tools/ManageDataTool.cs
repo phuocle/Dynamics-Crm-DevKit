@@ -104,7 +104,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "deleted" => DeletedKeys,
                 _ => DemoKeys
             };
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_data({normalizedResource})", "docs://data_operations_guide");
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_data({normalizedResource})", "docs://data_operations_guide",
+                ["resource", "action", "entity_name", "record_id", "solution_name", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 

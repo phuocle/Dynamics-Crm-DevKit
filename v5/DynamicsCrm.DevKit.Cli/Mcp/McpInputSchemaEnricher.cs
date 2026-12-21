@@ -495,6 +495,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             })
                         }))
                     }),
+                    ["rollup_definition"] = ObjectWith("Structured Rollup Column JSON ({use_hierarchy?,hierarchy_relationship?,source_filter?,related_entity?,relationship?,related_filter?,aggregate:{function,field?}}). Compiles to XAML and validates against metadata. Mutually exclusive with calculated_definition, formula_definition, formula_expression, raw_formula_definition.", new JsonObject
+                    {
+                        ["use_hierarchy"] = Bool("Roll up across hierarchical child records (requires an IsHierarchical=true self-1:N relationship on the source table)", false),
+                        ["hierarchy_relationship"] = Str("Optional explicit hierarchical self-1:N relationship schema name (auto-selected when omitted and use_hierarchy=true)"),
+                        ["source_filter"] = ObjectWith("Optional filter on the source table ({logic?,conditions})", new JsonObject
+                        {
+                            ["logic"] = StrEnum("Condition combiner", ["and", "or"]),
+                            ["conditions"] = ArrayOf("Source filter conditions", ObjectWith("Rollup filter condition", new JsonObject
+                            {
+                                ["field"] = Str("Source table column logical name"),
+                                ["operator"] = Str("equal, not_equal, greater_than, greater_equal, less_than, less_equal, contains, does_not_contain, begins_with, does_not_begin_with, ends_with, does_not_end_with, null, not_null"),
+                                ["value"] = TypedValue("Comparison literal (omit for null/not_null)")
+                            }))
+                        }),
+                        ["related_entity"] = Str("Optional 1:N child table logical name (omit for self-hierarchy rollup)"),
+                        ["relationship"] = Str("Optional 1:N relationship schema name (auto-selected if unambiguous)"),
+                        ["related_filter"] = ObjectWith("Optional filter on the related 1:N child table ({logic?,conditions})", new JsonObject
+                        {
+                            ["logic"] = StrEnum("Condition combiner", ["and", "or"]),
+                            ["conditions"] = ArrayOf("Related filter conditions", ObjectWith("Rollup filter condition", new JsonObject
+                            {
+                                ["field"] = Str("Related table column logical name"),
+                                ["operator"] = Str("equal, not_equal, greater_than, greater_equal, less_than, less_equal, contains, does_not_contain, begins_with, does_not_begin_with, ends_with, does_not_end_with, null, not_null"),
+                                ["value"] = TypedValue("Comparison literal (omit for null/not_null)")
+                            }))
+                        }),
+                        ["aggregate"] = ObjectWith("Required aggregation ({function,field?})", new JsonObject
+                        {
+                            ["function"] = StrEnum("Aggregate function (avg/min/max accepted as aliases)", ["count", "sum", "average", "minimum", "maximum"]),
+                            ["field"] = Str("Aggregated column logical name (optional for count; defaults to target table primary ID)")
+                        })
+                    }),
                     ["referenced_entity"] = Str("relationship"),
                     ["referencing_entity"] = Str("relationship"),
                     ["entity1"] = Str("create_nn"),

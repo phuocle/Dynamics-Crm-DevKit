@@ -93,6 +93,41 @@ public sealed class Phase1RouterTests
     }
 
     [TestMethod]
+    public async Task ValidateAllowedKeys_HighlightsMisplacedTopLevelArgs_InPayloadAndRouterTools()
+    {
+        var p = McpPayload.From(JsonNode.Parse("""{"detailLevel": "full", "filter": "devkit_"}""")!.AsObject());
+        var err = p.ValidateAllowedKeys(
+            ["custom_only", "include_intersect"],
+            "inspect_metadata(tables)",
+            "docs://schema_tools_guide",
+            ["resource", "name", "filter", "detail_level", "max_records", "env"]);
+
+        Assert.IsNotNull(err);
+        Assert.IsTrue(err.IsError == true);
+        var text = Text(err);
+        StringAssert.Contains(text, "Unknown option/payload key(s)");
+        StringAssert.Contains(text, "Pass detail_level, filter as top-level argument(s), not inside options/payload.");
+
+        // End-to-end on InspectMetadataTool
+        var inspectTool = new InspectMetadataTool(new FakeResolver(NewFakeService()));
+        var inspectErr = await inspectTool.InvokeAsync(
+            resource: "tables",
+            name: "account",
+            options: JsonNode.Parse("""{"detail_level":"full","filter":"devkit_"}""")!.AsObject());
+        Assert.IsTrue(inspectErr.IsError == true);
+        StringAssert.Contains(Text(inspectErr), "Pass detail_level, filter as top-level argument(s), not inside options/payload.");
+
+        // End-to-end on ManageSchemaTool
+        var schemaTool = new ManageSchemaTool(new FakeResolver(NewFakeService()));
+        var schemaErr = await schemaTool.InvokeAsync(
+            resource: "column",
+            action: "create",
+            payload: JsonNode.Parse("""{"entity_name":"account","display_name":"Test"}""")!.AsObject());
+        Assert.IsTrue(schemaErr.IsError == true);
+        StringAssert.Contains(Text(schemaErr), "Pass entity_name as top-level argument(s), not inside options/payload.");
+    }
+
+    [TestMethod]
     public void McpPayload_InvalidTypes_ThrowArgumentException()
     {
         var p = McpPayload.From(JsonNode.Parse("""{"n": "not-an-int", "b": "maybe"}""")!.AsObject());

@@ -75,7 +75,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var stateAction = action?.Trim().ToLowerInvariant();
                 if (normalizedResource == "business_rule" && stateAction is "validate" or "create" or "update")
                 {
-                    var brKeyError = p.ValidateAllowedKeys(BusinessRuleAuthoringKeys, "manage_logic(business_rule)", "docs://server_logic_guide");
+                    var brKeyError = p.ValidateAllowedKeys(BusinessRuleAuthoringKeys, "manage_logic(business_rule)", "docs://server_logic_guide",
+                        ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
                     if (brKeyError != null)
                         return Task.FromResult(brKeyError);
 
@@ -124,7 +125,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
                         return Task.FromResult(Error("Automation undo uses payload.backup_path only. Omit name, entity_name, and solution_name."));
-                    var undoKeyError = p.ValidateAllowedKeys(AutomationUndoKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide");
+                    var undoKeyError = p.ValidateAllowedKeys(AutomationUndoKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide",
+                        ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
                     if (undoKeyError != null)
                         return Task.FromResult(undoKeyError);
                     return McpToolInvocation.InvokeAsync(connections, env, conn =>
@@ -144,7 +146,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Use inspect_automation to find the workflowid for the requested resource."));
                 if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
                     return Task.FromResult(Error("Automation actions use id only. Omit name, entity_name, and solution_name."));
-                var automationKeyError = p.ValidateAllowedKeys(AutomationStateKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide");
+                var automationKeyError = p.ValidateAllowedKeys(AutomationStateKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide",
+                    ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
                 if (automationKeyError != null)
                     return Task.FromResult(automationKeyError);
                 if (stateAction == "delete")
@@ -166,7 +169,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var effectiveName = !string.IsNullOrWhiteSpace(name) ? name.Trim() : (id?.Trim() ?? "");
 
             var allowedKeys = normalizedResource == "custom_api" ? CustomApiKeys : FunctionKeys;
-            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide");
+            var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_logic({normalizedResource})", "docs://server_logic_guide",
+                ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
 
