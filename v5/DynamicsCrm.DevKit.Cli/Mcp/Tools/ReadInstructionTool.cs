@@ -75,6 +75,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 () => Task.FromResult(InstructionResources.ManageCommandInstructions())),
             new("instructions_for_manage_report", "Dataverse Report Management Instructions", "docs://instructions_for_manage_report",
                 () => Task.FromResult(InstructionResources.ManageReportInstructions())),
+            new("instructions_for_manage_document_template", "Dataverse Document Template Management Instructions", "docs://instructions_for_manage_document_template",
+                () => Task.FromResult(InstructionResources.ManageDocumentTemplateInstructions())),
             new("instructions_for_manage_webresource", "Dataverse WebResource Management Instructions", "docs://instructions_for_manage_webresource",
                 () => Task.FromResult(InstructionResources.ManageWebResourceInstructions())),
             new("instructions_for_manage_admin", "Dataverse Admin Management Instructions", "docs://instructions_for_manage_admin",

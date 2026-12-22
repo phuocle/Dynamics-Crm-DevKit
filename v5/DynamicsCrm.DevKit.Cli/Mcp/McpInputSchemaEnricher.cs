@@ -797,33 +797,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["webresource", "report"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "download", "list_datasets", "validate_dataset", "add_dataset", "update_dataset", "delete_dataset"]
+                    ["resource"] = ["webresource", "report", "document_template"],
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "download", "inspect", "generate", "validate", "list_datasets", "validate_dataset", "add_dataset", "update_dataset", "delete_dataset"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
                     ["display_name"] = Str("webresource"),
                     ["description"] = Str(),
-                    ["file_path"] = Str("Local source"),
+                    ["file_path"] = Str("Local source or template file path"),
                     ["type"] = StrEnum("webresource", ["html", "css", "js", "xml", "png", "jpg", "gif", "xap", "xsl", "ico", "svg", "resx"]),
                     ["type_filter"] = StrEnum("webresource list", ["html", "css", "js", "xml", "png", "jpg", "gif", "xap", "xsl", "ico", "svg", "resx"]),
-                    ["max_records"] = Int(null, 50),
+                    ["max_records"] = Int("Max records (default 50; document_template 1-200)", 50),
                     ["include_content"] = Bool("webresource detail", false),
                     ["include_managed"] = Bool("webresource list", false),
                     ["language"] = Str("report"),
                     ["name_filter"] = Str("report"),
                     ["dataset_name"] = Str("report: RDL dataset"),
                     ["fetchxml"] = Str("report dataset"),
-                    ["entity_name"] = Str("report dataset logical name"),
+                    ["entity_name"] = Str("report dataset or document_template table logical name"),
                     ["output_folder"] = Str("report: local"),
                     ["prefilter"] = Bool("report", true),
                     ["force"] = Bool("report delete_dataset: delete even if referenced", false),
                     ["visibility"] = StrArray("report update: reports_area|form|list or 1|2|3"),
                     ["related_entities"] = StrArray("report update: table logical names"),
                     ["parent_report"] = Str("report update: parent report GUID, name, or filename ('' or 'none' to clear)"),
-                    ["backup_path"] = Str("undo: v2 .meta.json or companion file"),
+                    ["backup_path"] = Str("undo: v2 .meta.json (document_template requires .meta.json only; webresource/report also accept companion)"),
                     ["publish"] = Bool("webresource batch: false then manage_admin publish once", true),
+                    ["scope"] = StrEnum("document_template: required scope", ["organization", "personal"]),
+                    ["document_type"] = StrEnum("document_template: Word (.docx) or Excel (.xlsx)", ["word", "excel"]),
+                    ["language_code"] = Int("document_template: provisioned LCID integer (e.g. 1033)", minimum: 1),
+                    ["mode"] = StrEnum("document_template generate: blank seed or compose layout", ["blank", "compose"]),
+                    ["input_sha256"] = Str("document_template generate(compose): SHA-256 from inspect"),
+                    ["seed_path"] = Str("document_template generate: native seed file path"),
+                    ["source_path"] = Str("document_template validate/create/update: explicit .source.json manifest path"),
+                    ["source_host"] = Str("document_template: bare Dataverse host for UI-downloaded template"),
+                    ["view_id"] = Str("document_template excel generate: savedquery/userquery GUID"),
+                    ["is_personal_view"] = Bool("document_template excel generate: true for userquery, false for savedquery", false),
+                    ["columns"] = StrArray("document_template generate: ordered column logical names"),
+                    ["relationships"] = StrArray("document_template word generate: 1:N or N:1 relationship schema names"),
+                    ["mappings"] = ArrayOf("document_template compose mappings ({anchor,field,relationship?,repeat_group?})", ObjectWith(null, new JsonObject
+                    {
+                        ["anchor"] = Str("Anchor ID from inspect"),
+                        ["field"] = Str("Column logical name"),
+                        ["relationship"] = Str("Optional Word relationship schema name"),
+                        ["repeat_group"] = Str("Optional Word 1:N repeating row group ID from inspect")
+                    })),
                 }),
 
             ["manage_data"] = new(

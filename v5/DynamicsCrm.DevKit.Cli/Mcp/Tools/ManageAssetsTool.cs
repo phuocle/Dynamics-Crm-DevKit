@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
@@ -28,38 +29,61 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         [McpServerTool(
             Name = "manage_assets",
-            Title = "Manage Dataverse web resources and SSRS reports",
+            Title = "Manage Dataverse web resources, SSRS reports, and Word/Excel document templates",
             ReadOnly = false,
             Idempotent = false,
             Destructive = true,
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Dataverse web resources and SSRS reports, including local RDL datasets.\n" +
+            "Manage Dataverse web resources, SSRS reports (including local RDL datasets), and Word/Excel document templates.\n" +
             "- 'webresource': list | detail | create | update | delete | undo\n" +
             "- 'report': list | detail | create (local .rdl file only) | download | update | delete | undo | list_datasets | validate_dataset | add_dataset | update_dataset | delete_dataset (dataset actions are local .rdl only)\n" +
+            "- 'document_template': list | detail | download | inspect | generate | validate | create (live) | update | delete | undo (requires payload.scope='organization'|'personal')\n" +
             "Note: report create and dataset actions operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_webresource | sections: list_detail; create, update, delete\n" +
             "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
+            "- docs://instructions_for_manage_document_template | sections: actions, local_files, word, excel\n" +
             "- docs://instructions_for_views | sections: add_dataset=fetchxml_query")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
             string? action = null,
-            [Description("Web resource GUID/display/unique name or report GUID/name/.rdl filename")] string? id = null,
-            [Description("Create name (webresource: unique) or list substring")] string? name = null,
-            [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
+            [Description("Web resource GUID/display/unique name, report GUID/name/.rdl filename, or document_template GUID")] string? id = null,
+            [Description("Create/update name (webresource: unique) or list substring")] string? name = null,
+            [Description("Unmanaged solution Display or unique name (not used for document_template).")] string? solution_name = null,
             JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'webresource', 'report'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'webresource', 'report', 'document_template'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("webresource" or "report"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'webresource', 'report'."));
+            if (normalizedResource is not ("webresource" or "report" or "document_template"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'webresource', 'report', 'document_template'."));
+
+            if (normalizedResource == "document_template")
+            {
+                var (templateRequest, parseError) = DocumentTemplateRequest.Parse(action, id, name, solution_name, payload);
+                if (parseError != null)
+                    return Task.FromResult(parseError);
+
+                return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                {
+                    var worker = new DocumentTemplateWorker(
+                        conn.OrgServiceAsync,
+                        conn.Metadata,
+                        conn.Options,
+                        conn.Context,
+                        conn.EnvFolderName,
+                        conn.EnvironmentHost,
+                        InteractiveConfirmation.FormHandler(server),
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken));
+                    return await worker.ExecuteAsync(templateRequest!, cancellationToken).ConfigureAwait(false);
+                }, cancellationToken);
+            }
 
             var p = McpPayload.From(payload);
             var (allowedKeys, docUri) = normalizedResource == "webresource"

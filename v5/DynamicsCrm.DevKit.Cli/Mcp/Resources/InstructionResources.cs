@@ -25,6 +25,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
 
         public static string ManageReportInstructions() => ReadInstruction("instructions_for_manage_report.md");
 
+        public static string ManageDocumentTemplateInstructions() => ReadInstruction("instructions_for_manage_document_template.md");
+
         public static string ManageWebResourceInstructions() => ReadInstruction("instructions_for_manage_webresource.md");
 
         public static string ManageAdminInstructions() => ReadInstruction("instructions_for_manage_admin.md");
