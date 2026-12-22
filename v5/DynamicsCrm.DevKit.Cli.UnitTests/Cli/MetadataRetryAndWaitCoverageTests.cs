@@ -68,6 +68,24 @@ public sealed class MetadataRetryAndWaitCoverageTests
         // 6. Non-lock exception -> throws immediately
         Assert.Throws<ArgumentException>(() =>
             MetadataRetryHelper.RetryOnLockContention(() => { throw new ArgumentException("invalid arg"); }, "op6"));
+
+        // 7. 0x80040216 with deterministic Power Fx/formula error -> fail-fast without retrying
+        attempts = 0;
+        var formulaFault = new System.ServiceModel.FaultException<OrganizationServiceFault>(
+            new OrganizationServiceFault { ErrorCode = unchecked((int)0x80040216), Message = "Power Fx formula syntax error: column not supported." },
+            "Power Fx formula syntax error: column not supported.");
+        Assert.Throws<System.ServiceModel.FaultException<OrganizationServiceFault>>(() =>
+            MetadataRetryHelper.RetryOnLockContention(() => { attempts++; throw formulaFault; }, "op7"));
+        Assert.AreEqual(1, attempts, "Deterministic 0x80040216 formula error must fail fast without retrying.");
+
+        // 8. Exhausted retries expose LastFailureSummary and out lastException
+        ok = MetadataRetryHelper.RetryOnLockContention(() =>
+        {
+            throw new InvalidOperationException("solution lock held by process X");
+        }, "op8", out var lastEx);
+        Assert.IsFalse(ok);
+        Assert.IsNotNull(lastEx);
+        StringAssert.Contains(MetadataRetryHelper.LastFailureSummary, "solution lock held by process X");
     }
 
     [TestMethod]

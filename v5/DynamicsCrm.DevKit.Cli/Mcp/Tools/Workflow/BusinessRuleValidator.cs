@@ -607,7 +607,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         FieldType = fieldType,
                         Label = label,
                         Title = act.Title.Trim(),
-                        Details = string.IsNullOrWhiteSpace(act.Details) ? act.Title.Trim() : act.Details.Trim(),
+                        Details = !string.IsNullOrWhiteSpace(act.Details) ? act.Details.Trim()
+                            : !string.IsNullOrWhiteSpace(act.Message) ? act.Message.Trim()
+                            : act.Title.Trim(),
                         LanguageCode = langCode,
                         ChildActions = childResolved
                     };

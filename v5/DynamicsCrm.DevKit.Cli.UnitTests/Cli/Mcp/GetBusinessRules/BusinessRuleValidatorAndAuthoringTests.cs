@@ -168,6 +168,41 @@ public sealed class BusinessRuleValidatorAndAuthoringTests
     }
 
     [TestMethod]
+    public async Task ManageLogic_BusinessRule_Recommendation_UsesMessageAsDetailsFallback()
+    {
+        using var harness = new AuthoringHarness(dryRun: true);
+        var def = JsonNode.Parse("""
+        {
+          "name": "DKBR-REC-MESSAGE-FALLBACK",
+          "scope": "all_forms",
+          "branches": [
+            {
+              "conditions": [{ "field": "v4_string", "operator": "not_null" }],
+              "actions": [
+                {
+                  "type": "recommendation",
+                  "field": "v4_memo",
+                  "title": "Suggest Memo",
+                  "message": "Provide memo details for high value account",
+                  "actions": [{ "type": "set_value", "field": "v4_memo", "value": "Reviewed" }]
+                }
+              ]
+            }
+          ]
+        }
+        """)!;
+        var result = await harness.Tool.InvokeAsync(
+            resource: "business_rule",
+            action: "validate",
+            entity_name: "account",
+            payload: new JsonObject { ["definition"] = def });
+
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        var ruleText = result.StructuredContent!.Value.GetProperty("ruleText").GetString()!;
+        StringAssert.Contains(ruleText, "\"Suggest Memo\": \"Provide memo details for high value account\"");
+    }
+
+    [TestMethod]
     public async Task ManageLogic_BusinessRule_Create_EntityScope_CreatesAddsToSolutionActivatesAndVerifies()
     {
         using var harness = new AuthoringHarness();

@@ -382,7 +382,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     var processId = nextGuid().ToString("D");
                     var uniqueId = nextGuid().ToString("N");
                     var titleText = XmlAttr(action.Title ?? "");
-                    var detailsText = XmlAttr(action.Details ?? action.Title ?? "");
+                    var detailsText = XmlAttr(action.Details ?? action.Message ?? action.Title ?? "");
 
                     return $"<Sequence DisplayName=\"SetMessageStep{stepNo}{labelSuffix}\">" +
                            $"<mcwc:SetMessage ControlId=\"{fieldAttr}\" Entity=\"[InputEntities(&quot;primaryEntity&quot;)]\" EntityName=\"{entityAttr}\" Level=\"RECOMMENDATION\">" +

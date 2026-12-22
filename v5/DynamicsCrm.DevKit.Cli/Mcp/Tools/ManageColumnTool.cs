@@ -881,7 +881,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -975,7 +975,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1037,7 +1037,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1102,7 +1102,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1170,7 +1170,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1238,7 +1238,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1315,7 +1315,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1385,7 +1385,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1531,7 +1531,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1616,7 +1616,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1713,7 +1713,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1864,7 +1864,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1915,7 +1915,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -1974,7 +1974,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
@@ -2090,7 +2090,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!createSuccess)
             {
                 return Error(
-                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.",
+                    $"Failed to create column '{logicalName}' on entity '{entityName}' after multiple retry attempts.{MetadataRetryHelper.LastFailureSummary}",
                     "Lock contention or unpropagated table metadata. Wait 30 seconds and retry. When creating many columns: create all tables first, wait 15-20 seconds, then create the columns.");
             }
 
