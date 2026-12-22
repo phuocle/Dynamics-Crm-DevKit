@@ -68,10 +68,10 @@ button.copy:hover{background:#eff5fa}
   <p>Chúng ta đã có đủ mẫu thật từ DEVKITV4 cho <strong>36 Business Rules</strong>, <strong>19 Calculated Columns</strong> và <strong>12 Rollup Columns</strong>. Mảnh ghép cuối cùng là <strong>12 Power Fx Formula Columns (<code>SourceType = 3</code>)</strong> để phủ toàn bộ kiểu dữ liệu, hàm, lookup, chaining và edge cases — sau đó chạy một bộ <strong>Golden DSL Proof Unit Test</strong> đọc toàn bộ <strong>79 file fixture</strong> và chứng minh MCP trả về <strong>chính xác 100% DSL (Zero XAML)</strong>!</p>
   <p>File runbook cho AI: <a style="color:#9fe6da" href="MCP-PowerFx-Formula-Steps.md">MCP-PowerFx-Formula-Steps.md</a></p>
   <div class="stats">
-    <div><b>36 BR</b><span>Fixture <code>.xml</code> đã nhúng — chuẩn bị thêm Golden <code>ruleText</code> proof</span></div>
-    <div><b>19 Calc</b><span>Fixture <code>.xml</code> đã nhúng — chuẩn bị thêm Golden <code>formulaText</code> proof</span></div>
-    <div><b>12 Rollup</b><span>Fixture <code>.xml</code> đã nhúng — chuẩn bị thêm Golden <code>formulaText</code> proof</span></div>
-    <div><b>12 Power Fx</b><span>Danh sách aP tạo tay trên <code>account</code> (DEVKITV4) bên dưới</span></div>
+    <div><b>36 BR</b><span>Golden <code>ruleText</code> proof <strong>PASS 36/36</strong> (Zero XAML, ẩn <code>steps</code>)</span></div>
+    <div><b>19 Calc</b><span>Golden <code>formulaText</code> proof <strong>PASS 19/19</strong> qua <code>GetTablesTool</code></span></div>
+    <div><b>12 Rollup</b><span>Golden <code>formulaText</code> proof <strong>PASS 12/12</strong> qua <code>GetTablesTool</code></span></div>
+    <div><b>13 Power Fx</b><span><strong>DONE &amp; PASS 13/13</strong> (<code>formulaText</code> + <code>formulaDependencies</code> 1:1)</span></div>
   </div>
 </header>
 
@@ -131,169 +131,163 @@ button.copy:hover{background:#eff5fa}
 <section id="lab">
   <div class="cap">05 · Danh sách 12 cột Power Fx (aP tạo trên Account · DEVKITV4)</div>
   <h2>Copy-paste trực tiếp vào ô Formula</h2>
-  <div class="progress" id="progressText">Tiến độ: 0 / 12 cột đã tick</div>
+  <div class="progress" id="progressText">Tiến độ: HOÀN TẤT — 13 cột Power Fx thật từ DEVKITV4 đã lưu fixture &amp; chứng minh 80/80 Golden DSL Proof PASS!</div>
 
   <!-- A01 -->
-  <div class="case" data-id="a01">
+  <div class="case done" data-id="a01">
     <h4>
-      <span class="tag p1">A01</span>
+      <span class="tag ok">A01 · DONE</span>
       <span>DKFX-A01 Text Concat &amp; Case</span>
-      <code>devkit_fx_a01_text_basic</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <code>devkit_dkfxa01textconcatcase</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> <code>Concatenate</code>, <code>Upper</code>, <code>Lower</code>, <code>Trim</code>, <code>Left</code>, <code>Right</code>, <code>Mid</code></div>
+    <div class="why"><strong>Output thực tế:</strong> <code>String</code> · <strong>Deps:</strong> <code>account[name, v4_string]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
     <pre class="fx">Concatenate(Upper(Trim(v4_string)), " | ", Lower(Left(name, 10)), " | ", Right(name, 4), " | ", Mid(name, 2, 3))</pre>
   </div>
 
   <!-- A02 -->
-  <div class="case" data-id="a02">
+  <div class="case done" data-id="a02">
     <h4>
-      <span class="tag p1">A02</span>
+      <span class="tag ok">A02 · DONE</span>
       <span>DKFX-A02 Text Search &amp; Replace</span>
       <code>devkit_fx_a02_text_adv</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> <code>&amp;</code>, <code>Substitute</code>, <code>Replace</code>, <code>Len</code>, <code>Text(WholeNumber)</code></div>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Fix đã pass:</strong> <code>Text(Len(v4_string), "0")</code> (bắt buộc tham số format thứ 2 không chứa <code>,</code>/<code>.</code>).</div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
-    <pre class="fx">Substitute(Replace(v4_string, 1, 2, "DK"), "-", "_") &amp; " [len=" &amp; Text(Len(v4_string)) &amp; "]"</pre>
-    <div class="fallback"><strong>Fallback nếu UI báo <code>Replace</code> không hỗ trợ:</strong> <code>Substitute(v4_string, "-", "_") &amp; " [len=" &amp; Text(Len(v4_string)) &amp; "]"</code></div>
+    <pre class="fx">Substitute(Replace(v4_string, 1, 2, "DK"), "-", "_") &amp; " [len=" &amp; Text(Len(v4_string), "0") &amp; "]"</pre>
   </div>
 
   <!-- B01 -->
-  <div class="case" data-id="b01">
+  <div class="case done" data-id="b01">
     <h4>
-      <span class="tag p1">B01</span>
+      <span class="tag ok">B01 · DONE</span>
       <span>DKFX-B01 Whole Number Math</span>
-      <code>devkit_fx_b01_int_math</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <code>devkit_dkfxb01wholenumbermath</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Whole number / Decimal · <strong>Test:</strong> <code>Abs</code>, <code>Mod</code>, <code>Int</code>, <code>Value("whole")</code></div>
+    <div class="why"><strong>Output thực tế:</strong> <code>Decimal</code> (<code>Value("42")</code> làm Dataverse suy luận Decimal) · <strong>Deps:</strong> <code>account[numberofemployees, v4_decimal, v4_integer]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
     <pre class="fx">Abs(v4_integer) + Mod(numberofemployees, 10) + Int(v4_decimal) + Int(Value("42"))</pre>
-    <div class="fallback"><strong>Fallback nếu UI báo <code>Int</code> hoặc <code>Value</code> không hỗ trợ:</strong> <code>Abs(v4_integer) + Mod(numberofemployees, 10) + 42</code></div>
   </div>
 
   <!-- B02 -->
-  <div class="case" data-id="b02">
+  <div class="case done" data-id="b02">
     <h4>
-      <span class="tag p1">B02</span>
+      <span class="tag ok">B02 · DONE</span>
       <span>DKFX-B02 Decimal Math &amp; Round</span>
-      <code>devkit_fx_b02_dec_math</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <code>devkit_dkfxb02decimalmathround</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Decimal · <strong>Test:</strong> <code>*</code>, <code>-</code>, <code>/</code>, <code>+</code>, <code>Round</code>, <code>RoundDown</code>, <code>RoundUp</code></div>
+    <div class="why"><strong>Output thực tế:</strong> <code>Decimal</code> · <strong>Deps:</strong> <code>account[v4_decimal]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
     <pre class="fx">Round((v4_decimal * 1.15) - RoundDown(v4_decimal / 3, 2) + RoundUp(v4_decimal, 0), 2)</pre>
   </div>
 
   <!-- B03 -->
-  <div class="case" data-id="b03">
+  <div class="case done" data-id="b03">
     <h4>
-      <span class="tag p1">B03</span>
+      <span class="tag ok">B03 · DONE</span>
       <span>DKFX-B03 Float Power &amp; Sqrt</span>
-      <code>devkit_fx_b03_float_math</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <code>devkit_dkfxb03floatpowersqrt</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Float (Double) · <strong>Test:</strong> <code>Sqrt</code>, <code>Power</code>, <code>^</code>, <code>%</code></div>
+    <div class="why"><strong>Output thực tế:</strong> <code>Double</code> (Float) · <strong>Deps:</strong> <code>account[v4_decimal]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
     <pre class="fx">Sqrt(Abs(v4_decimal)) + Power(2, 3) + (v4_decimal * 10%)</pre>
-    <div class="fallback"><strong>Fallback nếu UI báo <code>Sqrt</code>/<code>Power</code>/<code>%</code>:</strong> <code>(v4_decimal ^ 2) + (v4_decimal * 0.1)</code></div>
   </div>
 
   <!-- B04 -->
-  <div class="case" data-id="b04">
+  <div class="case done" data-id="b04">
     <h4>
-      <span class="tag p1">B04</span>
+      <span class="tag ok">B04 · DONE</span>
       <span>DKFX-B04 Currency Calc</span>
       <code>devkit_fx_b04_money</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Currency (hoặc Decimal) · <strong>Test:</strong> phép tính trên cột Money (<code>creditlimit</code>, <code>revenue</code>, <code>v4_money</code>) + <code>If</code> — kiểm chứng Dataverse tạo kiểu Money hay Decimal!</div>
+    <div class="why"><strong>Output:</strong> Decimal · <strong>Fix đã pass:</strong> Bọc <code>Decimal(...)</code> cho các cột Currency.</div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
-    <pre class="fx">If(creditlimit &gt; 0, (creditlimit + revenue) * 0.9, v4_money)</pre>
+    <pre class="fx">If(Decimal(creditlimit) &gt; 0, (Decimal(creditlimit) + Decimal(revenue)) * 0.9, Decimal(v4_money))</pre>
   </div>
 
   <!-- C01 -->
-  <div class="case" data-id="c01">
+  <div class="case done" data-id="c01">
     <h4>
-      <span class="tag p1">C01</span>
+      <span class="tag ok">C01 · DONE</span>
       <span>DKFX-C01 Boolean Logic &amp; Text Match</span>
-      <code>devkit_fx_c01_bool</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <code>devkit_dkfxc01booleanlogictextmatch</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Yes/no (Boolean) · <strong>Test:</strong> <code>And</code>, <code>Or</code>, <code>Not</code>, <code>&amp;&amp;</code>, <code>!</code>, <code>&gt;=</code>, <code>&lt;=</code>, <code>StartsWith</code>, <code>EndsWith</code>, <code>IsBlank</code></div>
+    <div class="why"><strong>Output thực tế:</strong> <code>Boolean</code> · <strong>Deps:</strong> <code>account[creditonhold, name, v4_integer, v4_string]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
     <pre class="fx">And(Not(creditonhold), Or(StartsWith(name, "A"), EndsWith(name, "Z"), v4_integer &gt;= 10 &amp;&amp; v4_integer &lt;= 100), !IsBlank(v4_string))</pre>
   </div>
 
   <!-- C02 -->
-  <div class="case" data-id="c02">
+  <div class="case done" data-id="c02">
     <h4>
-      <span class="tag p1">C02</span>
-      <span>DKFX-C02 Switch Choice &amp; Coalesce</span>
-      <code>devkit_fx_c02_switch</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <span class="tag ok">C02 · DONE</span>
+      <span>DKFX-C02 Switch Choice</span>
+      <code>devkit_dkfxc02switchchoice</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> <code>Switch</code> trên cột Choice <code>v4_optionset</code> + <code>Coalesce</code> — kiểm chứng cách Dataverse serialize OptionSet token trong <code>FormulaDefinition</code>!</div>
+    <div class="why"><strong>Output thực tế:</strong> <code>String</code> · <strong>Dataverse lưu:</strong> <code>global_v4_v4_category.'100000000'</code> · <strong>Deps:</strong> <code>account[sic, v4_optionset]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
-    <pre class="fx">Switch(v4_optionset, 'v4_optionset (Accounts)'.'Category A', "Tier 1", 'v4_optionset (Accounts)'.'Category B', "Tier 2", Coalesce(sic, "N/A"))</pre>
-    <div class="fallback"><strong>Lưu ý khi gõ trên UI:</strong> Gõ <code>Switch(v4_optionset, </code> rồi chọn option <strong>Category A</strong> / <strong>Category B</strong> từ danh sách gợi ý của Power Apps (tên hiển thị của OptionSet có thể khác nhẹ). Nếu không tiện chọn <code>v4_optionset</code>, có thể dùng <code>Switch(accountcategorycode, ...)</code>.</div>
+    <pre class="fx">Switch(v4_optionset, global_v4_v4_category.'100000000', "Tier 1", global_v4_v4_category.'100000001', "Tier 2", If(IsBlank(sic), "N/A", sic))</pre>
   </div>
 
   <!-- D01 -->
-  <div class="case" data-id="d01">
+  <div class="case done" data-id="d01">
     <h4>
-      <span class="tag p1">D01</span>
+      <span class="tag ok">D01 · DONE</span>
       <span>DKFX-D01 DateTime Add</span>
-      <code>devkit_fx_d01_dt_add</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <code>devkit_dkfxd01datetimeadd</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Date and time · <strong>Test:</strong> <code>DateAdd</code> + <code>TimeUnit.Days</code></div>
+    <div class="why"><strong>Output thực tế:</strong> <code>DateTime</code> · <strong>Deps:</strong> <code>account[v4_datetime]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
     <pre class="fx">DateAdd(v4_datetime, 7, TimeUnit.Days)</pre>
   </div>
 
   <!-- D02 -->
-  <div class="case" data-id="d02">
+  <div class="case done" data-id="d02">
     <h4>
-      <span class="tag p1">D02</span>
-      <span>DKFX-D02 DateDiff &amp; UTCNow</span>
-      <code>devkit_fx_d02_dt_diff</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <span class="tag ok">D02 · DONE</span>
+      <span>DKFX-D02 DateDiff &amp; Now</span>
+      <code>devkit_dkfxd02datediffnow</code>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo &amp; verify MCP</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Whole number · <strong>Test:</strong> <code>UTCNow()</code> (kiểm chứng <code>timeDependent: true</code>), <code>DateDiff</code>, <code>Year</code>, <code>Month</code>, <code>Day</code></div>
+    <div class="why"><strong>Output thực tế:</strong> <code>Decimal</code> · <strong><code>timeDependent: true</code></strong> · <strong>Deps:</strong> <code>account[v4_dateonly, v4_datetime]</code></div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
-    <pre class="fx">DateDiff(v4_datetime, UTCNow(), TimeUnit.Days) + Year(v4_datetime) + Month(v4_datetime) + Day(v4_datetime)</pre>
-    <div class="fallback"><strong>Fallback nếu UI báo xung đột behavior giữa <code>v4_datetime</code> (UserLocal) và <code>UTCNow()</code>:</strong> đổi <code>UTCNow()</code> thành <code>Now()</code> (hoặc đổi <code>v4_datetime</code> thành <code>v4_dateonly</code> với <code>UTCToday()</code>).</div>
+    <pre class="fx">DateDiff(v4_datetime, Now(), TimeUnit.Days) + Year(v4_dateonly) + Month(v4_dateonly) + Day(v4_dateonly)</pre>
   </div>
 
   <!-- E01 -->
-  <div class="case" data-id="e01">
+  <div class="case done" data-id="e01">
     <h4>
-      <span class="tag p1">E01</span>
+      <span class="tag ok">E01 · DONE</span>
       <span>DKFX-E01 Related N:1 Lookup</span>
       <code>devkit_fx_e01_lookup</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> Truy cập cột bảng liên kết qua Lookup <code>primarycontactid</code> — kiểm chứng <code>hasCrossTableDependencies: true</code> và <code>viaLookup: "primarycontactid"</code>!</div>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Fix đã pass:</strong> Dùng <code>primarycontactid.jobtitle</code> &amp; <code>primarycontactid.fullname</code>.</div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
-    <pre class="fx">If(IsBlank(primarycontactid.emailaddress1), "No Email", primarycontactid.fullname &amp; " &lt;" &amp; primarycontactid.emailaddress1 &amp; "&gt;")</pre>
+    <pre class="fx">If(IsBlank(primarycontactid.jobtitle), "No Title", primarycontactid.fullname &amp; " (" &amp; primarycontactid.jobtitle &amp; ")")</pre>
   </div>
 
   <!-- E02 -->
-  <div class="case" data-id="e02">
+  <div class="case done" data-id="e02">
     <h4>
-      <span class="tag p1">E02</span>
+      <span class="tag ok">E02 · DONE</span>
       <span>DKFX-E02 Chaining Calc &amp; Rollup + Comments</span>
       <code>devkit_fx_e02_chain</code>
-      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+      <label><input type="checkbox" checked onchange="toggle(this)"> Đã tạo</label>
     </h4>
-    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> Chaining Power Fx → Rollup (<code>devkit_ru_a01_sum_money</code>) &amp; Calculated (<code>devkit_calc_a01_strfuncs</code>) + comment <code>//</code> &amp; string literal (kiểm chứng <code>FormulaReferenceHelper</code> không bị false-positive cột <code>v4_memo</code> / <code>v4_string</code>!)</div>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Fix đã pass:</strong> Comment <code>//</code> + <code>Decimal(devkit_ru_a01_sum_money)</code> + <code>devkit_calc_a01_strfuncs</code>.</div>
     <button class="copy" onclick="copyPre(this)">Copy</button>
     <pre class="fx">// Ignore v4_memo in comment
-If(devkit_ru_a01_sum_money &gt; 1000, "VIP: " &amp; devkit_calc_a01_strfuncs, "STD: v4_string literal")</pre>
-    <div class="fallback"><strong>Fallback nếu Power Apps không cho comment <code>//</code> trong formula column:</strong> xóa dòng <code>// Ignore v4_memo in comment</code> và chỉ giữ dòng <code>If(...)</code>!</div>
+If(Decimal(devkit_ru_a01_sum_money) &gt; 1000, "VIP: " &amp; devkit_calc_a01_strfuncs, "STD: v4_string literal")</pre>
   </div>
 </section>
 

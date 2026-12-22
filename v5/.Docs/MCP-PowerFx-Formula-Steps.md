@@ -13,20 +13,20 @@
 
 ## Step 1 — User (aP) creates 12 Power Fx columns on `account` (`devkitv4`)
 
-| ID | Display Name | Schema Name | Formula |
-|---|---|---|---|
-| A01 | `DKFX-A01 Text Concat & Case` | `devkit_fx_a01_text_basic` | `Concatenate(Upper(Trim(v4_string)), " | ", Lower(Left(name, 10)), " | ", Right(name, 4), " | ", Mid(name, 2, 3))` |
-| A02 | `DKFX-A02 Text Search & Replace` | `devkit_fx_a02_text_adv` | `Substitute(Replace(v4_string, 1, 2, "DK"), "-", "_") & " [len=" & Text(Len(v4_string)) & "]"` |
-| B01 | `DKFX-B01 Whole Number Math` | `devkit_fx_b01_int_math` | `Abs(v4_integer) + Mod(numberofemployees, 10) + Int(v4_decimal) + Int(Value("42"))` |
-| B02 | `DKFX-B02 Decimal Math & Round` | `devkit_fx_b02_dec_math` | `Round((v4_decimal * 1.15) - RoundDown(v4_decimal / 3, 2) + RoundUp(v4_decimal, 0), 2)` |
-| B03 | `DKFX-B03 Float Power & Sqrt` | `devkit_fx_b03_float_math` | `Sqrt(Abs(v4_decimal)) + Power(2, 3) + (v4_decimal * 10%)` |
-| B04 | `DKFX-B04 Currency Calc` | `devkit_fx_b04_money` | `If(creditlimit > 0, (creditlimit + revenue) * 0.9, v4_money)` |
-| C01 | `DKFX-C01 Boolean Logic & Text Match` | `devkit_fx_c01_bool` | `And(Not(creditonhold), Or(StartsWith(name, "A"), EndsWith(name, "Z"), v4_integer >= 10 && v4_integer <= 100), !IsBlank(v4_string))` |
-| C02 | `DKFX-C02 Switch Choice & Coalesce` | `devkit_fx_c02_switch` | `Switch(v4_optionset, 'v4_optionset (Accounts)'.'Category A', "Tier 1", 'v4_optionset (Accounts)'.'Category B', "Tier 2", Coalesce(sic, "N/A"))` |
-| D01 | `DKFX-D01 DateTime Add` | `devkit_fx_d01_dt_add` | `DateAdd(v4_datetime, 7, TimeUnit.Days)` |
-| D02 | `DKFX-D02 DateDiff & UTCNow` | `devkit_fx_d02_dt_diff` | `DateDiff(v4_datetime, UTCNow(), TimeUnit.Days) + Year(v4_datetime) + Month(v4_datetime) + Day(v4_datetime)` |
-| E01 | `DKFX-E01 Related N:1 Lookup` | `devkit_fx_e01_lookup` | `If(IsBlank(primarycontactid.emailaddress1), "No Email", primarycontactid.fullname & " <" & primarycontactid.emailaddress1 & ">")` |
-| E02 | `DKFX-E02 Chaining Calc & Rollup + Comments` | `devkit_fx_e02_chain` | `// Ignore v4_memo in comment` + `\n` + `If(devkit_ru_a01_sum_money > 1000, "VIP: " & devkit_calc_a01_strfuncs, "STD: v4_string literal")` |
+| ID | Display Name | Logical Name (DEVKITV4) | Status | Formula |
+|---|---|---|---|---|
+| A01 | `DKFX-A01 Text Concat & Case` | `devkit_dkfxa01textconcatcase` | ✅ Created (`String`) | `Concatenate(Upper(Trim(v4_string)), " \| ", Lower(Left(name, 10)), " \| ", Right(name, 4), " \| ", Mid(name, 2, 3))` |
+| A02 | `DKFX-A02 Text Search & Replace` | `devkit_fx_a02_text_adv` | 🔁 Fixed | `Substitute(Replace(v4_string, 1, 2, "DK"), "-", "_") & " [len=" & Text(Len(v4_string), "0") & "]"` |
+| B01 | `DKFX-B01 Whole Number Math` | `devkit_dkfxb01wholenumbermath` | ✅ Created (`Decimal`) | `Abs(v4_integer) + Mod(numberofemployees, 10) + Int(v4_decimal) + Int(Value("42"))` |
+| B02 | `DKFX-B02 Decimal Math & Round` | `devkit_dkfxb02decimalmathround` | ✅ Created (`Decimal`) | `Round((v4_decimal * 1.15) - RoundDown(v4_decimal / 3, 2) + RoundUp(v4_decimal, 0), 2)` |
+| B03 | `DKFX-B03 Float Power & Sqrt` | `devkit_dkfxb03floatpowersqrt` | ✅ Created (`Double`) | `Sqrt(Abs(v4_decimal)) + Power(2, 3) + (v4_decimal * 10%)` |
+| B04 | `DKFX-B04 Currency Calc` | `devkit_fx_b04_money` | 🔁 Fixed | `If(Decimal(creditlimit) > 0, (Decimal(creditlimit) + Decimal(revenue)) * 0.9, Decimal(v4_money))` |
+| C01 | `DKFX-C01 Boolean Logic & Text Match` | `devkit_dkfxc01booleanlogictextmatch` | ✅ Created (`Boolean`) | `And(Not(creditonhold), Or(StartsWith(name, "A"), EndsWith(name, "Z"), v4_integer >= 10 && v4_integer <= 100), !IsBlank(v4_string))` |
+| C02 | `DKFX-C02 Switch Choice` | `devkit_dkfxc02switchchoice` | ✅ Created (`String`) | `Switch(v4_optionset, global_v4_v4_category.'100000000', "Tier 1", global_v4_v4_category.'100000001', "Tier 2", If(IsBlank(sic), "N/A", sic))` |
+| D01 | `DKFX-D01 DateTime Add` | `devkit_dkfxd01datetimeadd` | ✅ Created (`DateTime`) | `DateAdd(v4_datetime, 7, TimeUnit.Days)` |
+| D02 | `DKFX-D02 DateDiff & Now` | `devkit_dkfxd02datediffnow` | ✅ Created (`Decimal`) | `DateDiff(v4_datetime, Now(), TimeUnit.Days) + Year(v4_dateonly) + Month(v4_dateonly) + Day(v4_dateonly)` |
+| E01 | `DKFX-E01 Related N:1 Lookup` | `devkit_dkfxe01relatedn1lookup` | ✅ Created (`String`) | `If(IsBlank(primarycontactid.jobtitle), "No Title", primarycontactid.fullname & " (" & primarycontactid.jobtitle & ")")` |
+| E02 | `DKFX-E02 Chaining Calc & Rollup + Comments` | `devkit_dkfxe02chainingcalcrollupcomments` | ✅ Created (`String`) | `// Ignore v4_memo in comment` + `\n` + `If(Decimal(devkit_ru_a01_sum_money) > 1000, "VIP: " & devkit_calc_a01_strfuncs, "STD: v4_string literal")` |
 
 ---
 

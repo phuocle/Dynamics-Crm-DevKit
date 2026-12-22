@@ -1,0 +1,27 @@
+{
+    "logicalName":  "devkit_primarycontactjobtitlefx",
+    "schemaName":  "devkit_PrimaryContactJobTitleFx",
+    "displayName":  "Primary Contact Job Title (Fx)",
+    "type":  "String",
+    "sourceType":  "PowerFx",
+    "formulaText":  "primarycontactid.jobtitle",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "primarycontactid"
+                                                                ]
+                                                },
+                                                {
+                                                    "table":  "contact",
+                                                    "viaLookup":  "primarycontactid",
+                                                    "columns":  [
+                                                                    "jobtitle"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  true
+                            }
+}

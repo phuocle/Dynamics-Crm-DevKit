@@ -1,0 +1,37 @@
+{
+    "logicalName":  "devkit_dkfxe02chainingcalcrollupcomments",
+    "schemaName":  "devkit_DKFXE02ChainingCalcRollupComments",
+    "displayName":  "DKFX-E02 Chaining Calc \u0026 Rollup + Comments",
+    "type":  "String",
+    "sourceType":  "PowerFx",
+    "formulaText":  "// Ignore v4_memo in comment\r\nIf(Decimal(devkit_ru_a01_sum_money) \u003e 1000, \"VIP: \" \u0026 devkit_calc_a01_strfuncs, \"STD: v4_string literal\")",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "devkit_calc_a01_strfuncs",
+                                                                    "devkit_ru_a01_sum_money",
+                                                                    "name",
+                                                                    "v4_string"
+                                                                ]
+                                                },
+                                                {
+                                                    "table":  "contact",
+                                                    "columns":  [
+                                                                    "creditlimit",
+                                                                    "parentcustomerid"
+                                                                ]
+                                                },
+                                                {
+                                                    "table":  "contact",
+                                                    "viaLookup":  "primarycontactid",
+                                                    "columns":  [
+                                                                    "fullname"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  true
+                            }
+}

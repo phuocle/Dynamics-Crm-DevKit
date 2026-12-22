@@ -1,0 +1,22 @@
+{
+    "logicalName":  "devkit_dkfxb01wholenumbermath",
+    "schemaName":  "devkit_DKFXB01WholeNumberMath",
+    "displayName":  "DKFX-B01 Whole Number Math",
+    "type":  "Decimal",
+    "sourceType":  "PowerFx",
+    "formulaText":  "Abs(v4_integer) + Mod(numberofemployees, 10) + Int(v4_decimal) + Int(Value(\"42\"))",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "numberofemployees",
+                                                                    "v4_decimal",
+                                                                    "v4_integer"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}
