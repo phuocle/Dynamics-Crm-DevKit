@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Power Fx Formula Column &amp; Golden DSL Proof · DevKit MCP Lab</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:30px}body{margin:0;background:#f4f6f9;color:#1a3044;font:16px/1.62 "Segoe UI",Arial,sans-serif;--navy:#102f47;--green:#036e66;--line:#dce3ea;--pale:#e7f5f1;--muted:#52667b}
+a{color:#075e93;text-underline-offset:3px}strong,b,h1,h2,h3{color:var(--navy)}
+.shell{max-width:1480px;margin:auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:34px;padding:32px 4vw 60px}
+aside{position:sticky;top:32px;height:fit-content;max-height:calc(100vh - 62px);overflow:auto}
+.brand{font-weight:750;color:var(--navy);font-size:18px;line-height:1.25;margin:6px 4px 22px}.brand small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:1.4px;color:var(--muted)}
+nav a{display:flex;gap:10px;text-decoration:none;padding:8px 10px;font-size:14px;border-radius:6px;color:#344e68;line-height:1.38}
+nav span{font:12px Consolas,monospace;color:#58738c;min-width:20px}nav a:hover{color:#005e56;background:#daeeea}
+section,header{padding:clamp(22px,3vw,40px);background:white;border:1px solid var(--line);border-radius:14px;margin-bottom:22px;min-width:0}
+header{background:#102f47;color:#e1ebf2;border:0}
+.cap{color:var(--green);font-size:12px;letter-spacing:1.6px;font-weight:750;text-transform:uppercase;margin-bottom:8px}header .cap{color:#88ded0}
+h1{color:white;letter-spacing:-1px;font-size:clamp(30px,3.2vw,46px);line-height:1.15;margin:14px 0 14px;font-weight:710}
+header p{font-size:17px;max-width:960px}header strong{color:#fff}
+h2{font-size:clamp(22px,2.2vw,29px);letter-spacing:-.4px;line-height:1.28;margin:0 0 14px}h3{font-size:18px;margin:24px 0 8px}
+p{margin:8px 0 13px}li+li{margin-top:6px}ul,ol{padding-left:22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin:24px 0 0;border-top:1px solid #456176;padding-top:18px}
+.stats b{font-size:30px;color:white;display:block;line-height:1.1}.stats span{font-size:13px;color:#c2d7e6}
+code,pre{font:.9em/1.5 Consolas,"Courier New",monospace;overflow-wrap:anywhere}code{padding:1px 4px;color:#145073;background:#eff5fa;border-radius:4px}
+pre{margin:10px 0;border-radius:7px;padding:13px 15px;background:#102c41;color:#dbf6f3;white-space:pre-wrap;font-size:13.5px;max-height:520px;overflow:auto}
+pre.fx{background:#0f3a33;color:#e4fff7}
+.note,.alert,.bad{border-radius:7px;padding:14px 18px;margin:16px 0;background:var(--pale);border-left:4px solid #078c7e}
+.alert{background:#fff6e5;border-color:#c98114;color:#65471e}.bad{background:#fdeeee;border-color:#c0392b;color:#6b2323}
+.table{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:14px 0}table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;line-height:1.5}
+th,td{padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{font-weight:650;background:#f0f5f9;color:#37516a}
+tr:last-child td{border:0}td:first-child{font-weight:600;color:var(--navy)}
+.tag{font-size:12px;display:inline-block;border-radius:4px;padding:2px 7px;font-weight:700;white-space:nowrap}
+.ok{background:#e2f6ec;color:#11683f}.pend{background:#fff1d6;color:#8a5a00}.p1{background:#dcecff;color:#0d4f8b}.p2{background:#eee;color:#555}
+.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:16px 0}.flow div{flex:1 1 180px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#f8fafc;font-size:14px}.flow div b{display:block;margin-bottom:4px}
+.case{border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0;background:#fbfdfe}
+.case.done{border-color:#9bd5c4;background:#f4fbf8}
+.case h4{margin:0 0 6px;font-size:16px;color:var(--navy);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.case label{font-size:13px;color:var(--muted);margin-left:auto;cursor:pointer}.case.done label{color:#11683f;font-weight:600}
+.case .why,.case .meta{font-size:14px;color:var(--muted)}.case .meta{margin-top:4px}
+.case .fallback{margin:8px 0 4px;padding:8px 12px;border-radius:6px;background:#fff6e5;border-left:3px solid #c98114;font-size:13.5px;color:#65471e}
+button.copy{font-size:12px;border:1px solid #c1cfdb;background:white;border-radius:5px;padding:3px 9px;cursor:pointer;float:right}
+button.copy:hover{background:#eff5fa}
+.progress{font-size:14px;font-weight:600;color:var(--green);margin-bottom:10px}
+@media(max-width:980px){.shell{grid-template-columns:1fr}aside{position:static}.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+  <div class="brand"><small>DynamicsCrm.DevKit · MCP</small>Power Fx &amp; DSL Proof</div>
+  <nav>
+    <a href="#overview"><span>01</span>Bức tranh 4 loại Formula/Rule</a>
+    <a href="#why-manual"><span>02</span>Vì sao cần tạo Power Fx tay</a>
+    <a href="#howto"><span>03</span>Cách tạo trên Power Apps UI</a>
+    <a href="#matrix"><span>04</span>Ma trận hàm &amp; kiểu Power Fx</a>
+    <a href="#lab"><span>05</span>12 cột Power Fx aP tạo tay</a>
+    <a href="#pitfalls"><span>06</span>Bẫy &amp; lưu ý khi gõ công thức</a>
+    <a href="#dsl-proof"><span>07</span>Kế hoạch Prove Unit Test DSL</a>
+    <a href="#next"><span>08</span>Bước tiếp theo</a>
+  </nav>
+</aside>
+<main>
+
+<header>
+  <div class="cap">DEVKITV4 · entity <code style="background:#24455f;color:#d9f2ee">account</code> · solution <code style="background:#24455f;color:#d9f2ee">devkitv4</code> · Zero-XAML + Unified DSL</div>
+  <h1>Power Fx Formula Lab &amp; bộ Golden DSL Unit Test (79 fixtures)</h1>
+  <p>Chúng ta đã có đủ mẫu thật từ DEVKITV4 cho <strong>36 Business Rules</strong>, <strong>19 Calculated Columns</strong> và <strong>12 Rollup Columns</strong>. Mảnh ghép cuối cùng là <strong>12 Power Fx Formula Columns (<code>SourceType = 3</code>)</strong> để phủ toàn bộ kiểu dữ liệu, hàm, lookup, chaining và edge cases — sau đó chạy một bộ <strong>Golden DSL Proof Unit Test</strong> đọc toàn bộ <strong>79 file fixture</strong> và chứng minh MCP trả về <strong>chính xác 100% DSL (Zero XAML)</strong>!</p>
+  <p>File runbook cho AI: <a style="color:#9fe6da" href="MCP-PowerFx-Formula-Steps.md">MCP-PowerFx-Formula-Steps.md</a></p>
+  <div class="stats">
+    <div><b>36 BR</b><span>Fixture <code>.xml</code> đã nhúng — chuẩn bị thêm Golden <code>ruleText</code> proof</span></div>
+    <div><b>19 Calc</b><span>Fixture <code>.xml</code> đã nhúng — chuẩn bị thêm Golden <code>formulaText</code> proof</span></div>
+    <div><b>12 Rollup</b><span>Fixture <code>.xml</code> đã nhúng — chuẩn bị thêm Golden <code>formulaText</code> proof</span></div>
+    <div><b>12 Power Fx</b><span>Danh sách aP tạo tay trên <code>account</code> (DEVKITV4) bên dưới</span></div>
+  </div>
+</header>
+
+<section id="overview">
+  <div class="cap">01 · Bức tranh tổng thể 4 loại Formula / Rule</div>
+  <h2>Tất cả đều trả về DSL sạch (Zero XAML) trên DevKit MCP</h2>
+  <div class="flow">
+    <div><b>✅ Business Rule (36)</b><code>inspect_automation(business_rules)</code><br>Đọc XAML → trả <code>ruleText</code> + <code>triggerScope</code> (ẩn <code>steps</code> &amp; XAML).</div>
+    <div><b>✅ Calculated (19)</b><code>inspect_metadata(tables, full)</code><br>Đọc XAML (<code>SourceType=1</code>) → trả <code>formulaText</code> + <code>formulaDependencies</code>.</div>
+    <div><b>✅ Rollup (12)</b><code>inspect_metadata(tables, full)</code><br>Đọc XAML (<code>SourceType=2</code>) → trả <code>formulaText</code> + <code>formulaDependencies</code>.</div>
+    <div><b>🚧 Power Fx (12)</b><code>inspect_metadata(tables, full)</code><br>Đọc Power Fx (<code>SourceType=3</code>) → trả <code>formulaText</code> + <code>formulaDependencies</code>.</div>
+  </div>
+</section>
+
+<section id="why-manual">
+  <div class="cap">02 · Vì sao cần aP tạo 12 cột Power Fx trên Power Apps UI?</div>
+  <h2>Những điều chỉ metadata thật từ Dataverse Power Fx compiler mới cho biết</h2>
+  <ul>
+    <li><strong>Định dạng lưu thực tế của <code>FormulaDefinition</code>:</strong> Khi gõ công thức trên Power Apps UI (dùng Display Name hay Logical Name, Choice, Lookup, Comment `//`), Dataverse lưu nguyên văn hay normalize lại `FormulaDefinition`? Có dấu `=` ở đầu không?</li>
+    <li><strong>Kiểu output tự suy luận:</strong> Power Apps UI tự suy luận output type (`String`, `Integer`, `Decimal`, `Double/Float`, `Money/Currency`, `Boolean`, `DateTime`, `Picklist`). Đặc biệt cần kiểm chứng <strong>Currency output</strong> (`DKFX-B04`) xem bản DEVKITV4 hiện tại tạo ra `MoneyAttributeMetadata` hay `DecimalAttributeMetadata`!</li>
+    <li><strong>Kiểm chứng <code>FormulaReferenceHelper.ExtractFromPowerFx</code>:</strong> Liệu parser dependency hiện tại có trích xuất đúng 100% cột local, cột qua lookup (`primarycontactid.*`), cột Choice (`v4_optionset`), chaining sang Calculated/Rollup, `timeDependent` (`UTCNow`/`Now`/`Today`), và <em>bỏ qua đúng</em> tên cột nằm trong comment `//` hoặc chuỗi `"..."`?</li>
+  </ul>
+</section>
+
+<section id="howto">
+  <div class="cap">03 · Thao tác nhanh trên Power Apps UI (~5–7 phút)</div>
+  <h2>Cách tạo từng cột Power Fx trên DEVKITV4</h2>
+  <ol>
+    <li>Vào <strong>Power Apps Maker Portal</strong> → chọn môi trường <strong>DEVKITV4</strong> → <strong>Solutions</strong> → mở solution <strong><code>devkitv4</code></strong> (quan trọng: để prefix tự động là <code>devkit_</code>!).</li>
+    <li>Mở bảng <strong>Account</strong> → chọn <strong>Columns</strong> → bấm <strong>+ New column</strong>.</li>
+    <li>Nhập <strong>Display name</strong> đúng như bảng dưới (vd: <code>DKFX-A01 Text Concat &amp; Case</code>).</li>
+    <li>Ở mục <strong>Data type</strong>, chọn <strong><code>Formula</code></strong> (không cần chọn Text/Number trước — Dataverse tự suy luận từ công thức!).</li>
+    <li>Mở <strong>Advanced options</strong> → sửa <strong>Schema name</strong> đúng giá trị gợi ý (vd: <code>devkit_fx_a01_text_basic</code> — chỉ cần gõ phần sau <code>devkit_</code> là <code>fx_a01_text_basic</code>).</li>
+    <li>Bấm nút <strong>Copy</strong> ở mỗi card bên dưới → dán vào ô <strong>Formula</strong>. <em>Nếu Power Apps nhắc đổi tên cột sang Display Name hoặc gợi ý Choice qua IntelliSense, cứ chọn theo gợi ý của UI.</em></li>
+    <li>Bấm <strong>Save</strong>. Sau khi lưu xong hết (hoặc vướng cột nào ghi chú vào Description như lần trước), báo em để em đọc metadata bằng MCP!</li>
+  </ol>
+  <div class="note"><strong>Mẹo cực nhanh:</strong> Không cần Publish sau từng cột — tạo liền mạch 12 cột rồi báo em. Nếu cột nào UI báo đỏ không lưu được, anh P cứ để nguyên (hoặc dùng công thức <em>Fallback</em> em ghi sẵn ngay trong card) và báo lại để em ghi nhận giới hạn thật của Dataverse!</div>
+</section>
+
+<section id="matrix">
+  <div class="cap">04 · Ma trận độ phủ Power Fx</div>
+  <h2>12 cột phủ đủ 100% nhóm hàm, toán tử, kiểu dữ liệu &amp; edge case</h2>
+  <div class="table">
+    <table>
+      <thead><tr><th>Nhóm</th><th>Cột Lab</th><th>Output Type kỳ vọng</th><th>Hàm / Toán tử / Cơ chế được kiểm chứng</th></tr></thead>
+      <tbody>
+        <tr><td>A · Text</td><td><code>DKFX-A01</code>, <code>DKFX-A02</code></td><td>String (Text)</td><td><code>Concatenate</code>, <code>&amp;</code>, <code>Upper</code>, <code>Lower</code>, <code>Trim</code>, <code>Left</code>, <code>Right</code>, <code>Mid</code>, <code>Len</code>, <code>Substitute</code>, <code>Replace</code>, <code>Text(int)</code></td></tr>
+        <tr><td>B · Math &amp; Currency</td><td><code>DKFX-B01</code>..<code>B04</code></td><td>Whole, Decimal, Float, Currency</td><td><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>^</code>, <code>%</code>, <code>Abs</code>, <code>Mod</code>, <code>Int</code>, <code>Value</code>, <code>Round</code>, <code>RoundDown</code>, <code>RoundUp</code>, <code>Sqrt</code>, <code>Power</code>, <code>If</code> trên Money</td></tr>
+        <tr><td>C · Logic &amp; Choice</td><td><code>DKFX-C01</code>, <code>DKFX-C02</code></td><td>Yes/No, String (từ Choice)</td><td><code>And</code>, <code>Or</code>, <code>Not</code>, <code>&amp;&amp;</code>, <code>!</code>, <code>&gt;=</code>, <code>&lt;=</code>, <code>StartsWith</code>, <code>EndsWith</code>, <code>IsBlank</code>, <code>Switch</code> trên <code>v4_optionset</code>, <code>Coalesce</code></td></tr>
+        <tr><td>D · Date &amp; Time</td><td><code>DKFX-D01</code>, <code>DKFX-D02</code></td><td>DateTime, Whole</td><td><code>DateAdd</code>, <code>DateDiff</code>, <code>TimeUnit.Days</code>, <code>UTCNow()</code> / <code>Now()</code>, <code>Year</code>, <code>Month</code>, <code>Day</code></td></tr>
+        <tr><td>E · Lookup &amp; Chaining</td><td><code>DKFX-E01</code>, <code>DKFX-E02</code></td><td>String</td><td>N:1 lookup <code>primarycontactid.fullname</code> &amp; <code>.emailaddress1</code>, chaining sang Rollup (<code>devkit_ru_a01_sum_money</code>) + Calculated (<code>devkit_calc_a01_strfuncs</code>), comment <code>//</code> &amp; string literal</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="lab">
+  <div class="cap">05 · Danh sách 12 cột Power Fx (aP tạo trên Account · DEVKITV4)</div>
+  <h2>Copy-paste trực tiếp vào ô Formula</h2>
+  <div class="progress" id="progressText">Tiến độ: 0 / 12 cột đã tick</div>
+
+  <!-- A01 -->
+  <div class="case" data-id="a01">
+    <h4>
+      <span class="tag p1">A01</span>
+      <span>DKFX-A01 Text Concat &amp; Case</span>
+      <code>devkit_fx_a01_text_basic</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> <code>Concatenate</code>, <code>Upper</code>, <code>Lower</code>, <code>Trim</code>, <code>Left</code>, <code>Right</code>, <code>Mid</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">Concatenate(Upper(Trim(v4_string)), " | ", Lower(Left(name, 10)), " | ", Right(name, 4), " | ", Mid(name, 2, 3))</pre>
+  </div>
+
+  <!-- A02 -->
+  <div class="case" data-id="a02">
+    <h4>
+      <span class="tag p1">A02</span>
+      <span>DKFX-A02 Text Search &amp; Replace</span>
+      <code>devkit_fx_a02_text_adv</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> <code>&amp;</code>, <code>Substitute</code>, <code>Replace</code>, <code>Len</code>, <code>Text(WholeNumber)</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">Substitute(Replace(v4_string, 1, 2, "DK"), "-", "_") &amp; " [len=" &amp; Text(Len(v4_string)) &amp; "]"</pre>
+    <div class="fallback"><strong>Fallback nếu UI báo <code>Replace</code> không hỗ trợ:</strong> <code>Substitute(v4_string, "-", "_") &amp; " [len=" &amp; Text(Len(v4_string)) &amp; "]"</code></div>
+  </div>
+
+  <!-- B01 -->
+  <div class="case" data-id="b01">
+    <h4>
+      <span class="tag p1">B01</span>
+      <span>DKFX-B01 Whole Number Math</span>
+      <code>devkit_fx_b01_int_math</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Whole number / Decimal · <strong>Test:</strong> <code>Abs</code>, <code>Mod</code>, <code>Int</code>, <code>Value("whole")</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">Abs(v4_integer) + Mod(numberofemployees, 10) + Int(v4_decimal) + Int(Value("42"))</pre>
+    <div class="fallback"><strong>Fallback nếu UI báo <code>Int</code> hoặc <code>Value</code> không hỗ trợ:</strong> <code>Abs(v4_integer) + Mod(numberofemployees, 10) + 42</code></div>
+  </div>
+
+  <!-- B02 -->
+  <div class="case" data-id="b02">
+    <h4>
+      <span class="tag p1">B02</span>
+      <span>DKFX-B02 Decimal Math &amp; Round</span>
+      <code>devkit_fx_b02_dec_math</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Decimal · <strong>Test:</strong> <code>*</code>, <code>-</code>, <code>/</code>, <code>+</code>, <code>Round</code>, <code>RoundDown</code>, <code>RoundUp</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">Round((v4_decimal * 1.15) - RoundDown(v4_decimal / 3, 2) + RoundUp(v4_decimal, 0), 2)</pre>
+  </div>
+
+  <!-- B03 -->
+  <div class="case" data-id="b03">
+    <h4>
+      <span class="tag p1">B03</span>
+      <span>DKFX-B03 Float Power &amp; Sqrt</span>
+      <code>devkit_fx_b03_float_math</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Float (Double) · <strong>Test:</strong> <code>Sqrt</code>, <code>Power</code>, <code>^</code>, <code>%</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">Sqrt(Abs(v4_decimal)) + Power(2, 3) + (v4_decimal * 10%)</pre>
+    <div class="fallback"><strong>Fallback nếu UI báo <code>Sqrt</code>/<code>Power</code>/<code>%</code>:</strong> <code>(v4_decimal ^ 2) + (v4_decimal * 0.1)</code></div>
+  </div>
+
+  <!-- B04 -->
+  <div class="case" data-id="b04">
+    <h4>
+      <span class="tag p1">B04</span>
+      <span>DKFX-B04 Currency Calc</span>
+      <code>devkit_fx_b04_money</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Currency (hoặc Decimal) · <strong>Test:</strong> phép tính trên cột Money (<code>creditlimit</code>, <code>revenue</code>, <code>v4_money</code>) + <code>If</code> — kiểm chứng Dataverse tạo kiểu Money hay Decimal!</div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">If(creditlimit &gt; 0, (creditlimit + revenue) * 0.9, v4_money)</pre>
+  </div>
+
+  <!-- C01 -->
+  <div class="case" data-id="c01">
+    <h4>
+      <span class="tag p1">C01</span>
+      <span>DKFX-C01 Boolean Logic &amp; Text Match</span>
+      <code>devkit_fx_c01_bool</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Yes/no (Boolean) · <strong>Test:</strong> <code>And</code>, <code>Or</code>, <code>Not</code>, <code>&amp;&amp;</code>, <code>!</code>, <code>&gt;=</code>, <code>&lt;=</code>, <code>StartsWith</code>, <code>EndsWith</code>, <code>IsBlank</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">And(Not(creditonhold), Or(StartsWith(name, "A"), EndsWith(name, "Z"), v4_integer &gt;= 10 &amp;&amp; v4_integer &lt;= 100), !IsBlank(v4_string))</pre>
+  </div>
+
+  <!-- C02 -->
+  <div class="case" data-id="c02">
+    <h4>
+      <span class="tag p1">C02</span>
+      <span>DKFX-C02 Switch Choice &amp; Coalesce</span>
+      <code>devkit_fx_c02_switch</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> <code>Switch</code> trên cột Choice <code>v4_optionset</code> + <code>Coalesce</code> — kiểm chứng cách Dataverse serialize OptionSet token trong <code>FormulaDefinition</code>!</div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">Switch(v4_optionset, 'v4_optionset (Accounts)'.'Category A', "Tier 1", 'v4_optionset (Accounts)'.'Category B', "Tier 2", Coalesce(sic, "N/A"))</pre>
+    <div class="fallback"><strong>Lưu ý khi gõ trên UI:</strong> Gõ <code>Switch(v4_optionset, </code> rồi chọn option <strong>Category A</strong> / <strong>Category B</strong> từ danh sách gợi ý của Power Apps (tên hiển thị của OptionSet có thể khác nhẹ). Nếu không tiện chọn <code>v4_optionset</code>, có thể dùng <code>Switch(accountcategorycode, ...)</code>.</div>
+  </div>
+
+  <!-- D01 -->
+  <div class="case" data-id="d01">
+    <h4>
+      <span class="tag p1">D01</span>
+      <span>DKFX-D01 DateTime Add</span>
+      <code>devkit_fx_d01_dt_add</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Date and time · <strong>Test:</strong> <code>DateAdd</code> + <code>TimeUnit.Days</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">DateAdd(v4_datetime, 7, TimeUnit.Days)</pre>
+  </div>
+
+  <!-- D02 -->
+  <div class="case" data-id="d02">
+    <h4>
+      <span class="tag p1">D02</span>
+      <span>DKFX-D02 DateDiff &amp; UTCNow</span>
+      <code>devkit_fx_d02_dt_diff</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Whole number · <strong>Test:</strong> <code>UTCNow()</code> (kiểm chứng <code>timeDependent: true</code>), <code>DateDiff</code>, <code>Year</code>, <code>Month</code>, <code>Day</code></div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">DateDiff(v4_datetime, UTCNow(), TimeUnit.Days) + Year(v4_datetime) + Month(v4_datetime) + Day(v4_datetime)</pre>
+    <div class="fallback"><strong>Fallback nếu UI báo xung đột behavior giữa <code>v4_datetime</code> (UserLocal) và <code>UTCNow()</code>:</strong> đổi <code>UTCNow()</code> thành <code>Now()</code> (hoặc đổi <code>v4_datetime</code> thành <code>v4_dateonly</code> với <code>UTCToday()</code>).</div>
+  </div>
+
+  <!-- E01 -->
+  <div class="case" data-id="e01">
+    <h4>
+      <span class="tag p1">E01</span>
+      <span>DKFX-E01 Related N:1 Lookup</span>
+      <code>devkit_fx_e01_lookup</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> Truy cập cột bảng liên kết qua Lookup <code>primarycontactid</code> — kiểm chứng <code>hasCrossTableDependencies: true</code> và <code>viaLookup: "primarycontactid"</code>!</div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">If(IsBlank(primarycontactid.emailaddress1), "No Email", primarycontactid.fullname &amp; " &lt;" &amp; primarycontactid.emailaddress1 &amp; "&gt;")</pre>
+  </div>
+
+  <!-- E02 -->
+  <div class="case" data-id="e02">
+    <h4>
+      <span class="tag p1">E02</span>
+      <span>DKFX-E02 Chaining Calc &amp; Rollup + Comments</span>
+      <code>devkit_fx_e02_chain</code>
+      <label><input type="checkbox" onchange="toggle(this)"> Đã tạo</label>
+    </h4>
+    <div class="why"><strong>Output:</strong> Single line of text · <strong>Test:</strong> Chaining Power Fx → Rollup (<code>devkit_ru_a01_sum_money</code>) &amp; Calculated (<code>devkit_calc_a01_strfuncs</code>) + comment <code>//</code> &amp; string literal (kiểm chứng <code>FormulaReferenceHelper</code> không bị false-positive cột <code>v4_memo</code> / <code>v4_string</code>!)</div>
+    <button class="copy" onclick="copyPre(this)">Copy</button>
+    <pre class="fx">// Ignore v4_memo in comment
+If(devkit_ru_a01_sum_money &gt; 1000, "VIP: " &amp; devkit_calc_a01_strfuncs, "STD: v4_string literal")</pre>
+    <div class="fallback"><strong>Fallback nếu Power Apps không cho comment <code>//</code> trong formula column:</strong> xóa dòng <code>// Ignore v4_memo in comment</code> và chỉ giữ dòng <code>If(...)</code>!</div>
+  </div>
+</section>
+
+<section id="pitfalls">
+  <div class="cap">06 · Bẫy Power Fx trên Dataverse cần lưu ý</div>
+  <h2>4 điều hay gặp khi gõ Power Fx trên UI</h2>
+  <ul>
+    <li><strong>Locale-independent <code>Text()</code> &amp; <code>Value()</code>:</strong> Dataverse chạy công thức ở tầng SQL/server không theo locale người dùng, nên <code>Text(n)</code> và <code>Value("...")</code> chỉ hỗ trợ số nguyên (không dùng dấu phẩy/chấm thập phân).</li>
+    <li><strong>Display Name vs Logical Name:</strong> Khi dán logical name (vd <code>v4_string</code>, <code>primarycontactid.emailaddress1</code>), Power Apps Editor thường tự hiển thị lại bằng Display Name (hoặc giữ logical name), và khi Save sẽ chuẩn hóa thành `FormulaDefinition` — <em>đây chính là dữ liệu thật ta cần đọc lại!</em></li>
+    <li><strong>Global Choice output (tuỳ chọn thêm nếu aP muốn thử):</strong> Nếu trong DEVKITV4 có sẵn 1 Global Choice bất kỳ, aP có thể tạo thêm <code>DKFX-C03</code> trả về giá trị Global Choice để kiểm chứng <code>PicklistAttributeMetadata (SourceType=3)</code>; không bắt buộc nếu chưa có sẵn Global Choice.</li>
+    <li><strong>Độ dài tối đa 1,000 ký tự &amp; độ sâu tối đa 10 tầng:</strong> Tất cả 12 công thức trên đều ngắn (&lt; 150 ký tự) và không tạo vòng lặp.</li>
+  </ul>
+</section>
+
+<section id="dsl-proof">
+  <div class="cap">07 · Giai đoạn 2 — Prove Unit Test return DSL cho TẤT CẢ 79 fixtures</div>
+  <h2>Kiến trúc bộ Golden DSL Proof Unit Test sau khi thu đủ Power Fx</h2>
+  <p>Sau khi anh P tạo xong 12 cột Power Fx trên DEVKITV4, em sẽ đọc toàn bộ metadata về lưu thành fixtures rồi xây dựng bộ <strong>Golden DSL Snapshot &amp; End-to-End MCP Pipeline Proof</strong> cho đủ cả 4 loại:</p>
+  <div class="table">
+    <table>
+      <thead><tr><th>Loại</th><th>Số fixture</th><th>Đầu vào đọc từ đĩa (embedded resource)</th><th>Pipeline MCP chạy qua trong Unit Test</th><th>Khẳng định (Assert) trên TỪNG file</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Business Rule</strong></td>
+          <td><strong>36</strong></td>
+          <td><code>BusinessRuleFixtures/*.xml</code> (XAML thật DEVKITV4)</td>
+          <td><code>BusinessRuleXamlDecompiler</code> + <code>BusinessRuleTextRenderer</code> + serialize <code>BusinessRuleDetailEntry</code></td>
+          <td><code>xamlParseStatus == "complete"</code>, <code>ruleText</code> khớp <strong>100% golden DSL</strong>, JSON không chứa <code>&lt;Activity</code> và không chứa <code>"steps"</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Calculated Column</strong></td>
+          <td><strong>19</strong></td>
+          <td><code>CalculatedFixtures/*.xml</code> (XAML thật DEVKITV4)</td>
+          <td><code>GetTablesTool(detail_level="full")</code> (full MCP JSON output)</td>
+          <td><code>sourceType == "Calculated"</code>, <code>formulaText</code> khớp <strong>100% golden DSL</strong>, có <code>formulaDependencies</code>, JSON không chứa <code>&lt;Activity</code> / <code>rawFormulaDefinition</code> / <code>formulaDefinition</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Rollup Column</strong></td>
+          <td><strong>12</strong></td>
+          <td><code>RollupFixtures/*.xml</code> (XAML thật DEVKITV4)</td>
+          <td><code>GetTablesTool(detail_level="full")</code> (full MCP JSON output)</td>
+          <td><code>sourceType == "Rollup"</code>, <code>formulaText</code> khớp <strong>100% golden DSL</strong> (gồm cả <code>SOURCE WHERE ... TARGET WHERE ...</code>), có <code>formulaDependencies</code>, JSON không chứa <code>&lt;Activity</code> / <code>rawFormulaDefinition</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Power Fx Column</strong></td>
+          <td><strong>12</strong></td>
+          <td><code>PowerFxFixtures/*.json</code> (metadata thật DEVKITV4 sau lab này)</td>
+          <td><code>GetTablesTool(detail_level="full")</code> (full MCP JSON output)</td>
+          <td><code>sourceType == "PowerFx"</code>, <code>formulaText</code> khớp <strong>100% golden Power Fx</strong>, <code>formulaDependencies</code> đúng cột local + lookup + chaining + <code>timeDependent</code>, JSON không chứa <code>formulaExpression</code> / <code>rawFormulaDefinition</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note"><strong>Giá trị lâu dài:</strong> Bất kỳ ai sửa decompiler, renderer, hay <code>GetTablesTool</code> / <code>GetBusinessRulesTool</code> trong tương lai — chỉ cần chạy 1 lệnh <code>dotnet test</code> là chứng minh ngay cả <strong>79 rule/formula thật từ Dataverse</strong> đều sinh ra đúng từng dòng DSL và tuyệt đối Zero-XAML!</div>
+</section>
+
+<section id="next">
+  <div class="cap">08 · Bước tiếp theo</div>
+  <h2>Quy trình phối hợp</h2>
+  <ol>
+    <li><strong>Turn của aP:</strong> Tạo 12 cột <code>DKFX-A01</code> → <code>DKFX-E02</code> trên bảng <code>account</code> (solution <code>devkitv4</code>, môi trường <code>DEVKITV4</code>), rồi nhắn <em>"xong Power Fx rồi"</em> (kèm note nếu cột nào gặp hạn chế của Power Apps UI).</li>
+    <li><strong>Turn của AI:</strong> Dùng MCP đọc toàn bộ 12 cột Power Fx thực tế → phân tích &amp; fix mọi edge case (nếu có) ở <code>FormulaReferenceHelper</code> / <code>GetTablesTool</code> / <code>ManageColumnTool</code> → lưu 12 fixtures → viết &amp; chạy <strong>Golden DSL Proof Unit Tests cho toàn bộ 79 fixtures (36 BR + 19 Calculated + 12 Rollup + 12 Power Fx)</strong> → rebuild Release CLI!</li>
+  </ol>
+</section>
+
+</main>
+</div>
+<script>
+const KEY = 'dkfx_lab_v1';
+function loadState(){ try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } }
+function saveState(s){ try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
+function updateProgress(){
+  const cases = document.querySelectorAll('.case');
+  const done = document.querySelectorAll('.case.done').length;
+  document.getElementById('progressText').textContent = `Tiến độ: ${done} / ${cases.length} cột đã tick`;
+}
+function toggle(cb){
+  const card = cb.closest('.case');
+  card.classList.toggle('done', cb.checked);
+  const s = loadState(); s[card.dataset.id] = cb.checked; saveState(s);
+  updateProgress();
+}
+function copyPre(btn){
+  const pre = btn.nextElementSibling;
+  navigator.clipboard.writeText(pre.textContent).then(() => {
+    const old = btn.textContent; btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = old, 1200);
+  });
+}
+(function init(){
+  const s = loadState();
+  document.querySelectorAll('.case').forEach(c => {
+    if (s[c.dataset.id]) { c.classList.add('done'); c.querySelector('input').checked = true; }
+  });
+  updateProgress();
+})();
+</script>
+</body>
+</html>
